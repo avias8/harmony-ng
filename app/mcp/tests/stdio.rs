@@ -185,10 +185,9 @@ fn tier_flags_expose_controls_and_admin_tools() {
         session_tool_names(&["--config", cfg_s, "--enable-controls"]).len(),
         33
     );
-    assert_eq!(
-        session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]).len(),
-        46
-    );
+    let admin_tools = session_tool_names(&["--config", cfg_s, "--enable-controls", "--enable-admin"]);
+    assert_eq!(admin_tools.len(), 47);
+    assert!(admin_tools.iter().any(|t| t == "harmony_update_apply"));
     std::fs::remove_dir_all(&dir).ok();
 }
 

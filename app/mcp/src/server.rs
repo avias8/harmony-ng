@@ -486,6 +486,23 @@ pub struct SaveVirtualRemoteLayoutParams {
 
 #[derive(Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct UpdateApplyParams {
+    /// Admin-approved Hub alias.
+    pub hub: String,
+    /// Update target: "hub" (default) or "remote".
+    pub target: Option<String>,
+    /// Paired remote slot (1..6), required when target is "remote".
+    pub slot: Option<u8>,
+    /// Explicit confirmation required to flash firmware when dry_run is false.
+    #[serde(default)]
+    pub confirm: bool,
+    /// When true, inspect update readiness without starting any install.
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+#[derive(Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CommandsBatchParams {
     /// Admin-approved Hub alias.
     pub hub: String,
@@ -604,6 +621,7 @@ impl Harmony {
                 "harmony_save_remote_mapping",
                 "harmony_plugin_action",
                 "harmony_update_check",
+                "harmony_update_apply",
                 "harmony_save_remote_config",
                 "harmony_save_bt_remote_mapping",
                 "harmony_save_virtual_remote_layout",
@@ -1565,6 +1583,36 @@ impl Harmony {
             s.dry_run,
             json!({}),
             Operation::UpdateCheck { dry_run: s.dry_run },
+        )
+        .await
+    }
+
+    /// Start an official OTA firmware update on the Hub or a paired touchscreen remote (admin only, requires confirm: true). No custom repo or token overrides are allowed.
+    #[tool(annotations(
+        read_only_hint = false,
+        destructive_hint = true,
+        idempotent_hint = false
+    ))]
+    async fn harmony_update_apply(
+        &self,
+        Parameters(s): Parameters<UpdateApplyParams>,
+    ) -> CallToolResult {
+        let summary = json!({
+            "target": s.target.as_deref().unwrap_or("hub"),
+            "slot": s.slot,
+            "confirm": s.confirm,
+        });
+        self.mutate_op(
+            "harmony_update_apply",
+            s.hub,
+            s.dry_run,
+            summary,
+            Operation::UpdateApply {
+                target: s.target,
+                slot: s.slot,
+                confirm: s.confirm,
+                dry_run: s.dry_run,
+            },
         )
         .await
     }

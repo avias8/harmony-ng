@@ -1487,3 +1487,189 @@ fn websocket_event_capture_sanitizes_frames() {
     assert_eq!(buttons.len(), 1);
     assert_eq!(buttons[0]["button"], "VolumeUp");
 }
+
+#[test]
+fn update_apply_enforces_confirm_and_readiness_guards() {
+    let cfg = daily_config(true, true);
+
+    struct UpdateFake {
+        update_status: Value,
+        rf_status: Value,
+        calls: RefCell<Vec<(String, String, Value)>>,
+    }
+    impl Api for UpdateFake {
+        fn get(&self, path: &str) -> Reply {
+            self.calls
+                .borrow_mut()
+                .push(("GET".into(), path.into(), json!(null)));
+            match path {
+                "/api/status" => Ok(json!({ "ok": true, "hub_id": UNIT })),
+                "/api/update-status" => Ok(self.update_status.clone()),
+                "/api/rf/status" => Ok(self.rf_status.clone()),
+                _ => Ok(json!({"ok": true})),
+            }
+        }
+        fn post(&self, path: &str, body: Value) -> Reply {
+            self.calls
+                .borrow_mut()
+                .push(("POST".into(), path.into(), body));
+            Ok(json!({"ok": true, "status": "started"}))
+        }
+        fn delete(&self, _path: &str) -> Reply {
+            Ok(json!({"ok": true}))
+        }
+    }
+
+    let hub_ref = cfg.hubs.get("lab").unwrap();
+
+    // 1. Dry-run Hub update never calls POST /api/update-apply
+    let f = UpdateFake {
+        update_status: json!({
+            "current_version": "4.1.6",
+            "remote_version": "4.1.7",
+            "update_available": true,
+            "ota_installable": true,
+            "updating": false,
+            "channel": "stable",
+        }),
+        rf_status: json!({
+            "ota": { "in_progress": false },
+            "slots": [{
+                "slot": 2,
+                "sw_version": "4.1.6",
+                "ota_available": true,
+                "supports_ota": true,
+                "needs_usb": false,
+                "needs_kernel6": false,
+            }]
+        }),
+        calls: Default::default(),
+    };
+    let dry = api::execute(
+        hub_ref,
+        &f,
+        Operation::UpdateApply {
+            target: None,
+            slot: None,
+            confirm: false,
+            dry_run: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(dry["dry_run"], true);
+    assert_eq!(dry["sent"], false);
+    assert_eq!(dry["target"], "hub");
+    assert_eq!(dry["remote_version"], "4.1.7");
+    assert!(f.calls.borrow().iter().all(|(m, _, _)| m == "GET"));
+
+    // 2. Without confirm: true, refuses without POST
+    let err = api::execute(
+        hub_ref,
+        &f,
+        Operation::UpdateApply {
+            target: Some("hub".into()),
+            slot: None,
+            confirm: false,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, Code::InvalidInput);
+    assert!(f.calls.borrow().iter().all(|(m, _, _)| m == "GET"));
+
+    // 3. With confirm: true and ready Hub, sends POST /api/update-apply with empty {}
+    let ok = api::execute(
+        hub_ref,
+        &f,
+        Operation::UpdateApply {
+            target: Some("hub".into()),
+            slot: None,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(ok["ok"], true);
+    assert_eq!(ok["started"], true);
+    assert_eq!(ok["from_version"], "4.1.6");
+    assert_eq!(ok["to_version"], "4.1.7");
+    let last_post = f
+        .calls
+        .borrow()
+        .iter()
+        .rev()
+        .find(|(m, _, _)| m == "POST")
+        .cloned()
+        .unwrap();
+    assert_eq!(last_post.1, "/api/update-apply");
+    assert_eq!(last_post.2, json!({}));
+
+    // 4. Remote OTA with confirm: true sends POST /api/rf/ota-start?slot=2
+    let rok = api::execute(
+        hub_ref,
+        &f,
+        Operation::UpdateApply {
+            target: Some("remote".into()),
+            slot: Some(2),
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(rok["ok"], true);
+    assert_eq!(rok["target"], "remote");
+    assert_eq!(rok["slot"], 2);
+    let last_post = f
+        .calls
+        .borrow()
+        .iter()
+        .rev()
+        .find(|(m, _, _)| m == "POST")
+        .cloned()
+        .unwrap();
+    assert_eq!(last_post.1, "/api/rf/ota-start?slot=2");
+
+    // 5. Refuses Hub apply when update_available is false
+    let busy = UpdateFake {
+        update_status: json!({
+            "current_version": "4.1.7",
+            "remote_version": "4.1.7",
+            "update_available": false,
+            "ota_installable": true,
+            "updating": false,
+        }),
+        rf_status: json!({ "ota": { "in_progress": true }, "slots": [] }),
+        calls: Default::default(),
+    };
+    let e2 = api::execute(
+        hub_ref,
+        &busy,
+        Operation::UpdateApply {
+            target: Some("hub".into()),
+            slot: None,
+            confirm: true,
+            dry_run: false,
+        },
+    )
+    .unwrap_err();
+    assert_eq!(e2.code, Code::Conflict);
+
+    // 6. Non-admin Hub cannot authorize UpdateApply and server removes the route
+    let ro_cfg = daily_config(true, false);
+    assert_eq!(
+        api::authorize(
+            ro_cfg.hubs.get("lab").unwrap(),
+            &Operation::UpdateApply {
+                target: Some("hub".into()),
+                slot: None,
+                confirm: true,
+                dry_run: false,
+            },
+        )
+        .unwrap_err()
+        .code,
+        Code::NotApproved
+    );
+    let ro_srv = Harmony::new(Shared::new(ro_cfg, context(1, vec![])));
+    assert!(!ro_srv.has_route("harmony_update_apply"));
+}

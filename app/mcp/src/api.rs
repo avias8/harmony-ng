@@ -175,6 +175,12 @@ pub enum Operation {
     UpdateCheck {
         dry_run: bool,
     },
+    UpdateApply {
+        target: Option<String>,
+        slot: Option<u8>,
+        confirm: bool,
+        dry_run: bool,
+    },
     SaveRemoteConfig {
         slot: u8,
         settings: Option<Value>,
@@ -237,6 +243,7 @@ impl Operation {
             | Operation::SaveRemoteMapping { .. }
             | Operation::PluginManage { .. }
             | Operation::UpdateCheck { .. }
+            | Operation::UpdateApply { .. }
             | Operation::SaveRemoteConfig { .. }
             | Operation::SaveBtRemoteMapping { .. }
             | Operation::SaveVirtualRemoteLayout { .. }
@@ -695,6 +702,7 @@ pub(crate) fn authorize(hub: &Hub, op: &Operation) -> Result<(), ToolError> {
         | Operation::SaveRemoteMapping { .. }
         | Operation::PluginManage { .. }
         | Operation::UpdateCheck { .. }
+        | Operation::UpdateApply { .. }
         | Operation::SaveRemoteConfig { .. }
         | Operation::SaveBtRemoteMapping { .. }
         | Operation::SaveVirtualRemoteLayout { .. }
@@ -2400,6 +2408,160 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "channel": text(&resp["channel"]),
                 "message": text_cap(&resp["message"], 200),
             }))
+        }
+        Operation::UpdateApply {
+            target,
+            slot,
+            confirm,
+            dry_run,
+        } => {
+            let tgt = target
+                .as_deref()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "hub".to_string());
+            match tgt.as_str() {
+                "hub" => {
+                    let u = api.get("/api/update-status")?;
+                    let current = text(&u["current_version"]).or_else(|| text(&u["version"]));
+                    let remote = text(&u["remote_version"]).or_else(|| text(&u["latest_version"]));
+                    let avail = u["update_available"]
+                        .as_bool()
+                        .or_else(|| u["has_update"].as_bool())
+                        .unwrap_or(false);
+                    let installable = u["ota_installable"].as_bool().unwrap_or(false);
+                    let updating = u["updating"].as_bool().unwrap_or(false);
+                    if dry_run {
+                        return Ok(json!({
+                            "dry_run": true,
+                            "sent": false,
+                            "target": "hub",
+                            "current_version": current,
+                            "remote_version": remote,
+                            "update_available": avail,
+                            "ota_installable": installable,
+                            "updating": updating,
+                            "update_state": text(&u["update_state"]),
+                            "channel": text(&u["channel"]),
+                        }));
+                    }
+                    if !confirm {
+                        return Err(invalid_input(
+                            "Set confirm: true to apply a Hub firmware update.",
+                        ));
+                    }
+                    if updating {
+                        return Err(ToolError::new(
+                            Code::Busy,
+                            "A firmware update is already running on this Hub.",
+                        ));
+                    }
+                    if !installable {
+                        return Err(ToolError::new(
+                            Code::Conflict,
+                            "This Hub reports that the available update is not OTA-installable.",
+                        ));
+                    }
+                    if !avail {
+                        return Err(ToolError::new(
+                            Code::Conflict,
+                            "No newer Hub firmware update is currently available. Run harmony_update_check first.",
+                        ));
+                    }
+                    // No custom repo or token overrides permitted through MCP.
+                    let resp = api.post("/api/update-apply", json!({}))?;
+                    let ok = resp["ok"].as_bool().unwrap_or(true);
+                    Ok(json!({
+                        "ok": ok,
+                        "started": ok,
+                        "target": "hub",
+                        "from_version": current,
+                        "to_version": remote,
+                        "status": text(&resp["status"]),
+                        "message": text_cap(&resp["message"], 200),
+                    }))
+                }
+                "remote" => {
+                    let s = slot.ok_or_else(|| {
+                        invalid_input("slot (1..6) is required when target is 'remote'.")
+                    })?;
+                    let s = valid_slot(s)?;
+                    let rf = api.get("/api/rf/status")?;
+                    let ota_busy = rf
+                        .pointer("/ota/in_progress")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    let entry = rf["slots"].as_array().and_then(|arr| {
+                        arr.iter()
+                            .find(|e| e["slot"].as_u64() == Some(u64::from(s)))
+                    });
+                    let Some(info) = entry else {
+                        return Err(invalid_input(format!(
+                            "Remote slot {s} was not found on this Hub."
+                        )));
+                    };
+                    let sw_ver = text(&info["sw_version"]);
+                    let ota_avail = info["ota_available"].as_bool().unwrap_or(false);
+                    let supports_ota = info["supports_ota"].as_bool().unwrap_or(false);
+                    let needs_usb = info["needs_usb"].as_bool().unwrap_or(false);
+                    let needs_k6 = info["needs_kernel6"].as_bool().unwrap_or(false);
+                    if dry_run {
+                        return Ok(json!({
+                            "dry_run": true,
+                            "sent": false,
+                            "target": "remote",
+                            "slot": s,
+                            "sw_version": sw_ver,
+                            "ota_available": ota_avail,
+                            "supports_ota": supports_ota,
+                            "needs_usb": needs_usb,
+                            "needs_kernel6": needs_k6,
+                            "ota_in_progress": ota_busy,
+                        }));
+                    }
+                    if !confirm {
+                        return Err(invalid_input(
+                            "Set confirm: true to apply a remote firmware update.",
+                        ));
+                    }
+                    if ota_busy {
+                        return Err(ToolError::new(
+                            Code::Busy,
+                            "A remote OTA update is already in progress on this Hub.",
+                        ));
+                    }
+                    if !supports_ota {
+                        return Err(ToolError::new(
+                            Code::Conflict,
+                            format!("Remote slot {s} does not support RF OTA updates."),
+                        ));
+                    }
+                    if needs_usb || needs_k6 {
+                        return Err(ToolError::new(
+                            Code::Conflict,
+                            format!("Remote slot {s} requires a USB update before RF OTA."),
+                        ));
+                    }
+                    if !ota_avail {
+                        return Err(ToolError::new(
+                            Code::Conflict,
+                            format!("No RF OTA update is currently available for remote slot {s}."),
+                        ));
+                    }
+                    let resp = api.post(&format!("/api/rf/ota-start?slot={s}"), json!({}))?;
+                    let ok = resp["ok"].as_bool().unwrap_or(true);
+                    Ok(json!({
+                        "ok": ok,
+                        "started": ok,
+                        "target": "remote",
+                        "slot": s,
+                        "from_version": sw_ver,
+                        "status": text(&resp["status"]),
+                        "message": text_cap(&resp["message"], 200),
+                    }))
+                }
+                _ => Err(invalid_input("target must be 'hub' or 'remote'.")),
+            }
         }
 
         // ----------------------------------------------------------- Gap-Closure Reads
