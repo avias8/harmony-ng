@@ -183,6 +183,29 @@ Every physical and capacitive button has a calibrated transparent `<button class
 
 ---
 
+## Automated Accelerators & Verification Gates
+
+Run from `tools/remote_simulator/`:
+
+```bash
+node test.mjs                                           # Full v1 MCP, determinism, transitions, matrix & fault suite
+node test-improvements.mjs m2 --out <OUT_DIR>           # End-to-end test of all 10 accelerators + agent inbox
+node checks.mjs m2 --out <OUT_DIR>                      # Hit bounds, overlaps, contrast & real dryTap dispatch audit
+node transitions.mjs m2 swipe_left --out <OUT_DIR>      # Deterministic 28 ms frame strip & ghosting check
+node matrix.mjs m2 --preset all-themes --out <OUT_DIR>  # Labelled matrix contact sheet with build banners
+node agent-inbox.mjs --latest                           # Read the most recent browser-submitted screen & BookmarkV1
+```
+
+## Rapid Screen-to-Agent Submission Loop
+
+When reviewing interactively in the browser shell, submit any frame directly to your coding agent:
+
+1. Optional: **`Alt+Drag`** (or `Shift+Drag`) on the LCD to draw a callout box around an area of interest.
+2. Optional: press **`Shift+S`** to open the inline note bar and type feedback.
+3. Press **`S`** (**Send to Agent**) to write native `240×320`, `2×` `480×640`, optional annotated PNG, `builds/agent_inbox/latest.png`, and `latest.md` (with build/state, RGB565 center pixel, overlapping firmware hit targets, and a reproducible `BookmarkV1` JSON block), copying a 1-line prompt snippet to the clipboard.
+4. Or press **`Y`** (**Copy PNG**) to copy a crisp `2×` PNG directly to the clipboard for pasting into chat.
+5. Agents can poll or watch `builds/agent_inbox/queue.jsonl` using `node agent-inbox.mjs --pending`, `--latest`, `--watch`, `--ack <id|all>`, or `--clear`.
+
 ## Harmony `240×320` RGB565 Engineering Field Guide & Pitfalls
 
 1. **`fb_mix(from, to, amount)` takes `0..32`, NOT `0..100` or `0..255`.** Any `amount >= 32` clamps completely to `to` (see `payload/source/remote/remote_fb.h`).
