@@ -31,6 +31,13 @@ static int g_failures;
 /* ---- stubs: no IR hardware, no daemon around the store ---- */
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
+void orch_get_status(orch_status_t *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->state = orch_get_state();
+    snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
+    snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
+}
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 void state_watch_notify_config_changed(const char *what) { (void)what; }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }

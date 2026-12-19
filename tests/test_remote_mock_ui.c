@@ -1677,8 +1677,7 @@ int main(void) {
         tap(x, FB_HEIGHT + 5);
         assert(g_current_view == VIEW_ACTIVITIES && g_selected_activity == 1);
     }
-    g_current_view = VIEW_SETTINGS;
-    g_settings_subview = SETTINGS_VIEW_CATEGORIES;
+    ui_enter_settings(SETTINGS_VIEW_CATEGORIES, false);
     handle_navigation_key(149, 1); /* Prev Tab still reaches all devices. */
     assert(g_current_view == VIEW_DEVICE_BROWSER);
     g_cap_buttons_enabled = false;
