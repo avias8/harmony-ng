@@ -2,15 +2,24 @@ import SwiftUI
 import AppleHubKit
 
 struct Handsets: View {
+    private struct MapperTarget: Identifiable {
+        let id: Int
+        let pluginID: String?
+        let title: String
+        let model: String
+        let imageName: String
+    }
+
     @Environment(Session.self) var model
     @State private var pairing = false
-    @State private var mappingPS3 = false
+    @State private var mapperTarget: MapperTarget?
     @State private var note = ""
     var body: some View {
         if model.hub?.isAdmin == false { Text("Sign in as an administrator to manage remotes.") }
         else {
             HStack(spacing: 56) {
-                Image("harmony-ultimate").resizable().scaledToFit().frame(height: 490)
+                let heroAsset = model.remotes.first.map { HarmonyRemoteSpec.assetName(for: $0.model) } ?? "harmony-ultimate"
+                Image(heroAsset).resizable().scaledToFit().frame(height: 490)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 25) {
                         Text("Harmony remotes").font(.title2)
@@ -19,10 +28,22 @@ struct Handsets: View {
                         }
                         if model.remotes.isEmpty { Text(model.rfError ?? "No paired RF remotes") }
                         ForEach(model.remotes) { remote in
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 10) {
                                 Text(remote.name)
                                 Text(remote.linkSummary).font(.caption)
                                 Text(remote.battery.map { "Battery · \($0)%" } ?? "Slot \(remote.id)").foregroundStyle(sky)
+                                Button {
+                                    mapperTarget = MapperTarget(
+                                        id: remote.id,
+                                        pluginID: nil,
+                                        title: remote.name,
+                                        model: remote.model,
+                                        imageName: HarmonyRemoteSpec.assetName(for: remote.model)
+                                    )
+                                } label: {
+                                    Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
+                                }
+                                .buttonStyle(.borderedProminent)
                             }.focusable()
                         }
                         Button("Refresh") { Task { if let api = model.client { await model.loadRemotes(api) } } }
@@ -36,7 +57,13 @@ struct Handsets: View {
                         Text(model.bluetooth?.mappingAdvice ?? "").font(.caption)
                         Text(model.bluetooth?.connected == true ? "Connected" : "Paired").foregroundStyle(sky)
                         Button {
-                            mappingPS3 = true
+                            mapperTarget = MapperTarget(
+                                id: 0,
+                                pluginID: "ps3-bd-remote",
+                                title: "PS3 Blu-ray remote",
+                                model: "ps3-bd",
+                                imageName: "ps3-bd"
+                            )
                         } label: {
                             Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
                         }
@@ -50,12 +77,13 @@ struct Handsets: View {
                     }
                 }.frame(width: 560)
             }
-            .fullScreenCover(isPresented: $mappingPS3) {
+            .fullScreenCover(item: $mapperTarget) { target in
                 ButtonMapper(
-                    pluginID: "ps3-bd-remote",
-                    remoteTitle: "PS3 Blu-ray remote",
-                    imageName: "ps3-bd",
-                    slot: 0
+                    pluginID: target.pluginID,
+                    remoteTitle: target.title,
+                    remoteModel: target.model,
+                    imageName: target.imageName,
+                    slot: target.id
                 )
             }
             .task(id: pairing) {

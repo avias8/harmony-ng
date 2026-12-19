@@ -1,0 +1,13 @@
+{
+  "info": {
+    "author": "xcode",
+    "version": 1
+  },
+  "images": [
+    {
+      "filename": "harmony-companion.png",
+      "idiom": "tv",
+      "scale": "1x"
+    }
+  ]
+}

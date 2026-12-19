@@ -19,6 +19,7 @@
 		A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */; };
 		E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */; };
 		F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6627B24F3685A8AD6969661 /* Handsets.swift */; };
+		B17704A10000000000000001 /* ButtonMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B17704A20000000000000002 /* ButtonMapper.swift */; };
 		FA2A66C20027AF3DDF9A3914 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -54,6 +55,7 @@
 		BAC62AE61F2E809B947925F1 /* SetupPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupPage.swift; sourceTree = "<group>"; };
 		BF9CFDE65FCBE3CEE974F039 /* HarmonyTVTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HarmonyTVTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C6627B24F3685A8AD6969661 /* Handsets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handsets.swift; sourceTree = "<group>"; };
+		B17704A20000000000000002 /* ButtonMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ButtonMapper.swift; sourceTree = "<group>"; };
 		C6CCA1AD6564A70ED05FB81E /* apple-shared */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "apple-shared"; path = "../apple-shared"; sourceTree = SOURCE_ROOT; };
 		DF4A5E57029B5C87CEE4E2A7 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FE8A93B52FAF0AB5269BE8F0 /* HarmonyTV.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = HarmonyTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -94,6 +96,7 @@
 				7C1C25A3A7EC45B9C3315A30 /* App.swift */,
 				553AADE37D6D750DF0E3F6E9 /* Assets.xcassets */,
 				05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */,
+				B17704A20000000000000002 /* ButtonMapper.swift */,
 				C6627B24F3685A8AD6969661 /* Handsets.swift */,
 				722ECC2C76FDCC7D0FFB5A6B /* HubAccess.swift */,
 				DF4A5E57029B5C87CEE4E2A7 /* Info.plist */,
@@ -268,6 +271,7 @@
 			files = (
 				4FE7AC41CF560DE67F22DB26 /* App.swift in Sources */,
 				A26DC7E44DB1BB5FB44304B8 /* Dashboard.swift in Sources */,
+				B17704A10000000000000001 /* ButtonMapper.swift in Sources */,
 				F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */,
 				482F1329DE59C43F3BDFBB38 /* HubAccess.swift in Sources */,
 				2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */,
