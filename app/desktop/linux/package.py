@@ -32,10 +32,15 @@ def payload(path):
     return data
 
 
-def validate(path, owner_setup=False):
+def validate(path, owner_setup=False, unified_setup=False):
     for name in NAMES:
         native(path / name)
-    profile = "--require-owner-setup" if owner_setup else "--require-stock-hub"
+    if unified_setup:
+        profile = "--require-unified-setup"
+    elif owner_setup:
+        profile = "--require-owner-setup"
+    else:
+        profile = "--require-stock-hub"
     subprocess.run([path / NAMES[0], "--check-bundle", profile],
                    check=True, timeout=60)
     companion = (DESKTOP / "assets/companion-version.txt").read_text("ascii").strip()
@@ -62,8 +67,9 @@ def portable(folder, filename):
             archive.add(folder, arcname="Harmony-NG", filter=clean)
 
 
-def debian(folder, tree, filename, owner_setup=False):
-    version = f"{runtime.setup.VERSION}~preview{runtime.setup.mac_build()}-1" if owner_setup else VERSION
+def debian(folder, tree, filename, owner_setup=False, unified_setup=False):
+    version = (f"{runtime.setup.VERSION}~preview{runtime.setup.mac_build()}-1"
+               if (owner_setup or unified_setup) else VERSION)
     description = (" Upgrade Harmony-NG and set up supported Hubs with existing owner access."
                    if owner_setup else
                    " Install or upgrade Harmony-NG on supported Logitech Harmony Hubs and remotes.")
@@ -105,7 +111,9 @@ Description: Harmony-NG Setup and Companion for Linux
     subprocess.run(["dpkg-deb", "--root-owner-group", "-Zxz", "-z4", "--build", tree, filename], check=True)
 
 
-def package(data, build, output, owner_setup=False):
+def package(data, build, output, owner_setup=False, unified_setup=False):
+    if owner_setup and unified_setup:
+        raise SystemExit("Choose either --owner-setup or --unified-setup")
     if platform.machine() not in ARCHES or sys.platform != "linux":
         raise SystemExit("Build on the target Linux architecture")
     arch = ARCHES[platform.machine()][0]
@@ -118,16 +126,21 @@ def package(data, build, output, owner_setup=False):
             copy_file(build / name, folder / name, True)
         copy_file(ROOT / "LICENSE", folder / "LICENSE")
         copy_file(HERE / RULE, folder / RULE)
-        if owner_setup:
+        if unified_setup:
+            guide = runtime.setup.owner_guide(target=f"linux-{platform.machine()}")
+            (folder / "LINUX.md").write_text(guide, encoding="utf-8")
+            suffix = f"-build{runtime.setup.mac_build()}"
+        elif owner_setup:
             guide = runtime.setup.owner_guide(target=f"linux-{platform.machine()}")
             (folder / "LINUX.md").write_text(guide, encoding="utf-8")
             suffix = f"-owner-build{runtime.setup.mac_build()}"
         else:
             copy_file(HERE / "LINUX.md", folder / "LINUX.md")
             suffix = ""
-        validate(folder, owner_setup)
+        validate(folder, owner_setup=owner_setup, unified_setup=unified_setup)
         portable(folder, output / f"Harmony-NG-Linux{suffix}-{platform.machine()}.tar.gz")
-        debian(folder, stage / "deb", output / f"harmony-ng-desktop{suffix}-{arch}.deb", owner_setup)
+        debian(folder, stage / "deb", output / f"harmony-ng-desktop{suffix}-{arch}.deb",
+               owner_setup=owner_setup, unified_setup=unified_setup)
 
 
 if __name__ == "__main__":
@@ -139,6 +152,9 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=DESKTOP / "target/downloads")
     parser.add_argument("--owner-setup", action="store_true",
                         help="Require the shared desktop owner build and package its matching guide")
+    parser.add_argument("--unified-setup", action="store_true",
+                        help="Require the unified desktop Setup build (factory first-install + shared foundation)")
     args = parser.parse_args()
     data = payload(args.archive)
-    package(data, args.build.resolve(), args.output.resolve(), args.owner_setup)
+    package(data, args.build.resolve(), args.output.resolve(),
+            owner_setup=args.owner_setup, unified_setup=args.unified_setup)

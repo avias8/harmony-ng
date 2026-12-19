@@ -89,11 +89,15 @@ impl Approval {
     pub(super) fn owner_paths(&self) -> Result<(PathBuf, PathBuf), Stop> {
         self.0.selected.owner_paths()
     }
+    #[cfg(factory_install)]
+    pub(super) fn has_owner_files(&self) -> bool {
+        self.0.selected.revision.is_some()
+    }
     pub(super) fn matches(&self, target: &install::Target, backend: Backend) -> bool {
         self.0.selected.matches(target, backend)
     }
     /// The approved Hub's factory identity: its owner key is the one remembered for it.
-    #[cfg(not(desktop_owner))]
+    #[cfg(any(not(desktop_owner), factory_install))]
     pub(super) fn unit(&self) -> Option<UnitId> {
         self.0.selected.target.unit
     }
@@ -278,12 +282,12 @@ fn backup_problem(error: export::Error) -> Stop {
 /// The BusyBox of the extracted download, or the developer override. Never
 /// None for a complete download: [`hng_core::hub::backup::packaged_folder`]
 /// accepts a `Hub files` folder only when `tools/bin/busybox` is in it.
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 fn bundled_busybox() -> Option<PathBuf> {
     hng_core::hub::backup::find_stock_busybox(hng_core::hub::backup::harmony_folder().as_deref())
 }
 
-#[cfg(any(not(desktop_owner), test))]
+#[cfg(any(not(desktop_owner), factory_install, test))]
 fn missing_busybox() -> Stop {
     Stop::new("Setup’s backup tool is missing",
         "This Hub’s original software can’t back up its own settings, so Setup brings a backup tool in Hub files. Extract the whole Setup ZIP into an empty folder, open Setup from there and retry. Nothing was installed.")
@@ -291,7 +295,7 @@ fn missing_busybox() -> Stop {
 }
 
 /// Never continue after a temporary-tool failure, even with a verified archive.
-#[cfg(any(not(desktop_owner), test))]
+#[cfg(any(not(desktop_owner), factory_install, test))]
 fn helper_problem(failure: export::temporary::Failure) -> Stop {
     use export::temporary::{Failure, Problem};
     match failure {
@@ -370,15 +374,36 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
             .verify_usb(&status::over_usb().map_err(|e| install::usb_stop(&e))?)?;
     }
     let host = install::host_at(&selection.target.address)?;
-    #[cfg(desktop_owner)]
-    let (private, trusted_file) = selection.owner_paths()?;
-    #[cfg(desktop_owner)]
-    let hosts = trusted_file.as_path();
-    #[cfg(desktop_owner)]
-    let mut session =
-        ssh::Session::connect_trusted(&host, &private, hosts).map_err(|e| access_problem(&e))?;
-    #[cfg(desktop_owner)]
-    selection.owner_paths()?;
+    #[cfg(all(desktop_owner, not(factory_install)))]
+    let mut session = {
+        let (private, trusted_file) = selection.owner_paths()?;
+        let session = ssh::Session::connect_trusted(&host, &private, trusted_file.as_path())
+            .map_err(|e| access_problem(&e))?;
+        selection.owner_paths()?;
+        session
+    };
+    #[cfg(factory_install)]
+    let mut session = if selection.revision.is_some() {
+        let (private, trusted_file) = selection.owner_paths()?;
+        let session = ssh::Session::connect_trusted(&host, &private, trusted_file.as_path())
+            .map_err(|e| access_problem(&e))?;
+        selection.owner_paths()?;
+        session
+    } else {
+        let key = usb_owner_key(selection)
+            .map_err(|e| Stop::new("This computer's key cannot be prepared", format!("{e}.")))?;
+        let known_hosts = selection
+            .hosts
+            .clone()
+            .or_else(ssh::known_hosts_file)
+            .ok_or_else(|| {
+                Stop::new(
+                    "This computer has no home folder for SSH",
+                    "The Hub's SSH key is recorded in .ssh of your home folder, and there is none.",
+                )
+            })?;
+        usb_connect(selection, &host, &key.private_path, &known_hosts)?
+    };
     #[cfg(not(desktop_owner))]
     let mut session = {
         let key = usb_owner_key(selection)
@@ -410,7 +435,7 @@ fn checked_session(selection: &Selection) -> Result<ssh::Session, Stop> {
 
 /// Root a stock Hub over LAN if port 22 is closed, wait for SSH (no reboot), and
 /// verify its factory identity over the resulting SSH session.
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 fn prepare_lan_session(
     selection: &Selection,
     progress: &Arc<Mutex<String>>,
@@ -475,7 +500,7 @@ fn prepare_lan_session(
 
 /// The owner key for the selected USB Hub: the one remembered for it, else the newest
 /// `harmony_owner` key (made when there is none).
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 fn usb_owner_key(
     selection: &Selection,
 ) -> Result<hng_core::owner_key::OwnerKey, hng_core::owner_key::KeyFileError> {
@@ -486,7 +511,7 @@ fn usb_owner_key(
 /// In full (non-`owner-setup`) builds, a factory/stock Hub does not have SSH open yet.
 /// Ensure this computer's owner key exists, root the selected USB Hub if port 22 is closed,
 /// wait for SSH after the reboot, and connect (recording the host key on first login).
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 fn prepare_usb_session(
     selection: &Selection,
     progress: &Arc<Mutex<String>>,
@@ -589,7 +614,7 @@ fn prepare_usb_session(
 
 /// Logs in to the selected USB Hub with `key`, else with another owner key on this computer
 /// (a Hub opened earlier from another key); the key it takes is remembered for it.
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 fn usb_connect(
     selection: &Selection,
     host: &hng_core::net::Host,
@@ -714,8 +739,28 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
     let mut temporary = false;
     let (result, session) = match selected.backend {
         Backend::Usb => {
-            #[cfg(desktop_owner)]
+            #[cfg(all(desktop_owner, not(factory_install)))]
             let mut remote = checked_session(&selected)?;
+            #[cfg(factory_install)]
+            let mut remote = if selected.target.is_lan() {
+                prepare_lan_session(&selected, progress)?
+            } else if selected.owner_paths().is_ok()
+                && install::host_at(&selected.target.address)
+                    .ok()
+                    .and_then(|host| {
+                        hng_core::net::port_open(
+                            &host,
+                            hng_core::hub::root::SSH_PORT,
+                            Duration::from_secs(2),
+                        )
+                        .ok()
+                    })
+                    .unwrap_or(false)
+            {
+                checked_session(&selected)?
+            } else {
+                prepare_usb_session(&selected, progress)?
+            };
             #[cfg(not(desktop_owner))]
             let mut remote = if selected.target.is_lan() {
                 prepare_lan_session(&selected, progress)?
@@ -759,7 +804,7 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
             let mut result = export::export(&mut remote, unit, &dir, &mut notify);
             // This build opened the Hub itself, so the bundled BusyBox needs no
             // separate consent. It must come from the extracted download.
-            #[cfg(not(desktop_owner))]
+            #[cfg(any(not(desktop_owner), factory_install))]
             if let Err(reason) = result {
                 if reason.can_offer_temporary() {
                     let Some(tool) = bundled_busybox() else {
@@ -863,7 +908,7 @@ impl Setup {
             return None;
         }
         #[cfg(desktop_owner)]
-        if self.backend == Backend::Usb && self.owner.verified().is_none() {
+        if self.backend == Backend::Usb && !self.owner.install_ready() {
             return None;
         }
         let target = self.install_target()?;
@@ -956,9 +1001,15 @@ impl Setup {
         }
         let progress = Arc::new(Mutex::new(
             if selected.target.is_lan() {
-                "Checking LAN and owner access"
+                if cfg!(factory_install) {
+                    "Checking your Hub on the network"
+                } else {
+                    "Checking LAN and owner access"
+                }
             } else if cfg!(feature = "owner-setup") {
                 "Checking USB and existing owner access"
+            } else if cfg!(factory_install) {
+                "Checking your Hub and preparing backup"
             } else {
                 "Checking USB and Hub SSH access"
             }

@@ -233,12 +233,12 @@ pub fn run(
                 progress("checking the Hub".to_owned());
                 find_on_network(target)
             }
-            #[cfg(desktop_owner)]
+            #[cfg(all(desktop_owner, not(factory_install)))]
             Phase::Key => {
                 approval.ok_or_else(identity_stop)?.owner_paths()?;
                 Ok(Ran::done("existing owner files checked"))
             }
-            #[cfg(not(desktop_owner))]
+            #[cfg(any(not(desktop_owner), factory_install))]
             Phase::Key => owner_key(target),
             #[cfg(feature = "owner-setup")]
             Phase::Root => verify_owner_access(target, approval.ok_or_else(identity_stop)?),
@@ -275,10 +275,10 @@ pub(crate) struct SshSetup {
     pub known_hosts: PathBuf,
     pub folder: PathBuf,
     /// The other owner keys on this computer, tried in turn when the Hub refuses `key`.
-    #[cfg(not(desktop_owner))]
+    #[cfg(any(not(desktop_owner), factory_install))]
     pub others: Vec<PathBuf>,
     /// The Hub, when known: the key it takes is remembered for it.
-    #[cfg(not(desktop_owner))]
+    #[cfg(any(not(desktop_owner), factory_install))]
     pub device: Option<owner_key::Device>,
 }
 
@@ -314,10 +314,10 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
     .map(|key| key.private_path);
     #[cfg(desktop_owner)]
     let first = first.or_else(|| crate::owner_files::usb::standard_key(&dir));
-    // Automatic Setup access is restricted to Harmony owner files.
-    #[cfg(desktop_owner)]
+    // Automatic Setup access is restricted to Harmony owner files unless factory_install is enabled.
+    #[cfg(all(desktop_owner, not(factory_install)))]
     let mut others: Vec<PathBuf> = Vec::new();
-    #[cfg(not(desktop_owner))]
+    #[cfg(any(not(desktop_owner), factory_install))]
     let mut others = owner_key::candidates(&dir);
     let key = first.or_else(|| (!others.is_empty()).then(|| others.remove(0))).ok_or_else(|| {
         Stop::new(
@@ -328,7 +328,7 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         )
     })?;
     others.retain(|k| *k != key);
-    #[cfg(desktop_owner)]
+    #[cfg(all(desktop_owner, not(factory_install)))]
     let _ = (others, device);
     let known_hosts = ssh::known_hosts_file().ok_or_else(|| {
         Stop::new(
@@ -350,19 +350,28 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         key,
         known_hosts,
         folder,
-        #[cfg(not(desktop_owner))]
+        #[cfg(any(not(desktop_owner), factory_install))]
         others,
-        #[cfg(not(desktop_owner))]
+        #[cfg(any(not(desktop_owner), factory_install))]
         device,
     })
 }
 
 /// First installation is tied to the files used to authenticate the backup.
 /// Upgrade and recovery continue to use their existing access settings.
-#[cfg(desktop_owner)]
+#[cfg(all(desktop_owner, not(factory_install)))]
 fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     let (key, known_hosts) = receipt.owner_paths()?;
     selected_ssh(key, known_hosts)
+}
+
+#[cfg(all(desktop_owner, factory_install))]
+fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
+    if receipt.has_owner_files() {
+        let (key, known_hosts) = receipt.owner_paths()?;
+        return selected_ssh(key, known_hosts);
+    }
+    ssh_setup_for(receipt.unit(), None)
 }
 
 /// Capture file identities on the worker that opens the SSH connection.
@@ -376,6 +385,10 @@ pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetu
         key,
         known_hosts,
         folder,
+        #[cfg(factory_install)]
+        others: Vec::new(),
+        #[cfg(factory_install)]
+        device: None,
     })
 }
 
@@ -415,6 +428,10 @@ fn reconnect_rejects_changed_owner_files() {
         key,
         known_hosts,
         folder: dir.path().to_owned(),
+        #[cfg(factory_install)]
+        others: Vec::new(),
+        #[cfg(factory_install)]
+        device: None,
     };
     setup.confirm_files().unwrap();
     assert_eq!(format!("{setup:?}"), "verified owner files");
@@ -460,7 +477,7 @@ impl SshSetup {
 
     /// Logs in with `key`, else with the first of the other owner keys the Hub takes; the key
     /// that got in is remembered for the Hub when it is known. Returns the session and that key.
-    #[cfg(not(desktop_owner))]
+    #[cfg(any(not(desktop_owner), factory_install))]
     pub(crate) fn connect_any(&self, host: &Host) -> Result<(ssh::Session, PathBuf), SshError> {
         let keys = std::iter::once(self.key.clone()).chain(self.others.iter().cloned());
         let (session, key) = owner_key::try_keys(keys, |key| {
@@ -477,7 +494,7 @@ impl SshSetup {
         host: &Host,
         _receipt: &crate::stock_backup::Approval,
     ) -> Result<ssh::Session, SshError> {
-        #[cfg(desktop_owner)]
+        #[cfg(all(desktop_owner, not(factory_install)))]
         {
             // Especially important for wait_back, which can span a reboot.
             let unchanged = || {
@@ -493,6 +510,25 @@ impl SshSetup {
             unchanged()?;
             Ok(session)
         }
+        #[cfg(factory_install)]
+        {
+            if _receipt.has_owner_files() {
+                let unchanged = || {
+                    _receipt.owner_paths().map_err(|stop| {
+                        SshError::Local(std::io::Error::new(
+                            std::io::ErrorKind::InvalidData,
+                            stop.title,
+                        ))
+                    })
+                };
+                unchanged()?;
+                let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
+                unchanged()?;
+                Ok(session)
+            } else {
+                self.connect_any(host).map(|(session, _)| session)
+            }
+        }
         #[cfg(not(desktop_owner))]
         self.connect_any(host).map(|(session, _)| session)
     }
@@ -500,7 +536,7 @@ impl SshSetup {
 
 /// Remembers the key a Hub took. Best effort: a choice that cannot be written only means the
 /// other keys are tried again next time.
-#[cfg(not(desktop_owner))]
+#[cfg(any(not(desktop_owner), factory_install))]
 pub(crate) fn remember_key(device: &owner_key::Device, key: &Path) {
     if let Ok(dir) = owner_key::ssh_dir() {
         let _ = owner_key::remember(&dir, device, key);
@@ -1022,7 +1058,12 @@ fn deploy_harmony(
         // the switch wrote these images: nothing to compare
         kernel_check: false,
         // A user-selected trust file is read-only.
-        known_hosts: (!cfg!(desktop_owner)).then(|| setup.known_hosts.clone()),
+        #[cfg(all(desktop_owner, not(factory_install)))]
+        known_hosts: None,
+        #[cfg(factory_install)]
+        known_hosts: (!receipt.has_owner_files()).then(|| setup.known_hosts.clone()),
+        #[cfg(not(desktop_owner))]
+        known_hosts: Some(setup.known_hosts.clone()),
     };
 
     progress("connecting over SSH".to_owned());

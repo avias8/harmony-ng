@@ -107,11 +107,17 @@ pub struct Setup {
     start_choice: Option<Flow>,
     #[cfg(desktop_owner)]
     start_scan: flows::StartScan,
+    #[cfg(desktop_owner)]
+    managed_hub: Option<flows::HubChoice>,
     #[cfg(target_os = "linux")]
     usb_page: linux::UsbPage,
     upgrade: Option<upgrade::Guide>,
     handset: Option<handset::Page>,
     handset_image: Option<Arc<hng_core::release::stable::Touchscreen>>,
+    handset_progress: Option<Arc<Mutex<handset::ProgressState>>>,
+    handset_last: Option<handset::LastEvidence>,
+    #[cfg(factory_install)]
+    handset_key: Option<std::path::PathBuf>,
     remote_review: handset::Review,
     /// The step of the flow shown, from 0.
     step: usize,
@@ -317,6 +323,8 @@ impl Setup {
             start_choice: None,
             #[cfg(desktop_owner)]
             start_scan: Default::default(),
+            #[cfg(desktop_owner)]
+            managed_hub: None,
             gear: None,
             gear_demo: None,
             gear_start: false,
@@ -325,6 +333,10 @@ impl Setup {
             upgrade: None,
             handset: None,
             handset_image: None,
+            handset_progress: None,
+            handset_last: None,
+            #[cfg(factory_install)]
+            handset_key: None,
             remote_review: handset::Review::default(),
             step: CONNECT,
             detection: Detection::Looking,
@@ -1359,7 +1371,7 @@ fn logo_mark() -> impl IntoElement {
 }
 
 impl Setup {
-    #[cfg(any(test, all(not(target_os = "android"), not(feature = "upgrade-only"))))]
+    #[cfg(all(not(feature = "upgrade-only"), any(test, not(target_os = "android"))))]
     fn start_lan_install(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.begin(Flow::Install, window, cx);
         self.open_lan_install(window, cx);
@@ -1561,7 +1573,7 @@ impl Setup {
         let stock = matches!(self.found().map(|s| &s.system), Some(System::Stock { .. }));
         let ready = stock && !self.missing_stock_key;
         let content = self.detection_view();
-        #[cfg(not(desktop_owner))]
+        #[cfg(any(not(desktop_owner), factory_install))]
         let content = if let Some(fw_card) = self.stock_fw_notice_card(cx) {
             div()
                 .flex()
@@ -1620,7 +1632,7 @@ impl Setup {
             } else {
                 HubLook::Searching
             }),
-            if stock && cfg!(desktop_owner) && self.backend == Backend::Usb {
+            if stock && cfg!(all(desktop_owner, not(factory_install))) && self.backend == Backend::Usb {
                 "Check this Hub and your owner files"
             } else if stock && self.missing_stock_key {
                 "Use the computer with your owner key"
@@ -1632,7 +1644,7 @@ impl Setup {
             if stock && self.backend == Backend::Usb && cfg!(target_os = "android") {
                 "Use the key and trusted SSH record for this Hub. Setup checks access after Wi-Fi and cannot unlock a factory Hub."
             } else if stock
-                && cfg!(desktop_owner)
+                && cfg!(all(desktop_owner, not(factory_install)))
                 && self.backend == Backend::Usb
             {
                 "Logitech firmware doesn’t report owner access over USB. Choose the existing private key and trusted-hosts file on this computer. Setup can’t grant access to a factory Hub."
@@ -1640,6 +1652,8 @@ impl Setup {
                 "Setup couldn’t find a Harmony owner key on this computer. This Hub must already accept the key. Setup cannot unlock a factory Hub."
             } else if stock && cfg!(feature = "owner-setup") {
                 "Connect only this Hub. Setup checks USB identity and trusted owner access, then pauses after the backup. It cannot grant access to a factory Hub."
+            } else if stock && self.stock_fw_update_info().is_some() {
+                "Update the Logitech firmware below first, then continue to Wi-Fi."
             } else if stock {
                 "Check the firmware and network address. Keep only this Hub connected by USB."
             } else if found {
@@ -3672,6 +3686,18 @@ fn main() {
             ))
         {
             eprintln!("Expected owner-key Setup with bundled remote artwork.");
+            std::process::exit(1);
+        }
+        if std::env::args_os().any(|arg| arg == "--require-unified-setup")
+            && !cfg!(all(
+                desktop_owner,
+                factory_install,
+                not(feature = "owner-setup"),
+                not(feature = "upgrade-only"),
+                remote_photos
+            ))
+        {
+            eprintln!("Expected unified Setup with factory first-install and bundled remote artwork.");
             std::process::exit(1);
         }
         if std::env::args_os().any(|arg| arg == "--require-stock-hub")

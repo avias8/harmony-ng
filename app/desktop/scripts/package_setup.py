@@ -63,7 +63,7 @@ def copy_app(folder, mac):
         raise ValueError("Update macos/Info.plist to match Cargo.toml")
 
 
-def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner_setup=False, full=False):
+def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner_setup=False, full=False, unified_setup=False):
     dest = work / "extracted"
     dest.mkdir()
     root = dest / name
@@ -80,7 +80,9 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
     for var in ("HARMONY_NG_FOLDER", "HNG_STOCK_BUSYBOX"):
         env.pop(var, None)
     check = [root / (MAC_EXE if mac else WIN_EXE), "--check-bundle"]
-    if full:
+    if unified_setup:
+        check.append("--require-unified-setup")
+    elif full:
         check.append("--require-stock-hub")
     elif owner_setup:
         check.append("--require-owner-setup")
@@ -101,7 +103,7 @@ def smoke_test(archive, work, name, mac, signing=None, upgrade_only=False, owner
         raise RuntimeError("Setup accepted a different Hub RF binary")
     rf.write_bytes(original)
     helper = root / "Hub files/tools/bin/busybox"
-    if owner_setup or full:
+    if owner_setup or unified_setup or full:
         damaged = bytearray(helper.read_bytes())
         damaged[-1] ^= 1
         helper.write_bytes(damaged)
@@ -285,6 +287,95 @@ Image credits
 """
 
 
+def unified_guide(mac=False, target=None):
+    """Start Here guide for the unified desktop Setup (factory first-install + upgrades + Matter)."""
+    linux = (target or "").startswith("linux-")
+    if linux:
+        platform_label = f"Linux {target.removeprefix('linux-')} | Preview"
+    elif target == "macos-universal":
+        platform_label = "Intel and Apple silicon | Preview"
+    elif mac:
+        platform_label = ("Intel Mac (x86_64) | Preview"
+                          if target == "macos-x86_64"
+                          else "Apple silicon | Preview")
+    else:
+        platform_label = "Windows x64 | Unsigned preview"
+    app = "Harmony-NG Setup.app" if mac else "harmony-ng-setup" if linux else "Harmony-NG Setup.exe"
+    show = "Show in folder" if linux else "Show in Finder" if mac else "Show in File Explorer"
+    if mac:
+        platform_help = (
+            f"macOS Setup build {mac_build()}. Allow Local Network access when macOS asks.\n"
+            "  Keep Harmony-NG Setup.app, Remote files and Hub files together.\n"
+            "  Open Setup from the complete extracted folder with a USB data cable."
+        )
+        demo = '"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"'
+    elif linux:
+        platform_help = (
+            f"Linux Setup build {mac_build()}. Run as your normal desktop user.\n"
+            "  Keep the programs, Hub files and Remote files together.\n"
+            "  For device permissions, choose Other connections, then Check USB connection.\n"
+            "  The Debian package includes the USB access rule. For the portable download,\n"
+            "  if USB diagnostics report a permission problem, run:\n\n"
+            "    sudo install -m 0644 70-harmony-ng.rules /etc/udev/rules.d/70-harmony-ng.rules\n"
+            "    sudo udevadm control --reload-rules\n\n"
+            "  Reconnect the USB cable and reopen Setup as your normal user."
+        )
+        demo = "./harmony-ng-setup"
+    else:
+        platform_help = (
+            f"Windows Setup build {mac_build()}. Windows may warn about the publisher; this build is unsigned.\n"
+            "  Keep Harmony-NG Setup.exe, Remote files and Hub files together.\n"
+            "  In Parallels, use a private local C: folder and connect USB to Windows."
+        )
+        demo = '"Harmony-NG Setup.exe"'
+    return f"""Harmony-NG Setup {VERSION} for {platform_label}
+Includes Hub software {HUB_VERSION} and touchscreen software {REMOTE_VERSION} from avias8.
+
+One Setup for every supported device
+  Connect your device and open {app}. Setup automatically checks USB and LAN
+  without duplicates and picks the right guided workflow:
+
+  - Factory Logitech Hub (skins 97/106): updates older Logitech software when needed,
+    saves a verified backup ({show}), and installs Harmony-NG.
+  - Previously rooted Logitech Hub: verifies existing owner access and resumes setup
+    without overwriting your keys or backups.
+  - Existing Harmony-NG Hub: checks for signed updates over direct USB (no Hub Wi-Fi
+    needed) or over your local network.
+  - Up-to-date Harmony-NG Hub: opens Manage directly for settings, backups and pairing.
+  - Touchscreen remote (Elite, Ultimate, 950, Touch, Pro 2400): checks, backs up,
+    and updates or installs firmware over USB.
+
+Before you start
+  {platform_help}
+  Compare the download’s SHA-256 with the supplied checksum before opening Setup.
+  Extract everything into a new writable folder outside cloud sync.
+  Keep earlier Hub files/backups folders. Never share keys, backups or codes.
+
+Guided Matter setup
+  Open Manage > Matter to connect Apple Home, Google Home, Home Assistant, and
+  experimental Alexa. Keep existing pairings and use a sharing code to add another
+  home app. Review activities before pairing.
+
+Pro 2400 over Ethernet
+  Choose Other connections, then Pro 2400 over LAN. To check a previous settings
+  archive, place golden_hub_backup.tar or stock_hub_backup_latest.tar beside {app}.
+  Keep Ethernet connected throughout verification and installation.
+
+Explore with sample data in a terminal in the extracted folder
+  {demo} --preview
+  Optional preview states via HNG_DEMO: start-factory, start-older-stock,
+  start-up-to-date, start-mixed.
+
+https://github.com/avias8/harmony-ng/releases
+
+Image credits
+  Harmony handset images from Logitech Harmony support. Smart Control product
+  photograph from Newegg. PS3 Bluetooth remote photo by Evan-Amos. These images
+  are credited separately from the project's software license.
+  https://github.com/avias8/harmony-ng/blob/69616092/app/gpui-ios/README.md#product-images
+"""
+
+
 def full_guide(mac=True, notarized=False):
     """Start Here for the download that also sets up factory Hubs and touchscreens."""
     if mac:
@@ -378,8 +469,8 @@ def mac_build():
     return plistlib.loads((DESKTOP / "macos/Info.plist").read_bytes())["CFBundleVersion"]
 
 
-def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, full=False,
-            target_arch=None, remote_data=None):
+def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False, unified_setup=False,
+            full=False, target_arch=None, remote_data=None):
     host = platform.system()
     arch = target_arch.lower() if (host == "Darwin" and target_arch) else platform.machine().lower()
     target = {("Windows", "amd64"): "windows-x64",
@@ -389,18 +480,22 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
     if not target:
         raise ValueError("Build on Windows x64 or macOS (arm64 or x86_64)")
     mac = target.startswith("macos")
-    if target == "macos-universal" and not (owner_setup or full):
-        raise ValueError("Universal Setup requires --owner-setup or --full")
-    if full and (owner_setup or signing or not upgrade_input):
+    if full and (owner_setup or unified_setup or signing or not upgrade_input):
         raise ValueError("Full Setup is an unsigned or Mac download made from the verified runtime input")
+    if sum(bool(x) for x in (owner_setup, unified_setup, full)) > 1:
+        raise ValueError("Choose at most one of --owner-setup, --unified-setup or --full")
+    if target == "macos-universal" and not (owner_setup or unified_setup or full):
+        raise ValueError("Universal Setup requires --owner-setup, --unified-setup or --full")
+    if unified_setup and (signing or not upgrade_input):
+        raise ValueError("Unified Setup requires the verified runtime input and no local test signature")
     if owner_setup and not upgrade_input:
         raise ValueError("Owner Setup requires the verified Windows runtime input shared with Mac Setup")
-    if upgrade_input and ((mac and not (owner_setup or full)) or signing):
+    if upgrade_input and ((mac and not (owner_setup or unified_setup or full)) or signing):
         raise ValueError("Upgrade downloads require the unsigned Windows build")
     if signing and mac:
         raise ValueError("Windows signing requires a Windows x64 host")
     name = f"Harmony-NG-Setup-{VERSION}-{target}"
-    if full:
+    if full or unified_setup:
         name = f"Harmony-NG-Setup-{VERSION}-build{mac_build()}-" + (
             f"macOS-{target.removeprefix('macos-')}-unnotarized" if mac else f"{target}-unsigned")
     warning = ""
@@ -434,7 +529,7 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                         raise ValueError("Expected both Intel and Apple silicon Setup slices")
         shutil.copyfile(DESKTOP.parents[1] / "LICENSE", root / "LICENSE")
         (root / "Start Here.txt").write_text(
-            full_guide(mac) if full else owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} and touchscreen {REMOTE_VERSION} (prerelease).\n\n"
+            unified_guide(mac=mac, target=target) if unified_setup else full_guide(mac) if full else owner_guide(mac=mac, target=target) if owner_setup else upgrade_guide() if upgrade_input else (warning + upgrade_guide("Local test build")) if signing else warning + f"Harmony-NG Setup {VERSION} for {target}\nIncludes Hub {HUB_VERSION} and touchscreen {REMOTE_VERSION} (prerelease).\n\n"
             "Experimental firmware. Use a spare Hub. This build has not been tested on hardware.\n"
             "Download future Setup versions from https://github.com/avias8/harmony-ng/releases\n"
             "Hub and touchscreen updates use avias8 signing and download sources.\n"
@@ -466,7 +561,20 @@ def package(output, data, *, signing=None, upgrade_input=None, owner_setup=False
                 if file.is_file():
                     package_zip.write(file, file.relative_to(work))
         # The signed local test is an upgrade-only build. Prove it before it leaves scratch.
-        smoke_test(archive, work, name, mac, signing, bool(upgrade_input or signing), owner_setup, full)
+        if unified_setup:
+            smoke_test(
+                archive,
+                work,
+                name,
+                mac,
+                signing,
+                bool(upgrade_input or signing),
+                owner_setup,
+                full,
+                unified_setup=True,
+            )
+        else:
+            smoke_test(archive, work, name, mac, signing, bool(upgrade_input or signing), owner_setup, full)
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         checksum = work / (archive.name + ".sha256")
         checksum.write_text(f"{digest}  {archive.name}\n", encoding="ascii", newline="\n")

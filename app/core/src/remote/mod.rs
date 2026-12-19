@@ -90,6 +90,15 @@ pub struct Handset {
     /// `v4-time64` runtime): its next step is the move to Linux 6.18 (`kernel6`), not `install`.
     #[serde(default)]
     pub needs_kernel6: bool,
+    /// Currently installed Harmony-NG remote_ui version read from the handset (when present).
+    #[serde(default)]
+    pub current_version: Option<String>,
+    /// Running Linux kernel reported by `uname -r` (e.g. `2.6.37-...` or `6.18.65-harmony`).
+    #[serde(default)]
+    pub kernel: Option<String>,
+    /// Private backup folder on this computer for this remote.
+    #[serde(default)]
+    pub backup_dir: Option<String>,
 }
 
 /// The remote always uses 192.168.2.1 on its own USB network.
@@ -206,7 +215,7 @@ pub fn run_with_firmware(
     image: Option<&crate::release::stable::Touchscreen>,
 ) -> Result<Handset, String> {
     if action == "kernel6" {
-        return kernel6_inner(folder, version, pins_json, target, &mut |_| {}, image)
+        return kernel6_with_options(folder, version, pins_json, target, key, image, &mut |_| {})
             .map_err(|e| e.code);
     }
     run_inner(folder, version, pins_json, action, target, key, image).map_err(str::to_owned)
@@ -216,6 +225,8 @@ pub fn run_with_firmware(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Kernel6Stage {
     Checking,
+    /// Saving a verified archive of the original settings files before touching `/data`.
+    BackingUpFiles,
     /// The stock-kernel part of the 6.18 runtime (SSH tools, scripts, BusyBox).
     Preparing,
     /// The switch or update itself.
@@ -299,7 +310,7 @@ pub fn kernel6_check(
     pins_json: Option<&str>,
 ) -> Result<Kernel6Check, Kernel6Error> {
     let (bundle, files) = kernel6_bundle(folder, version, pins_json)?;
-    let (mut session, _) = usb_session("")?;
+    let (mut session, _) = usb_session("", None)?;
     let (model, token, release) = identify_for(&mut session, &bundle)?;
     let mode = system::plan(&mut session, &files)?;
     Ok(Kernel6Check {
@@ -310,17 +321,20 @@ pub fn kernel6_check(
     })
 }
 
-fn usb_session(target: &str) -> Result<(Session, Vec<PathBuf>), Kernel6Error> {
+fn usb_session(
+    target: &str,
+    chosen_key: Option<&Path>,
+) -> Result<(Session, Vec<PathBuf>), Kernel6Error> {
     if !matches!(usb_net::detect_usb_state()?, UsbLinkState::Ethernet { .. }) {
         usb_net::verify_usb_ethernet()?;
     }
-    let keys = owner_keys(None, target)?;
-    // Only a remote this computer already knows: the switch is for one with Harmony-NG on it.
-    let (session, _) = connect(true, &keys).map_err(|code| match code {
+    let keys = owner_keys(chosen_key, target)?;
+    let trusted_only = cfg!(feature = "remote-update-only");
+    let (session, used_key) = connect(trusted_only, &keys).map_err(|code| match code {
         "unrecorded" => "owner",
         other => other,
     })?;
-    Ok((session, keys))
+    Ok((session, vec![used_key]))
 }
 
 /// The model, unit and kernel, the factory record read with a BusyBox that runs on that kernel.
@@ -357,16 +371,21 @@ pub fn kernel6(
     target: &str,
     progress: &mut dyn FnMut(Kernel6Stage),
 ) -> Result<Handset, Kernel6Error> {
-    kernel6_inner(folder, version, pins_json, target, progress, None)
+    kernel6_with_options(folder, version, pins_json, target, None, None, progress)
 }
 
-fn kernel6_inner(
+/// [`kernel6`] with an optional explicit owner key, optional signed stable UI image, and live
+/// stage progress reporting. In non-`remote-update-only` builds, this also completes a
+/// `State::FirstInstall` remote (backing up original files before staging support tools and
+/// moving to Linux 6.18) and repairs partial/broken installs while still blocking downgrades.
+pub fn kernel6_with_options(
     folder: &Path,
     version: &str,
     pins_json: Option<&str>,
     target: &str,
-    progress: &mut dyn FnMut(Kernel6Stage),
+    key: Option<&Path>,
     image: Option<&crate::release::stable::Touchscreen>,
+    progress: &mut dyn FnMut(Kernel6Stage),
 ) -> Result<Handset, Kernel6Error> {
     if !valid_token(target) {
         return Err("request".into());
@@ -374,23 +393,36 @@ fn kernel6_inner(
     progress(Kernel6Stage::Checking);
     let (mut bundle, mut files) = kernel6_bundle(folder, version, pins_json)?;
     files.static_remote_ui = select_ui(&mut bundle, image)?;
-    let (mut session, keys) = usb_session(target)?;
+    let (mut session, keys) = usb_session(target, key)?;
     let (model, token, release) = identify_for(&mut session, &bundle)?;
     if token != target {
         return Err("changed".into());
     }
-    if classify_runtime(&mut session)? != State::Update {
-        // a remote without Harmony-NG goes through the first install
+    remember_key(&token, &keys[0]);
+    let state = classify_runtime(&mut session)?;
+    #[cfg(feature = "remote-update-only")]
+    if state != State::Update {
+        return Err("upgrade_only".into());
+    }
+    #[cfg(not(feature = "remote-update-only"))]
+    if !matches!(state, State::Update | State::FirstInstall) {
         return Err("changed".into());
     }
-    guard_version(&mut session, &bundle.version)?;
+    let condition = diagnose::read_facts(&mut session)
+        .map_or(Condition::Unknown, |facts| facts.condition());
+    guard_version_for_condition(&mut session, &bundle.version, state, condition)?;
     let backup_dir = backup::backup_folder(&folder.join("Hub files"), &token)?;
 
     if bundle.kernel_too_old(&release) {
+        let prepare = bundle.for_stock_kernel()?;
+        if state == State::FirstInstall {
+            progress(Kernel6Stage::BackingUpFiles);
+            let stock_bb = fs::read(prepare.busybox()).map_err(|_| "bundle")?;
+            backup::run_backup(&mut session, &stock_bb, &backup_dir)?;
+        }
         // what the switch needs on the stock kernel: /data/busybox with ubiupdatevol, the
         // scripts that know 6.18; the stock-kernel runtime keeps running
         progress(Kernel6Stage::Preparing);
-        let prepare = bundle.for_stock_kernel()?;
         let hashes = deploy::remote_hashes(&mut session)?;
         deploy::preflight(&mut session, &prepare, &hashes)?;
         deploy::deploy(&mut session, &prepare)?;
@@ -442,6 +474,10 @@ fn kernel6_inner(
                 model,
                 token,
                 condition: Condition::Running,
+                needs_kernel6: false,
+                current_version: Some(bundle.version.clone()),
+                kernel: Some(installed.release.clone()),
+                backup_dir: Some(backup_dir.display().to_string()),
                 ..Handset::default()
             });
         }
@@ -512,6 +548,14 @@ pub(crate) fn image_version(bytes: &[u8]) -> Result<&str, &'static str> {
     found.ok_or("version")
 }
 
+fn read_installed_version(session: &mut impl Remote) -> Option<String> {
+    let out = session.exec("cat /data/remote_ui", b"", MFG_TIMEOUT).ok()?;
+    if !out.success() || out.stdout.len() > 8 * 1024 * 1024 {
+        return None;
+    }
+    image_version(&out.stdout).ok().map(str::to_owned)
+}
+
 fn guard_version(session: &mut impl Remote, selected: &str) -> Result<(), &'static str> {
     let out = session
         .exec("cat /data/remote_ui", b"", MFG_TIMEOUT)
@@ -523,6 +567,24 @@ fn guard_version(session: &mut impl Remote, selected: &str) -> Result<(), &'stat
         return Err("newer");
     }
     Ok(())
+}
+
+/// Refuses downgrades in every state/condition. Skips version checks on `FirstInstall` (no UI
+/// installed yet) and permits repairing an unreadable/corrupt binary when `Partial` or
+/// `NotRunning`.
+fn guard_version_for_condition(
+    session: &mut impl Remote,
+    selected: &str,
+    state: State,
+    condition: Condition,
+) -> Result<(), &'static str> {
+    if state != State::Update {
+        return Ok(());
+    }
+    match guard_version(session, selected) {
+        Err("version") if matches!(condition, Condition::Partial | Condition::NotRunning) => Ok(()),
+        other => other,
+    }
 }
 
 fn run_inner(
@@ -592,9 +654,9 @@ fn run_inner(
                 // A stock remote is read-only here; converting it is a separate confirmed action.
                 return Err("changed");
             }
-            // A v4-time64 runtime has no first install for the stock kernel, and the move to
-            // 6.18 takes a remote on Harmony-NG only: stop before anything changes.
-            if bundle.platform != "v4" {
+            // Allow converting a stock Logitech remote with a v4-time64 bundle when it carries
+            // the Linux 6.18 system files (`kernel6/`). Fail closed otherwise.
+            if bundle.platform != "v4" && !system::Files::present(&remote_dir) {
                 return Err("kernel6_first");
             }
             // Verify backup destination before touching the stock remote.
@@ -652,8 +714,10 @@ fn run_inner(
     remember_key(&token, &key);
 
     let state = classify_runtime(&mut session)?;
+    let condition = diagnose::read_facts(&mut session)
+        .map_or(Condition::Unknown, |facts| facts.condition());
     if state == State::Update && current_action == "install" {
-        guard_version(&mut session, &bundle.version)?;
+        guard_version_for_condition(&mut session, &bundle.version, state, condition)?;
     }
     #[cfg(feature = "remote-update-only")]
     if state != State::Update {
@@ -681,14 +745,18 @@ fn run_inner(
         if action == "root" && state != State::FirstInstall {
             return Err("unconfirmed");
         }
-        let condition = diagnose::read_facts(&mut session)
-            .map_or(Condition::Unknown, |facts| facts.condition());
+        let current_version = (state == State::Update)
+            .then(|| read_installed_version(&mut session))
+            .flatten();
         return Ok(Handset {
             state,
             model,
             token,
             condition,
             needs_kernel6,
+            current_version,
+            kernel: Some(release.trim().to_owned()),
+            backup_dir: Some(backup_dir.display().to_string()),
             ..Handset::default()
         });
     }
@@ -745,6 +813,10 @@ fn run_inner(
         model,
         token,
         condition: Condition::Running,
+        needs_kernel6: false,
+        current_version: Some(bundle.version.clone()),
+        kernel: Some(release.trim().to_owned()),
+        backup_dir: Some(backup_dir.display().to_string()),
         ..Handset::default()
     })
 }
@@ -790,6 +862,9 @@ fn check_stock_hid(target: &str) -> Result<Handset, &'static str> {
             AddressCheck::Free
         },
         needs_kernel6: false,
+        current_version: None,
+        kernel: Some("2.6.37 (Logitech)".into()),
+        backup_dir: None,
     })
 }
 
@@ -1190,6 +1265,110 @@ pub(crate) mod tests {
         assert_eq!(image_version(&image), Ok("4.1.3"));
         image.extend_from_slice(b"4.1.2\0");
         assert!(image_version(&image).is_err());
+    }
+
+    struct MockUiBinaryRemote {
+        binary: Vec<u8>,
+        ok: bool,
+    }
+
+    impl Remote for MockUiBinaryRemote {
+        fn exec(&mut self, command: &str, _: &[u8], _: Duration) -> Result<Output, SshError> {
+            let stdout = if command == "cat /data/remote_ui" && self.ok {
+                self.binary.clone()
+            } else {
+                Vec::new()
+            };
+            Ok(Output {
+                status: Some(if self.ok { 0 } else { 1 }),
+                stdout,
+                stderr: Vec::new(),
+            })
+        }
+
+        fn exec_to(
+            &mut self,
+            _: &str,
+            _: &mut dyn Write,
+            _: Duration,
+            _: &mut dyn FnMut(u64),
+        ) -> Result<(Option<u32>, Vec<u8>), SshError> {
+            unreachable!()
+        }
+
+        fn host(&self) -> &str {
+            "192.168.2.1"
+        }
+    }
+
+    fn arm_elf_with_version(version: &str) -> Vec<u8> {
+        let mut image = vec![0; 64];
+        image[..6].copy_from_slice(b"\x7fELF\x01\x01");
+        image[18] = 40;
+        image.extend_from_slice(version.as_bytes());
+        image.push(0);
+        image
+    }
+
+    #[test]
+    fn guard_version_for_condition_blocks_downgrades_and_allows_partial_repair() {
+        let mut newer = MockUiBinaryRemote {
+            binary: arm_elf_with_version("4.2.0"),
+            ok: true,
+        };
+        for cond in [
+            Condition::Running,
+            Condition::Partial,
+            Condition::NotRunning,
+            Condition::Unknown,
+        ] {
+            assert_eq!(
+                guard_version_for_condition(&mut newer, "4.1.2", State::Update, cond),
+                Err("newer")
+            );
+        }
+        assert_eq!(
+            guard_version_for_condition(&mut newer, "4.1.2", State::FirstInstall, Condition::Converted),
+            Ok(())
+        );
+
+        let mut corrupt = MockUiBinaryRemote {
+            binary: b"truncated".to_vec(),
+            ok: true,
+        };
+        assert_eq!(
+            guard_version_for_condition(&mut corrupt, "4.1.2", State::Update, Condition::Running),
+            Err("version")
+        );
+        assert_eq!(
+            guard_version_for_condition(&mut corrupt, "4.1.2", State::Update, Condition::Partial),
+            Ok(())
+        );
+        assert_eq!(
+            guard_version_for_condition(&mut corrupt, "4.1.2", State::Update, Condition::NotRunning),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn read_installed_version_handles_valid_and_corrupt_binaries() {
+        let mut valid = MockUiBinaryRemote {
+            binary: arm_elf_with_version("4.1.2"),
+            ok: true,
+        };
+        assert_eq!(read_installed_version(&mut valid), Some("4.1.2".into()));
+
+        let mut empty = MockUiBinaryRemote {
+            binary: Vec::new(),
+            ok: true,
+        };
+        assert_eq!(read_installed_version(&mut empty), None);
+
+        let mut failed = MockUiBinaryRemote {
+            binary: arm_elf_with_version("4.1.2"),
+            ok: false,
+        };
+        assert_eq!(read_installed_version(&mut failed), None);
     }
 
     #[cfg(unix)]

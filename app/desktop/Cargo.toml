@@ -26,6 +26,10 @@ upgrade-only = ["hng-core/remote-update-only"]
 existing-hub = ["upgrade-only"]
 # Windows, macOS and Linux USB setup for stock firmware with existing owner access, plus upgrades.
 owner-setup = ["hng-core/remote-update-only"]
+# Unified Windows, macOS and Linux Setup: shared desktop foundation (USB+LAN dedup,
+# direct USB upgrades, USB trust receipts, Matter guide) plus factory first-install
+# for standard Logitech Hubs and touchscreen remotes.
+unified-setup = []
 
 [dependencies]
 tempfile = "3"

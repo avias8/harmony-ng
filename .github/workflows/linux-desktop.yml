@@ -103,6 +103,12 @@ jobs:
         run: |
           cargo build --locked --release --features owner-setup,companion --bins
           python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.5.zip" --owner-setup
+      - name: Package unified desktop Setup (factory Hub, remote 6.18 & Matter)
+        run: |
+          cargo test --locked --features unified-setup,companion --bin harmony-ng-setup -- --skip live_scan
+          cargo clippy --locked --features unified-setup,companion --all-targets -- -D warnings
+          cargo build --locked --release --features unified-setup,companion --bins
+          python linux/package.py package "$RUNNER_TEMP/setup-runtime-v4.0.5.zip" --unified-setup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}

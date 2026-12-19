@@ -5,8 +5,10 @@ fn main() {
     let version = env!("CARGO_PKG_VERSION");
     let label = version.strip_suffix(".0").unwrap_or(version);
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
+    let has_owner_setup = std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some();
+    let has_unified_setup = std::env::var_os("CARGO_FEATURE_UNIFIED_SETUP").is_some();
     let display = if matches!(os.as_str(), "windows" | "macos" | "linux")
-        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
+        && (has_owner_setup || has_unified_setup)
     {
         // The packaging script uses the same build counter for all desktop platforms.
         let number = include_str!("macos/Info.plist")
@@ -29,15 +31,25 @@ fn main() {
     // Full builds with platform support for selecting and tracking both SSH files.
     println!("cargo:rustc-check-cfg=cfg(desktop_owner)");
     if matches!(os.as_str(), "windows" | "macos" | "linux")
-        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_some()
+        && (has_owner_setup || has_unified_setup)
         && std::env::var_os("CARGO_FEATURE_UPGRADE_ONLY").is_none()
     {
         println!("cargo:rustc-cfg=desktop_owner");
     }
+    // Factory first-install provisioning inside the shared desktop foundation.
+    println!("cargo:rustc-check-cfg=cfg(factory_install)");
+    if matches!(os.as_str(), "windows" | "macos" | "linux")
+        && has_unified_setup
+        && !has_owner_setup
+        && std::env::var_os("CARGO_FEATURE_UPGRADE_ONLY").is_none()
+    {
+        println!("cargo:rustc-cfg=factory_install");
+    }
     // Full builds: an owner key can be chosen per Hub or remote (owner_pick.rs).
     println!("cargo:rustc-check-cfg=cfg(desktop_pick)");
     if matches!(os.as_str(), "windows" | "macos" | "linux")
-        && std::env::var_os("CARGO_FEATURE_OWNER_SETUP").is_none()
+        && !has_owner_setup
+        && !has_unified_setup
     {
         println!("cargo:rustc-cfg=desktop_pick");
     }

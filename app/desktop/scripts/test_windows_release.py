@@ -243,5 +243,16 @@ class ReleaseTests(unittest.TestCase):
                     release.check(folder)
 
 
+    def test_unified_guide_covers_factory_install_updates_and_matter(self):
+        for target in ("windows-x64", "macos-arm64", "macos-x86_64", "linux-x86_64", "linux-aarch64"):
+            with self.subTest(target=target):
+                guide = release.setup.unified_guide(mac=target.startswith("macos"), target=target)
+                self.assertIn("Factory Logitech Hub", guide)
+                self.assertIn("Previously rooted Logitech Hub", guide)
+                self.assertIn("Apple Home, Google Home, Home Assistant", guide)
+                self.assertIn("Touchscreen remote", guide)
+                self.assertNotIn("untouched factory Hub cannot be converted", guide)
+
+
 if __name__ == "__main__":
     unittest.main()

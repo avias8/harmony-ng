@@ -2,6 +2,14 @@ name: Setup downloads
 
 on:
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Setup build profile
+        type: choice
+        default: unified-setup
+        options:
+          - unified-setup
+          - owner-setup
 
 permissions:
   contents: read
@@ -51,34 +59,42 @@ jobs:
           python -B app/desktop/scripts/test_package_setup.py
           python -B app/desktop/scripts/test_windows_release.py
       - name: Test shared libraries
-        run: cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
+        env:
+          PROFILE: ${{ inputs.profile || 'unified-setup' }}
+        run: |
+          if [ "$PROFILE" = "owner-setup" ]; then
+            cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --features hng-core/remote-update-only --lib
+          else
+            cargo test --locked --manifest-path app/Cargo.toml -p hng-core -p hng-plugins -p hng-remotes --lib
+          fi
+        shell: bash
       - name: Test Setup
-        run: cargo test --locked --manifest-path app/desktop/Cargo.toml --features owner-setup -- --skip live_scan
+        run: cargo test --locked --manifest-path app/desktop/Cargo.toml --features "${{ inputs.profile || 'unified-setup' }}" -- --skip live_scan
       - name: Lint Setup
-        run: cargo clippy --locked --manifest-path app/desktop/Cargo.toml --features owner-setup --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path app/desktop/Cargo.toml --features "${{ inputs.profile || 'unified-setup' }}" --all-targets -- -D warnings
       - name: Build Windows Setup
         if: runner.os == 'Windows'
-        run: cargo build --locked --release --manifest-path app/desktop/Cargo.toml --features owner-setup
+        run: cargo build --locked --release --manifest-path app/desktop/Cargo.toml --features "${{ inputs.profile || 'unified-setup' }}"
       - name: Build and ad hoc sign Mac Setup
         if: runner.os == 'macOS'
         shell: bash
-        run: sh app/desktop/scripts/build-mac.sh --owner-setup --arch "${{ matrix.arch }}"
+        run: sh app/desktop/scripts/build-mac.sh --"${{ inputs.profile || 'unified-setup' }}" --arch "${{ matrix.arch }}"
       - name: Package Setup and check the extracted download
         shell: bash
         run: |
           set -euo pipefail
           if [ "${{ runner.os }}" = "macOS" ]; then
-            python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source inputs --output setup-downloads --arch "${{ matrix.arch }}"
+            python -B app/desktop/scripts/upgrade_runtime.py package --"${{ inputs.profile || 'unified-setup' }}" --source inputs --output setup-downloads --arch "${{ matrix.arch }}"
           else
-            python -B app/desktop/scripts/upgrade_runtime.py package --owner-setup --source inputs --output setup-downloads
+            python -B app/desktop/scripts/upgrade_runtime.py package --"${{ inputs.profile || 'unified-setup' }}" --source inputs --output setup-downloads
           fi
       - name: Save candidate and checksum for review
         uses: actions/upload-artifact@v7
         with:
           name: Setup-${{ matrix.target }}
           path: |
-            setup-downloads/*-${{ matrix.target }}.zip
-            setup-downloads/*-${{ matrix.target }}.zip.sha256
+            setup-downloads/*.zip
+            setup-downloads/*.zip.sha256
           if-no-files-found: error
           compression-level: 0
           retention-days: 7

@@ -280,7 +280,7 @@ fn existing_trust_selection_is_explicit_and_does_not_open_real_files_in_preview(
     .unwrap();
 }
 
-#[cfg(desktop_owner)]
+#[cfg(all(desktop_owner, not(factory_install)))]
 #[test]
 fn approval_is_bound_to_both_selected_files_even_after_reboot() {
     let dir = tempfile::tempdir().unwrap();

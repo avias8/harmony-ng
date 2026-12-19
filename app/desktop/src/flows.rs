@@ -243,6 +243,7 @@ impl Setup {
         {
             self.start_choice = None;
             self.start_scan = Default::default();
+            self.managed_hub = None;
             self.maintain.usb_identity = None;
         }
         self.stock_backup = None;
@@ -301,6 +302,7 @@ impl Setup {
         #[cfg(desktop_owner)]
         {
             self.start_scan = Default::default();
+            self.managed_hub = None;
         }
         #[cfg(target_os = "android")]
         {
@@ -616,6 +618,10 @@ impl Setup {
             return self.management_screen(cx).into_any_element();
         }
         let manage = |this: &mut Setup, _: &mut Window, cx: &mut Context<Setup>| {
+            #[cfg(desktop_owner)]
+            {
+                this.managed_hub = None;
+            }
             this.managing = true;
             cx.notify();
         };
@@ -662,7 +668,11 @@ impl Setup {
                         .child(action_row(
                             "setup-remote",
                             "Touchscreen over USB",
-                            "Connect the remote directly to this computer to back up and update it.",
+                            if cfg!(factory_install) {
+                                "Connect the remote directly to this computer to set it up, back it up or update it."
+                            } else {
+                                "Connect the remote directly to this computer to back up and update it."
+                            },
                             cx,
                             |v, _, cx| v.open_handset(cx),
                         ))
@@ -703,8 +713,16 @@ impl Setup {
                 ))
                 .child(action_row(
                     "remote-options",
-                    "Update remote",
-                    "Update a touchscreen by USB or check paired remotes.",
+                    if cfg!(factory_install) {
+                        "Set up or update remote"
+                    } else {
+                        "Update remote"
+                    },
+                    if cfg!(factory_install) {
+                        "Set up or update a touchscreen by USB, or check paired remotes."
+                    } else {
+                        "Update a touchscreen by USB or check paired remotes."
+                    },
                     cx,
                     |v, _, cx| {
                         v.start_choice = Some(Flow::Remotes);
@@ -992,15 +1010,35 @@ impl Setup {
 
     fn management_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let row = |a: AnyElement, b: AnyElement| div().flex().gap_3().child(a).child(b);
+        #[cfg(desktop_owner)]
+        let selected = self.managed_hub.clone();
+        #[cfg(not(desktop_owner))]
+        let selected: Option<HubChoice> = None;
+        let title = selected
+            .as_ref()
+            .map_or_else(|| "Manage an existing Hub".to_owned(), |hub| format!("Manage {}", hub.name));
+        let subtitle = selected
+            .as_ref()
+            .map_or_else(
+                || {
+                    if cfg!(desktop_owner) {
+                        "Choose a task, then select a USB or LAN Hub.".to_owned()
+                    } else {
+                        "Choose a task, then select a Harmony-NG Hub on your network.".to_owned()
+                    }
+                },
+                |hub| format!("{} · Choose what to configure.", hub.detail),
+            );
+        let matter_hub = selected.clone();
+        let devices_hub = selected.clone();
+        let remotes_hub = selected.clone();
+        let update_hub = selected.clone();
+        let recover_hub = selected.clone();
         step_layout(
             self.narrow,
             hub_illustration(HubLook::Idle),
-            "Manage an existing Hub",
-            if cfg!(desktop_owner) {
-                "Choose a task, then select a USB or LAN Hub."
-            } else {
-                "Choose a task, then select a Harmony-NG Hub on your network."
-            },
+            title,
+            subtitle,
             div()
                 .flex()
                 .flex_col()
@@ -1021,8 +1059,8 @@ impl Setup {
                     "Matter",
                     "Connect Apple Home, Google Home, Alexa or Home Assistant.",
                     cx,
-                    |this, window, cx| {
-                        this.begin(Flow::Plugins, window, cx);
+                    move |this, window, cx| {
+                        this.begin_for(Flow::Plugins, matter_hub.clone(), window, cx);
                         this.plugins.matter_direct = true;
                     },
                 ))
@@ -1049,8 +1087,8 @@ impl Setup {
                         "Devices",
                         "Add infrared devices and network plugins.",
                         cx,
-                        |this, window, cx| {
-                            this.begin(Flow::Plugins, window, cx);
+                        move |this, window, cx| {
+                            this.begin_for(Flow::Plugins, devices_hub.clone(), window, cx);
                             this.gear_start = true
                         },
                     )
@@ -1061,8 +1099,8 @@ impl Setup {
                         "Remotes",
                         "Pair remotes and test buttons.",
                         cx,
-                        |this, window, cx| {
-                            this.begin(Flow::Remotes, window, cx);
+                        move |this, window, cx| {
+                            this.begin_for(Flow::Remotes, remotes_hub.clone(), window, cx);
                             this.gear_start = true
                         },
                     )
@@ -1080,7 +1118,9 @@ impl Setup {
                             },
                             "Hub, Matter and remotes.",
                             cx,
-                            |this, window, cx| this.begin(Flow::Update, window, cx),
+                            move |this, window, cx| {
+                                this.begin_for(Flow::Update, update_hub.clone(), window, cx)
+                            },
                         )
                         .into_any_element(),
                         start_tile(
@@ -1093,7 +1133,9 @@ impl Setup {
                             "Recovery",
                             "Restore a backup or Logitech firmware.",
                             cx,
-                            |this, window, cx| this.begin(Flow::Recover, window, cx),
+                            move |this, window, cx| {
+                                this.begin_for(Flow::Recover, recover_hub.clone(), window, cx)
+                            },
                         )
                         .into_any_element(),
                     ))
@@ -1103,6 +1145,10 @@ impl Setup {
                 "Back",
                 cx,
                 |this, _, cx| {
+                    #[cfg(desktop_owner)]
+                    {
+                        this.managed_hub = None;
+                    }
                     this.managing = false;
                     cx.notify();
                 },
@@ -2644,6 +2690,10 @@ impl Setup {
         }
         if state.starts_with("start") {
             self.flow = None;
+            #[cfg(desktop_owner)]
+            if self.backend == Backend::Simulated {
+                self.apply_start_demo(state);
+            }
             return;
         }
         let flow = if state.starts_with("update") {
@@ -2927,6 +2977,7 @@ pub(crate) struct HubChoice {
     pub address: String,
     pub name: String,
     pub detail: String,
+    pub version: Option<String>,
     /// What this flow can do with it: a Hub on Logitech's firmware only takes a recovery.
     pub usable: bool,
 }
@@ -3027,6 +3078,7 @@ pub(crate) fn hub_choices(
                 address,
                 name: hub.name.clone(),
                 detail,
+                version: hub.version.clone(),
                 usable: true,
             }
         })
@@ -3051,6 +3103,10 @@ pub(crate) fn hub_choices(
                     format!("Harmony-NG · {address}")
                 },
                 address,
+                version: match &status.system {
+                    System::Stock { version, .. } => version.clone(),
+                    _ => None,
+                },
                 usable,
             });
         }

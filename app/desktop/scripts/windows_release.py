@@ -85,10 +85,10 @@ foreach ($path in ($env:HNG_CHECK_FILES -split "\n")) {
     subprocess.run([tool, "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=True, timeout=60)
 
 
-def check(folder, full=False):
-    """`full` is the download that also converts factory Hubs and touchscreens."""
+def check(folder, full=False, unified_setup=False):
+    """`full` or `unified_setup` includes factory Hub and touchscreen installation."""
     name = f"Harmony-NG-Setup-{setup.VERSION}-windows-x64"
-    if full:
+    if full or unified_setup:
         name = f"Harmony-NG-Setup-{setup.VERSION}-build{setup.mac_build()}-windows-x64-unsigned"
     archive = folder / f"{name}.zip"
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
@@ -108,11 +108,15 @@ def check(folder, full=False):
         if sorted(z.namelist()) != sorted(f"{name}/{p}" for p in files) or z.testzip():
             raise ValueError("Unexpected ZIP contents")
         if z.read(f"{name}/Start Here.txt").decode("utf8").replace("\r\n", "\n") != (
-                setup.full_guide(mac=False) if full else setup.owner_guide()):
+                setup.unified_guide(mac=False, target="windows-x64")
+                if unified_setup
+                else setup.full_guide(mac=False)
+                if full
+                else setup.owner_guide()):
             raise ValueError("Missing or incorrect owner key and unsigned preview notices")
         if z.read(f"{name}/LICENSE") != (setup.DESKTOP.parents[1] / "LICENSE").read_bytes():
             raise ValueError("Missing or altered project license")
-        (verify_photos if full else verify_public_setup)(z.read(f"{name}/{exes[0]}"))
+        (verify_photos if (full or unified_setup) else verify_public_setup)(z.read(f"{name}/{exes[0]}"))
         for p, expected in pins.items():
             if hashlib.sha256(z.read(f"{name}/Hub files/{p}")).hexdigest() != expected:
                 raise ValueError(f"Wrong payload at {p}")
@@ -132,12 +136,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["plan", "photos", "check"])
     parser.add_argument("--folder", type=Path, default=Path("download"))
-    parser.add_argument("--full", action="store_true", help="check the full Setup download")
+    profile = parser.add_mutually_exclusive_group()
+    profile.add_argument("--full", action="store_true", help="check the full Setup download")
+    profile.add_argument("--unified-setup", action="store_true", help="check the unified Setup download")
     args = parser.parse_args()
     if args.action == "photos":
         stage_photos(args.folder.resolve())
         raise SystemExit(0)
-    result = plan(os.environ["GITHUB_REF"]) if args.action == "plan" else check(args.folder, args.full)
+    result = (plan(os.environ["GITHUB_REF"]) if args.action == "plan"
+              else check(args.folder, full=args.full, unified_setup=args.unified_setup))
     for key, value in result.items():
         print(f"{key}={value}")
         if os.getenv("GITHUB_OUTPUT"):
