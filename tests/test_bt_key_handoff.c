@@ -33,6 +33,13 @@ int g_log_level = 3; /* hub_log.h: every line, as before the levels */
 /* ---- what hw_action.c needs from the rest of hub_daemon ---- */
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
+void orch_get_status(orch_status_t *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->state = orch_get_state();
+    snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
+    snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
+}
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key) { (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
@@ -65,6 +72,9 @@ const cJSON *get_device_list_acquire(struct cfg_snap **snap) {
 }
 void release_device_list(struct cfg_snap **snap);
 void release_device_list(struct cfg_snap **snap) { *snap = NULL; }
+const cJSON *config_store_devices_acquire(struct cfg_snap **snap) { return get_device_list_acquire(snap); }
+const cJSON *config_store_activities_acquire(struct cfg_snap **snap) { *snap = NULL; return NULL; }
+void config_store_release(struct cfg_snap **snap) { release_device_list(snap); }
 int ir_encode_pronto(const char *pronto, uint8_t repeats, uint32_t gap, uint8_t **out_bin, size_t *out_len) {
     (void)pronto; (void)repeats; (void)gap; (void)out_bin; (void)out_len;
     return -1;

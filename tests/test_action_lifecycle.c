@@ -23,6 +23,13 @@ static cJSON *s_mock_device_root = NULL;
  * powered off): an activity is running here */
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
 const char *orch_get_current_activity(void) { return "1"; }
+void orch_get_status(orch_status_t *out) {
+    if (!out) return;
+    memset(out, 0, sizeof(*out));
+    out->state = orch_get_state();
+    snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
+    snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
+}
 /* the MQTT-type device path puts a button event on the daemon's bus */
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
@@ -85,6 +92,9 @@ void release_device_list(struct cfg_snap **snap) {
     *snap = NULL;
     s_list_held--;
 }
+const cJSON *config_store_devices_acquire(struct cfg_snap **snap) { return get_device_list_acquire(snap); }
+const cJSON *config_store_activities_acquire(struct cfg_snap **snap) { *snap = NULL; return NULL; }
+void config_store_release(struct cfg_snap **snap) { release_device_list(snap); }
 
 int ir_encode_pronto(const char *pronto, uint8_t repeats, uint32_t gap, uint8_t **out_bin, size_t *out_len) {
     (void)pronto; (void)repeats; (void)gap;

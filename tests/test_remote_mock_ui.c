@@ -823,7 +823,7 @@ int main(void) {
         assert(transition_between(categories, display) == TRANSITION_PUSH);
         assert(transition_between(reboot, display) == TRANSITION_POP);
         assert(transition_between(devices, device) == TRANSITION_PUSH);
-        assert(transition_between(home, categories) == TRANSITION_FADE);
+        assert(transition_between(home, categories) == TRANSITION_PUSH);
         assert(transition_between(activity, devices) == TRANSITION_FADE);
         assert(transition_between(home, home) == TRANSITION_NONE);
         g_link_panel_open = true;
