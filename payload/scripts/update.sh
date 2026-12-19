@@ -520,17 +520,20 @@ flash_free_kb() {
   df -Pk "$1" 2>/dev/null | awk 'NR == 2 { print $4 }'
 }
 
-# The Hub's light while an update runs: red and green alternating slowly (hub_led.h
-# HUB_LED_ALT_SLOW, 15), as hub_rf shows while it updates a remote, so nobody unplugs the Hub. Set
-# once the update starts; led_restore puts back the colour of the led_mode setting (hub_led.h
-# hub_led_mode_value) when the update stops without a restart. After a successful update the
-# restarted hub_daemon sets it (apply_hub_settings); a reboot clears it.
+# The Hub's light while an update runs: red and green alternating rapidly (hub_led.h
+# HUB_LED_ALT_FAST, 10) so nobody unplugs the Hub. /tmp/hub_led_busy keeps command-ack blinks off
+# while the update owns the light. led_restore puts back the colour of the led_mode setting
+# (hub_led.h hub_led_mode_value) when the update stops without a restart. After a successful update
+# the restarted hub_daemon sets it (apply_hub_settings); a reboot clears it.
 HUB_LED_SYSFS=/sys/class/input/input0/led
+HUB_LED_BUSY=/tmp/hub_led_busy
 led_updating() {
-  [ -w "$HUB_LED_SYSFS" ] && echo 15 > "$HUB_LED_SYSFS" 2>/dev/null
+  touch "$HUB_LED_BUSY" 2>/dev/null || true
+  [ -w "$HUB_LED_SYSFS" ] && echo 10 > "$HUB_LED_SYSFS" 2>/dev/null
   return 0
 }
 led_restore() {
+  rm -f "$HUB_LED_BUSY" 2>/dev/null || true
   [ -w "$HUB_LED_SYSFS" ] || return 0
   _lm=$(sed -n 's/.*"led_mode": *"\([^"]*\)".*/\1/p' /data/harmony/config/settings.json 2>/dev/null | awk 'NR == 1 { print tolower($0) }')
   case "$_lm" in off|always_off) _lv=0 ;; red) _lv=1 ;; amber|orange) _lv=5 ;; *) _lv=4 ;; esac
@@ -1885,7 +1888,7 @@ kernel6_killed() {
   rm -f /tmp/harmony_kernel_step /cache/kernel6/rootfs.sqfs 2>/dev/null
   stage_drop
   echo "[-] The update was stopped during the kernel write: the kernel partition may be incomplete. Do not restart the Hub; run the update again, or the install tool from a PC (tools/install_kernel6.py)."
-  rm -f /tmp/harmony_stop 2>/dev/null
+  rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
   [ -x /data/harmony/init.sh ] && /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
   return 0
 }
@@ -2445,7 +2448,7 @@ do_apply() {
   set_update_state restarting "$NEW_VER"
   if [ -x /data/harmony/init.sh ] && [ "$K6_REBOOT" != 1 ]; then
     echo "[+] Update to v${NEW_VER} applied successfully. Restarting Hub services..."
-    rm -f /tmp/harmony_stop 2>/dev/null || true
+    rm -f /tmp/harmony_stop "$HUB_LED_BUSY" 2>/dev/null || true
     /data/harmony/init.sh restart >/dev/null 2>&1 </dev/null &
     return 0
   fi

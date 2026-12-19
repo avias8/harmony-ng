@@ -640,7 +640,7 @@ class UpdateApply(unittest.TestCase):
             subprocess.run(["sleep", "0.1"])
         self.assertEqual(self.restarted(), f"new {self.data}/init.sh restart")
         # blinking until the restarted hub_daemon sets the light again
-        self.assertEqual((self.root / "sys_led").read_text().strip(), "15")
+        self.assertEqual((self.root / "sys_led").read_text().strip(), "10")
 
     def test_bridge_flash_shortfall_with_matter_sized_program(self):
         """Reproduce a 4.0.5 Hub after rootfs staging. Only the room estimate is fixed."""

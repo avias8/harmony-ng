@@ -92,6 +92,7 @@ enum Action {
   var feedback = ""
   var progress = ""
   var listening = false
+  var didManualLeave = false
   var reported = [String: String]()
   @ObservationIgnored private var releases = [Int: Task<Void, Never>]()
   var pressed = [Int: String]()
@@ -126,6 +127,7 @@ enum Action {
     async
   {
     guard !busy, hub == nil else { return }
+    didManualLeave = false
     accessGeneration += 1
     busy = true
     message = nil
@@ -191,6 +193,7 @@ enum Action {
   }
   func leave(signOut: Bool = false) {
     guard !busy, draft == nil else { return }
+    didManualLeave = true
     message = nil
     accessGeneration += 1
     if signOut {

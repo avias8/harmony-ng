@@ -12,7 +12,13 @@ import SwiftUI
           NSApp.setActivationPolicy(.regular)
           NSApp.activate(ignoringOtherApps: true)
         }
-        .task { if s.ephemeral && s.hub == nil && !s.busy { await s.connect("127.0.0.1:18189") } }
+        .task {
+          if s.ephemeral && s.hub == nil && !s.busy {
+            await s.connect("127.0.0.1:18189")
+          } else if !s.didManualLeave && s.hub == nil && !s.busy, let last = s.recent.first {
+            await s.connect(last)
+          }
+        }
 
     }.defaultSize(width: 1090, height: 730)
       .commands {

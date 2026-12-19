@@ -263,8 +263,115 @@ pub fn run() {
 
 #[cfg(desktop)]
 mod desktop {
+    use serde::{Deserialize, Serialize};
+    use std::path::PathBuf;
     use tauri::menu::{Menu, MenuItem, Submenu};
-    use tauri::{App, Manager};
+    use tauri::{App, Manager, PhysicalPosition, PhysicalSize, WindowEvent};
+
+    const MIN_WIDTH: u32 = 380;
+    const MIN_HEIGHT: u32 = 480;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+    pub(super) struct SavedWindowState {
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+    }
+
+    impl SavedWindowState {
+        pub(super) fn is_valid_size(&self) -> bool {
+            self.width >= MIN_WIDTH && self.height >= MIN_HEIGHT
+        }
+
+        pub(super) fn intersects_rect(
+            &self,
+            rx: i32,
+            ry: i32,
+            rw: u32,
+            rh: u32,
+        ) -> bool {
+            let right = i64::from(self.x) + i64::from(self.width);
+            let bottom = i64::from(self.y) + i64::from(self.height);
+            let r_right = i64::from(rx) + i64::from(rw);
+            let r_bottom = i64::from(ry) + i64::from(rh);
+            i64::from(self.x) < r_right
+                && right > i64::from(rx)
+                && i64::from(self.y) < r_bottom
+                && bottom > i64::from(ry)
+        }
+    }
+
+    fn state_path(app: &App) -> Option<PathBuf> {
+        app.path()
+            .app_config_dir()
+            .ok()
+            .map(|dir| dir.join("window-state.json"))
+    }
+
+    fn load_window_state(path: &PathBuf) -> Option<SavedWindowState> {
+        let text = std::fs::read_to_string(path).ok()?;
+        let state: SavedWindowState = serde_json::from_str(&text).ok()?;
+        state.is_valid_size().then_some(state)
+    }
+
+    fn save_window_state(path: &PathBuf, win: &tauri::WebviewWindow) {
+        if win.is_minimized().unwrap_or(false) {
+            return;
+        }
+        let (Ok(pos), Ok(size)) = (win.outer_position(), win.inner_size()) else {
+            return;
+        };
+        let state = SavedWindowState {
+            x: pos.x,
+            y: pos.y,
+            width: size.width,
+            height: size.height,
+        };
+        if !state.is_valid_size() {
+            return;
+        }
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(json) = serde_json::to_string_pretty(&state) {
+            let _ = std::fs::write(path, json);
+        }
+    }
+
+    /// Restore the saved main window position/size when it falls on a connected display and save updates.
+    fn attach_window_state(app: &App) {
+        let Some(path) = state_path(app) else {
+            return;
+        };
+        let Some(win) = app.get_webview_window("main") else {
+            return;
+        };
+        if let Some(saved) = load_window_state(&path) {
+            let on_screen = win
+                .available_monitors()
+                .ok()
+                .map(|monitors| {
+                    monitors.iter().any(|m| {
+                        let p = m.position();
+                        let s = m.size();
+                        saved.intersects_rect(p.x, p.y, s.width, s.height)
+                    })
+                })
+                .unwrap_or(false);
+            if on_screen {
+                let _ = win.set_size(PhysicalSize::new(saved.width, saved.height));
+                let _ = win.set_position(PhysicalPosition::new(saved.x, saved.y));
+            }
+        }
+        let win_handle = win.clone();
+        win.on_window_event(move |event| match event {
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested { .. } => {
+                save_window_state(&path, &win_handle);
+            }
+            _ => {}
+        });
+    }
 
     /// The default menu (keeps Edit > Copy/Paste) plus a Hub menu with "Switch Hub…".
     pub fn install_menu(app: &mut App) -> tauri::Result<()> {
@@ -287,6 +394,7 @@ mod desktop {
                 }
             }
         });
+        attach_window_state(app);
         Ok(())
     }
 }
@@ -307,5 +415,29 @@ mod tests {
         let json = serde_json::to_value(&hub).unwrap();
         assert_eq!(json["origin"], "http://10.0.0.2:8089");
         assert_eq!(json["auth"], true);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn saved_window_state_round_trips_and_checks_bounds() {
+        let state = desktop::SavedWindowState {
+            x: 120,
+            y: 80,
+            width: 1090,
+            height: 730,
+        };
+        let json = serde_json::to_string(&state).unwrap();
+        let decoded: desktop::SavedWindowState = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, state);
+        assert!(decoded.is_valid_size());
+        assert!(decoded.intersects_rect(0, 0, 1920, 1080));
+        assert!(!decoded.intersects_rect(2000, 0, 1920, 1080));
+        let tiny = desktop::SavedWindowState {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+        };
+        assert!(!tiny.is_valid_size());
     }
 }
