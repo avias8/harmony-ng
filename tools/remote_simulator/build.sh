@@ -9,8 +9,18 @@ cp -r /src/themes remote/
 cp -r /src/theme-sources build/vendor/
 chmod +x tools/remote_render/build.sh
 export TZ=UTC
-python3 tools/remote_render/build_theme.py -o /out/data/themes
+mkdir -p /out/data
+if [[ "${USE_THEME_CACHE:-}" = "1" && -d /theme-cache ]]; then
+  rm -rf /out/data/themes
+  cp -r /theme-cache /out/data/themes
+  tools/remote_render/build.sh
+else
+  python3 tools/remote_render/build_theme.py -o /out/data/themes
+fi
 cp /sim/fixture.json /out/data/remote_rf_config.json
+if [[ -f /sim/fixture-theatre.json ]]; then
+  cp /sim/fixture-theatre.json /out/data/fixture-theatre.json
+fi
 build/tmp/remote-render/remote_render render --root /out --theme dark --layout list --font-size large --time 15:30 --battery 82 -o /out/reference.png
 R=payload/source/remote
 H=tools/remote_render

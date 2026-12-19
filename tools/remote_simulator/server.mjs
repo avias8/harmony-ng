@@ -4,8 +4,9 @@ import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { Runtime } from './runtime.mjs'
+import { catalog, refreshCatalog } from './firmware.mjs'
 
 const args = process.argv.slice(2)
 const runtime = new Runtime()
@@ -72,9 +73,11 @@ if (args[0] === '--worker') {
   const instance = randomUUID(),
     token = randomUUID()
   const files = new Map([
-    ['/', 'index.html'],
-    ['/ui.js', 'ui.js'],
-    ['/style.css', 'style.css'],
+    ['/', ['index.html', 'text/html; charset=utf-8']],
+    ['/ui.js', ['ui.js', 'text/javascript; charset=utf-8']],
+    ['/style.css', ['style.css', 'text/css; charset=utf-8']],
+    ['/elite.png', ['../../app/gpui-ios/assets/products/harmony-elite.png', 'image/png']],
+    ['/ultimate.png', ['../../app/gpui-ios/assets/products/harmony-ultimate.png', 'image/png']],
   ])
   const clients = new Map()
   const broker = net.createServer((socket) => {
@@ -95,12 +98,9 @@ if (args[0] === '--worker') {
       "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
     )
     if (req.method === 'GET' && files.has(req.url)) {
-      res.setHeader(
-        'Content-Type',
-        { '/': 'text/html', '/ui.js': 'text/javascript', '/style.css': 'text/css' }[req.url] +
-          '; charset=utf-8',
-      )
-      return res.end(readFileSync(join(import.meta.dirname, files.get(req.url))))
+      const [rel, type] = files.get(req.url)
+      res.setHeader('Content-Type', type)
+      return res.end(readFileSync(join(import.meta.dirname, rel)))
     }
     if (
       req.method !== 'POST' ||
@@ -127,6 +127,7 @@ if (args[0] === '--worker') {
           return {}
         }
         if (op === 'watch') {
+          refreshCatalog()
           const sessions = [...runtime.homes.values()]
           const s = runtime.homes.get(args.session_id) ?? sessions[0]
           const state = s?.state()
@@ -134,7 +135,17 @@ if (args[0] === '--worker') {
           return {
             state,
             stamp,
-            sessions: sessions.map((h) => ({ id: h.id, model: h.config.model })),
+            sessions: sessions.map((h) => ({
+              id: h.id,
+              model: h.config.model,
+              fixture: h.config.fixture,
+              build_id: h.config.build_id,
+            })),
+            builds: [...catalog.values()].map((b) => ({
+              id: b.meta.id,
+              commit: b.meta.commit,
+              themes: b.meta.themes,
+            })),
             events: s?.log.filter((e) => e.kind !== 'present').slice(-8),
             png: s && stamp !== args.stamp ? s.capture('visible').png : undefined,
           }
@@ -154,8 +165,19 @@ if (args[0] === '--worker') {
     clock_mode: 'realtime',
   })
   if (initial.error) throw Error(initial.error)
-  server.listen(0, '127.0.0.1', () => {
-    console.log('http://127.0.0.1:' + server.address().port + '/#' + token)
+  const port = Number(process.env.SIM_PORT) || 0
+  server.listen(port, '127.0.0.1', () => {
+    const actualPort = server.address().port
+    const url = 'http://127.0.0.1:' + actualPort + '/#' + token
+    try {
+      const buildsDir = join(import.meta.dirname, 'builds')
+      mkdirSync(buildsDir, { recursive: true })
+      writeFileSync(
+        join(buildsDir, 'server.json'),
+        JSON.stringify({ port: actualPort, url, token, instance, pid: process.pid }, null, 2),
+      )
+    } catch {}
+    console.log(url)
     console.log('hng-sim-mcp --attach ' + instance)
   })
   realtime(clients)

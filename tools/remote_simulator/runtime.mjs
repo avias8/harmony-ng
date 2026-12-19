@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { catalog, firmware } from './firmware.mjs'
+import { catalog, firmware, refreshCatalog } from './firmware.mjs'
 import { common, models, faults, tools, valid, marks } from './schema.mjs'
 import { scenario, compare } from './scenario.mjs'
 import { sha, png } from './frame.mjs'
@@ -61,10 +61,12 @@ class Home {
     this.motionStart = null
     this.keys = new Map()
     this.contact = null
+    this.now_playing = null
     this.equipment = equipment()
   }
   async init() {
-    this.f = await firmware(this.config.build_id, this.config.options, (e) => this.receive(e))
+    this.f = await firmware(this.config.build_id, this.config.options, (e) => this.receive(e), this.config.fixture)
+    if (this.now_playing) this.f.nowPlaying(this.now_playing)
     this.frame = this.f.read().frame
     this.emit({ kind: 'ready', frame: this.frame })
     return this
@@ -133,6 +135,7 @@ class Home {
       keys: [...this.keys.keys()],
       miss_next: this.miss,
       equipment: this.equipment,
+      now_playing: this.now_playing,
       cursor: this.cursor,
       last_event: this.log.at(-1),
     }
@@ -293,16 +296,18 @@ export class Runtime {
     }
   }
   async run(client, op, a) {
-    if (op === 'catalog')
+    if (op === 'catalog') {
+      refreshCatalog()
       return {
         builds: [...catalog.values()].map((b) => b.meta),
         models,
         common,
         fidelity,
-        fixtures: ['five'],
+        fixtures: ['five', 'theatre'],
         frame_ms: FRAME,
         scenarios: { 'apple-v1': marks },
       }
+    }
     if (op === 'sessions')
       return {
         policy: 'This process and explicitly attached clients only',
@@ -310,6 +315,7 @@ export class Runtime {
       }
     if (op === 'start') {
       check(this.homes.size < 4, 'session_limit')
+      if (!catalog.has(a.build_id)) refreshCatalog()
       check(catalog.has(a.build_id), 'missing_build')
       const config = {
         fixture: 'five',
@@ -366,7 +372,17 @@ export class Runtime {
       }
     }
     if (op === 'reset') {
-      const next = await new Home({ ...s.config, seed: a.seed ?? s.config.seed }, s.owner, s.id).init()
+      const nextBuild = a.build_id ?? s.config.build_id
+      if (!catalog.has(nextBuild)) refreshCatalog()
+      check(catalog.has(nextBuild), 'missing_build')
+      const nextCfg = {
+        ...s.config,
+        build_id: nextBuild,
+        fixture: a.fixture ?? s.config.fixture,
+        seed: a.seed ?? s.config.seed,
+        options: a.options ? { ...s.config.options, ...a.options } : s.config.options,
+      }
+      const next = await new Home(nextCfg, s.owner, s.id).init()
       s.release()
       next.rev = s.rev + 1
       this.homes.set(s.id, next)
@@ -378,7 +394,10 @@ export class Runtime {
       if (k === 'latency_ms') check(catalog.get(s.config.build_id).meta.rf_reports, 'unsupported_control')
       if (a.change.receiver)
         s.equipment[a.change.receiver].input = a.change.input === 'unknown' ? null : a.change.input
-      else if (k === 'miss_next') s.miss = v
+      else if (k === 'now_playing') {
+        s.now_playing = v.state === 'stopped' ? null : v
+        s.f.nowPlaying(v)
+      } else if (k === 'miss_next') s.miss = v
       else if (k === 'clock_mode') s.config.clock_mode = v
       else if (k === 'screen') {
         s.release()

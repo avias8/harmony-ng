@@ -18,7 +18,7 @@ const save = (name, data) => {
 const json = (data) => JSON.stringify(data, null, 2)
 assert.equal(
   sha(JSON.stringify(tools)),
-  'dcf2f910209f9d47c79d59ac4646288ac1ff6435917dc21855d2c90e3a30944e',
+  '00f1ae009f0e56eb25e467391da9547ae73d078eaf9e104591b3b2ba7f25f6af',
   'Review schema changes before updating v1',
 )
 save('tools.json', json(tools))

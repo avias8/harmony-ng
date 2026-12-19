@@ -195,153 +195,94 @@ section {
   color: #ffc9bf;
 }
 #remote {
-  width: 320px;
+  position: relative;
   transform-origin: 0 0;
-  padding: 28px 38px 60px;
-  border-radius: 74px 74px 90px 90px;
-  border: 2px solid #66707a;
-  background: linear-gradient(
-    90deg,
-    #151719,
-    #3a3c40 2%,
-    #101114 6%,
-    #08090b 50%,
-    #141518 95%,
-    #34363b 98%,
-    #171719
-  );
-  box-shadow:
-    inset 0 2px 3px #afb7bf88,
-    inset 0 -19px 32px #000,
-    0 32px 48px #0008,
-    0 0 0 3px #0a0c10;
   user-select: none;
   touch-action: none;
+  filter: drop-shadow(0 28px 42px rgba(0, 0, 0, 0.7));
+}
+#remote.Elite {
+  width: 388px;
+  aspect-ratio: 160 / 515;
 }
 #remote.Ultimate {
-  background: linear-gradient(90deg, #0d1419, #505960 2%, #202930 7%, #182025 50%, #293035 96%, #13181a);
-  border-radius: 100px 100px 62px 62px;
+  width: 365px;
+  aspect-ratio: 152 / 503;
 }
-#remote button {
-  touch-action: none;
-  color: #f5f6f8;
-  border: 1px solid #060709;
-  border-top-color: #51555c;
-  background: linear-gradient(#393c41, #25272b);
-  box-shadow: 0 2px 3px #000;
-  font-size: 16px;
-  min-height: 34px;
-  flex: 1;
-  padding: 4px 2px;
-  border-radius: 9px;
+#remote .chassis {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  user-select: none;
 }
-#remote button:hover,
-#remote button.active {
-  background: #30545b;
-  border-color: #8de5d3;
-}
-#remote .row {
-  margin: 8px 0;
-  gap: 10px;
-}
-#remote .cap button {
+#remote button.hit {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
   background: transparent;
-  border-color: #757c82;
-  font: 13px sans-serif;
-  letter-spacing: 1px;
-  text-transform: uppercase;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  box-shadow: none;
+  touch-action: none;
+  cursor: pointer;
 }
-#remote .cap {
-  margin: 14px 0 20px;
-  gap: 24px;
+#remote button.hit:hover {
+  background: rgba(133, 224, 206, 0.16);
+  border-color: rgba(141, 229, 211, 0.65);
 }
-#remote .top {
-  justify-content: space-between;
-  margin: 0 0 18px;
-  color: #cdd3d7;
-  font-size: 18px;
-  letter-spacing: 2px;
-}
-#remote .top button {
-  max-width: 62px;
-  border-radius: 25px;
-  font: 13px sans-serif;
-  min-height: 25px;
+#remote button.hit.active {
+  background: rgba(133, 224, 206, 0.3);
+  border-color: #8de5d3;
+  box-shadow: 0 0 10px rgba(133, 224, 206, 0.45);
 }
 canvas {
   display: block;
   background: black;
-  box-shadow: 0 0 0 6px #050608;
   touch-action: none;
   cursor: crosshair;
   image-rendering: pixelated;
 }
-#remote .pad {
-  display: grid;
-  grid-template-columns: 42px 1fr 42px;
-  gap: 8px;
-  margin: 10px 0;
+#remote canvas {
+  position: absolute;
+  box-shadow: 0 0 0 2px #050608;
 }
-#remote .pad > div {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 5px;
-  font: 11px sans-serif;
-  text-align: center;
+#remote.Elite canvas {
+  left: 18.125%;
+  top: 9.32%;
+  width: 61.875%;
+  height: 25.63%;
 }
-#remote .pad .ring {
-  border-radius: 50%;
-  background: radial-gradient(#151618 30%, #36393e 31%, #202226);
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 1fr);
-  gap: 0;
-  width: 140px;
-  height: 140px;
-}
-#remote .ring button {
-  box-shadow: none;
-  border: 0;
-  background: none;
-  border-radius: 50%;
-  font-size: 16px;
-}
-#remote .ring button:first-child {
-  grid-column: 2;
-}
-#remote .ring button:nth-child(2) {
-  grid-column: 1;
-}
-#remote .ring button:nth-child(5) {
-  grid-column: 2;
-}
-#remote .ring button:nth-child(3) {
-  background: #16191b;
-  border: 1px solid #47494c;
-}
-#remote .ring button:hover {
-  color: #87dfca;
-}
-#remote button[data-key='Record'] {
-  color: #fa675e;
-}
-#remote .colors button {
-  min-height: 24px;
-  height: 24px;
-  line-height: 8px;
+#remote.Ultimate canvas {
+  left: 17.105%;
+  top: 25.05%;
+  width: 65.79%;
+  height: 26.44%;
 }
 #remote.zoom {
-  padding: 0;
-  border: none;
-  box-shadow: none;
-  width: max-content;
+  width: 480px;
+  height: 640px;
+  aspect-ratio: auto;
+  filter: drop-shadow(0 24px 36px rgba(0, 0, 0, 0.6));
 }
-#remote.zoom :is(.row, .pad) {
+#remote.zoom .chassis,
+#remote.zoom button.hit {
   display: none;
 }
 #remote.zoom canvas {
+  position: static;
   width: 480px;
+  height: 640px;
+  box-shadow: 0 0 0 4px #050608;
+}
+.stack {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.stack button {
+  text-align: left;
 }
 #home div,
 #info div,

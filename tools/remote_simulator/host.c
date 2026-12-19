@@ -191,6 +191,22 @@ API void setup(const char *theme,const char *layout,const char *size,const char 
 #endif
     render_screen();
 }
+API void set_now_playing(int state, const char *dev_id, const char *title, const char *artist,
+                          const char *app, unsigned elapsed_s, unsigned duration_s) {
+    memset(&g_now_playing, 0, sizeof(g_now_playing));
+    if (state > 0 && title && title[0]) {
+        g_now_playing.state = (uint8_t)state;
+        if (dev_id) snprintf(g_now_playing.device_id, sizeof(g_now_playing.device_id), "%s", dev_id);
+        snprintf(g_now_playing.title, sizeof(g_now_playing.title), "%s", title);
+        if (artist) snprintf(g_now_playing.artist, sizeof(g_now_playing.artist), "%s", artist);
+        if (app) snprintf(g_now_playing.app, sizeof(g_now_playing.app), "%s", app);
+        g_now_playing.elapsed_s = elapsed_s;
+        g_now_playing.duration_s = duration_s;
+        g_now_playing.updated_ms = get_monotonic_ms();
+    }
+    g_screen_dirty = true;
+    if (g_screen_on) render_screen();
+}
 API void inject(int kind,int value) {
     switch(kind) {
         case 0: g_rf_link_connected=value; break;

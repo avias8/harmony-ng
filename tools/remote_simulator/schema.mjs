@@ -79,9 +79,21 @@ const options = object({
   icons: choice('normal', 'missing', 'corrupt'),
   content: choice('normal', 'mixed', 'empty_commands', 'partial'),
 })
-const fixture = choice('five'),
+const fixture = choice('five', 'theatre'),
   seed = integer(),
   clock_mode = choice('manual', 'realtime')
+const nowPlaying = object(
+  {
+    state: choice('stopped', 'playing', 'paused', 'loading'),
+    device_id: { type: 'string', maxLength: 16, minLength: 0 },
+    title: { type: 'string', maxLength: 96, minLength: 0 },
+    artist: { type: 'string', maxLength: 96, minLength: 0 },
+    app: { type: 'string', maxLength: 48, minLength: 0 },
+    elapsed_s: integer(86400),
+    duration_s: integer(86400),
+  },
+  ['state'],
+)
 export const faults = ['connected', 'lose_ack', 'fail_pan', 'battery', 'screen', 'docked', 'latency_ms']
 export const marks = ['home', 'confirm', 'commands', 'motion', 'numpad', 'devices']
 const replay = {
@@ -153,6 +165,7 @@ const definitions = {
           ),
           object({ clock_mode }, ['clock_mode']),
           object({ miss_next: bool }, ['miss_next']),
+          object({ now_playing: nowPlaying }, ['now_playing']),
           object(
             { receiver: choice('101', '102'), input: choice('HDMI 1', 'HDMI 2', 'Media Player', 'unknown') },
             ['receiver', 'input'],
@@ -168,7 +181,10 @@ const definitions = {
       'session_id',
     ]),
   ],
-  reset: ['Recreate this instance with fresh memory', object({ ...write, fixture, seed }, ['session_id'])],
+  reset: [
+    'Recreate this instance with fresh memory',
+    object({ ...write, build_id: identifier, fixture, seed, options }, ['session_id']),
+  ],
   close: ['Release inputs and dispose of a home', object(write, ['session_id'])],
 }
 export const tools = Object.entries(definitions).map(([op, [description, inputSchema]]) => ({
