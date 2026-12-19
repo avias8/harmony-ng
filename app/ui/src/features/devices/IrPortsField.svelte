@@ -32,6 +32,11 @@
   const labels = $derived(irPortLabels(outputs));
   const all = $derived(outputs >= 7 ? IR_PORTS_ALL : 7);
 
+  /** A command's last chip stays on: no output is the switch above (the device's port), not a chip. */
+  function lastOne(bit: number): boolean {
+    return !!useDevice && (value & all) === 1 << bit;
+  }
+
   function toggle(bit: number, on: boolean): void {
     const current = value === 0 ? 0 : value & all;
     onchange(on ? current | (1 << bit) : current & ~(1 << bit));
@@ -103,19 +108,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-  }
-
-  .head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  .quick {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
   }
 
   .label {

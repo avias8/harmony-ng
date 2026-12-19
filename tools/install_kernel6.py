@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import datetime
 import hashlib
 import os
@@ -60,6 +61,7 @@ if str(HERE) not in sys.path:
     sys.path.append(str(HERE))
 import ssh_hostkeys  # noqa: E402
 import backup_location  # noqa: E402
+import uncut  # noqa: E402
 
 # Decided by where this file is: backups/ of the checkout or release bundle as before
 RUNS_IN_PLACE = backup_location.runs_in_place(HERE.parent)
@@ -341,6 +343,7 @@ class Installer:
         self.backup_dir: pathlib.Path | None = None   # the stock-mode backup of this run
         # where write_kernel copies the kernel image: RAM, or /cache when the switch from stock emptied it
         self.kernel_path = "/tmp/k6_flash.uImage"
+        self.unsafe = contextlib.ExitStack()   # the part a stop must not cut (stop_services)
 
     def same_as_hub(self) -> tuple[bool, bool]:
         """(the kernel partitions hold this kernel and no failed write is marked, the root partition
@@ -360,6 +363,10 @@ class Installer:
     # --- steps shared by the modes ---
 
     def stop_services(self) -> None:
+        """Harmony-NG and the stock services stopped. From here to the Hub's return on the new system
+        nothing stops the run (uncut.section, closed by main()): a cut would leave the Hub without
+        services, half emptied or with a half-written kernel."""
+        self.unsafe.enter_context(uncut.section("installing the Linux 6.18 system, then restarting the Hub on it"))
         # hub_rf first, gracefully: the CC2544 shares the SPI bus with the flash (AGENTS.md)
         self.hub.run("touch /tmp/harmony_stop; for p in $(cat /tmp/harmony_supervisors.pid 2>/dev/null); "
                      "do kill -9 $p; done; killall -15 hub_rf 2>/dev/null; sleep 1; "
@@ -1008,15 +1015,16 @@ def main() -> None:
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
     pre_serial = inst._read_hub_serial()
-    if mode == CURRENT:
-        changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
-    else:
-        if not a.yes:
-            confirm_install(mode)
-        changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
-    if changed:
-        inst.wait_back(pre_serial=pre_serial)
-    inst.push_rescue_busybox()
+    with inst.unsafe:
+        if mode == CURRENT:
+            changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
+        else:
+            if not a.yes:
+                confirm_install(mode)
+            changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
+        if changed:
+            inst.wait_back(pre_serial=pre_serial)
+        inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         flag = " --start-fresh" if a.start_fresh else ""

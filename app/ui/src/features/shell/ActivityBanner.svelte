@@ -26,6 +26,7 @@
     showControls?: boolean;
     /** Every activity in view, on as many lines as it takes: the expanded window has the room. */
     wrap?: boolean;
+    hideSwitcher?: boolean;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
 
@@ -35,6 +36,7 @@
     details = true,
     showControls = true,
     wrap = false,
+    hideSwitcher = false,
     snackbar = appSnackbar(),
   }: Props = $props();
 
@@ -91,44 +93,45 @@
   });
 </script>
 
-{#if shown && showControls}
+{#if shown && showControls && (!hideSwitcher || (details && (control.transitioning || control.failure)))}
   <section class="activity-banner" aria-label={t('activity.banner')}>
-    <div class="bar">
-      <ul class="switcher" class:wrap>
-        {#each control.activities ?? [] as activity (activity.id)}
-          {@const current = control.phase === 'running' && activity.id === control.currentId}
-          <li>
-            <Button
-              size="small"
-              variant={current ? 'tonal' : 'outlined'}
-              aria-pressed={current}
-              disabled={!connected}
-              onclick={() => {
-                if (!current) void control.startActivity(activity.id);
-              }}
-            >
-              <Icon paths={activityIconPaths(activity)} size={20} />
-              <span>{activity.name}</span>
-            </Button>
-          </li>
-        {/each}
-      </ul>
-      <div class="actions">
-        {#if control.phase === 'running' && control.sleepTimerSupported}
-          <SleepTimerMenu {control} />
-        {/if}
-        <Button
-          size="small"
-          variant="power"
-          disabled={!connected || (off && !control.transitioning)}
-          onclick={() => void control.powerOff()}
-        >
-          <Icon paths={powerPaths} size={20} />
-          <span>{t('activity.power_off')}</span>
-        </Button>
+    {#if !hideSwitcher}
+      <div class="bar">
+        <ul class="switcher" class:wrap>
+          {#each control.activities ?? [] as activity (activity.id)}
+            {@const current = control.phase === 'running' && activity.id === control.currentId}
+            <li>
+              <Button
+                size="small"
+                variant={current ? 'tonal' : 'outlined'}
+                aria-pressed={current}
+                disabled={!connected}
+                onclick={() => {
+                  if (!current) void control.startActivity(activity.id);
+                }}
+              >
+                <Icon paths={activityIconPaths(activity)} size={20} />
+                <span>{activity.name}</span>
+              </Button>
+            </li>
+          {/each}
+        </ul>
+        <div class="actions">
+          {#if control.phase === 'running' && control.sleepTimerSupported}
+            <SleepTimerMenu {control} />
+          {/if}
+          <Button
+            size="small"
+            variant="power"
+            disabled={!connected || (off && !control.transitioning)}
+            onclick={() => void control.powerOff()}
+          >
+            <Icon paths={powerPaths} size={20} />
+            <span>{t('activity.power_off')}</span>
+          </Button>
+        </div>
       </div>
-    </div>
-
+    {/if}
     {#if details && control.transitioning}
       <TransitionCard {control} />
     {:else if details && control.failure}

@@ -1,16 +1,22 @@
 # Harmony-NG app design
 
-Design document, version 0.2 (2026-11-30). Status: starting draft for roadmap phase 5 (discussion
-#314), open to revision and contributions. Not implemented.
+Design document, version 0.2 (2026-11-30) for roadmap phase 5 (discussion #314), open to revision
+and contributions. Status: the web app (`app/ui`) is built and is the Hub's default page; the
+[parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
 
 One design for every Harmony-NG client: the web app the Hub serves, and the same app as an
 Android, iOS and desktop app. It covers identity, tokens, layout, every screen, components,
 behaviour and platform notes, so that a screen can be built from this document without asking
 what it should look like.
 
-The direction (a phone remote first, four tabs, Material 3, sheets that do one job) is inspired
-by the Melodious apps for the stock Harmony firmware. Only the ideas are taken: palette, values,
-wording, icons and code here are Harmony-NG's own.
+**Design based on Melodious**, [github.com/schlambos/harmony-hub-control](https://github.com/schlambos/harmony-hub-control),
+the apps for the stock Harmony firmware by Matthew Gibbons. From its design system come the
+direction (a phone remote first, four tabs, Material 3, sheets that do one job), the token names
+and their roles, the layout sizes, the type scale, the rules for keys, flows and motion, and
+wording such as "Everything's off", "What do you want to do?", "Fix it" and "More keys". The
+colour values, the Light and Signature themes, the icons and the code are Harmony-NG's own. The
+Melodious design is under the MIT License, Copyright (c) 2026 Matthew Gibbons (see its
+`LICENSE`). The app's About (Settings, App) and the README carry the same credit.
 
 ## 1. Principles
 
@@ -58,13 +64,13 @@ Signature is an optional dark palette with cyan actions and mint status indicato
 | `--outline` | `#64748b` | `#64748b` | `#7791a6` | field borders, focus ring outer layer |
 | `--text` | `#f1f5f9` | `#0f172a` | `#f3f7fb` | titles, body |
 | `--text-variant` | `#9ca3af` | `#475569` | `#a2b2c4` | subtitles, captions, inactive icons |
-| `--primary` | `#38bdf8` | `#0369a1` | `#5ccfe6` | main action, selected tab, links, section labels |
-| `--on-primary` | `#04263a` | `#ffffff` | `#04263a` | text on a primary fill |
-| `--primary-container` | `#0c4a6e` | `#d6efff` | `#10465a` | selected segment, tonal buttons, tab pill |
-| `--on-primary-container` | `#cfeafc` | `#0c4a6e` | `#c8f5ff` | text on it |
-| `--running` | `#10283d` | `#e0f2fe` | `#123a38` | the running activity's card, info notes |
+| `--primary` | `#f2b036` | `#a14d00` | `#5ccfe6` | main action, selected tab, links, section labels |
+| `--on-primary` | `#3a2300` | `#ffffff` | `#04263a` | text on a primary fill |
+| `--primary-container` | `#5c3b06` | `#fde6c2` | `#10465a` | selected segment, tonal buttons, tab pill |
+| `--on-primary-container` | `#ffe7bd` | `#6b3500` | `#c8f5ff` | text on it |
+| `--running` | `#2a1f0f` | `#fdf1dc` | `#123a38` | the running activity's card, info notes |
 | `--live` | `#34d399` | `#047857` | `#66efbd` | running, connected, in sync |
-| `--warning` | `#fbbf24` | `#b45309` | same as Dark | needs attention, state unknown, dry run |
+| `--warning` | `#fde047` | `#8a6400` | same as Dark | needs attention, state unknown, dry run |
 | `--error` | `#fda4af` | `#be123c` | same as Dark | failures, error text |
 | `--power-container` | `#4c1420` | `#ffe4e6` | same as Dark | power and destructive buttons |
 | `--on-power-container` | `#fda4af` | `#9f1239` | same as Dark | text and icon on them |
@@ -74,17 +80,18 @@ Signature is an optional dark palette with cyan actions and mint status indicato
 
 Contrast, computed (WCAG): body text on every surface is above 11:1 in Dark and Light; variant
 text is 6.5:1 or more on canvas and cards and 4.9:1 at its lowest (on a raised key, dark);
-primary as text is 7.0:1 or more in dark and 5.1:1 or more in light, on canvas, card, key and
+primary as text is 7.8:1 or more in dark and 5.0:1 or more in light, on canvas, card, key and
 the running card; text on primary, on primary container and on the power container is above
-5.9:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
+5.8:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
 canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 
 ### 3.2 Rules
 
-- **Primary** is for the one main action of a screen, the selected tab and section labels.
+- **Primary** is for the one main action of a screen, the selected tab and section labels. It is
+  the orange of the brand mark (`--mark-dot`), darker in Light so it reads on white.
 - **Green means running, connected or in sync.** Nothing else is green.
 - **Power and destructive actions use the power container**, never primary.
-- **Amber means "look at this"**: unknown state, a remote out of sync, dry-run mode.
+- **Yellow means "look at this"**: unknown state, a remote out of sync, dry-run mode.
 - A key with no command stays in place, at 35% opacity, and does nothing.
 - No colour outside the tokens. A new need gets a new token with values for every theme.
 - State is never shown by colour alone: a dot or tint always comes with a word or an icon.
@@ -135,8 +142,8 @@ Dutch run 30% longer than English: no fixed-width labels.
 | Class | Window | Navigation | Content |
 |---|---|---|---|
 | Compact | under 600 px, or under 480 px high | bottom bar, 80 px, four items with a pill on the selected one | one column |
-| Medium | 600 to 839 px, and at least 480 px high | bottom bar | centred forms up to 720 px wide. From 768 px wide the remote has a side panel |
-| Expanded | 840 px and up, and at least 480 px high | left rail, 88 px, expanding to a labelled 216 px sidebar from 1280 px | list and detail can sit side by side. The remote and More keys share up to 960 px |
+| Medium | 600 to 839 px, and at least 480 px high | bottom bar | one column, max 720 px, centred |
+| Expanded | 840 px and up, and at least 480 px high | rail on the left, 88 px, mark on top | list and detail side by side where it helps; from 1100 px the remote shows "More keys" in a panel beside it |
 
 Lists and forms are never wider than 720 px. The remote keypad is never wider than 440 px.
 Safe-area insets are respected on every edge. Landscape phones (under 480 px high) use the compact
@@ -162,6 +169,17 @@ layout with the remote scaled to the height.
   and a screen with its own subtitle keeps it. Sub-pages (top bar) and the running remote show
   none. Language lives in Settings, App.
 
+**Phone home screen** (Settings → App) defaults to Standard. On compact screens, Classic
+opens Activities with a Devices tab alongside it. Swipe between the lists or tap a tab.
+Tap an activity to start it and open its remote. The running row opens the remote again
+without restarting the activity. Its separate power button turns it off.
+
+The menu opens Settings, Hubs, the remote and the sleep timer when available. A dot on the
+menu button indicates pending sync changes, with details in Settings. Edit activities and
+Device tools open the full lists with a back arrow to return home. Each visit to `#/` uses
+the current preference and window size. Larger windows keep Standard. The choice is local
+to the app and independent of theme and control layout.
+
 ### 6.3 Where today's sections go
 
 | Today (Setup) | New place |
@@ -182,10 +200,13 @@ layout with the remote scaled to the height.
 
 ### 7.1 Remote, nothing running
 
-The Remote shows the Hub connection under "Everything’s off". Select an illustrated
-activity card to start it or open a visible device directly below the cards. Hidden devices
-stay out of the shortcuts. When the Hub is unreachable the title says "State unknown" and
-activity cards are disabled. On a new Hub an admin adds a device before creating an activity.
+Title "Everything's off", subtitle "What do you want to do?". A grid of tiles, one per activity:
+its icon tile, its name and its devices. Tapping a tile starts the activity. With no activities,
+an empty state with one button, "Create an activity" (admins only).
+
+Below it, under the label "Devices", a list of the devices of the Devices tab, so without those
+set to "Hide in Devices". A row opens the device's page, also while the Hub's state is unknown.
+The list shows under the empty state too.
 
 ### 7.2 Remote, starting or stopping
 
@@ -195,10 +216,12 @@ as "Next: <activity>". A failed step offers Retry, Fix, Stop.
 
 ### 7.3 Remote, running
 
+In All device commands, a pin takes effect immediately and the list reorders on its next opening. Each client stores a flag keyed by Hub origin, device ID, and command ID. Commands without an ID use their name instead. Removing a command, device or Hub leaves its old pin key in local storage. Changing the Hub address starts a separate set of pins. Pinning sends nothing to the Hub.
+
 Top to bottom:
 
 1. **Header:** activity name with a chevron (opens Switch activity), the devices in one line
-   with a live dot, sleep timer when supported, on-screen button editor for admins and Power.
+   with a live dot, and three round buttons: on-screen buttons editor, Fix it, Power.
 2. **State strip** (when any device has a known or reported state): chips such as "TV on",
    "HDMI 2", "Vol 35", "Playing". See section 9.
 3. **Mode tabs:** Buttons, Keyboard (when the activity has a Bluetooth or text-capable device),
@@ -249,7 +272,7 @@ Home (or Menu), Back, Exit and the More keys shortcut stay in place. Tap a tab o
 horizontally to switch pages. Changing pages releases held keys. The app remembers the
 choice locally as `remote-layout` without changing the Hub.
 
-**More keys** (sheet; a side panel from 768 px wide and 480 px high): the activity's on-screen buttons, Menu
+**More keys** (sheet; a side panel from 1100 px): the activity's on-screen buttons, Menu
 when Home is on the keypad and both are bound, available Page up/down keys, Guide,
 Info, DVR, record and stop, colour keys, number pad, then "All device commands" and
 "Send log".
@@ -289,24 +312,11 @@ usable.
 - One list group; each row: icon tile, name, "model · N commands", and a badge for how it is
   controlled: IR, Bluetooth, Network, Plugin, Home Assistant. When the device has a known
   state the subtitle starts with it ("On · HDMI 1").
-- **Device page.** Use the top bar for settings and power. The device picker switches
-  equipment. The state strip shows only what the Hub can report.
-- **Controls.** In 4.0.8, an infrared device opens at `#/devices/<id>/controls` from Devices,
-  the standby launcher or the running activity. The panel rebuilds from the current inventory.
-  Choose a source, sound mode, picture setting, disc menu or zone directly. A pair of level
-  commands makes a minus/plus control. A complete set of directions and OK makes a directional
-  pad. A partial set keeps individual buttons. Only matching commands appear.
-- New models need no template. Device metadata and command names suggest a layout. Configured
-  input names take priority. Unknown keys stay available in their original order, in batches
-  of 24. An unfamiliar device with a handful of commands gets a simple grid. Combined devices
-  expose their IR keys here while other transports stay in Commands.
-- The receiver panel stays alongside its groups on larger screens. On a phone the same groups
-  follow the device and volume controls. Expand or collapse each group by its heading. The
-  illustration is decorative. A send acknowledgement does not establish the selected input,
-  power state, volume or listening mode on a one-way IR device.
-- **Remote** keeps the original keypad and any saved layout at `#/devices/<id>`. Devices
-  without IR commands open here. **Commands (N)** keeps every command searchable, with
-  editing, learning, import and Send all available according to role and device type.
+- **Device page:** top bar with name, settings and power; a Device field to open another device
+  on the same tab, with a line under it saying how the device is controlled, its maker and its
+  model; state strip; tabs "Remote" (the same keypad, sending straight to the device, outside
+  any activity) and "Commands (N)" (searchable list, tap to send, menu per command: rename,
+  edit code, class, delete). Actions: Learn a command, Import codes, Send all.
 - **Add device** (sheet with choices): Infrared (search the database, learn, paste or import
   a file), Bluetooth (pair the Hub as keyboard and remote), a plugin type (fields from the
   plugin's manifest), Home Assistant (when the integration offers devices).
@@ -331,7 +341,7 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature), language, control layout, about (version, licences, support); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
 
 ### 7.7 First run and sign-in
 
@@ -470,8 +480,9 @@ be left and returned to, and say plainly when the room will be interrupted.
 
 ## 13. Languages
 
-- Six languages today (English, German, Spanish, French, Italian, Dutch); every string goes
-  through the language files, including this design's new ones. No text in images.
+- Eight languages today (English, German, Spanish, French, Italian, Dutch, Norwegian Bokmål and
+  Nynorsk); every string goes through the language files, including this design's new ones. No
+  text in images.
 - One term list for the whole app (Activity, Device, Command, Input, Remote, Hub, Turn off,
   Fix it), translated once and reused. Command names (`PowerOn`, `InputHdmi2`) are data, shown
   as they are.
@@ -512,11 +523,8 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one translation), under 768 KiB for the whole app with
-  every translation, which the Hub stores gzipped on its flash. The proposed 4.0.6 cap
-  reserves 68 KiB more for the eight catalogs and new views. Retiring the 526 KiB legacy
-  page leaves about 458 KiB of net headroom at that cap. Account separately for the
-  shared on-demand remote renderer and themes. Keep the IR archive on demand.
+  load (the page, what it loads and one translation), under 700 KiB for the whole app with
+  every translation, which the Hub stores gzipped on its flash.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
 - No request to any host other than the Hub while drawing a screen. Features that need the
   internet (code database search, plugin marketplace) say so and fetch only when used.
@@ -538,10 +546,9 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-In fork 4.0.6 the Hub serves Svelte at `/`. Old `/app/` links redirect there, preserving
-hash routes. The vanilla page and Capacitor client are retired. The frozen frontend
-stays out of firmware. Inventory 6.16 is the agreed exception. The transition
-simulator needs the phase 3 engine to produce an accurate preview.
+The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
+at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
+has, then it and `frontend/` are retired.
 
 ## 18. Do and don't
 
@@ -549,7 +556,7 @@ simulator needs the phase 3 engine to produce an accurate preview.
 - open on what is running, with Turn off one tap away;
 - show the command behind every key and the state behind every device;
 - keep every function reachable from the four tabs in three taps or fewer;
-- write new strings in all six languages in the same change.
+- write new strings in all eight languages in the same change.
 
 **Don't**
 - add a colour, radius or type size outside the tokens;

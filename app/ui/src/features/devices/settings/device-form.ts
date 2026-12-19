@@ -85,6 +85,8 @@ export interface DeviceForm {
   interKeyDelay: number;
   holdInterKeyDelay: number;
   pressMinRepeats: number;
+  /** A held infrared key steps once per hold of the remote instead of streaming. */
+  repeatPerHold: boolean;
   powerOnDelay: number;
   isPowerAlwaysOn: boolean;
   powerMode: PowerMode;
@@ -274,6 +276,7 @@ export function deviceForm(device: Device): DeviceForm {
     interKeyDelay: device.interKeyDelay ?? HUB_DELAYS_MS.interKeyDelay,
     holdInterKeyDelay: device.holdInterKeyDelay ?? HUB_DELAYS_MS.holdInterKeyDelay,
     pressMinRepeats: device.pressMinRepeats ?? PRESS_REPEATS.hubDefault,
+    repeatPerHold: device.repeatPerHold === true,
     powerOnDelay: device.powerOnDelay ?? HUB_DELAYS_MS.powerOnDelay,
     isPowerAlwaysOn: device.isPowerAlwaysOn === true,
     powerMode: powerMode(device, powerOnSequence, powerOffSequence),
@@ -354,6 +357,7 @@ export function formChanges(device: Device, form: DeviceForm): DeviceChanges {
   if (kinds.ir) {
     if (changed('controlPort')) changes.controlPort = form.controlPort;
     if (changed('pressMinRepeats')) changes.pressMinRepeats = form.pressMinRepeats;
+    if (changed('repeatPerHold')) changes.repeatPerHold = form.repeatPerHold;
   }
 
   const sequences = powerSequences(device, form);

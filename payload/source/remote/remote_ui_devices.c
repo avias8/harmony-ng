@@ -4,6 +4,7 @@
 #include "remote_rf.h"
 #include "remote_input.h"
 #include "remote_ui_scroll.h"
+#include "remote_command_text.h"
 
 #include <stdio.h>
 #include <stdlib.h>
