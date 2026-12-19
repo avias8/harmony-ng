@@ -1083,6 +1083,26 @@ void *api_server_worker(void *arg) {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n", (int)strlen(res_body));
                 write(cli, header, hlen);
                 write(cli, res_body, strlen(res_body));
+            } else if (route_is(buf, "POST /api/rf/now-playing")) {
+                char st_s[16] = "", title[128] = "", artist[128] = "", app[64] = "";
+                char el_s[16] = "", dur_s[16] = "";
+                req_param(buf, "state_code", st_s, sizeof(st_s));
+                if (!st_s[0]) req_param(buf, "state", st_s, sizeof(st_s));
+                req_param(buf, "title", title, sizeof(title));
+                req_param(buf, "artist", artist, sizeof(artist));
+                req_param(buf, "app", app, sizeof(app));
+                req_param(buf, "elapsed_s", el_s, sizeof(el_s));
+                req_param(buf, "duration_s", dur_s, sizeof(dur_s));
+                uint8_t st = RF_NP_STOPPED;
+                if (st_s[0] >= '0' && st_s[0] <= '3' && st_s[1] == '\0') st = (uint8_t)(st_s[0] - '0');
+                else if (strcasecmp(st_s, "playing") == 0) st = RF_NP_PLAYING;
+                else if (strcasecmp(st_s, "paused") == 0) st = RF_NP_PAUSED;
+                else if (strcasecmp(st_s, "loading") == 0) st = RF_NP_LOADING;
+                rf_send_now_playing(st, title, artist, app,
+                                    (uint32_t)strtoul(el_s, NULL, 10),
+                                    (uint32_t)strtoul(dur_s, NULL, 10));
+                const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
+                write(cli, res, strlen(res));
             } else if (route_is(buf, "POST /api/rf/wake")) {
                 /* Turn a remote's screen on; tries for about 10 s in the background */
                 int slot = qslot > 0 ? qslot : 1;

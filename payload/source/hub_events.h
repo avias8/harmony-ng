@@ -33,6 +33,7 @@ typedef enum {
     HUB_EV_HA_BRIDGE,     /* the Home Assistant bridge connected or left, a catalog changed something, a forget */
     HUB_EV_DEVICE_STATE,  /* device state entries changed or left the list (docs/API.md 13.5) */
     HUB_EV_PAIR_SESSION,  /* the network device pairing session changed (pair_session.c) */
+    HUB_EV_NOW_PLAYING,   /* live media Now Playing metadata reported by a plugin */
     HUB_EV_COUNT
 } hub_event_type_t;
 

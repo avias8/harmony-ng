@@ -21,6 +21,7 @@
 #include "plugin_ipc.h"
 #include "net_device.h"
 #include "device_state.h"
+#include "plugin_ipc.h"
 #include "orchestrator.h"
 #include "net_action.h"
 #include "cJSON.h"
@@ -1013,6 +1014,41 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             config_store_release(&snap);
         } else {
             send_json_error(client_fd, 404, "DeviceList not found");
+        }
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/now-playing (every role) */
+    if (strcmp(clean_path, "/api/now-playing") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *np = plugin_ipc_get_now_playing();
+        if (!np) {
+            send_json_error(client_fd, 500, "Out of memory");
+        } else {
+            cJSON_AddBoolToObject(np, "ok", 1);
+            send_cjson_resp(client_fd, 200, np);
+            cJSON_Delete(np);
+        }
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/now-playing (admin only) */
+    if (strcmp(clean_path, "/api/now-playing") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *req_j = body ? cJSON_Parse(body) : NULL;
+        if (!req_j || plugin_ipc_set_now_playing("api", req_j) != 0) {
+            cJSON_Delete(req_j);
+            send_json_error(client_fd, 400, "Invalid now_playing JSON");
+        } else {
+            cJSON_Delete(req_j);
+            cJSON *np = plugin_ipc_get_now_playing();
+            if (np) {
+                cJSON_AddBoolToObject(np, "ok", 1);
+                send_cjson_resp(client_fd, 200, np);
+                cJSON_Delete(np);
+            } else {
+                send_json_error(client_fd, 500, "Out of memory");
+            }
         }
         close(client_fd);
         return 1;

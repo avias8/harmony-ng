@@ -703,7 +703,8 @@ void send_version_report_rf(void) {
     }
     payload[7] = RF_CAP_EXT_TAG | (RF_CAP_EXT_PAIR_MASK >> 16);
     payload[8] = RF_CAP_LAYOUT_TAG;
-    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 9);
+    payload[9] = RF_CAP_NP_TAG;
+    rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 10);
     rf_send_frame(&f);
     printf("[*] Sent 24h version report over RF: v%u.%u.%u (cfg=%u, libc %u)\n", maj, min, pat, g_config_version,
            payload[6]);

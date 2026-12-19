@@ -126,8 +126,68 @@ void handle_hub_frame_remote(const rf_frame_t *f) {
     handle_hub_frame_body(f);
 }
 
+static void np_copy_field(char *dst, size_t dst_sz, const uint8_t *src, size_t max_bytes) {
+    size_t n = 0;
+    while (n < max_bytes && src[n] != '\0') n++;
+    if (n >= dst_sz) n = dst_sz - 1;
+    if (n) memcpy(dst, src, n);
+    dst[n] = '\0';
+}
+
+static uint32_t np_get_u32_le(const uint8_t *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void handle_now_playing_frame(const rf_frame_t *f) {
+    static remote_now_playing_t s_np_stage;
+    static uint8_t s_np_got = 0;
+
+    uint8_t part = (uint8_t)(f->payload[0] >> 4);
+    uint8_t state = (uint8_t)(f->payload[0] & 0x03);
+    uint8_t seq = f->payload[1];
+
+    if (part == RF_NP_PART_TITLE) {
+        if (state == RF_NP_STOPPED) {
+            memset(&s_np_stage, 0, sizeof(s_np_stage));
+            memset(&g_now_playing, 0, sizeof(g_now_playing));
+            s_np_got = 0;
+            g_screen_dirty = true;
+            return;
+        }
+        memset(&s_np_stage, 0, sizeof(s_np_stage));
+        s_np_stage.state = state;
+        s_np_stage.seq = seq;
+        s_np_stage.flags = f->payload[2];
+        np_copy_field(s_np_stage.title, sizeof(s_np_stage.title), &f->payload[3], 22);
+        s_np_got = 0;
+    } else {
+        if (s_np_stage.seq != seq || s_np_stage.state == RF_NP_STOPPED) return;
+        if (part == RF_NP_PART_ARTIST) {
+            np_copy_field(s_np_stage.artist, sizeof(s_np_stage.artist), &f->payload[3], 22);
+            s_np_got |= RF_NP_FLAG_HAS_ARTIST;
+        } else if (part == RF_NP_PART_APP) {
+            np_copy_field(s_np_stage.app, sizeof(s_np_stage.app), &f->payload[3], 22);
+            s_np_got |= RF_NP_FLAG_HAS_APP;
+        } else if (part == RF_NP_PART_TIME) {
+            s_np_stage.elapsed_s = np_get_u32_le(&f->payload[3]);
+            s_np_stage.duration_s = np_get_u32_le(&f->payload[7]);
+            s_np_got |= RF_NP_FLAG_HAS_TIME;
+        }
+    }
+
+    if ((s_np_got & s_np_stage.flags) == s_np_stage.flags) {
+        s_np_stage.updated_ms = get_monotonic_ms();
+        g_now_playing = s_np_stage;
+        if (g_current_view == VIEW_DEVICES && g_screen_on) g_screen_dirty = true;
+    }
+}
+
 static void handle_hub_frame_body(const rf_frame_t *f) {
     switch (f->msg_type) {
+        case RF_MSG_NOW_PLAYING:
+            handle_now_playing_frame(f);
+            break;
+
         case RF_MSG_ACTIVITY_SYNC: {
             if (f->payload[24] == RF_ACT_SYNC_QUERY || f->payload[24] == RF_ACT_SYNC_QUERY_SWITCHING) {
                 uint64_t asked_ms = link_note_reply(f->seq, get_monotonic_ms()); /* answer to a sync query */
@@ -201,6 +261,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (g_is_switching_activity && (strcmp(act_id, g_switching_target_id) == 0 ||
                                             (g_switch_hub_started && (sync_state == RF_ACT_SYNC_COMPLETE ||
                                                                       sync_state == RF_ACT_SYNC_QUERY)))) {
+                if (strcmp(g_active_activity_id, act_id) != 0) memset(&g_now_playing, 0, sizeof(g_now_playing));
                 strncpy(g_active_activity_id, act_id, sizeof(g_active_activity_id) - 1);
                 strncpy(g_active_activity_name, act_name, sizeof(g_active_activity_name) - 1);
                 printf("[*] Hub confirmed switch complete to '%s' (%s), unlocking screen\n", act_name, act_id);
@@ -1142,6 +1203,7 @@ void *rf_rx_worker(void *arg) {
                 if ((f.msg_type >= RF_MSG_ACTIVITY_SYNC && f.msg_type <= RF_MSG_STEP_LIST_CHUNK) ||
                     (f.msg_type >= RF_MSG_BUTTON_PRESS && f.msg_type <= RF_MSG_SLEEP_REQ) ||
                     (f.msg_type >= RF_MSG_OTA_START && f.msg_type <= RF_MSG_ICON_END) ||
+                    f.msg_type == RF_MSG_NOW_PLAYING ||
                     f.msg_type == RF_MSG_ACK || f.msg_type == RF_MSG_PING) {
                     g_last_hub_frame_ms = get_monotonic_ms();
                     if (!g_rf_link_connected) {

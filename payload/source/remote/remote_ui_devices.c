@@ -310,15 +310,92 @@ void execute_active_dev_cmd(int filtered_idx) {
     execute_confirmable_btn(RF_CTYPE_SCREEN_BTN, filtered_idx);
 }
 
+#define NP_BAR_H 38
+
+int now_playing_bar_h(void) {
+    if (g_current_view != VIEW_DEVICES) return 0;
+    if (g_now_playing.state == RF_NP_STOPPED || !g_now_playing.title[0]) return 0;
+    return NP_BAR_H;
+}
+
+void render_now_playing_bar(void) {
+    int bh = now_playing_bar_h();
+    if (bh <= 0) return;
+
+    int x = 6;
+    int w = FB_WIDTH - 12;
+    int h = bh - 4;
+    int y = activity_screen_bottom() + 2;
+
+    uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
+                      (g_now_playing.state == RF_NP_PAUSED) ? RGB_YELLOW : RGB_TEXT_MUTED;
+    fb_clip_reset();
+    fb_fill_rect(x, y, w, h, RGB_CARD);
+    fb_draw_rect(x, y, w, h, fb_mix(RGB_CARD_BORDER, accent, 35));
+    fb_fill_rect(x, y, 3, h, accent);
+
+    /* Play / Pause / Loading indicator glyph */
+    int gx = x + 9;
+    int gy = y + (h - 10) / 2;
+    if (g_now_playing.state == RF_NP_PLAYING) {
+        for (int i = 0; i < 6; i++) {
+            int top = gy + (i / 2);
+            int hh = 10 - i;
+            if (hh > 0) fb_fill_rect(gx + i, top, 1, hh, accent);
+        }
+    } else if (g_now_playing.state == RF_NP_PAUSED) {
+        fb_fill_rect(gx, gy + 1, 2, 8, accent);
+        fb_fill_rect(gx + 4, gy + 1, 2, 8, accent);
+    } else {
+        fb_fill_rect(gx, gy + 4, 2, 2, accent);
+        fb_fill_rect(gx + 3, gy + 4, 2, 2, accent);
+        fb_fill_rect(gx + 6, gy + 4, 2, 2, accent);
+    }
+
+    int tx = x + 22;
+    int tw = w - 28;
+    const font_aa_t *f = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    char fit_title[64];
+    fb_fit_text_aa(fit_title, sizeof(fit_title), g_now_playing.title, f, tw);
+    fb_draw_text_aa(tx, y + 2, fit_title, RGB_WHITE, f);
+
+    char sub[96] = {0};
+    if (g_now_playing.artist[0] && g_now_playing.app[0])
+        snprintf(sub, sizeof(sub), "%s \xC2\xB7 %s", g_now_playing.artist, g_now_playing.app);
+    else if (g_now_playing.artist[0])
+        snprintf(sub, sizeof(sub), "%s", g_now_playing.artist);
+    else if (g_now_playing.app[0])
+        snprintf(sub, sizeof(sub), "%s", g_now_playing.app);
+    if (sub[0]) {
+        char fit_sub[64];
+        fb_fit_text_aa(fit_sub, sizeof(fit_sub), sub, f, tw);
+        fb_draw_text_aa(tx, y + 16, fit_sub, RGB_TEXT_MUTED, f);
+    }
+
+    if (g_now_playing.duration_s > 0) {
+        uint32_t el = g_now_playing.elapsed_s;
+        if (g_now_playing.state == RF_NP_PLAYING && g_now_playing.updated_ms > 0) {
+            uint64_t now = get_monotonic_ms();
+            if (now > g_now_playing.updated_ms) el += (uint32_t)((now - g_now_playing.updated_ms) / 1000);
+        }
+        if (el > g_now_playing.duration_s) el = g_now_playing.duration_s;
+        int fill = (int)((uint64_t)el * (uint64_t)(w - 3) / (uint64_t)g_now_playing.duration_s);
+        fb_fill_rect(x + 3, y + h - 2, w - 3, 2, fb_mix(RGB_BG, accent, 20));
+        if (fill > 0) fb_fill_rect(x + 3, y + h - 2, fill, 2, accent);
+    }
+}
+
 void render_devices_screen(void) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
 
     if (total <= 0) {
         if (render_activity_hero()) {
+            render_now_playing_bar();
             render_gestures_pull_handle();
             return;
         }
         ui_empty(tr(STR_NO_COMMANDS), tr(STR_CONFIGURE_IN_WEBUI), tr(STR_FOR_THIS_ACTIVITY));
+        render_now_playing_bar();
         return;
     }
 
@@ -442,6 +519,7 @@ void render_devices_screen(void) {
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);
+    render_now_playing_bar();
     render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 

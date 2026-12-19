@@ -2,6 +2,7 @@
 #define HARMONY_PLUGIN_IPC_H
 
 #include <stddef.h>
+#include "cJSON.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -49,6 +50,12 @@ int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, si
 
 /* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
 void plugin_ipc_forget(const char *req_id);
+
+/* Stores a plugin's or API caller's live Now Playing update, emits HUB_EV_NOW_PLAYING, and
+ * forwards a compact update asynchronously to hub_rf (127.0.0.1:8092/api/rf/now-playing). */
+int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj);
+/* Returns a newly allocated cJSON snapshot of the current Now Playing state (caller deletes). */
+cJSON *plugin_ipc_get_now_playing(void);
 
 #ifdef __cplusplus
 }

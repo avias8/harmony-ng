@@ -243,6 +243,22 @@ extern char g_active_activity_id[32];
 extern char g_active_activity_name[48];
 extern bool g_initial_sync_received;
 
+typedef struct {
+    uint8_t state;       /* RF_NP_STOPPED, _PLAYING, _PAUSED, _LOADING */
+    uint8_t seq;
+    uint8_t flags;
+    char title[48];
+    char artist[48];
+    char app[32];
+    uint32_t elapsed_s;
+    uint32_t duration_s;
+    uint64_t updated_ms;
+} remote_now_playing_t;
+
+extern remote_now_playing_t g_now_playing;
+int now_playing_bar_h(void);
+void render_now_playing_bar(void);
+
 extern int g_selected_device_cmd;
 extern int g_numpad_sel; /* the number pad key the rocker and OK act on */
 extern rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];

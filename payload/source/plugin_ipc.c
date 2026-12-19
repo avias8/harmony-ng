@@ -2,10 +2,14 @@
 #include "plugin_ipc.h"
 #include "plugin_mgr.h"
 #include "device_state.h"
+#include "hub_events.h"
+#include "rf_proto.h"
 #include "cJSON.h"
 
+#include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <netinet/in.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -344,6 +348,162 @@ static void handle_state_datagram(const cJSON *obj) {
     cJSON_Delete(ans);
 }
 
+static void handle_now_playing_datagram(const cJSON *obj);
+
+/* ---- Now Playing state (plugin -> Hub -> /ws + hub_rf -> RF remotes) ---- */
+typedef struct {
+    int state;              /* RF_NP_STOPPED..RF_NP_LOADING */
+    char reporter[64];
+    char device[64];
+    char title[128];
+    char artist[128];
+    char album[128];
+    char app[64];
+    uint32_t elapsed_s;
+    uint32_t duration_s;
+    time_t updated_ts;
+} hub_now_playing_t;
+
+static pthread_mutex_t s_np_lock = PTHREAD_MUTEX_INITIALIZER;
+static hub_now_playing_t s_np;
+
+static const char *np_state_name(int st) {
+    switch (st) {
+    case RF_NP_PLAYING: return "playing";
+    case RF_NP_PAUSED:  return "paused";
+    case RF_NP_LOADING: return "loading";
+    default:            return "stopped";
+    }
+}
+
+static int parse_np_state(const cJSON *v) {
+    if (cJSON_IsNumber(v)) {
+        int n = v->valueint;
+        return (n >= RF_NP_STOPPED && n <= RF_NP_LOADING) ? n : RF_NP_STOPPED;
+    }
+    const char *s = cJSON_GetStringValue(v);
+    if (!s) return RF_NP_STOPPED;
+    if (strcasecmp(s, "playing") == 0) return RF_NP_PLAYING;
+    if (strcasecmp(s, "paused") == 0) return RF_NP_PAUSED;
+    if (strcasecmp(s, "loading") == 0 || strcasecmp(s, "seeking") == 0) return RF_NP_LOADING;
+    return RF_NP_STOPPED;
+}
+
+static void np_copy_clean(char *dst, size_t dst_sz, const cJSON *obj, const char *key) {
+    dst[0] = '\0';
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, key));
+    if (!s) return;
+    size_t j = 0;
+    for (size_t i = 0; s[i] && j + 1 < dst_sz; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 0x20 || c == 0x7f) continue;
+        dst[j++] = (char)c;
+    }
+    dst[j] = '\0';
+}
+
+static cJSON *np_to_json_locked(void) {
+    cJSON *o = cJSON_CreateObject();
+    if (!o) return NULL;
+    cJSON_AddStringToObject(o, "state", np_state_name(s_np.state));
+    cJSON_AddNumberToObject(o, "state_code", s_np.state);
+    cJSON_AddStringToObject(o, "reporter", s_np.reporter);
+    cJSON_AddStringToObject(o, "device", s_np.device);
+    cJSON_AddStringToObject(o, "title", s_np.title);
+    cJSON_AddStringToObject(o, "artist", s_np.artist);
+    cJSON_AddStringToObject(o, "album", s_np.album);
+    cJSON_AddStringToObject(o, "app", s_np.app);
+    cJSON_AddNumberToObject(o, "elapsed_s", s_np.elapsed_s);
+    cJSON_AddNumberToObject(o, "duration_s", s_np.duration_s);
+    cJSON_AddNumberToObject(o, "updated_ts", (double)s_np.updated_ts);
+    return o;
+}
+
+static void *np_rf_post_worker(void *arg) {
+    char *body = (char *)arg;
+    if (!body) return NULL;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd >= 0) {
+        struct timeval tv = { 1, 0 };
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+        struct sockaddr_in sin;
+        memset(&sin, 0, sizeof(sin));
+        sin.sin_family = AF_INET;
+        sin.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        sin.sin_port = htons(8092);
+        if (connect(fd, (struct sockaddr *)&sin, sizeof(sin)) == 0) {
+            char hdr[256];
+            int blen = (int)strlen(body);
+            int hl = snprintf(hdr, sizeof(hdr),
+                "POST /api/rf/now-playing HTTP/1.1\r\nHost: 127.0.0.1:8092\r\n"
+                "Content-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n",
+                blen);
+            if (hl > 0) {
+                (void)send(fd, hdr, (size_t)hl, MSG_NOSIGNAL);
+                (void)send(fd, body, (size_t)blen, MSG_NOSIGNAL);
+            }
+        }
+        close(fd);
+    }
+    free(body);
+    return NULL;
+}
+
+int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj) {
+    if (!np_obj || !cJSON_IsObject(np_obj)) return -1;
+    hub_now_playing_t next;
+    memset(&next, 0, sizeof(next));
+    next.state = parse_np_state(cJSON_GetObjectItemCaseSensitive(np_obj, "state"));
+    snprintf(next.reporter, sizeof(next.reporter), "%s", reporter ? reporter : "api");
+    np_copy_clean(next.device, sizeof(next.device), np_obj, "device");
+    if (next.state != RF_NP_STOPPED) {
+        np_copy_clean(next.title, sizeof(next.title), np_obj, "title");
+        np_copy_clean(next.artist, sizeof(next.artist), np_obj, "artist");
+        np_copy_clean(next.album, sizeof(next.album), np_obj, "album");
+        np_copy_clean(next.app, sizeof(next.app), np_obj, "app");
+        const cJSON *je = cJSON_GetObjectItemCaseSensitive(np_obj, "elapsed_s");
+        const cJSON *jd = cJSON_GetObjectItemCaseSensitive(np_obj, "duration_s");
+        if (cJSON_IsNumber(je) && je->valuedouble > 0) next.elapsed_s = (uint32_t)je->valuedouble;
+        if (cJSON_IsNumber(jd) && jd->valuedouble > 0) next.duration_s = (uint32_t)jd->valuedouble;
+    }
+    next.updated_ts = time(NULL);
+
+    pthread_mutex_lock(&s_np_lock);
+    s_np = next;
+    cJSON *ev = np_to_json_locked();
+    pthread_mutex_unlock(&s_np_lock);
+
+    if (ev) {
+        char *body = cJSON_PrintUnformatted(ev);
+        hub_events_emit(HUB_EV_NOW_PLAYING, ev);
+        if (body) {
+            pthread_t th;
+            pthread_attr_t attr;
+            pthread_attr_init(&attr);
+            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+            pthread_attr_setstacksize(&attr, 64 * 1024);
+            if (pthread_create(&th, &attr, np_rf_post_worker, body) != 0) free(body);
+            pthread_attr_destroy(&attr);
+        }
+    }
+    return 0;
+}
+
+cJSON *plugin_ipc_get_now_playing(void) {
+    pthread_mutex_lock(&s_np_lock);
+    cJSON *o = np_to_json_locked();
+    pthread_mutex_unlock(&s_np_lock);
+    return o;
+}
+
+static void handle_now_playing_datagram(const cJSON *obj) {
+    const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
+    const cJSON *np = cJSON_GetObjectItemCaseSensitive(obj, "now_playing");
+    if (!reporter || !plugin_mgr_is_safe_id(reporter) || !cJSON_IsObject(np)) return;
+    plugin_ipc_set_now_playing(reporter, np);
+}
+
 void plugin_ipc_poll(void) {
     if (s_fd < 0) return;
 
@@ -365,6 +525,9 @@ void plugin_ipc_poll(void) {
 
         if (cJSON_GetObjectItemCaseSensitive(obj, "id")) {
             handle_reply_datagram(obj);
+        } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&
+                   cJSON_GetObjectItemCaseSensitive(obj, "now_playing")) {
+            handle_now_playing_datagram(obj);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&
                    cJSON_GetObjectItemCaseSensitive(obj, "states")) {
             handle_state_datagram(obj);

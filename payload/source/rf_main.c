@@ -386,6 +386,7 @@ void handle_rf_frame(const rf_frame_t *f) {
                                     ? g_remote_versions[idx].caps : 0;
             uint32_t caps = rf_report_caps((uint16_t)(f->payload[4] | (f->payload[5] << 8)),
                                            f->payload[7], f->payload[8], previous);
+            if (f->payload[9] == RF_CAP_NP_TAG) caps |= RF_CAP_NOW_PLAYING;
             /* The file is read back at start; the remote reports every 24 h and on every link,
              * so rewrite it only when something in it changed */
             bool ver_changed = strcmp(g_remote_versions[idx].sw_version, new_ver) != 0 ||
