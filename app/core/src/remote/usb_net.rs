@@ -33,12 +33,17 @@ pub fn hub_adapter() -> Option<(u32, [u8; 6])> {
 
 #[cfg(windows)]
 pub(crate) fn hub_socket() -> Result<(TcpStream, [u8; 6]), &'static str> {
+    hub_port(22)
+}
+
+#[cfg(windows)]
+pub(crate) fn hub_port(port: u16) -> Result<(TcpStream, [u8; 6]), &'static str> {
     let (index, mac) =
         hub_adapter().ok_or("Connect one Harmony Hub by USB and check its USB network adapter.")?;
     let stream = connect_from(
         index,
         HUB_PC,
-        SocketAddr::from((HUB_IP, 22)),
+        SocketAddr::from((HUB_IP, port)),
         Duration::from_secs(5),
     )?;
     if hub_adapter() != Some((index, mac)) {

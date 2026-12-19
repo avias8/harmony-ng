@@ -1,7 +1,7 @@
 //! One verified Hub, followed by optional Matter and remote work.
 //! Nested screens keep their own step numbers. The progress bar follows the guide.
 use super::*;
-use crate::maintain::{HubInfo, Job, Target};
+use crate::maintain::{self, HubInfo, Job, Target};
 use hng_core::hub::{remotes::Model, system::Mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +40,16 @@ impl Home {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Network {
+    Idle,
+    Needed,
+    Form,
+    Joining,
+}
+
 pub struct Guide {
+    pub(super) network: Network,
     pub stage: Stage,
     pub target: Target,
     pub home: Home,
@@ -58,6 +67,7 @@ impl Guide {
             return None;
         }
         Some(Self {
+            network: Network::Idle,
             stage: Stage::Matter,
             target: Target {
                 online: info.online.clone(),
@@ -313,7 +323,9 @@ impl Setup {
     }
 
     pub(super) fn guide_to(&mut self, stage: Stage, cx: &mut Context<Self>) {
+        self.clear_upgrade_wifi(cx);
         let Some(g) = &mut self.upgrade else { return };
+        g.network = Network::Idle;
         g.stage = stage;
         self.leave_form(cx);
         self.plugins.close_matter();
@@ -346,8 +358,235 @@ impl Setup {
         self.look_for_remotes(cx);
     }
 
+    pub(super) fn clear_upgrade_wifi(&mut self, cx: &mut Context<Self>) {
+        if !self
+            .upgrade
+            .as_ref()
+            .is_some_and(|g| g.network != Network::Idle)
+        {
+            return;
+        }
+        self.wifi._scan = None;
+        self.wifi.nearby = Nearby::NotLooked;
+        self.wifi.attempt = Attempt::None;
+        self.wifi.open_network = false;
+        self.wifi.show_password = false;
+        self.wifi.typing = false;
+        self.wifi.form_error = None;
+        self.wifi.ssid.update(cx, |f, cx| f.set_text("", cx));
+        self.wifi.password.update(cx, |f, cx| {
+            f.set_text("", cx);
+            f.set_masked(true, cx);
+        });
+    }
+
+    fn join_upgrade_wifi(&mut self, cx: &mut Context<Self>) {
+        let Some(g) = self.upgrade.as_ref().filter(|g| {
+            g.network == Network::Form
+                && maintain::usb_address(&g.target.address)
+                && self.backend == Backend::Usb
+        }) else {
+            return;
+        };
+        let target = g.target.clone();
+        let Some(unit) = target.unit else { return };
+        let ssid = self.wifi.ssid.read(cx).text().to_owned();
+        let password = self.wifi.password.read(cx).text();
+        let credentials = if self.wifi.open_network {
+            Credentials::new(&ssid, "", Encryption::Open)
+        } else {
+            Credentials::new(&ssid, password, Encryption::Wpa2Psk)
+        };
+        let credentials = match credentials {
+            Ok(c) => c,
+            Err(e) => {
+                self.wifi.form_error = Some(sentence(&e.to_string()));
+                cx.notify();
+                return;
+            }
+        };
+        self.wifi.password.update(cx, |f, cx| f.set_text("", cx));
+        self.wifi.form_error = None;
+        if let Some(g) = &mut self.upgrade {
+            g.network = Network::Joining;
+        }
+        let attempt = self.login.attempt.clone();
+        self._work = vec![cx.spawn(async move |this, cx| {
+            let fence = attempt.clone();
+            let address = target.address.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    #[cfg(all(windows, feature = "owner-setup"))]
+                    {
+                        hng_core::hub::wifi::join(unit, &credentials, || {
+                            fence.active()
+                                && maintain::verify_fork(&target).is_ok()
+                                && fence.active()
+                        })
+                    }
+                    #[cfg(not(all(windows, feature = "owner-setup")))]
+                    {
+                        let _ = (unit, credentials, fence);
+                        Err::<(), _>("Use the Hub web interface to configure Wi-Fi.")
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                if !this.login.attempt.current(&attempt)
+                    || !this
+                        .upgrade
+                        .as_ref()
+                        .is_some_and(|g| g.network == Network::Joining)
+                {
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        this.clear_upgrade_wifi(cx);
+                        this.open_windows_hub(address, cx);
+                    }
+                    Err(message) => {
+                        if let Some(g) = &mut this.upgrade {
+                            g.network = Network::Form;
+                        }
+                        this.wifi.form_error = Some(message.to_owned());
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })];
+        cx.notify();
+    }
+
+    fn open_usb_network_settings(&mut self, cx: &mut Context<Self>) {
+        let Some(g) = self.upgrade.as_ref().filter(|g| {
+            maintain::usb_address(&g.target.address)
+                && self.backend == Backend::Usb
+                && g.network == Network::Needed
+        }) else {
+            return;
+        };
+        let target = g.target.clone();
+        let attempt = self.login.attempt.clone();
+        self._work = vec![cx.spawn(async move |this, cx| {
+            let checked = cx
+                .background_executor()
+                .spawn(async move { maintain::verify_fork(&target) })
+                .await;
+            this.update(cx, |this, cx| {
+                if !this.login.attempt.current(&attempt)
+                    || !this
+                        .upgrade
+                        .as_ref()
+                        .is_some_and(|g| g.network == Network::Needed)
+                {
+                    return;
+                }
+                match checked {
+                    Ok(()) => hng_desktop::platform_actions::open(
+                        cx,
+                        "http://192.168.7.1:8089/#/settings/network",
+                    ),
+                    Err(e) => {
+                        this.wifi.form_error = Some(e.detail);
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })];
+    }
+
+    fn upgrade_network(
+        &self,
+        state: Network,
+        home: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let joining = state == Network::Joining;
+        let form = state == Network::Form;
+        let mut content = div().flex().flex_col().gap_3();
+        if form {
+            content = content.child(self.wifi_form(window, cx));
+        } else if joining {
+            content = content.child(status_chip(
+                theme::primary(),
+                "Testing Wi-Fi on your Hub…",
+                true,
+            ));
+        } else {
+            content = content.child(notice_card(theme::live(), "Hub upgrade complete",
+                "Keep the USB cable connected. If the Hub is already online, check that this PC is on the same network and Hub discovery is enabled."))
+                .child(div().flex().flex_wrap().gap_2().child(secondary_button("guide-wifi", "Set up Wi-Fi", cx, |this, window, cx| {
+                    this.clear_upgrade_wifi(cx);
+                    if let Some(g) = &mut this.upgrade { g.network = Network::Form; }
+                    this.look_around(cx);
+                    this.focus_wifi_form(window, cx);
+                    cx.notify();
+                })).child(secondary_button("guide-network-web", "Open network settings", cx,
+                    |this, _, cx| this.open_usb_network_settings(cx))));
+            if let Some(message) = &self.wifi.form_error {
+                content = content.child(notice_card(
+                    theme::warning(),
+                    "Check USB connection",
+                    message.clone(),
+                ));
+            }
+        }
+        let back = (!joining).then(|| {
+            div()
+                .flex()
+                .gap_2()
+                .child(secondary_button(
+                    "guide-network-back",
+                    "Back",
+                    cx,
+                    move |this, _, cx| {
+                        if form {
+                            this.clear_upgrade_wifi(cx);
+                            if let Some(g) = &mut this.upgrade {
+                                g.network = Network::Needed;
+                            }
+                            cx.notify();
+                        } else {
+                            this.guide_to(if home { Stage::Matter } else { Stage::Remotes }, cx);
+                        }
+                    },
+                ))
+                .child(secondary_button(
+                    "guide-network-skip",
+                    "Skip for now",
+                    cx,
+                    move |this, _, cx| {
+                        this.guide_to(if home { Stage::Remotes } else { Stage::Summary }, cx);
+                    },
+                ))
+                .into_any_element()
+        });
+        step_layout(self.narrow, hub_illustration(HubLook::Live),
+            if joining { "Connecting your Hub" } else if form { "Set up Hub Wi-Fi" } else { "Connect your Hub to your network" },
+            if form { "Choose a 2.4 GHz network. Setup sends the settings to your verified Hub over USB." }
+            else if joining { "Setup will look for this same Hub on your home network." }
+            else if home { "Matter needs a home network. Set up Wi-Fi here or skip Matter and continue to remotes." }
+            else { "Connect the Hub to pair or test buttons. You can finish now and come back later." },
+            content, footer(back, primary_button("guide-network-continue",
+                if joining { "Connecting…" } else if form { "Connect and continue" } else { "Check again" },
+                !joining, cx, move |this, _, cx| {
+                    if form { this.join_upgrade_wifi(cx); }
+                    else if home { this.guide_open_home(cx); }
+                    else { this.guide_open_remotes(cx); }
+                }))).into_any_element()
+    }
+
     /// No editable address while continuing a verified upgrade.
-    pub(super) fn upgrade_connect(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn upgrade_connect(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let home = self.flow == Some(Flow::Plugins);
         let (busy, problem) = if home {
             (self.plugins.busy.is_some(), self.plugins.problem.as_ref())
@@ -357,6 +596,9 @@ impl Setup {
         let Some(g) = &self.upgrade else {
             return div().into_any_element();
         };
+        if g.network != Network::Idle {
+            return self.upgrade_network(g.network, home, window, cx);
+        }
         let mut body = div().flex().flex_col().gap_2();
         if let Some(problem) = problem {
             body = body.child(problem_card(problem.title.clone(), problem.detail.clone()));
@@ -375,7 +617,11 @@ impl Setup {
             } else {
                 "Checking remotes"
             },
-            format!("Using your upgraded Hub at {}", g.target.address),
+            if maintain::usb_address(&g.target.address) {
+                "Checking your upgraded USB Hub on the home network.".to_owned()
+            } else {
+                format!("Using your upgraded Hub at {}", g.target.address)
+            },
             body,
             footer(
                 back,
@@ -500,6 +746,41 @@ mod tests {
         assert!(Guide::new(&info, &result).is_none());
         result.version = None;
         assert!(Guide::new(&info, &result).is_none());
+    }
+
+    #[test]
+    fn skipping_network_setup_can_finish_without_another_upgrade() {
+        let mut app = gpui::TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |this, w, cx| {
+            this.upgrade = Some(Guide {
+                stage: Stage::Matter,
+                target: Target {
+                    online: None,
+                    #[cfg(desktop_owner)]
+                    access: None,
+                    address: "192.168.7.1".into(),
+                    unit: None,
+                    job: Job::Update,
+                },
+                network: Network::Needed,
+                home: Home::Skipped,
+                updated: Vec::new(),
+                heard: false,
+                attempted: false,
+            });
+            this.flow = Some(Flow::Plugins);
+            this.step = flows::HUB;
+            let _ = this.upgrade_connect(w, cx);
+            this.upgrade.as_mut().unwrap().network = Network::Form;
+            let _ = this.upgrade_connect(w, cx);
+            this.guide_to(Stage::Remotes, cx);
+            assert_eq!(this.step, Stage::Remotes as usize);
+            this.guide_to(Stage::Summary, cx);
+            assert_eq!(this.step, Stage::Summary as usize);
+            assert!(!this.maintain.run.running);
+        })
+        .unwrap();
     }
 
     #[test]

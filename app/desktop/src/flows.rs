@@ -8,6 +8,7 @@ use hng_core::hub::account;
 use hng_core::hub::find::FoundHub;
 use hng_core::hub::reset_auth::ResetAction;
 use hng_core::hub::system::Mode;
+use hng_core::hub::unit_id::UnitId;
 
 /// The steps of the update and the recovery.
 pub const HUB: usize = 0;
@@ -69,6 +70,7 @@ pub struct MaintainStep {
     pub address: Entity<TextField>,
     /// The Harmony-NG Hubs that answered on the network; `None` while the app asks.
     pub nearby: Option<Vec<FoundHub>>,
+    usb_unit: Option<UnitId>,
     #[cfg(all(windows, feature = "owner-setup"))]
     usb_identity: Option<hng_core::hub_ssh::UsbIdentity>,
     /// The question on the network, while it runs.
@@ -107,6 +109,7 @@ impl MaintainStep {
         Self {
             address: cx.new(|cx| TextField::new("Address", "For example 192.168.1.50", cx)),
             nearby: None,
+            usb_unit: None,
             #[cfg(all(windows, feature = "owner-setup"))]
             usb_identity: None,
             finding: None,
@@ -234,6 +237,7 @@ impl Setup {
                 .update(cx, |field, cx| field.set_text("", cx));
         }
         self.disconnect_accounts(cx);
+        self.clear_upgrade_wifi(cx);
         if self.upgrade.take().is_some() {
             self.plugins.session = None;
             self.remotes.session = None;
@@ -335,20 +339,30 @@ impl Setup {
                 .spawn(async move { backend.find_hubs() })
                 .await;
             #[cfg(all(windows, feature = "owner-setup"))]
-            let usb_identity = if found
+            let (usb_identity, usb_unit, live_usb) = if found
                 .iter()
                 .any(|h| h.address == hng_core::remote::usb_net::HUB_IP)
             {
                 cx.background_executor()
-                    .spawn(async { hng_core::hub_ssh::UsbIdentity::read() })
+                    .spawn(async move {
+                        // Refresh the HID address after a network change. When
+                        // sign-in is enabled the status API may be unavailable.
+                        let identity = hng_core::hub_ssh::UsbIdentity::read();
+                        let unit = detect::usb_unit();
+                        (identity, unit, Some(backend.look()))
+                    })
                     .await
             } else {
-                None
+                (None, None, None)
             };
             this.update(cx, |this, cx| {
                 #[cfg(all(windows, feature = "owner-setup"))]
                 {
                     this.maintain.usb_identity = usb_identity;
+                    this.maintain.usb_unit = usb_unit;
+                    if let Some(Detection::Found(hub)) = live_usb {
+                        this.detection = Detection::Found(hub);
+                    }
                 }
                 let mut found = found;
                 if backend == Backend::Simulated && this.flow == Some(Flow::Update) {
@@ -1061,7 +1075,7 @@ impl Setup {
                 )));
             }
             Some(found) => {
-                let choices = hub_choices(found, usb, flow, &self.ram);
+                let choices = hub_choices(found, usb, m.usb_unit, flow, &self.ram);
                 if choices.is_empty() {
                     content = content.child(
                         div()
@@ -2570,16 +2584,38 @@ pub(crate) struct HubChoice {
 pub(crate) fn hub_choices(
     found: &[FoundHub],
     usb: Option<&HubStatus>,
+    usb_unit: Option<UnitId>,
     flow: Flow,
     history: &hng_core::hub::account::ram::Confirmed,
 ) -> Vec<HubChoice> {
     let usb_address = usb
         .and_then(|status| status.wifi.as_ref())
         .and_then(|wifi| wifi.address.clone());
+    let direct = found
+        .iter()
+        .find(|h| maintain::usb_address(&h.address.to_string()));
+    let paired = direct.and_then(|_| {
+        found.iter().find(|h| {
+            let ip = h.address.to_string();
+            !maintain::usb_address(&ip)
+                && match usb_unit {
+                    Some(unit) => UnitId::from_serial(&h.id) == Some(unit),
+                    // An authenticated Hub may hide /api/status. Use only a
+                    // live HID report of the LAN address for display grouping.
+                    None => {
+                        usb.is_some_and(|s| s.system == System::HarmonyNg)
+                            && usb_address.as_deref() == Some(ip.as_str())
+                    }
+                }
+        })
+    });
     let mut choices: Vec<HubChoice> = found
         .iter()
-        .map(|hub| {
-            let address = hub.address.to_string();
+        .filter(|h| !paired.is_some_and(|lan| lan.address == h.address))
+        .map(|entry| {
+            let combined = paired.filter(|_| direct.is_some_and(|h| h.address == entry.address));
+            let hub = combined.unwrap_or(entry);
+            let mut address = hub.address.to_string();
             let memory = hng_core::hub::account::ram::label(
                 history.lookup(&hub.id, std::slice::from_ref(hub)),
             );
@@ -2597,7 +2633,17 @@ pub(crate) fn hub_choices(
                     detail = detail.replacen("Online", "LAN", 1);
                 }
             }
-            if usb_address.as_deref() == Some(address.as_str()) {
+            if combined.is_some() {
+                let via_usb = matches!(flow, Flow::Update | Flow::Recover);
+                let route = if via_usb { "via USB" } else { "via LAN" };
+                detail = format!(
+                    "USB + LAN · {address} · {memory} · Harmony-NG {} · {route}",
+                    hub.version.as_deref().unwrap_or("")
+                );
+                if via_usb {
+                    address = entry.address.to_string();
+                }
+            } else if direct.is_none() && usb_address.as_deref() == Some(address.as_str()) {
                 detail.push_str(" · plugged in here");
             }
             HubChoice {
@@ -2609,7 +2655,9 @@ pub(crate) fn hub_choices(
         })
         .collect();
     if let (Some(status), Some(address)) = (usb, usb_address) {
-        if !choices.iter().any(|c| c.address == address) {
+        if !(direct.is_some() && status.system == System::HarmonyNg)
+            && !choices.iter().any(|c| c.address == address)
+        {
             let stock = matches!(status.system, System::Stock { .. });
             let usable = !stock || flow == Flow::Recover;
             choices.push(HubChoice {
@@ -2794,7 +2842,7 @@ mod hub_list_tests {
         usb.address = hng_core::remote::usb_net::HUB_IP;
         usb.id.clear();
         for flow in [Flow::Update, Flow::Plugins, Flow::Remotes] {
-            let list = hub_choices(&[usb.clone(), found("Theatre Hub", 245)], None, flow, &Default::default());
+            let list = hub_choices(&[usb.clone(), found("Theatre Hub", 245)], None, None, flow, &Default::default());
             assert!(list[0].usable && list[0].detail.starts_with("USB"));
             assert_eq!(list[0].address, "192.168.7.1");
             assert_eq!(list[1].address, "10.0.0.245");
@@ -2803,11 +2851,51 @@ mod hub_list_tests {
     }
 
     #[test]
+    #[cfg(all(windows, feature = "owner-setup"))]
+    fn dual_connected_hub_is_one_choice_and_theatre_stays_separate() {
+        let mut direct = found("USB Hub", 1);
+        direct.address = hng_core::remote::usb_net::HUB_IP;
+        direct.id.clear();
+        let mut lan = found("Harmony Hub", 121);
+        lan.id = "20200101000000-123456".into();
+        let unit = UnitId::from_serial(&lan.id);
+        let rows = [direct, lan, found("Theatre Hub", 245)];
+        let usb = on_usb(System::HarmonyNg, "10.0.0.121");
+        for flow in [Flow::Update, Flow::Plugins, Flow::Remotes] {
+            for id in [unit, None] {
+                let list = hub_choices(&rows, Some(&usb), id, flow, &Default::default());
+                assert_eq!(list.len(), 2);
+                assert_eq!(list[0].name, "Harmony Hub");
+                assert!(list[0].detail.contains("USB + LAN"));
+                assert_eq!(
+                    list[0].address,
+                    if flow == Flow::Update {
+                        "192.168.7.1"
+                    } else {
+                        "10.0.0.121"
+                    }
+                );
+                assert_eq!(list[1].name, "Theatre Hub");
+            }
+        }
+        let other = UnitId::from_serial("20200101000000-123457");
+        assert_eq!(
+            hub_choices(&rows, Some(&usb), other, Flow::Update, &Default::default()).len(),
+            3
+        );
+        assert_eq!(
+            hub_choices(&rows, None, None, Flow::Update, &Default::default()).len(),
+            3
+        );
+    }
+
+    #[test]
     fn network_hubs_are_named_and_the_usb_one_is_marked() {
         let usb = on_usb(System::HarmonyNg, "10.0.0.121");
         let list = hub_choices(
             &[found("Living Room", 121), found("Theatre Hub", 245)],
             Some(&usb),
+            None,
             Flow::Plugins,
             &Default::default(),
         );
@@ -2826,10 +2914,10 @@ mod hub_list_tests {
             skin: Some(97),
         };
         let usb = on_usb(stock, "10.0.0.121");
-        let plugins = hub_choices(&[], Some(&usb), Flow::Plugins, &Default::default());
+        let plugins = hub_choices(&[], Some(&usb), None, Flow::Plugins, &Default::default());
         assert!(!plugins[0].usable);
         assert!(plugins[0].detail.contains("install Harmony-NG on it first"));
-        assert!(hub_choices(&[], Some(&usb), Flow::Recover, &Default::default())[0].usable);
-        assert!(hub_choices(&[], None, Flow::Plugins, &Default::default()).is_empty());
+        assert!(hub_choices(&[], Some(&usb), None, Flow::Recover, &Default::default())[0].usable);
+        assert!(hub_choices(&[], None, None, Flow::Plugins, &Default::default()).is_empty());
     }
 }

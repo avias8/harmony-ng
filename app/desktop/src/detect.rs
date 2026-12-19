@@ -389,6 +389,27 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
     }
 }
 
+/// Display hint only. Never turn the shared USB endpoint into an account
+/// identity. The owner check and directed LAN probe remain independent.
+#[cfg(all(windows, feature = "owner-setup"))]
+pub(super) fn usb_unit() -> Option<hng_core::hub::unit_id::UnitId> {
+    use hng_core::{
+        net,
+        remote::usb_net::{hub_adapter, HUB_IP},
+    };
+    let adapter = hub_adapter()?;
+    let host = net::Host::parse(&HUB_IP.to_string()).ok()?;
+    let reply = net::get(&host, net::API_PORT, "/api/status", Duration::from_secs(3)).ok()?;
+    if reply.status != 200 || hub_adapter() != Some(adapter) {
+        return None;
+    }
+    let status: serde_json::Value = serde_json::from_slice(&reply.body).ok()?;
+    if status["ok"] != true {
+        return None;
+    }
+    hng_core::hub::unit_id::UnitId::from_serial(status["hub_id"].as_str()?)
+}
+
 /// The HID status can be incomplete while another Setup window is polling.
 /// Require a live Hub service on the same verified USB network interface.
 #[cfg(all(windows, feature = "owner-setup"))]

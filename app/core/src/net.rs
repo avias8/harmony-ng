@@ -261,7 +261,21 @@ pub(crate) fn request_with_origin(
     timeout: Duration,
     origin: Option<&str>,
 ) -> Result<Response, NetError> {
-    let (mut stream, addr) = connect(host, port, timeout)?;
+    let (stream, addr) = connect(host, port, timeout)?;
+    request_on(stream, addr, host, request, timeout, origin)
+}
+
+/// Use the already connected peer. USB setup must not reconnect using the
+/// system's default route after checking the physical adapter.
+pub(crate) fn request_on(
+    mut stream: TcpStream,
+    addr: SocketAddr,
+    host: &Host,
+    request: &Request<'_>,
+    timeout: Duration,
+    origin: Option<&str>,
+) -> Result<Response, NetError> {
+    let port = addr.port();
     let io = |error: std::io::Error| NetError::Io {
         addr,
         detail: error.to_string(),

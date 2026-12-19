@@ -218,6 +218,7 @@ impl Setup {
                 && !self.copying_stock()
                 && !self.flashing_stock_fw()
                 && !self.maintain.run.running
+                && !self.upgrade.as_ref().is_some_and(|g| g.network == upgrade::Network::Joining)
                 && !matches!(
                     self.handset,
                     Some(
@@ -734,7 +735,10 @@ impl Setup {
             self.flow,
             Some(Flow::Update | Flow::Recover | Flow::Plugins | Flow::Remotes)
         ) {
-            if self.step == flows::HUB {
+            if self.step == flows::HUB && self.upgrade.is_some() {
+                // Never submit a Wi-Fi password or restart an upgrade on Enter.
+                window.focus_next(cx);
+            } else if self.step == flows::HUB {
                 self.look_at_hub(cx);
             } else if self.step == flows::WORK {
                 if self.show_login() {
@@ -958,7 +962,7 @@ impl Render for Setup {
             _ if self.handset.is_some() => self.handset_view(cx),
             (Some(Flow::Update), flows::FINISHED..) => self.upgrade_page(cx),
             (Some(Flow::Plugins | Flow::Remotes), flows::HUB) if self.upgrade.is_some() => {
-                self.upgrade_connect(cx)
+                self.upgrade_connect(window, cx)
             }
             (None, _) => self.start_screen(cx).into_any_element(),
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),

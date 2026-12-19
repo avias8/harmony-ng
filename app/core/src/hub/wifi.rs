@@ -22,6 +22,11 @@ use crate::usb::device::{self, Model};
 use crate::usb::frame::cmd;
 use crate::usb::UsbError;
 
+#[cfg(any(windows, test))]
+mod upgraded_usb;
+#[cfg(windows)]
+pub use upgraded_usb::join;
+
 /// The file the settings are written to, and the status read from.
 const WIFI_FILE: &str = "/sys/wifi/connect";
 
