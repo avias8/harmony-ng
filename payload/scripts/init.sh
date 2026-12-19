@@ -213,6 +213,7 @@ case "$1" in
     for _p in $(ps | grep 'init\.sh' | grep -v 'grep' | sed 's/^[ ]*//' | cut -d' ' -f1 2>/dev/null); do
       [ -n "$_p" ] && [ "$_p" != "$$" ] && [ "$_p" != "$PPID" ] && kill -9 "$_p" 2>/dev/null || true
     done
+    rmdir /tmp/harmony_pro_usb_cycle.lock 2>/dev/null || true
     # Plugins are children of hub_daemon: on SIGTERM it stops each one (SIGTERM, 1 s, SIGKILL)
     killall -15 hub_daemon 2>/dev/null || true
     sleep 2
@@ -529,6 +530,40 @@ fi
 
 # Programs of another platform (4b): none of them is started
 [ -n "$PLATFORM_MISMATCH" ] && exit 0
+
+# Hub Pro 2400 (skin 115): ensure the internal USB hub (GL850G) and Moosehead IR port
+# controller (046d:c12e) are up at 480 Mb/s even after an OTA-only update whose kernel6
+# rootfs rc.sh predates issue #827. Coordinated with rc.sh via /tmp/harmony_pro_usb_cycle.lock.
+_pro_skin=$(cat /data/harmony/skin 2>/dev/null)
+[ -n "$_pro_skin" ] || _pro_skin=$(hub_util mfg skin 2>/dev/null)
+_pro_role=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
+if [ "$_pro_skin" = 115 ] && [ -w "$_pro_role" ] && \
+   [ "$(cat /sys/bus/usb/devices/1-1/speed 2>/dev/null)" != 480 ]; then
+  if mkdir /tmp/harmony_pro_usb_cycle.lock 2>/dev/null; then
+    (
+      trap 'rmdir /tmp/harmony_pro_usb_cycle.lock 2>/dev/null || true' EXIT
+      _pro_hub_up() { [ "$(cat /sys/bus/usb/devices/1-1/speed 2>/dev/null)" = 480 ]; }
+      _pro_wait() { _n=0; _lim="${1:-10}"; while ! _pro_hub_up && [ $_n -lt "$_lim" ]; do [ -f /tmp/harmony_stop ] && return 1; sleep 1; _n=$((_n + 1)); done; _pro_hub_up; }
+      _try=0
+      if ! _pro_wait 3; then
+        while [ $_try -lt 3 ]; do
+          [ -f /tmp/harmony_stop ] && exit 0
+          _try=$((_try + 1))
+          echo "$(date) Pro 2400: internal USB hub not up, role cycle $_try" >> "$LOG"
+          echo gadget > "$_pro_role" 2>/dev/null
+          sleep 2
+          echo host > "$_pro_role" 2>/dev/null
+          _pro_wait 10 && break
+        done
+      fi
+      if _pro_hub_up; then
+        echo "$(date) Pro 2400: internal USB hub up (480 Mb/s)" >> "$LOG"
+      else
+        echo "$(date) Pro 2400: internal USB hub did not come up: no IR outputs" >> "$LOG"
+      fi
+    ) &
+  fi
+fi
 
 # 6. Unified Hub Daemon and Services Supervisor (hub_usbwifi, hub_daemon, hub_btstack, hub_rf, cap_log)
 # Consolidates all daemons into 1 supervisor loop saving ~1.2 MB RAM compared to 5 subshells.
