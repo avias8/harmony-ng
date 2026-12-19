@@ -60,8 +60,13 @@ static bool go_back(void) {
             }
             g_selected_pair_opt = 0;
             return true;
-        case VIEW_SETTINGS:
-            return settings_go_back() || previous_page();
+        case VIEW_SETTINGS: {
+            if (settings_go_back()) return true;
+            ui_view_t caller = ui_settings_caller();
+            if (caller == VIEW_COUNT) return previous_page();
+            g_current_view = caller;
+            return true;
+        }
         default:
             return false;
     }

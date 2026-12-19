@@ -45,7 +45,7 @@ static struct {
     mark_t start, end;
     uint8_t *pixels;
     bool landing;
-    int name_x, name_top, name_h;
+    int name_x, name_top, name_h, rows_y;
     char name[sizeof(g_switching_target_name)];
     char id[sizeof(g_switching_target_id)];
 } s_mark;
@@ -92,13 +92,14 @@ bool transition_stage_icon(const char *path, int cx, int cy, int size) {
 
 /* A matching single line travels with the mark. Measure it only once and
  * retain no pointer to font storage (a scheduled theme change can free it). */
-void transition_stage_name(const char *name, int top) {
+void transition_stage_name(const char *name, int top, int rows_y) {
     if (!s_mark.landing || !s_mark.pixels || strcmp(name, g_switching_target_name)) return;
     const font_aa_t *font = ui_display_font();
     int width = fb_text_width_aa(name, font);
     if (width > FB_WIDTH - 24 || width == 0) return;
     s_mark.name_x = (FB_WIDTH - width) / 2;
     s_mark.name_top = top;
+    s_mark.rows_y = rows_y;
     s_mark.name_h = font->height;
     memcpy(s_mark.name, g_switching_target_name, sizeof(s_mark.name));
 }
@@ -177,6 +178,11 @@ transition_t transition_between(screen_place_t from, screen_place_t to) {
         if (from.section == SECTION_MENU) return TRANSITION_MENU_DOWN;
     }
     if (from.switching != to.switching) return to.switching ? TRANSITION_REVEAL : TRANSITION_ARRIVE;
+    /* A popup belongs to the stationary page beneath the incoming Settings sheet. */
+    if (from.menu && to.section == SECTION_SETTINGS) return TRANSITION_COVER;
+    /* Keep Settings and the main pages on separate planes under the fixed header. */
+    if (from.section == SECTION_SETTINGS && (to.section == SECTION_HOME || to.section == SECTION_DEVICES)) return TRANSITION_POP;
+    if (to.section == SECTION_SETTINGS && (from.section == SECTION_HOME || from.section == SECTION_DEVICES)) return TRANSITION_PUSH;
     if (from.menu != to.menu) return TRANSITION_FADE;
     if (from.section == SECTION_HOME && to.section == SECTION_DEVICES && to.depth > 0)
         return TRANSITION_PUSH; /* commands opened from the activity */
@@ -216,9 +222,14 @@ static bool neighbour(int delta, bool vertical, ui_view_t *target) {
         *target = device_browser_parent();
         return delta > 0;
     }
-    if (g_current_view == VIEW_SETTINGS && g_settings_subview != SETTINGS_VIEW_CATEGORIES) {
-        *target = VIEW_SETTINGS;
-        return delta > 0;
+    if (g_current_view == VIEW_SETTINGS) {
+        ui_view_t parent = g_settings_subview == SETTINGS_VIEW_CATEGORIES ? ui_settings_caller() : VIEW_SETTINGS;
+        if (parent != VIEW_COUNT) {
+            /* A device detail has no read-only preview. Never flash the list instead. */
+            if (parent == VIEW_DEVICE_BROWSER && g_browse_dev >= 0) return false;
+            *target = parent;
+            return delta > 0;
+        }
     }
     if (g_current_view == VIEW_GESTURES || g_current_view == VIEW_PAIRING ||
         (g_current_view == VIEW_ACTIVITIES && home_layout_is_carousel()) ||
@@ -278,13 +289,13 @@ static transition_t reversed(transition_t t) {
 
 /* A small penumbra on the exposed page gives depth without shading a
  * full frame. Push and pop are exact spatial reversals of each other. */
-static void slide(const uint16_t *base, const uint16_t *page, uint16_t *out, int progress) {
+static void slide(const uint16_t *base, const uint16_t *page, uint16_t *out, int progress, bool fixed) {
     int travel = (FB_WIDTH * progress + 128) >> 8;
     int edge = FB_WIDTH - travel;
     for (int y = TRANSITION_TOP; y < FB_HEIGHT; y++) {
         int off = y * FB_WIDTH;
         uint16_t *row = out + off;
-        memcpy(row, base + off + travel / 3, edge * sizeof(*row));
+        memcpy(row, base + off + (fixed ? 0 : travel / 3), edge * sizeof(*row));
         memcpy(row + edge, page + off, travel * sizeof(*row));
         if (travel)
             for (int d = 1; d <= SHADOW && d <= edge; d++)
@@ -311,20 +322,29 @@ static void lift(const uint16_t *base, const uint16_t *pad, uint16_t *out, int p
  * With a shared mark, let it settle before bringing in the next caption. */
 static void change_activity(transition_t t, const uint16_t *from, const uint16_t *to,
                             uint16_t *out, int progress) {
+    /* Without a shared mark, move the progress page away as a unit.
+     * A scanline wipe can leave its caption under the new command keys. */
+    if (t == TRANSITION_ARRIVE && !s_mark.pixels) {
+        memcpy(out, progress < 128 ? from : to, TRANSITION_TOP * FB_WIDTH * sizeof(*out));
+        slide(from, to, out, progress, false);
+        return;
+    }
     for (int y = 0; y < FB_HEIGHT; y++) {
+        if (t == TRANSITION_ARRIVE && y < TRANSITION_TOP) {
+            memcpy(out + y*FB_WIDTH, to + y*FB_WIDTH, FB_WIDTH * sizeof(*out));
+            continue;
+        }
         int split = 54 + y/6;
         int enter = split, duration = 124;
         bool carried = s_mark.pixels && y >= TRANSITION_TOP;
-        if (!carried && t == TRANSITION_ARRIVE) {
-            /* Wipe down onto a full keypad or the home page. */
-            split = enter = 36 + 3*y/8;
-            duration = 82;
-        } else if (carried) {
+        if (carried) {
             if (t == TRANSITION_ARRIVE) {
                 int before = s_mark.name_h ? SWITCH_LABEL_Y + SWITCH_LABEL_H : SWITCH_ICON_Y + SWITCH_ICON_SIZE;
                 int after = s_mark.name_h ? s_mark.name_top + s_mark.name_h : s_mark.end.y + (s_mark.end.size+1)/2;
                 split = y < before ? 0 : LAND_START;
-                enter = LAND_END + y / 12;
+                /* Rows below the travelling caption can arrive while it settles. */
+                bool early = s_mark.name_h && s_mark.rows_y >= before && y >= s_mark.rows_y;
+                enter = (early ? LAND_START : LAND_END) + y / 12;
                 duration = 76;
                 if (progress >= LAND_END && y < after + 2) {
                     /* Hand the mark back to the already rendered overview. */
@@ -373,10 +393,10 @@ void transition_compose(transition_t t, const uint16_t *from, const uint16_t *to
     memcpy(out, to, top * sizeof(*out));
     if (progress <= 0) {
         memcpy(out + top, from + top, FB_SIZE - top * sizeof(*out));
-    } else if (t == TRANSITION_PUSH) {
-        slide(from, to, out, progress);
+    } else if (t == TRANSITION_PUSH || t == TRANSITION_COVER) {
+        slide(from, to, out, progress, t == TRANSITION_COVER);
     } else if (t == TRANSITION_POP) {
-        slide(to, from, out, 256 - progress);
+        slide(to, from, out, 256 - progress, false);
     } else if (t == TRANSITION_RISE) {
         lift(from + top, to + top, out + top, progress);
     } else if (t == TRANSITION_LOWER) {

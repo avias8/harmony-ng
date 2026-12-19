@@ -128,12 +128,15 @@ ssize_t sim_rf_write(int fd,const void *buf,size_t count) {
     packet(buf);
     return count;
 }
-void rf_send_help_request(const char *id) { emit("unsupported",id,0,"help",0); }
+void rf_send_help_request(const char *id) {
+    emit("unsupported",id,0,"help",0);
+    show_notice("Sim: Help unavailable", 1500);
+}
 void rf_send_help_answer(const char *id,bool on) {}
 void rf_send_sleep_request(const char *id,uint16_t minutes) { emit("unsupported",id,0,"sleep",minutes); }
 void rf_send_pair_input(const uint8_t *p,int len) {}
 void rf_send_bt_pair_request(uint8_t op,uint8_t profile,const char *id,const char *pin) {}
-void rf_send_full_sync_request(void) {}
+void rf_send_full_sync_request(void) { show_notice("Simulator: sync unavailable", 2000); }
 void rf_send_sync_query(void) {}
 void rf_query_device_info(void) {}
 void rf_start_pairing(void) {}
@@ -254,13 +257,18 @@ static void hard_key(int code,int down) {
         swallowed[code]=true;
         return;
     }
-    if(down) ui_link_panel_dismiss(); /* the key still acts */
-    if(g_menu_open && down && ui_menu_handle_key(code)) return;
-    if(!g_menu_open && ui_help_active() && down && ui_help_handle_key(code)) return;
-    if(!g_menu_open && ui_sleep_active() && down && ui_sleep_handle_key(code)) return;
+    if(down && ((ui_link_panel_dismiss() && code==158) ||
+                (g_menu_open && ui_menu_handle_key(code)) ||
+                (!g_menu_open && ui_help_active() && ui_help_handle_key(code)) ||
+                (!g_menu_open && ui_sleep_active() && ui_sleep_handle_key(code)) ||
+                handle_activity_ok(code))) {
+        swallowed[code]=true;
+        return;
+    }
     if((g_physical_nav_enabled && nav_key(code)) ||
        ((!g_touch_enabled || g_current_view==VIEW_SETTINGS || g_current_view==VIEW_PAIRING) &&
         (nav_key(code) || code==158))) {
+        if(code==158 && down) swallowed[code]=true;
         nav_key_event(code,down);
         return;
     }
@@ -273,6 +281,7 @@ API void key(int code,int down,int cancel) {
     if(code==-1) { /* Explicit simulator Back shortcut. The physical Back key sends RF. */
         if(down && !input_locked()) {
             if(g_menu_open) ui_menu_close();
+            else if(ui_help_active()) ui_help_close();
             else if(g_link_panel_open) g_link_panel_open=false;
             else if(g_confirm_pending_idx>=0) ui_clear_activity_confirm();
             else ui_go_back();
@@ -379,6 +388,8 @@ API void tick(unsigned t,int refresh) {
         repeat_at=ms+KEY_HOLD_INTERVAL_MS;
     }
     if(g_confirm_pending_idx>=0 && now>=g_confirm_pending_deadline_ms) ui_clear_activity_confirm();
+    /* No simulated Hub reply for Help. Run firmware retries and timeout. */
+    if(ui_help_active()) ui_help_tick(now);
     if(g_notice_until_ms && now>=g_notice_until_ms) show_notice(NULL,0);
     if(g_touch_is_down) screen_btn_touch_tick(now);
     if(refresh) {

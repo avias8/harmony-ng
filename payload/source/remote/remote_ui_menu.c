@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 
-typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_EDIT, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
+typedef enum { MENU_HELP, MENU_SETTINGS, MENU_DEVICES, MENU_PREFERENCES, MENU_SLEEP, MENU_FAVORITES } menu_item_t;
 
 #define MENU_X     4
 #define MENU_Y     36
@@ -23,7 +23,7 @@ static int menu_items(menu_item_t *out) {
     if (g_theme.footer_navigation) out[n++] = MENU_DEVICES;
     out[n++] = MENU_SETTINGS;
     if (g_theme.footer_navigation) {
-        out[n++] = MENU_EDIT;
+        out[n++] = MENU_PREFERENCES;
         out[n++] = MENU_SLEEP;
         if (activity_favorites_enabled()) out[n++] = MENU_FAVORITES;
     }
@@ -61,16 +61,15 @@ static void menu_activate(int idx) {
         case MENU_DEVICES: open_device_browser(); break;
         case MENU_SLEEP: ui_sleep_open(); break;
         case MENU_FAVORITES: favorites_open(); break;
-        case MENU_EDIT:
-            show_notice(tr(STR_EDIT_WEBUI_NOTICE),3000);break;
+        case MENU_PREFERENCES:
+            ui_enter_settings(SETTINGS_VIEW_ACTIVITIES, true);
+            g_selected_category = 0;
+            break;
         case MENU_HELP:
             ui_help_start();
             break;
         case MENU_SETTINGS:
-            g_current_view = VIEW_SETTINGS;
-            g_settings_subview = SETTINGS_VIEW_CATEGORIES;
-            g_selected_sub_item = 0;
-            g_factory_reset_stage = 0;
+            ui_enter_settings(SETTINGS_VIEW_CATEGORIES, true);
             break;
     }
 }
@@ -81,7 +80,7 @@ void render_menu(void) {
     if (g_theme.footer_navigation) {
         static const remote_str_id_t labels[] = {
             [MENU_HELP] = STR_HELP, [MENU_DEVICES] = STR_DEVICES, [MENU_SETTINGS] = STR_SETTINGS,
-            [MENU_EDIT] = STR_EDIT_WEBUI, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
+            [MENU_PREFERENCES] = STR_CAT_CONFIG, [MENU_SLEEP] = STR_SLEEP_TIMER, [MENU_FAVORITES] = STR_FAVORITES
         };
         fb_fill_rect(0,0,240,320,0x1b53);fb_fill_rect(0,0,240,36,0x120c);
         fb_draw_text_aa(8,8,tr(STR_ORIGINAL_MENU),RGB_WHITE,&g_font_title);
@@ -102,12 +101,15 @@ void render_menu(void) {
     }
     int h = n * MENU_ROW_H + 4;
     ui_scrim();
-    ui_key(MENU_X, MENU_Y, MENU_W, h, false, false);
+    ui_glass(MENU_X, MENU_Y, MENU_W, h, GLASS_KEY, RGB_TEAL, false, false);
     for (int i = 0; i < n; i++) {
         int y = MENU_Y + 2 + i * MENU_ROW_H;
         bool sel = i == g_menu_sel && ui_local_focus();
         bool down = ui_panel_pressed(MENU_X, y, MENU_W, MENU_ROW_H);
-        ui_row(MENU_X + 2, y, MENU_W - 4, MENU_ROW_H, sel, down, i + 1 < n);
+        if (sel || down)
+            ui_glass(MENU_X + 3, y + 1, MENU_W - 6, MENU_ROW_H - 2,
+                     GLASS_ROW, RGB_TEAL, sel, down);
+        if (i) fb_fill_rect(MENU_X + 12, y, MENU_W - 24, 1, ui_surface_edge());
         const char *icon = NULL, *label = "";
         switch (items[i]) {
             case MENU_HELP:
@@ -122,9 +124,17 @@ void render_menu(void) {
         }
         if (!blit_png_file(MENU_X + 10, y + 11, 22, 22, icon)) {
             if (items[i] == MENU_SETTINGS) fb_draw_cog(MENU_X + 21, y + 22, RGB_WHITE);
-            else fb_draw_text_aa(MENU_X + 15, y + 8, "?", RGB_WHITE, &g_font_title);
+            else {
+                fb_round(MENU_X + 12, y + 13, 18, 18, 9, RGB_WHITE, RGB_WHITE);
+                ui_label(MENU_X + 10, y, 22, MENU_ROW_H, "?", g_theme.font_title_base, RGB_BG, true);
+            }
         }
-        ui_label(MENU_X + 42, y, MENU_W - 51, MENU_ROW_H, label, &g_font_title, RGB_WHITE, false);
+        int room = MENU_W - 51;
+        if (fb_text_width_aa(label, &g_font_title) <= room - 18) {
+            room -= 18;
+            fb_chevron(MENU_X + MENU_W - 15, y + MENU_ROW_H / 2, false, RGB_TEXT_MUTED);
+        }
+        ui_label(MENU_X + 42, y, room, MENU_ROW_H, label, &g_font_title, RGB_WHITE, false);
     }
 }
 

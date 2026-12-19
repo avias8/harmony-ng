@@ -30,8 +30,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_NO_ACTIVITIES */
     { "No activities", "Keine Aktivitaeten", "Aucune activite", "Geen activiteiten", "Sin actividades", "Nessuna attivita", "אין פעילויות" },
-    /* STR_SYNCING_WITH_HUB */
-    { "Syncing with Hub...", "Synchronisiere...", "Sync avec le Hub...", "Synchroniseren...", "Sincronizando...", "Sincronizzazione...", "מסנכרן עם הרכזת..." },
+    /* STR_ADD_ACTIVITY_HINT */
+    { "On the Hub web page, choose Add Activity.", "Auf der Hub-Webseite eine Aktivitaet anlegen.", "Creez une activite sur le site du Hub.", "Maak een activiteit op de Hub-webpagina.", "Crea una actividad en la web del Hub.", "Crea una attivita sul sito del Hub.", "צרו פעילות באתר של הרכזת." },
     /* STR_CONFIRM_PRESS_OK */
     { "Press OK to confirm", "Bestaetigen? OK", "Confirmer? appuyez OK", "Bevestigen? druk OK", "Confirmar? pulse OK", "Conferma? premi OK", "לאשר? לחץ OK" },
     /* STR_ACTIVE */
@@ -55,13 +55,13 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Screen locked during switch", "Bildschirm gesperrt", "Ecran verrouille", "Scherm vergrendeld", "Pantalla bloqueada", "Schermo bloccato", "המסך נעול בזמן המעבר" },
 
     /* STR_NO_DEVICES */
-    { "No Devices", "Keine Geraete", "Aucun appareil", "Geen apparaten", "Sin dispositivos", "Nessun dispositivo", "אין מכשירים" },
+    { "No devices", "Keine Geraete", "Aucun appareil", "Geen apparaten", "Sin dispositivos", "Nessun dispositivo", "אין מכשירים" },
     /* STR_NO_COMMANDS */
-    { "No Commands", "Keine Befehle", "Aucune commande", "Geen opdrachten", "Sin comandos", "Nessun comando", "אין פקודות" },
-    /* STR_CONFIGURE_IN_WEBUI */
-    { "Configure in WebUI", "In WebUI einrichten", "Configurer dans WebUI", "Instellen in WebUI", "Configurar en WebUI", "Configura in WebUI", "הגדר בממשק האינטרנט" },
-    /* STR_FOR_THIS_ACTIVITY */
-    { "for this activity", "fuer diese Aktivitaet", "pour cette activite", "voor deze activiteit", "para esta actividad", "per questa attivita", "עבור פעילות זו" },
+    { "No commands", "Keine Befehle", "Aucune commande", "Geen opdrachten", "Sin comandos", "Nessun comando", "אין פקודות" },
+    /* STR_ADD_DEVICE_HINT */
+    { "On the Hub web page, choose Add Device.", "Auf der Hub-Webseite ein Geraet hinzufuegen.", "Ajoutez un appareil sur le site du Hub.", "Voeg een apparaat toe op de Hub-webpagina.", "Agrega un dispositivo en la web del Hub.", "Aggiungi un dispositivo sul sito del Hub.", "הוסיפו מכשיר באתר של הרכזת." },
+    /* STR_ADD_COMMAND_HINT */
+    { "Add commands in the Hub's Devices Studio.", "Auf der Hub-Webseite Befehle hinzufuegen.", "Ajoutez des commandes sur le site du Hub.", "Voeg opdrachten toe op de Hub-webpagina.", "Agrega comandos en la web del Hub.", "Aggiungi comandi sul sito del Hub.", "הוסיפו פקודות למכשיר באתר של הרכזת." },
 
     /* STR_SYNC_CONFIG_TITLE */
     { "Sync", "Synchronisieren", "Synchronisation", "Synchronisatie", "Sincronizando", "Sincronizzazione", "סנכרון הגדרות" },
@@ -331,7 +331,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_PRESS_AGAIN_TO_CONFIRM */
     { "Press again to confirm", "Erneut druecken", "Appuyer encore", "Druk nogmaals", "Pulsa de nuevo", "Premi ancora", "לחץ שוב לאישור" },
     /* STR_GESTURES_HINT */
-    { "Swipe or tap anywhere", "Ueberall wischen oder tippen", "Balayez ou touchez partout", "Veeg of tik waar je wilt", "Desliza o toca donde sea", "Scorri o tocca ovunque", "החלק או הקש בכל מקום" },
+    { "Swipe or tap below", "Ueberall wischen oder tippen", "Balayez ou touchez partout", "Veeg of tik waar je wilt", "Desliza o toca donde sea", "Scorri o tocca ovunque", "החלק או הקש בכל מקום" },
     /* STR_SLEEP_TIMER */
     { "Sleep Timer", "Sleep-Timer", "Minuterie", "Slaaptimer", "Temporizador", "Timer spegnimento", "טיימר כיבוי" },
     /* STR_SLEEP_NOT_SET */
@@ -606,10 +606,10 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Install failed", "Installation gescheitert", "Echec installation", "Installatie mislukt", "Error al instalar", "Errore installazione", "ההתקנה נכשלה" },
     /* STR_ORIGINAL_MENU */
     { "MENU", "MENUE", "MENU", "MENU", "MENU", "MENU", "תפריט" },
-    /* STR_EDIT_WEBUI */
-    { "Edit in WebUI", "In WebUI bearbeiten", "Modifier via WebUI", "Bewerken in WebUI", "Editar en WebUI", "Modifica in WebUI", "עריכה בממשק האינטרנט" },
-    /* STR_EDIT_WEBUI_NOTICE */
-    { "Edit activities in the hub WebUI", "Aktivitaeten in der Hub-WebUI bearbeiten", "Modifier les activites via WebUI", "Bewerk activiteiten in de hub-WebUI", "Editar actividades en la WebUI del hub", "Modifica attivita nella WebUI del hub", "עריכת פעילויות בממשק האינטרנט של הרכזת" },
+    /* STR_CHOOSE_ACTIVITY_HINT */
+    { "Start an activity to see its controls.", "Aktivitaet starten, um Tasten zu sehen.", "Lancez une activite pour voir ses touches.", "Start een activiteit om de knoppen te zien.", "Inicia una actividad para ver sus botones.", "Avvia una attivita per vedere i comandi.", "התחילו פעילות כדי להציג את הפקודות." },
+    /* STR_RELOAD_HINT */
+    { "Sync to load the activity from your Hub.", "Aktivitaet vom Hub synchronisieren.", "Synchronisez les activites du Hub.", "Synchroniseer de activiteit met de Hub.", "Sincroniza la actividad con el Hub.", "Sincronizza le attivita con il Hub.", "סנכרנו כדי לטעון את הפעילות מהרכזת." },
     /* STR_ORIGINAL_MENU_HINT */
     { "Footer or hold Activities: menu", "Fussleiste/Halten: Menue", "Pied/maintien: menu", "Voetbalk/vasthouden: menu", "Pie/mantener: menu", "Barra/tieni: menu", "תפריט: למטה או לחיצה ארוכה על פעילויות" },
     /* STR_NO_GESTURES */
@@ -617,6 +617,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
 
     /* STR_ORIGINAL_GESTURE_PAGE */
     { "Gestures", "Gesten", "Gestes", "Gebaren", "Gestos", "Gesti", "מחוות" },
+    /* STR_NO_FAVORITES */
+    { "No favorites", "Keine Favoriten", "Aucun favori", "Geen favorieten", "Sin favoritos", "Nessun preferito", "אין מועדפים" },
+    /* STR_ADD_FAVORITE_HINT */
+    { "Add favorites on the Hub web page.", "Favoriten auf der Hub-Webseite hinzufuegen.", "Ajoutez des favoris sur le site du Hub.", "Voeg favorieten toe op de Hub-webpagina.", "Agrega favoritos en la web del Hub.", "Aggiungi preferiti sul sito del Hub.", "הוסיפו מועדפים באתר של הרכזת." },
+    /* STR_GESTURE_CLOSE */
+    { "Close", "Schliessen", "Fermer", "Sluiten", "Cerrar", "Chiudi", "סגירה" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */

@@ -263,7 +263,7 @@ for (const [name, model, opts, actIdx, actId, np] of cases) {
     for (const [devIdx, devName] of [
       [0, 'BenQ Projector'],
       [1, 'Apple TV (network)'],
-      [2, 'Reciever'],
+      [2, 'Receiver'],
     ]) {
       const cy = Math.round(ry0 + devIdx * rowH + rowH / 2)
       await rt.run('iter', 'input', { session_id: sid, events: { type: 'tap', x: 120, y: cy } })

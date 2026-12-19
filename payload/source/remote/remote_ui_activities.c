@@ -127,10 +127,9 @@ void request_activity_switch_with_confirm(int act_idx) {
     } else {
         g_confirm_pending_idx = act_idx;
         g_confirm_pending_deadline_ms = now + 4000;
-        /* Touch users confirm on the same row. A floating notice here used
-         * to obscure the last two tap targets, including the selected one. */
-        if (ui_key_focus()) show_notice(tr(STR_PRESS_OK_TO_CONFIRM), 3000);
-        else show_notice(NULL, 0);
+        /* Every layout renders the instruction in place. A second notice
+         * would cover the selected activity near the bottom of the list. */
+        show_notice(NULL, 0);
         render_screen();
     }
 }
@@ -237,10 +236,14 @@ bool home_icon_origin(const char *id, int *cx, int *cy, int *size) {
     return false;
 }
 
-static void draw_activity_icon(int idx, int x, int y, int size) {
+static void draw_activity_icon(int idx, int x, int y, int size, uint16_t tint) {
     const char *path = g_activities[idx].icon_path;
     if (path[0] && (home_layout_is_grid() ? blit_png_file(x, y, size, size, path)
                                          : fb_activity_icon(x, y, size, path, false))) return;
+    if (!g_theme.footer_navigation) {
+        ui_activity_fallback(x + size/2, y + size/2, size, GRID_MARK - 2, g_activities[idx].name, tint);
+        return;
+    }
     fb_draw_rect(x + 3, y + 5, size - 6, size - 13, RGB_TEXT_MUTED);
     fb_fill_rect(x + size/2 - 1, y + size - 8, 2, 4, RGB_TEXT_MUTED);
     fb_fill_rect(x + size/2 - 6, y + size - 4, 12, 1, RGB_TEXT_MUTED);
@@ -266,16 +269,23 @@ static void render_activity_page(int page_start, int y_off) {
                                     : active ? tr(STR_ACTIVE) : NULL;
         uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
         if (grid) {
-            if (confirm) ui_confirm_key(x, y, w, h);
-            else ui_cell(x, y, w, h, focused, pressed);
-            int room = w - 10;
-            int size = GRID_MARK;
-            int iy = y + GRID_MARK_Y;
-            draw_activity_icon(idx, x + (w - size) / 2, iy, size);
-            int label_y = iy + size + 2;
-            int label_h = y + h - 4 - label_y - (status ? detail->height : 0);
-            ui_label(x + 5, label_y, room, label_h, name, &g_font_main, RGB_WHITE, true);
-            if (status) ui_label(x + 4, label_y + label_h, w - 8, detail->height,
+            if (confirm) ui_glass(x, y, w, h, GLASS_CONFIRM, tint, focused, pressed);
+            else if (active && !g_theme.flat_rows && !focused && !pressed)
+                ui_glass(x, y, w, h, GLASS_ACTION, tint, false, false);
+            else ui_command_cell(x, y, w, h, focused, pressed);
+            int inset = status ? 9 : 5;
+            int room = w - 2 * inset;
+            /* Borrow space from the mark on three-line tiles. Keep the
+             * name's full line budget and separate the status from the rim. */
+            bool wrap = status && fb_text_width_aa(name, &g_font_main) > room &&
+                        h - GRID_MARK_Y - GRID_MARK >= 3 * detail->height + 3;
+            int iy = y + GRID_MARK_Y - (wrap ? 2 : 0);
+            int mark = GRID_MARK - (wrap ? 4 : 0);
+            draw_activity_icon(idx, x + (w - mark) / 2, iy, mark, status ? tint : RGB_TEAL);
+            int label_y = iy + mark + (wrap ? 0 : 2);
+            int label_h = y + h - (wrap ? 9 : 4) - label_y - (status ? detail->height : 0);
+            ui_label(x + inset, label_y, room, label_h, name, &g_font_main, RGB_WHITE, true);
+            if (status) ui_label(x + 4, label_y + label_h + (wrap ? 1 : 0), w - 8, detail->height,
                                  confirm ? tr(STR_CONFIRM_QUESTION) : status, detail, tint, true);
         } else {
             bool more = i + 1 < page_size && idx + 1 < total;
@@ -287,8 +297,8 @@ static void render_activity_page(int page_start, int y_off) {
                 fb_fill_rect(1, y + 8, 3, h - 16, ink);
             }
             int tx = 58, room = FB_WIDTH - tx - (focused && !active ? 26 : 12);
-            draw_activity_icon(idx, LIST_MARK_X - LIST_MARK/2, y + (h - LIST_MARK) / 2, LIST_MARK);
-            if (more) fb_fill_rect(tx, y + h + 1, FB_WIDTH - 14 - tx, 1, RGB_DIVIDER);
+            draw_activity_icon(idx, LIST_MARK_X - LIST_MARK/2, y + (h - LIST_MARK) / 2, LIST_MARK, status ? tint : RGB_TEAL);
+            if (more) fb_fill_rect(tx, y + h + 1, FB_WIDTH - 14 - tx, 1, g_has_wallpaper ? ui_surface_edge() : RGB_DIVIDER);
             const font_aa_t *name_font = ui_display_font();
             bool playing = active && !confirm;
             bool wide = fb_text_width_aa(name, &g_font_title) > room;
@@ -381,7 +391,17 @@ void render_activities_screen(void) {
                 fb_draw_rect(19, y + 25, 28, 18, RGB_WHITE);
                 fb_fill_rect(28, y + 45, 10, 2, RGB_WHITE);
             }
-            stock_label(65,y,166,STOCK_ROW_PITCH,confirm?tr(STR_CONFIRM_PRESS_OK):g_activities[i].name,RGB_WHITE);
+            if (confirm) {
+                const font_aa_t *detail = g_theme.font_main_base;
+                const char *hint = tr(ui_key_focus() && !active ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM);
+                int hint_h = detail->height * (fb_text_width_aa(hint, detail) > 166 ? 2 : 1);
+                int title_h = STOCK_ROW_PITCH - hint_h - 8;
+                if (fb_text_width_aa(g_activities[i].name, &g_font_title) <= 166 &&
+                    title_h > g_font_title.height) title_h = g_font_title.height;
+                int top = y + (STOCK_ROW_PITCH - title_h - hint_h - 2) / 2;
+                ui_label(65, top, 166, title_h, g_activities[i].name, &g_font_title, RGB_WHITE, false);
+                ui_label(65, top + title_h + 2, 166, hint_h, hint, detail, RGB_YELLOW, false);
+            } else stock_label(65, y, 166, STOCK_ROW_PITCH, g_activities[i].name, RGB_WHITE);
             if (g_theme.flat_rows) fb_fill_rect(8,y+STOCK_ROW_PITCH-1,224,1,RGB_DIVIDER);
         }
         fb_clip_reset(); return;
@@ -390,7 +410,7 @@ void render_activities_screen(void) {
     int total = activity_list_count();
 
     if (total <= 0) {
-        ui_empty(tr(STR_NO_ACTIVITIES), tr(STR_SYNCING_WITH_HUB), NULL);
+        ui_empty(EMPTY_ACTIVITIES);
         return;
     }
 

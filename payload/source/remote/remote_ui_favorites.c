@@ -78,7 +78,7 @@ void render_favorites_screen(void) {
     ui_label(14, UI_CONTENT_Y, 212, 28, tr(STR_FAVORITES), &g_font_title, RGB_TEAL, false);
     int total = get_active_btn_count(RF_CTYPE_FAVORITE);
     if (total <= 0) {
-        fb_draw_text_aa(14, FAV_Y + 20, tr(STR_NO_COMMANDS), RGB_WHITE, &g_font_title);
+        ui_empty(EMPTY_FAVORITES);
         return;
     }
 

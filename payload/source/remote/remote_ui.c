@@ -21,6 +21,7 @@
  * The input loop arms it on SYN, after both coordinates and wake suppression. */
 static bool s_press;
 static bool s_press_drawn;
+static bool s_inline_notice;
 static ui_view_t s_press_view;
 static bool s_local_keys;
 
@@ -67,18 +68,119 @@ void ui_clear_panel(void) {
                 (FB_HEIGHT - 35) * FB_WIDTH * sizeof(uint16_t));
 }
 
-/* An empty list keeps its own page heading and status indicators. */
-void ui_empty(const char *title, const char *hint, const char *detail) {
-    int cx = FB_WIDTH / 2, y = UI_CONTENT_Y + 70;
-    if (!g_has_wallpaper && !g_theme.glass_controls) fb_light(cx, y, 106, 62, RGB_TEAL, 4);
-    for (int i = -1; i <= 1; i++) {
-        uint16_t ink = i ? RGB_TEXT_MUTED : RGB_TEAL;
-        fb_fill_rect(cx - 18, y + i*10 - 2, 4, 4, ink);
-        fb_fill_rect(cx - 9, y + i*10 - 1, i == 1 ? 18 : 27, 2, ink);
+/* A monitor and handset drawn at LCD resolution. These screens also have
+ * to work before a Hub has supplied any device art or theme files. */
+static void setup_art(int y, empty_page_t page) {
+    uint16_t ink = RGB_WHITE, accent = RGB_TEAL;
+    uint16_t panel = fb_mix(RGB_BG, accent, 4);
+    int x = FB_WIDTH / 2 - 48;
+    fb_round(x, y, 82, 51, 6, ink, ink);
+    fb_round(x + 2, y + 2, 78, 47, 4, panel, panel);
+    fb_fill_rect(x + 2, y + 11, 78, 1, fb_mix(panel, ink, 8));
+    for (int i = 0; i < 3; i++)
+        fb_round(x + 7 + i * 6, y + 5, 3, 3, 1, i ? RGB_TEXT_MUTED : accent, i ? RGB_TEXT_MUTED : accent);
+    fb_fill_rect(x + 37, y + 51, 8, 6, ink);
+    fb_round(x + 24, y + 57, 34, 3, 1, ink, ink);
+    if (page == EMPTY_COMMANDS || page == EMPTY_FAVORITES) {
+        for (int i = 0; i < 6; i++) {
+            int dx = x + 16 + 15 * (i % 3), dy = y + 19 + 13 * (i / 3);
+            uint16_t key = i == 1 ? accent : fb_mix(panel, ink, 15);
+            fb_round(dx, dy, 12, 10, 2, key, key);
+        }
+    } else if (page == EMPTY_DEVICES) {
+        fb_round(x + 23, y + 17, 26, 26, 13, accent, accent);
+        fb_fill_rect(x + 34, y + 22, 4, 16, RGB_BLACK);
+        fb_fill_rect(x + 28, y + 28, 16, 4, RGB_BLACK);
+    } else {
+        for (int i = -11; i <= 11; i++)
+            fb_fill_rect(x + 30, y + 30 + i, 18 - abs(i) * 3 / 2, 1, accent);
     }
-    ui_label(12, y + 20, 216, 50, title, ui_display_font(), RGB_WHITE, true);
-    ui_label(12, y + 74, 216, 42, hint, &g_font_main, RGB_TEXT_MUTED, true);
-    if (detail) ui_label(12, y + 116, 216, 44, detail, &g_font_main, RGB_TEXT_MUTED, true);
+    /* A contrasting knockout separates the remote from the monitor. */
+    fb_round(x + 67, y + 15, 30, 52, 10, RGB_BG, RGB_BG);
+    fb_round(x + 69, y + 17, 26, 48, 8, ink, ink);
+    fb_round(x + 72, y + 21, 20, 18, 3, accent, accent);
+    fb_round(x + 75, y + 43, 14, 14, 7, RGB_BG, RGB_BG);
+    fb_round(x + 79, y + 47, 6, 6, 3, ink, ink);
+}
+
+enum { SETUP_X = 16, SETUP_W = FB_WIDTH - 2 * SETUP_X, SETUP_H = 44 };
+static int setup_button_y(void) {
+    return (g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT - GESTURE_PULL_H) - SETUP_H - 8;
+}
+
+static bool can_choose_activity(empty_page_t page) {
+    return page == EMPTY_CONTROLS && !remote_activity_running() && has_configured_activities();
+}
+
+void ui_empty(empty_page_t page) {
+    bool choose = can_choose_activity(page);
+    remote_str_id_t title, hint;
+    switch (page) {
+        case EMPTY_DEVICES: title = STR_NO_DEVICES; hint = STR_ADD_DEVICE_HINT; break;
+        case EMPTY_COMMANDS: title = STR_NO_COMMANDS; hint = STR_ADD_COMMAND_HINT; break;
+        case EMPTY_FAVORITES: title = STR_NO_FAVORITES; hint = STR_ADD_FAVORITE_HINT; break;
+        case EMPTY_CONTROLS:
+            title = choose ? STR_SLEEP_NO_ACTIVITY : STR_NO_COMMANDS;
+            hint = choose ? STR_CHOOSE_ACTIVITY_HINT : STR_RELOAD_HINT;
+            break;
+        default: title = STR_NO_ACTIVITIES; hint = STR_ADD_ACTIVITY_HINT; break;
+    }
+    int top = page == EMPTY_COMMANDS || page == EMPTY_FAVORITES ? SETTINGS_LIST_Y : UI_CONTENT_Y;
+    int by = setup_button_y();
+    int y = top + (by - top - 168) / 3;
+    setup_art(y, page);
+    ui_label(8, y + 72, 224, 36, tr(title), ui_display_font(), RGB_WHITE, true);
+    /* Keep feedback clear of the action, including on the shorter footer layout. */
+    s_inline_notice = g_notice_msg[0] && g_notice_until_ms > get_monotonic_ms() &&
+                      !g_menu_open && !g_link_panel_open && !g_key_hint_pending &&
+                      !ui_help_active() && !ui_sleep_active() && !ui_netpair_active() && !ui_btpair_active();
+    ui_label(10, y + 110, 220, by - y - 116, s_inline_notice ? g_notice_msg : tr(hint),
+             &g_font_main, s_inline_notice ? RGB_TEAL : RGB_TEXT_MUTED, true);
+    remote_str_id_t action = choose ? STR_ACTIVITIES :
+                             g_rf_link_connected ? STR_SYNC_CONFIG_HUB : STR_LINK_TITLE;
+    ui_command_cell(SETUP_X, by, SETUP_W, SETUP_H, true, ui_pressed(SETUP_X, by, SETUP_W, SETUP_H));
+    ui_label(SETUP_X + 6, by, SETUP_W - 12, SETUP_H, tr(action), &g_font_title, RGB_TEAL, true);
+}
+
+static bool setup_hit(int x, int y) {
+    int by = setup_button_y();
+    return x >= SETUP_X && x < SETUP_X + SETUP_W && y >= by && y < by + SETUP_H;
+}
+
+/* Recheck the current model on activation. A swipe preview may have drawn
+ * a different page, and a config push can replace the list during a tap. */
+bool ui_empty_activate(bool touch, int x, int y) {
+    if (touch && (!setup_hit(x, y) || !setup_hit(g_touch_down_x, g_touch_down_y))) return false;
+    switch (g_current_view) {
+        case VIEW_ACTIVITIES:
+            if (activity_list_count()) return false;
+            break;
+        case VIEW_DEVICE_BROWSER:
+            if (g_browse_dev < 0) {
+                if (g_rf_device_count) return false;
+            } else if (g_browse_dev >= g_rf_device_count || browser_item_count() ||
+                       g_rf_devices[g_browse_dev].pairable || ui_btpair_device_is_bt(g_browse_dev)) return false;
+            break;
+        case VIEW_DEVICES:
+            if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) ||
+                (remote_activity_running() && rf_activity_by_id(g_active_activity_id))) return false;
+            if (can_choose_activity(EMPTY_CONTROLS)) {
+                home_select_running();
+                g_current_view = VIEW_ACTIVITIES;
+                return true;
+            }
+            break;
+        case VIEW_FAVORITES:
+            if (get_active_btn_count(RF_CTYPE_FAVORITE)) return false;
+            break;
+        default: return false;
+    }
+    if (!g_rf_link_connected) g_link_panel_open = true;
+    else {
+        show_notice(tr(STR_NOTICE_SYNCING), 2500);
+        rf_send_full_sync_request();
+    }
+    return true;
 }
 
 void ui_panel_heading(const char *title) {
@@ -104,14 +206,12 @@ void ui_scrim(void) {
         g_backbuffer[i] = fb_mix(g_backbuffer[i], RGB_BG, 23);
 }
 
-/* A fine reflection on the selected row. The colour belongs to the
- * control, so the field behind idle rows stays flat during a scroll. */
+/* Keep selection feedback at the edges, clear of the label. */
 void ui_highlight(int x, int y, int w, int h, uint16_t tint, bool pressed) {
     uint16_t face = tint == RGB_YELLOW ? g_theme.pal.warning_bg :
                     tint == RGB_TEAL ? RGB_CARD_SEL : fb_mix(RGB_CARD, tint, 5);
     if (pressed) face = fb_mix(face, tint, 6);
     fb_fill_rect(x, y, w, h, face);
-    fb_fill_rect(x, y + 1, w, h * 2/5, fb_mix(face, RGB_CARD, 10));
     fb_fill_rect(x, y, w, 1, pressed ? fb_mix(face, tint, 11) : RGB_CARD);
     fb_fill_rect(x, y + h - 1, w, 1, pressed ? RGB_CARD : fb_mix(face, tint, 8));
 }
@@ -122,20 +222,74 @@ void ui_confirm_key(int x, int y, int w, int h) {
     fb_fill_rect(x, y, 3, h, RGB_YELLOW);
 }
 
-/* Straight reflections on the key surfaces. Two solid fills avoid colour
- * banding on RGB565. Reverse the highlight on contact. */
+uint16_t ui_surface_edge(void) {
+    return g_has_wallpaper ? fb_mix(RGB_CARD_BORDER, RGB_WHITE, 6) : RGB_CARD_BORDER;
+}
+
+/* The rim catches light at the top. Keep the bottom edge and shadow inside
+ * the allocated rectangle, including during a clipped list scroll. */
+void ui_glass(int x, int y, int w, int h, glass_surface_t style, uint16_t tint, bool focused, bool pressed) {
+    bool light = RGB_BG > 0x7fff;
+    bool media = style == GLASS_MEDIA;
+    bool row = style == GLASS_ROW;
+    int radius = media ? 12 : row ? 8 : 10;
+    int depth = pressed || row ? 0 : 1;
+    /* Mix each stop directly from the theme card. Chaining small RGB565
+     * increments loses the blue channel on near-black palettes. */
+    uint16_t hue = media ? fb_mix(RGB_TEAL, tint, 19) : tint;
+    uint16_t base = fb_mix(RGB_CARD, hue, media ? 4 : row ? 2 : 3);
+    uint16_t sheen = light ? RGB_CARD : fb_mix(RGB_CARD, hue, media ? 9 : row ? 3 : 6);
+    if (!light) sheen = fb_mix(sheen, 0xffff, row ? 1 : 2);
+    uint16_t rim = fb_mix(RGB_CARD_BORDER, tint, media ? 11 : 5);
+    uint16_t upper = light ? fb_mix(rim, RGB_CARD, 12) : fb_mix(rim, 0xffff, row ? 3 : 6);
+    uint16_t lower = light ? rim : fb_mix(rim, base, row ? 18 : 9);
+    /* Give the primary action a tinted face, reserving the solid rim
+     * and inverted lighting for navigation and touch feedback. */
+    if (style == GLASS_ACTION && !focused && !pressed) {
+        base = fb_mix(base, tint, light ? 4 : 5);
+        sheen = fb_mix(sheen, tint, light ? 2 : 5);
+        upper = fb_mix(upper, tint, 16);
+        lower = fb_mix(lower, tint, 12);
+    }
+    if (style == GLASS_CONFIRM) {
+        /* Light uses dark amber ink. Keep the warm face independent of the
+         * ink so the question remains legible on either palette. */
+        base = g_theme.pal.warning_bg;
+        sheen = fb_mix(base, light ? 0xffff : tint, light ? 23 : 5);
+        upper = lower = tint;
+    } else if (focused || pressed) {
+        int strength = pressed ? 9 : 6;
+        base = fb_mix(base, tint, strength);
+        sheen = fb_mix(sheen, tint, strength);
+        upper = lower = tint;
+    }
+    if (depth) {
+        uint16_t shade = fb_mix(RGB_BG, light ? RGB_TEXT_MUTED : 0, light ? 7 : 18);
+        fb_round(x, y + h - 2 * radius, w, 2 * radius, radius, shade, shade);
+    }
+    fb_round(x, y, w, h - depth, radius, upper, lower);
+    /* Rocker focus remains visible even when neighbouring keys are tinted. */
+    int edge = focused && !pressed && style != GLASS_CONFIRM ? 2 : 1;
+    fb_round_wash(x + edge, y + edge, w - 2 * edge, h - depth - 2 * edge, radius - edge,
+                  pressed ? base : sheen, pressed ? sheen : base);
+    if (!pressed && !row && edge == 1) {
+        /* A narrow reflection inside the rim. It never crosses the label. */
+        int span = w - 2 * radius;
+        for (int i = 0; i < 8; i++) {
+            int left = span * i / 8;
+            fb_fill_rect(x + radius + left, y + 1, span * (i + 1) / 8 - left, 1,
+                         fb_mix(sheen, 0xffff, (8 - i) * (media ? 3 : 2) / 3));
+        }
+    }
+}
+
+static void draw_command_surface(int x, int y, int w, int h, bool focused, bool pressed) {
+    ui_glass(x, y, w, h, GLASS_KEY, RGB_TEAL, focused, pressed);
+}
+
 static void glass_key(int x, int y, int w, int h, bool focused, bool pressed) {
-    uint16_t rim = pressed || focused ? RGB_TEAL : g_theme.pal.outline;
-    uint16_t face = pressed ? fb_mix(RGB_CARD_SEL, RGB_BLUE, 8) :
-                    focused ? RGB_CARD_SEL : RGB_CARD;
-    uint16_t lower = pressed ? fb_mix(face, RGB_CARD, 7) :
-                     focused ? fb_mix(face, RGB_BLUE, 2) : fb_mix(face, RGB_BG, 18);
-    int split = h * 2/5;
-    fb_round(x, y, w, h, 3, pressed || focused ? rim : RGB_CARD, rim);
-    fb_round(x+1, y+1, w-2, h-2, 2, face, face);
-    fb_fill_rect(x+1, y+split, w-2, h-split-2, lower);
-    fb_fill_rect(x+3, y+h-2, w-6, 1, pressed ? RGB_CARD : lower);
-    if (focused) fb_fill_rect(x+1, y+2, 2, h-4, RGB_TEAL);
+    draw_command_surface(x, y, w, h, focused, pressed);
+    if (focused) fb_fill_rect(x+1, y+3, 2, h-6, RGB_TEAL);
 }
 
 void ui_key(int x, int y, int w, int h, bool focused, bool pressed) {
@@ -150,8 +304,12 @@ void ui_key(int x, int y, int w, int h, bool focused, bool pressed) {
     if (focused) fb_fill_rect(x, y + 2, 2, h - 4, RGB_TEAL);
 }
 
-/* Themes with flush keys share one surface. Mark the gutters in the tap grid
- * with inset rules, reserving a brighter fill for a real press or focus. */
+void ui_command_cell(int x, int y, int w, int h, bool focused, bool pressed) {
+    if (g_theme.flat_rows) ui_cell(x, y, w, h, focused, pressed);
+    else draw_command_surface(x, y, w, h, focused, pressed);
+}
+
+/* Flush keys mark the gutters with inset rules. */
 void ui_cell(int x, int y, int w, int h, bool focused, bool pressed) {
     if (g_theme.glass_controls) {
         glass_key(x, y, w, h, focused, pressed);
@@ -509,9 +667,16 @@ static int ui_row_size_extra(void) {
 }
 
 int ui_screen_btn_row_h(void) {
-    if(g_theme.footer_navigation) return STOCK_ROW_PITCH - 6;
     int h = g_font_main.height + 25;
-    return (h < 40 ? 40 : h) + ui_row_size_extra();
+    h = g_theme.footer_navigation ? STOCK_ROW_PITCH - 6 : (h < 40 ? 40 : h) + ui_row_size_extra();
+    if (now_playing_bar_h()) {
+        /* Fit whole rows above the dock. Scroll geometry and touch rectangles
+         * use this same pitch, including the last row at maximum scroll. */
+        int available = activity_screen_bottom() - UI_CONTENT_Y + 6;
+        int rows = available / (h + 6);
+        if (rows > 0) h = available / rows - 6;
+    }
+    return h;
 }
 
 int ui_list_row_h(void) {
@@ -756,14 +921,22 @@ static void draw_page_title(const header_layout_t *l, ui_view_t page) {
             raised = false;
         }
         char fitted[96];
-        const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - left);
+        /* Use spare space beside the link before truncating a long title.
+         * Keep the title clear of both the warning and battery clusters. */
+        int start = l->link_x + l->link_w + 5;
+        if (l->badge_x >= 0 && !raised) start = l->badge_x + l->badge_w + 5;
+        if (start > left) start = left;
+        const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - start);
         int w = fb_text_width_aa(text, font);
         int x = (FB_WIDTH - w) / 2;
+        if (x + w > right) x = right - w;
         int y = raised ? (HDR_BADGE_Y - font->height) / 2 :
                 pages >= 2 ? PAGE_TITLE_Y + (23 - font->height) / 2 : (34 - font->height) / 2;
         fb_draw_text_aa(x, y, text, RGB_WHITE, font);
         s_heading.bottom = raised ? HDR_BADGE_Y : page_dots_y(true);
         s_heading.right = raised || left >= lower_left ? right : FB_WIDTH - lower_left;
+        /* A shifted title must be replaced whole, never faded in a narrower strip. */
+        if (x < FB_WIDTH - s_heading.right) s_heading.right = 0;
         titled = pages >= 2;
     }
     if (pages < 2) return;
@@ -1016,16 +1189,24 @@ void render_sync_overlay(void) {
     int pct = total > 0 ? (int)((int64_t)done * 100 / total) : -1;
     ui_progress(171, pct, RGB_TEAL);
     if (total > 0) snprintf(value, sizeof(value), "%d%%    %d / %d", pct, done, total);
-    else snprintf(value, sizeof(value), "%d", done);
+    else if (done > 0) snprintf(value, sizeof(value), "%d", done);
+    else snprintf(value, sizeof(value), "%s", tr(STR_PLEASE_WAIT));
     ui_label(12, 186, 216, 28, value, &g_font_main, RGB_TEAL, true);
     snprintf(value, sizeof(value), tr(STR_SYNC_CONTENTS), g_rf_activity_count, g_rf_device_count, g_rf_button_count);
     ui_label(10, 220, 220, 46, value, g_theme.font_main_base, RGB_TEXT_MUTED, true);
     ui_label(10, 275, 220, 42, tr(STR_SCREEN_LOCKED_SYNC), g_theme.font_main_base, RGB_TEXT_MUTED, true);
 }
 
+/* Media layout belongs to the rendered page, even on a reversible drag. */
+static ui_view_t s_preview_view = VIEW_COUNT;
+ui_view_t ui_render_view(void) {
+    return s_preview_view == VIEW_COUNT ? g_current_view : s_preview_view;
+}
+
 /* Draw a primary page without activating it. No selection changes, RF
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
+    s_preview_view = page;
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1042,11 +1223,13 @@ void render_adjacent_page(ui_view_t page) {
             break;
         default: break;
     }
+    s_preview_view = VIEW_COUNT;
 }
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
     s_press_drawn = false;
+    s_inline_notice = false;
     s_heading = (ui_heading_t){0};
     fb_clip_reset();
     fb_background();
@@ -1087,7 +1270,7 @@ void render_frame(void) {
         else if (g_link_panel_open) render_link_panel();
     }
 
-    if (!g_is_ota_updating && g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
+    if (!s_inline_notice && !g_is_ota_updating && g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
         char fitted_notice[256];
         const char *notice = fb_fit_text_aa(fitted_notice,sizeof(fitted_notice),g_notice_msg,&g_font_main,FB_WIDTH-26);
@@ -1098,7 +1281,7 @@ void render_frame(void) {
         int box_h = fh + 14;
         if (box_h < 28) box_h = 28;
         int box_x = (FB_WIDTH - box_w) / 2;
-        int box_y = FB_HEIGHT - box_h - 40;
+        int box_y = ui_help_active() ? 192 : FB_HEIGHT - box_h - 40;
         uint16_t bg = is_confirm ? g_theme.pal.warning_bg : RGB_CARD;
         uint16_t border = is_confirm ? RGB_YELLOW : RGB_TEAL;
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);

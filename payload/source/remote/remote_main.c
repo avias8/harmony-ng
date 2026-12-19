@@ -1027,17 +1027,19 @@ int main(int argc, char **argv) {
                         key_set_swallowed(ev.code, true);
                         continue;
                     }
-                    if (ev.value == 1) ui_link_panel_dismiss(); /* the key still acts */
-                    /* The open menu takes the D-pad, OK and Back; releases pass through */
-                    if (g_menu_open && ev.value != 0 && ui_menu_handle_key(ev.code)) continue;
-                    /* Help takes the D-pad, OK and Back; other keys, such as volume, still act */
-                    if (!g_menu_open && ui_help_active() && ev.value != 0 && ui_help_handle_key(ev.code)) continue;
-                    /* Add network device takes the D-pad, OK, Back and the number keys */
-                    if (!g_menu_open && ui_netpair_active() && ev.value != 0 && ui_netpair_handle_key(ev.code)) continue;
-                    /* The Sleep Timer screen too */
-                    if (!g_menu_open && ui_sleep_active() && ev.value != 0 && ui_sleep_handle_key(ev.code)) continue;
-                    /* The Bluetooth Pairing screen too, with the number keys for a host's code */
-                    if (!g_menu_open && ui_btpair_active() && ev.value != 0 && ui_btpair_handle_key(ev.code)) continue;
+                    /* A local press can close its own overlay. Its release still belongs
+                     * to that overlay, even if the destination normally forwards RF. */
+                    if (ev.value != 0 && (
+                        (ev.value == 1 && ui_link_panel_dismiss() && ev.code == 158) ||
+                        (g_menu_open && ui_menu_handle_key(ev.code)) ||
+                        (!g_menu_open && ui_help_active() && ui_help_handle_key(ev.code)) ||
+                        (!g_menu_open && ui_netpair_active() && ui_netpair_handle_key(ev.code)) ||
+                        (!g_menu_open && ui_sleep_active() && ui_sleep_handle_key(ev.code)) ||
+                        (!g_menu_open && ui_btpair_active() && ui_btpair_handle_key(ev.code)) ||
+                        (ev.value == 1 && handle_activity_ok(ev.code)))) {
+                        if (ev.value == 1) key_set_swallowed(ev.code, true);
+                        continue;
+                    }
 
                     uint16_t rf_code = linux_to_harmony_rf_key(ev.code);
 
@@ -1062,6 +1064,7 @@ int main(int argc, char **argv) {
                     if (!g_touch_enabled || g_current_view == VIEW_SETTINGS || g_current_view == VIEW_PAIRING) {
                         if (ev.code == 78 || ev.code == 74 || ev.code == 149 || ev.code == 203 ||
                             ev.code == 148 || ev.code == 202 || ev.code == 158 || ev.code == 102 || ev.code == 364) {
+                            if (ev.code == 158 && ev.value == 1) key_set_swallowed(ev.code, true);
                             nav_key_event(ev.code, ev.value);
                             continue;
                         }

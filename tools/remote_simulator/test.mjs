@@ -294,7 +294,7 @@ try {
   assert.equal(k.equipment['101'].volume, 21)
   k = await press('BackRF')
   assert.equal(k.view, 'commands')
-  assert.equal(presses(k), 0)
+  assert.equal(reports(k).length, 0)
   await menu()
   k = await press('Down', 'OK')
   assert.equal(k.view, 'settings')
@@ -332,8 +332,8 @@ try {
     console.log('PASS settings and picker through MCP, no RF reports, second session unchanged')
   }
   k = await press('BackRF')
-  assert.equal(k.view, 'devices')
-  assert.equal(presses(k), 0)
+  assert.equal(k.view, 'activities') // Menu shortcut returns to its caller
+  assert.equal(reports(k).length, 0)
   // With Physical Button Nav the bottom keys do so on every screen, and a held rocker repeats.
   const nav = await call('start', { ...config, options: { ...config.options, physical_nav: true } })
   const navOp = (k, args) => call(k, { session_id: nav.session_id, ...args })
@@ -346,6 +346,24 @@ try {
   assert.equal((await navOp('advance', { ms: 600 })).selected, 3)
   k = await navOp('input', { events: key('BackRF') })
   assert.equal(reports(k).length, 2)
+  // OK is still RF Select except while confirming an activity locally.
+  k = await navOp('input', { events: key('OK') })
+  assert.deepEqual(k.emitted.map(e => [e.label, e.value]), [['Select', 1], ['Select', 0]])
+  k = await navOp('input', { events: key('Light') })
+  assert.equal(k.confirm, 3)
+  assert.deepEqual(k.emitted, [])
+  k = await navOp('input', { events: key('RockerUp') })
+  assert.equal(k.confirm, -1)
+  k = await navOp('input', { events: key('Light') })
+  assert.equal(k.confirm, 2)
+  k = await navOp('input', { events: { type: 'key_down', key: 'OK' } })
+  assert.deepEqual(k.emitted.map(e => e.kind), ['start'])
+  assert.equal(k.confirm, -1)
+  await navOp('advance', { until: 'idle', budget_ms: 2500 })
+  k = await navOp('input', { events: { type: 'key_up', key: 'OK' } })
+  assert.equal(k.view, 'commands')
+  assert.deepEqual(k.emitted, [])
+  console.log('PASS physical OK confirms an armed activity without leaking Select')
   await navOp('close')
   // In the dark a capacitive key only lights the panel. During the fade it acts, a touch does not.
   await op('reset')
@@ -415,6 +433,38 @@ h.input(key('Back'), 'test')
 assert(h.f.matchesPop(mid, commands))
 assert(!h.f.matchesPop(commands, commands))
 console.log('PASS interruption starts from presented pixels')
+
+// A gear shortcut has a caller, whereas a horizontal swipe follows the page order.
+if (s.build.flags.includes('-DSIM_THEME_PICKER')) {
+  for (const model of ['Ultimate', 'Elite']) {
+    const { session_id } = await runtime.run('routes', 'start', {
+      ...config, model, fixture: 'theatre',
+      options: { layout: 'list', theme: 'dark', font: 'large', confirm: false, physical_nav: model === 'Elite' },
+    })
+    try {
+      const step = async (events, local = true) => {
+        const result = await runtime.run('routes', 'input', { session_id, events })
+        if (local) assert.deepEqual(result.emitted, [])
+        return runtime.run('routes', 'advance', { session_id, until: 'idle', budget_ms: 2500 })
+      }
+      assert.equal((await step(tap(120, 172), false)).activity, '4')
+      assert.equal((await step(swipe)).view, 'numpad')
+      for (const event of [tap(14, 15), tap(70, 105), tap(120, 100), tap(120, 294), tap(120, 89)])
+        await step(event)
+      assert.equal((await step(tap(179, 99))).theme, 'light')
+      for (const page of [2, 0]) assert.equal((await step(key('BackRF'))).settings_page, page)
+      const exit = model === 'Elite' ? { ...swipe, x: 40, to_x: 200 } : key('BackRF')
+      assert.equal((await step(exit)).view, 'numpad')
+      assert.equal((await step(key('Back'))).view, 'commands')
+      await step(key(model === 'Elite' ? 'Devices' : 'Home'))
+      assert.equal((await step(swipe)).view, 'settings')
+      assert.equal((await step(key('BackRF'))).view, 'devices')
+    } finally {
+      await runtime.run('routes', 'close', { session_id })
+    }
+  }
+  console.log('PASS Settings caller after theme change and sequential Devices return on both shells')
+}
 
 // Cover every pair of language, installed theme, font and layout.
 const matrix = []

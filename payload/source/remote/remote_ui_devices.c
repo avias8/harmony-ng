@@ -29,8 +29,8 @@ typedef struct {
 static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_total_h) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
     int row_h = ui_screen_btn_row_h();
-    const int gap = 6;
-    const int avail_w = FB_WIDTH - 20; /* 8 px left, 12 px right (clears scrollbar) */
+    const int gap = 6, column_gap = 3;
+    const int avail_w = FB_WIDTH - 18; /* 8 px left, 10 px right (clears scrollbar) */
     int cur_x = 8, cur_y = UI_CONTENT_Y;
     bool row_has = false;
     int written = 0;
@@ -39,8 +39,8 @@ static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_
         uint8_t w_enum = RF_BTN_WIDTH_FULL;
         get_active_btn_item(RF_CTYPE_SCREEN_BTN, i, NULL, 0, NULL, NULL, NULL, 0, NULL, &w_enum, NULL, NULL);
         int bw = avail_w;
-        if (w_enum == RF_BTN_WIDTH_HALF) bw = (avail_w - gap) / 2;
-        else if (w_enum == RF_BTN_WIDTH_THIRD) bw = (avail_w - 2 * gap) / 3;
+        if (w_enum == RF_BTN_WIDTH_HALF) bw = (avail_w - column_gap) / 2;
+        else if (w_enum == RF_BTN_WIDTH_THIRD) bw = (avail_w - 2 * column_gap) / 3;
 
         if (row_has && (w_enum == RF_BTN_WIDTH_FULL || cur_x + bw > 8 + avail_w + 1)) {
             cur_x = 8;
@@ -51,7 +51,7 @@ static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_
             rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, row_h, w_enum };
         }
         written++;
-        cur_x += bw + gap;
+        cur_x += bw + column_gap;
         row_has = true;
         if (w_enum == RF_BTN_WIDTH_FULL) {
             cur_x = 8;
@@ -341,7 +341,7 @@ void np_build_subtitle(char *out, size_t sz, bool include_app) {
 }
 
 bool np_active(void) {
-    return g_current_view == VIEW_DEVICES &&
+    return ui_render_view() == VIEW_DEVICES &&
            g_now_playing.state != RF_NP_STOPPED &&
            g_now_playing.title[0] != '\0';
 }
@@ -397,12 +397,23 @@ void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
         if (fill < h) fill = h;
         if (fill > w) fill = w;
         fb_round(x, y, fill, h, r, fb_mix(accent, RGB_WHITE, 6), accent);
-        int dot = h + 2;
+        /* Leave the compact dock within its two-pixel track allowance. */
+        int dot = h >= 4 ? 8 : h + 2;
         int px = x + fill - dot / 2;
         if (px < x) px = x;
         if (px > x + w - dot) px = x + w - dot;
-        fb_round(px, y - 1, dot, dot, dot / 2, accent, fb_mix(accent, RGB_WHITE, 10));
+        if (h >= 4) {
+            int py = y + (h - dot) / 2;
+            fb_round(px, py, dot, dot, dot / 2, accent, accent);
+            fb_round(px + 1, py + 1, dot - 2, dot - 2, 3, 0xffff, 0xffff);
+        } else fb_round(px, y - 1, dot, dot, dot / 2, accent, fb_mix(accent, RGB_WHITE, 10));
     }
+}
+
+bool now_playing_bar_hit(int x, int y) {
+    int h = now_playing_bar_h();
+    int top = activity_screen_bottom() + 4;
+    return h > 0 && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
 /* Compact docked Now Playing strip below the button grid (when screen buttons exist). */
@@ -413,8 +424,6 @@ void render_now_playing_bar(void) {
     bool is_light = (g_theme.pal.bg > 0x7FFF);
     uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
                       (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
-    uint16_t card_fill = is_light ? RGB_CARD : fb_mix(RGB_CARD, accent, 2);
-    uint16_t border_col = is_light ? fb_mix(RGB_CARD_BORDER, accent, 6) : fb_mix(RGB_CARD_BORDER, accent, 7);
     uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 5);
     uint16_t glyph_col = is_light ? RGB_CARD : 0x0000;
     if (g_now_playing.state == RF_NP_PLAYING && !is_light) glyph_col = RGB_BLACK;
@@ -425,8 +434,7 @@ void render_now_playing_bar(void) {
     int y = activity_screen_bottom() + 4;
 
     fb_clip_reset();
-    fb_round(x, y, w, h, 8, border_col, border_col);
-    fb_round(x + 1, y + 1, w - 2, h - 2, 7, card_fill, card_fill);
+    ui_glass(x, y, w, h, GLASS_MEDIA, accent, false, ui_pressed(x, y, w, h));
 
     const font_aa_t *f_small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     uint32_t el = np_live_elapsed();
@@ -462,17 +470,64 @@ void render_now_playing_bar(void) {
         fb_draw_text_aa(right_edge - tw_actual, t_y, te, RGB_TEXT_MUTED, f_small);
     }
 
-    char sub[96];
+    char sub[128];
     np_build_subtitle(sub, sizeof(sub), true);
     if (sub[0]) {
         char fit_s[64];
-        fb_fit_text_aa(fit_s, sizeof(fit_s), sub, f_small, right_edge - tx);
+        int room = right_edge - tx;
+        /* Preserve a complete source name when the combined caption overflows. */
+        const char *app = g_now_playing.app;
+        if (app[0] && fb_text_width_aa(sub, f_small) > room &&
+            fb_text_width_aa(app, f_small) <= room) {
+            int remaining = room - fb_text_width_aa(app, f_small) - fb_text_width_aa(" \xC2\xB7 ", f_small);
+            char artist[64] = {0};
+            if (remaining > fb_text_width_aa("...", f_small) + 10)
+                fb_fit_text_aa(artist, sizeof(artist), g_now_playing.artist, f_small, remaining);
+            if (artist[0]) snprintf(sub, sizeof(sub), "%s \xC2\xB7 %s", artist, app);
+            else snprintf(sub, sizeof(sub), "%s", app);
+        }
+        fb_fit_text_aa(fit_s, sizeof(fit_s), sub, f_small, room);
         fb_draw_text_aa(tx, t_y + line_h + gap_y, fit_s, RGB_TEXT_MUTED, f_small);
     }
 
     if (dur > 0) {
-        np_draw_progress(x + 9, y + h - 5, w - 18, 2, el, dur, accent, track_col);
+        np_draw_progress(x + 14, y + h - 5, w - 28, 2, el, dur, accent, track_col);
     }
+}
+
+/* A single icon line and two centred words keep the transport keys aligned
+ * even when the current theme supplies only text. Never change the RF label. */
+static bool transport_caption(int x, int y, int w, int h, const char *label,
+                              const char *icon, const font_aa_t *font) {
+    const char *first = "Skip", *second;
+    if (!strcasecmp(label, "Skip Back") || !strcasecmp(label, "Skip Backward")) second = "Back";
+    else if (!strcasecmp(label, "Skip Fwd") || !strcasecmp(label, "Skip Forward")) second = "Forward";
+    else if (!strcasecmp(label, "Play/Pause")) {
+        first = "Play";
+        second = "Pause";
+    } else return false;
+
+    int room = w - 20;
+    if (fb_text_width_aa(second, font) > room && !strcmp(second, "Forward")) second = "Fwd";
+    int a = fb_text_width_aa(first, font), b = fb_text_width_aa(second, font);
+    if (a > room || b > room || 2 * font->height > h - 2) return false;
+
+    int step = font->height - (h < 44 ? 2 : 1);
+    int block = step + font->height;
+    int size = h - block - 2;
+    if (size > 16) size = 16;
+    int top = y + (h - block) / 2;
+    if (icon && size >= 10) {
+        int iy = y + (h - block - size) / 2;
+        /* On tall keys the PNG already includes clear pixels above and
+         * below the glyph. Balance that space against the lower rim. */
+        if (h >= 48 && iy > y + 1) iy--;
+        if (blit_png_file(x + (w - size)/2, iy, size, size, icon))
+            top = iy + size - (h >= 48 ? 2 : 0);
+    }
+    fb_draw_text_aa(x + (w - a)/2, top, first, RGB_WHITE, font);
+    fb_draw_text_aa(x + (w - b)/2, top + step, second, RGB_WHITE, font);
+    return true;
 }
 
 void render_devices_screen(void) {
@@ -483,7 +538,7 @@ void render_devices_screen(void) {
             render_gestures_pull_handle();
             return;
         }
-        ui_empty(tr(STR_NO_COMMANDS), tr(STR_CONFIGURE_IN_WEBUI), tr(STR_FOR_THIS_ACTIVITY));
+        ui_empty(EMPTY_CONTROLS);
         return;
     }
 
@@ -527,7 +582,10 @@ void render_devices_screen(void) {
         } else if (confirming) {
             ui_confirm_key(x, y, w, h);
         } else {
-            ui_cell(x, y, w, h, is_sel || is_held, is_held || ui_pressed(x, y, w, h));
+            bool down = is_held || ui_pressed(x, y, w, h);
+            if (!ui_key_focus() && !strcasecmp(label, "Play/Pause"))
+                ui_glass(x, y, w, h, GLASS_ACTION, RGB_TEAL, is_sel || is_held, down);
+            else ui_command_cell(x, y, w, h, is_sel || is_held, down);
             if (is_held) ui_draw_hold_feedback(x, y, w, h, hold_pulse);
         }
 
@@ -558,6 +616,10 @@ void render_devices_screen(void) {
         if (w_enum == RF_BTN_WIDTH_THIRD) {
             /* Compact labels only when the full caption overflows a 1/3 cell. */
             const char *caption = disp;
+            /* Use a common label size across narrow transport keys. */
+            if (g_theme.font_main_base) f = g_theme.font_main_base;
+            if (!confirming && transport_caption(x, y, w, h, disp, has_btn_icon ? btn_icon_path : NULL, f))
+                continue;
             if (fb_text_width_aa(caption, f) > w - 6) {
                 if (!strcasecmp(disp, "Volume Up") || !strcasecmp(disp, "VolumeUp")) caption = "Vol +";
                 else if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
@@ -566,8 +628,8 @@ void render_devices_screen(void) {
             }
             if (fb_text_width_aa(caption, f) > w - 6 && g_theme.font_main_base) f = g_theme.font_main_base;
             int tw = fb_text_width_aa(caption, f);
-            int isz = 18;
-            int gap_iy = 3;
+            int isz = h >= f->height + 26 ? 20 : 18;
+            int gap_iy = 2;
             int top = y + (h - isz - gap_iy - f->height) / 2;
             if (!confirming && has_btn_icon && tw <= w - 4 && top >= y + 2 &&
                 blit_png_file(x + (w - isz) / 2, top, isz, isz, btn_icon_path)) {
@@ -582,10 +644,24 @@ void render_devices_screen(void) {
                 f = g_theme.font_main_base;
             if (!confirming && has_btn_icon) {
                 int tw = fb_text_width_aa(disp, f);
-                if (w_enum == RF_BTN_WIDTH_HALF && tw + 24 <= w - 10) {
+                if (tw + 24 <= w - 10) {
                     int left = x + (w - 24 - tw)/2;
                     if (blit_png_file(rtl ? left + tw + 6 : left, y + (h - 18)/2, 18, 18, btn_icon_path)) {
                         fb_draw_text_aa(rtl ? left : left + 24, y + (h - f->height)/2, disp, text_col, f);
+                        continue;
+                    }
+                }
+                /* Centre the icon and a wrapped caption as one unit. */
+                char a[RF_BUTTON_LABEL_SIZE], b[RF_BUTTON_LABEL_SIZE];
+                if (w_enum == RF_BTN_WIDTH_HALF && 2 * f->height <= h - 4 &&
+                    fb_split_text(a, b, sizeof(a), disp, f, avail_text_w, false) == 2) {
+                    int aw = fb_text_width_aa(a, f), bw = fb_text_width_aa(b, f);
+                    int block = aw > bw ? aw : bw;
+                    int left = x + (w - block - 24) / 2;
+                    if (blit_png_file(rtl ? left + block + 6 : left, y + (h - 18)/2, 18, 18, btn_icon_path)) {
+                        int tx = left + (rtl ? 0 : 24);
+                        fb_draw_text_aa(tx + (block - aw)/2, y + h/2 - f->height, a, text_col, f);
+                        fb_draw_text_aa(tx + (block - bw)/2, y + h/2, b, text_col, f);
                         continue;
                     }
                 }
@@ -603,7 +679,7 @@ void render_devices_screen(void) {
                 fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
             } else {
                 ui_label(tx, y + 1, max_tw, h - 2, disp, f, text_col,
-                         w_enum == RF_BTN_WIDTH_HALF && !icon_drawn);
+                         !icon_drawn);
             }
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel && !confirming) {
                 fb_draw_text_aa(rtl ? x+8 : x+w-16, y + (h - g_font_title.height) / 2, rtl ? "<" : ">", RGB_CYAN, &g_font_title);
@@ -994,7 +1070,7 @@ void device_browser_activate(int n) {
 void render_device_list(bool preview) {
     int total = g_rf_device_count;
     if (total <= 0) {
-        ui_empty(tr(STR_NO_DEVICES), tr(STR_CONFIGURE_IN_WEBUI), NULL);
+        ui_empty(EMPTY_DEVICES);
         return;
     }
     list_geom_t g;
@@ -1009,14 +1085,18 @@ void render_device_list(bool preview) {
         bool pressed = !preview && ui_pressed(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h);
         const char *label = g_rf_devices[idx].name;
         char dev_icon_path[128] = {0};
-        ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, idx + 1 < total);
+        if (g_theme.flat_rows)
+            ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, idx + 1 < total);
+        else ui_glass(5, y, FB_WIDTH - 10, card_h, GLASS_ROW, RGB_TEAL, is_sel, pressed);
         int icon_size = 32;
         bool has_icon = resolve_device_icon(g_rf_devices[idx].icon_id, g_rf_devices[idx].icon,
                         label, g_rf_devices[idx].id, dev_icon_path, sizeof(dev_icon_path)) &&
                         blit_png_file(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path);
         int text_x = has_icon ? 49 : 16;
-        ui_label(text_x, y, FB_WIDTH - 22 - text_x, card_h, label, ui_device_font(), RGB_WHITE, false);
-        fb_chevron(FB_WIDTH - 14, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
+        int room = FB_WIDTH - 22 - text_x;
+        int inset = !g_theme.flat_rows && fb_text_width_aa(label, ui_device_font()) <= room - 5 ? 5 : 0;
+        ui_label(text_x, y, room, card_h, label, ui_device_font(), RGB_WHITE, false);
+        fb_chevron(FB_WIDTH - 14 - inset, y + card_h / 2, false, is_sel ? RGB_TEAL : RGB_TEXT_MUTED);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);
@@ -1055,7 +1135,7 @@ void render_device_browser_view(void) {
             ui_label(14, start_y + 10, 212, 46, tr(STR_BTP_DEV_BT), &g_font_main, RGB_TEXT_MUTED, false);
             ui_label(14, start_y + 60, 212, 46, tr(STR_BTP_DEV_PAIR), &g_font_main, RGB_CYAN, false);
         } else {
-            ui_label(14, start_y + 10, 212, 46, tr(STR_CONFIGURE_IN_WEBUI), &g_font_main, RGB_TEXT_MUTED, false);
+            ui_empty(EMPTY_COMMANDS);
         }
         return;
     }
@@ -1077,7 +1157,15 @@ void render_device_browser_view(void) {
             char hfit[40];
             fb_fit_text_aa(hfit, sizeof(hfit), heading, &g_font_main, r->w - 24);
             int ty = y + r->h - g_font_main.height - 2;
+            /* A short scroll can settle halfway through a heading. Keep
+             * partial glyphs off the pinned title without moving any keys. */
+            if (!g_theme.flat_rows && (ty < g.y || ty + g_font_main.height > g.y + g.view_h)) continue;
             fb_draw_text_aa(r->x + 2, ty, hfit, g_theme.pal.accent, &g_font_main);
+            if (!g_theme.flat_rows && !remote_lang_is_rtl()) {
+                int start = 11 + fb_text_width_aa(hfit, &g_font_main);
+                fb_fill_rect(r->x + start, ty + g_font_main.height / 2, r->w - start - 2, 1,
+                             fb_mix(RGB_DIVIDER, RGB_TEAL, 5));
+            }
             continue;
         }
         bool is_sel = ui_key_focus() && idx == g_browse_sel;
@@ -1088,7 +1176,7 @@ void render_device_browser_view(void) {
         char label[RF_NAME_SIZE + 8] = {0};
         if (c) browser_label(c->name, label, sizeof(label));
         char dev_icon_path[128] = {0};
-        ui_cell(r->x, y, r->w, card_h, is_sel || is_held, pressed);
+        ui_command_cell(r->x, y, r->w, card_h, is_sel || is_held, pressed);
         if (is_held) ui_draw_hold_feedback(r->x, y, r->w, card_h, hold_pulse);
         /* An icon must never displace a command name. */
         int icon_size = 18;
@@ -1099,17 +1187,16 @@ void render_device_browser_view(void) {
             cf = g_theme.font_main_base;
             tw = fb_text_width_aa(label, cf);
         }
-        int block = tw + icon_size + icon_gap;
-        if (block > r->w - 8 && g_theme.font_main_base && cf != g_theme.font_main_base) {
-            int tw_s = fb_text_width_aa(label, g_theme.font_main_base);
-            if (tw_s + icon_size + icon_gap <= r->w - 8) {
-                cf = g_theme.font_main_base;
-                tw = tw_s;
-                block = tw + icon_size + icon_gap;
-            }
+        /* Fit the glyph to the remaining space before sacrificing type.
+         * A missing or oversized icon must not shrink a readable label. */
+        int available = r->w - 10 - tw;
+        if (available < icon_size + icon_gap) {
+            icon_gap = 3;
+            icon_size = available - icon_gap;
         }
+        int block = tw + icon_size + icon_gap;
         int bx = r->x + (r->w - block) / 2;
-        if (block <= r->w - 8 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
+        if (icon_size >= 14 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
             blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
             fb_draw_text_aa(bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, RGB_WHITE, cf);
         } else {
@@ -1132,5 +1219,5 @@ void render_scroll_thumb(const list_geom_t *g, int scroll) {
     if (scroll < 0) scroll = 0;
     if (scroll > max) scroll = max;
     fb_fill_rect(FB_WIDTH - 3, g->y + (track - thumb) * scroll / max, 2, thumb,
-                 ui_scroll_active() ? RGB_TEAL : fb_mix(RGB_BG, RGB_TEXT_MUTED, 23));
+                 ui_scroll_active() ? RGB_TEAL : fb_mix(RGB_BG, RGB_TEAL, 25));
 }

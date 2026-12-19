@@ -106,17 +106,20 @@ void render_numpad_screen(void) {
         bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
         bool pressed = ui_pressed(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
         if (confirming) ui_confirm_key(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
-        else ui_cell(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel, pressed);
+        else if (n == 11 && !g_theme.flat_rows && !ui_key_focus())
+            ui_glass(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, GLASS_ACTION, RGB_TEAL, sel, pressed);
+        else ui_command_cell(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H, sel, pressed);
         const char *label = confirming ? tr(STR_CONFIRM_QUESTION) : (k_labels[n] ? k_labels[n] : tr(STR_NUMPAD_ENTER));
         const font_aa_t *font = confirming ? &g_font_main : (k_labels[n] ? &g_font_title : &g_font_main);
         /* Single digits have the whole key to themselves. */
         if (!confirming && k_labels[n]) {
             const font_aa_t *big = g_theme.font_display ? g_theme.font_display : g_theme.font_title_xlarge;
+            if (!big) big = theme_keypad_font();
             if (big && big->height < NUMPAD_CELL_H - 4) font = big;
         }
         char fit[24];
-        fb_fit_text_aa(fit, sizeof(fit), label, font, NUMPAD_CELL_W - 6);
+        fb_fit_text_aa(fit, sizeof(fit), label, font, NUMPAD_CELL_W - 12);
         int w = fb_text_width_aa(fit, font);
-        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : n == 11 ? RGB_TEAL : RGB_WHITE, font);
+        fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : RGB_WHITE, font);
     }
 }

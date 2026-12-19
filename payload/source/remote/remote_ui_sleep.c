@@ -202,7 +202,7 @@ static int cell_x(int i) { return 12 + (i % 2) * (SLEEP_CELL_W + SLEEP_CELL_GAP)
 static int cell_y(int i) { return SLEEP_GRID_Y + (i / 2) * (SLEEP_CELL_H + SLEEP_CELL_GAP); }
 
 static void draw_cell(int x, int y, int w, const char *label, bool sel, bool enabled, uint16_t text) {
-    ui_cell(x, y, w, SLEEP_CELL_H, sel, enabled && ui_panel_pressed(x, y, w, SLEEP_CELL_H));
+    ui_command_cell(x, y, w, SLEEP_CELL_H, sel, enabled && ui_panel_pressed(x, y, w, SLEEP_CELL_H));
     ui_label(x + 4, y, w - 8, SLEEP_CELL_H, label, &g_font_title, enabled ? text : RGB_TEXT_MUTED, true);
 }
 

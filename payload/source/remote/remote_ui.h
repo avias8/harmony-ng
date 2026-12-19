@@ -48,7 +48,9 @@ void ui_scrim(void);
 void ui_local_key_used(void);
 bool ui_local_focus(void);
 void ui_clear_panel(void);
-void ui_empty(const char *title, const char *hint, const char *detail);
+typedef enum { EMPTY_ACTIVITIES, EMPTY_DEVICES, EMPTY_COMMANDS, EMPTY_CONTROLS, EMPTY_FAVORITES } empty_page_t;
+void ui_empty(empty_page_t page);
+bool ui_empty_activate(bool touch, int x, int y);
 void ui_press_begin(void);
 void ui_press_cancel(void);
 bool ui_press_was_drawn(void);
@@ -62,6 +64,11 @@ void ui_back_heading(const char *title, int width);
 void ui_highlight(int x, int y, int w, int h, uint16_t tint, bool pressed);
 void ui_confirm_key(int x, int y, int w, int h);
 void ui_key(int x, int y, int w, int h, bool focused, bool pressed);
+uint16_t ui_surface_edge(void);
+typedef enum { GLASS_ROW, GLASS_KEY, GLASS_ACTION, GLASS_MEDIA, GLASS_CONFIRM } glass_surface_t;
+void ui_glass(int x, int y, int w, int h, glass_surface_t style, uint16_t tint, bool focused, bool pressed);
+void ui_activity_fallback(int cx, int cy, int size, int min_width, const char *name, uint16_t tint);
+void ui_command_cell(int x, int y, int w, int h, bool focused, bool pressed);
 void ui_cell(int x, int y, int w, int h, bool focused, bool pressed);
 void ui_row(int x, int y, int w, int h, bool focused, bool pressed, bool divider);
 const font_aa_t *ui_display_font(void);
@@ -225,6 +232,8 @@ int gestures_threshold(void);
 bool gestures_pull_handle_at(int x, int y);
 /* The bottom of the activity screen's content: above the handle while it is drawn */
 int activity_screen_bottom(void);
+int np_matching_dev_idx(const rf_activity_t *act);
+bool now_playing_bar_hit(int x, int y);
 /* The main loop gives each touch here first: true when the gesture code takes it (a touch on the
  * gesture screen below the status bar, or on the activity screen's handle); its moves and its end
  * then come here too and nowhere else. gestures_touch_up() also releases a key a swipe holds. */
@@ -267,6 +276,9 @@ ui_view_t device_browser_parent(void);
 void device_browser_back(void);
 /* One screen back, for the Back key and a left-to-right swipe; false when there is nowhere to go */
 bool ui_go_back(void);
+void ui_enter_settings(settings_subview_t page, bool shortcut);
+ui_view_t ui_settings_caller(void);
+ui_view_t ui_render_view(void);
 void device_browser_move(int delta);
 void device_browser_activate(int n);
 

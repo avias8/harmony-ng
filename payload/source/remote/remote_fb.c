@@ -146,11 +146,35 @@ void fb_draw_rect(int x, int y, int w, int h, uint16_t color) {
     fb_fill_rect(x + w - 1, y, 1, h, color);
 }
 
-/* Two colour lanes in a 32-bit word. Five spare bits per channel leave room
- * for the weighted sum, including the all-white endpoint. */
-/* Only the corners need coverage. The interior stays a run of one colour,
- * even on a shaded key. No full-screen mask, floating point or allocation. */
-void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom) {
+/* Generate just four RGB565 samples per scanline. The fractional channel
+ * values survive until the final ordered dither, even on shallow ramps. */
+static void wash_span(int x, int y, int w, int phase_x, int phase_y,
+                      int t, int n, uint16_t top, uint16_t bottom) {
+    static const uint8_t dither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
+    int r = (((top >> 11) * (n - t) + (bottom >> 11) * t) << 4) / n;
+    int g = ((((top >> 5) & 63) * (n - t) + ((bottom >> 5) & 63) * t) << 4) / n;
+    int b = (((top & 31) * (n - t) + (bottom & 31) * t) << 4) / n;
+    uint16_t pattern[4];
+    for (int i = 0; i < 4; i++) {
+        int d = dither[phase_y & 3][(phase_x + i) & 3];
+        pattern[i] = (uint16_t)((((r+d) >> 4) << 11) | (((g+d) >> 4) << 5) | ((b+d) >> 4));
+    }
+    uint16_t *row = g_backbuffer + y * FB_WIDTH + x;
+    int i = 0;
+    for (; i + 4 <= w; i += 4) memcpy(row + i, pattern, sizeof(pattern));
+    for (; i < w; i++) row[i] = pattern[i & 3];
+}
+
+void fb_wash(int y, int h, uint16_t top, uint16_t bottom) {
+    if (h < 1 || h > FB_HEIGHT || y < -h || y >= FB_HEIGHT) return;
+    int first = y < g_clip_y0 ? g_clip_y0 : y;
+    for (int j = first; j < y + h && j < g_clip_y1; j++)
+        wash_span(0, j, FB_WIDTH, 0, j, j - y, h > 1 ? h - 1 : 1, top, bottom);
+}
+
+/* Only the corners need coverage. The interior is a solid or dithered
+ * span. No full-screen mask, floating point or allocation. */
+static void rounded_rect(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom, bool wash) {
     if (w < 1 || h < 1 || w > FB_WIDTH || h > FB_HEIGHT ||
         x <= -w || x >= FB_WIDTH || y >= g_clip_y1 || y <= g_clip_y0 - h) return;
     int r = radius > 12 ? 12 : radius < 0 ? 0 : radius;
@@ -176,30 +200,24 @@ void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bot
                 if ((unsigned)right < FB_WIDTH) row[right] = fb_mix(row[right], color, coverage);
             }
         }
-        fb_fill_rect(x + i, y + j, w - 2 * i, 1, color);
+        if (wash && top != bottom && h > 1) {
+            int left = x + i < 0 ? 0 : x + i;
+            int right = x + w - i > FB_WIDTH ? FB_WIDTH : x + w - i;
+            if (right > left) {
+                /* Quadratic falloff. Anchor the grain to the moving key. */
+                int n = h - 1;
+                wash_span(left, y + j, right - left, left - x, j, j * (2*n - j), n*n, top, bottom);
+            }
+        } else fb_fill_rect(x + i, y + j, w - 2 * i, 1, color);
     }
 }
 
-/* Ordered dither at the actual colour depth. Compute four pixels per row
- * and repeat them, so even a long subtle gradient is cheap on ARMv5. */
-void fb_wash(int y, int h, uint16_t top, uint16_t bottom) {
-    static const uint8_t dither[4][4] = {{0,8,2,10},{12,4,14,6},{3,11,1,9},{15,7,13,5}};
-    if (h < 1 || h > FB_HEIGHT || y < -h || y >= FB_HEIGHT) return;
-    int n = h > 1 ? h - 1 : 1;
-    int first = y < g_clip_y0 ? g_clip_y0 : y;
-    for (int j = first; j < y + h && j < g_clip_y1; j++) {
-        int t = j - y;
-        int r = (((top >> 11) * (n - t) + (bottom >> 11) * t) << 4) / n;
-        int g = ((((top >> 5) & 63) * (n - t) + ((bottom >> 5) & 63) * t) << 4) / n;
-        int b = (((top & 31) * (n - t) + (bottom & 31) * t) << 4) / n;
-        uint16_t pattern[4];
-        for (int i = 0; i < 4; i++) {
-            int d = dither[j & 3][i];
-            pattern[i] = (uint16_t)((((r+d) >> 4) << 11) | (((g+d) >> 4) << 5) | ((b+d) >> 4));
-        }
-        uint16_t *row = g_backbuffer + j * FB_WIDTH;
-        for (int x = 0; x < FB_WIDTH; x += 4) memcpy(row + x, pattern, sizeof(pattern));
-    }
+void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom) {
+    rounded_rect(x, y, w, h, radius, top, bottom, false);
+}
+
+void fb_round_wash(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom) {
+    rounded_rect(x, y, w, h, radius, top, bottom, true);
 }
 
 /* Preserve low gradients when quantising the final RGB565 channels. Anchor
@@ -267,16 +285,16 @@ void fb_chevron(int cx, int cy, bool back, uint16_t color) {
 }
 
 void fb_draw_cog(int cx, int cy, uint16_t color) {
-    fb_fill_rect(cx - 4, cy - 4, 9, 9, color);
-    fb_fill_rect(cx - 2, cy - 7, 5, 3, color);
-    fb_fill_rect(cx - 2, cy + 5, 5, 3, color);
-    fb_fill_rect(cx - 7, cy - 2, 3, 5, color);
-    fb_fill_rect(cx + 5, cy - 2, 3, 5, color);
-    fb_fill_rect(cx - 5, cy - 5, 3, 3, color);
-    fb_fill_rect(cx + 3, cy - 5, 3, 3, color);
-    fb_fill_rect(cx - 5, cy + 3, 3, 3, color);
-    fb_fill_rect(cx + 3, cy + 3, 3, 3, color);
-    fb_fill_rect(cx - 1, cy - 1, 3, 3, RGB_BG);
+    /* Mirror the top half. Leave the hub open over any surface. */
+    static const uint16_t rows[] = {
+        0x01c0, 0x01c0, 0x39ce, 0x3ffe, 0x1ffc,
+        0x0e38, 0x0c18, 0x7c1f, 0x7c1f
+    };
+    for (int y = -8; y <= 8; y++) {
+        uint16_t bits = rows[8 - abs(y)];
+        for (int x = 0; x < 15; x++)
+            if (bits & (1u << x)) fb_fill_rect(cx + x - 7, cy + y, 1, 1, color);
+    }
 }
 
 void fb_draw_char(int x, int y, char c, uint16_t fg, uint16_t bg, int scale) {

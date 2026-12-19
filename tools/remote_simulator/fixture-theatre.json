@@ -49,7 +49,7 @@
     },
     {
       "id": "4",
-      "name": "Reciever",
+      "name": "Receiver",
       "icon": "receiver",
       "commands": ["Power", "Volume Up", "Volume Down", "Mute", "HDMI 1", "HDMI 2"]
     },

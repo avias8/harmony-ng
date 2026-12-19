@@ -11,7 +11,7 @@ extern "C" {
 typedef enum {
     TRANSITION_NONE = 0, TRANSITION_PUSH, TRANSITION_POP, TRANSITION_FADE,
     TRANSITION_RISE, TRANSITION_LOWER, TRANSITION_RELEASE, TRANSITION_REVEAL, TRANSITION_ARRIVE, TRANSITION_FOLLOW,
-    TRANSITION_MENU_UP, TRANSITION_MENU_DOWN
+    TRANSITION_MENU_UP, TRANSITION_MENU_DOWN, TRANSITION_COVER
 } transition_t;
 
 /* Where a screen sits: its section (home, devices, Settings) and its depth in it */
@@ -39,7 +39,7 @@ bool transition_drag_pad(int dy);
 /* Carry the icon into the switching screen or onward to the activity.
  * True if the moving layer also draws the final icon. */
 bool transition_stage_icon(const char *path, int cx, int cy, int size);
-void transition_stage_name(const char *name, int top);
+void transition_stage_name(const char *name, int top, int rows_y);
 
 /* Caller holds g_render_mutex while preparing, presenting or blanking.
  * Starting a transition presents just its first frame. */

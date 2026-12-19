@@ -55,7 +55,7 @@ and run the host renderer with `render --root ROOT --theme original --view activ
   skips the two empty cells; underlying Plus/Enter key mappings are untouched.
 - Menu slides vertically, scrolls, and preserves the underlying list position.
   Help and Sleep Timer use the existing implementations. Devices opens manual
-  device controls. Edit in WebUI directs you to the Hub editor.
+  device controls. Preferences opens the remote’s configuration settings.
 - The footer opens Devices, gestures and the menu. Configured Favorites are
   available from the menu. RF mappings and long-press handling are unchanged.
 

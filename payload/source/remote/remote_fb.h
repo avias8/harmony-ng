@@ -27,6 +27,7 @@ static inline uint16_t fb_mix(uint16_t from, uint16_t to, unsigned amount) {
 }
 
 void fb_round(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom);
+void fb_round_wash(int x, int y, int w, int h, int radius, uint16_t top, uint16_t bottom);
 void fb_light(int cx, int cy, int rx, int ry, uint16_t tint, unsigned strength);
 void fb_background(void);
 void fb_wash(int y, int h, uint16_t top, uint16_t bottom);

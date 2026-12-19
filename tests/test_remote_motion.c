@@ -141,7 +141,7 @@ static void playback(void) {
     paint(TRANSITION_NONE, a); /* wake with the complete destination */
     g_current_view = VIEW_SETTINGS;
     fail_next = true;
-    paint(TRANSITION_FADE, b);
+    paint(TRANSITION_PUSH, b);
     assert(!transition_active() && !memcmp(shown, b, FB_SIZE));
     g_current_view = VIEW_ACTIVITIES;
     paint(TRANSITION_NONE, a); /* no usable presentation clock */
@@ -452,6 +452,7 @@ static void launch(void) {
         assert(transition_prepare(screen_place()) == TRANSITION_NONE);
         memset(g_backbuffer, 0, FB_SIZE);
         assert(fb_activity_icon(85, 46, 70, path, true));
+        memcpy(b, g_backbuffer, FB_SIZE);
         uint16_t color = g_backbuffer[81 * FB_WIDTH + 120];
         assert(color != 0);
         g_is_switching_activity = false;
@@ -461,7 +462,7 @@ static void launch(void) {
         assert(transition_prepare(screen_place()) == TRANSITION_ARRIVE);
         memset(g_backbuffer, 0, FB_SIZE);
         assert(!transition_stage_icon(path, 120, 130, 48));
-        transition_stage_name("TV", 158);
+        transition_stage_name("TV", 158, 208);
         assert(fb_activity_icon(96, 106, 48, path, true));
         memcpy(a, g_backbuffer, FB_SIZE);
         fb_invalidate_png_cache(path);
@@ -469,7 +470,11 @@ static void launch(void) {
         fb_png_work_take(&decodes, &scales);
         g_screen_dirty = false;
         transition_play(TRANSITION_ARRIVE);
-        assert((shown[81 * FB_WIDTH + 120] == color) == success);
+        /* A mismatched target slides the old page away intact. A solid icon
+         * may still cover its former centre, so compare the complete body. */
+        transition_compose(TRANSITION_PUSH, b, a, other, transition_progress(TRANSITION_ARRIVE, 12));
+        assert((memcmp(shown + TOP, other + TOP, FB_SIZE - 2 * TOP) != 0) == success);
+        if (success) assert(shown[81 * FB_WIDTH + 120] == color);
         now += 55;
         transition_tick();
         now += 160;

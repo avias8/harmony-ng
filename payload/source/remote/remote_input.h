@@ -26,6 +26,7 @@ uint16_t linux_to_harmony_rf_key(int code);
 #define PAIR_COMBO_HOLD_MS 3000
 
 void handle_navigation_key(int code, int value);
+bool handle_activity_ok(int code);
 void pair_combo_key_event(int code, int value);
 bool pair_combo_active(void);
 bool pair_combo_check(uint64_t now_ms);

@@ -198,9 +198,12 @@ void render_help(void) {
     switch (s_help.state) {
         case HELP_REQUESTING:
         case HELP_RESENDING: {
-            draw_line(y + 84, tr(STR_HELP_RESENDING), RGB_WHITE, &g_font_main);
+            draw_line(y + 84, tr(s_help.state == HELP_REQUESTING ? STR_WAIT_FOR_HUB : STR_HELP_RESENDING), RGB_WHITE, &g_font_main);
             ui_progress(y + 114, -1, RGB_TEAL);
-            draw_line(FB_HEIGHT - 26, tr(STR_HELP_BACK_CLOSES), RGB_TEXT_MUTED, &g_font_main);
+            ui_key(8, HELP_BTN_Y, FB_WIDTH - 16, HELP_BTN_H, false,
+                   ui_panel_pressed(8, HELP_BTN_Y, FB_WIDTH - 16, HELP_BTN_H));
+            ui_label(12, HELP_BTN_Y, FB_WIDTH - 24, HELP_BTN_H, tr(STR_HELP_BACK_CLOSES),
+                     &g_font_main, RGB_WHITE, true);
             break;
         }
         case HELP_QUESTION:
@@ -251,7 +254,9 @@ bool ui_help_handle_key(int code) {
 
 void ui_help_handle_tap(int x, int y) {
     pthread_mutex_lock(&s_help_lock);
-    if (s_help.state == HELP_DONE) {
+    bool waiting = s_help.state == HELP_REQUESTING || s_help.state == HELP_RESENDING;
+    if (s_help.state == HELP_DONE || (waiting && x >= 8 && x < FB_WIDTH - 8 &&
+        y >= HELP_BTN_Y && y < HELP_BTN_Y + HELP_BTN_H)) {
         close_locked();
     } else if (s_help.state == HELP_QUESTION && y >= HELP_BTN_Y && y < HELP_BTN_Y + HELP_BTN_H) {
         if (x >= 8 && x < 8 + HELP_BTN_W) answer(true);

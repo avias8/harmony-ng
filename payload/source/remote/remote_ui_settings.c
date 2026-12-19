@@ -11,6 +11,38 @@
 #include <unistd.h>
 #include <sys/reboot.h>
 
+/* Only a menu shortcut has a caller. Sequential navigation keeps the page order. */
+static ui_view_t s_settings_from = VIEW_COUNT;
+
+void ui_enter_settings(settings_subview_t page, bool shortcut) {
+    if (!shortcut) s_settings_from = VIEW_COUNT;
+    else if (g_current_view != VIEW_SETTINGS && g_current_view != VIEW_PAIRING)
+        s_settings_from = g_current_view;
+    g_current_view = VIEW_SETTINGS;
+    g_settings_subview = page;
+    g_selected_sub_item = 0;
+    g_factory_reset_stage = 0;
+}
+
+ui_view_t ui_settings_caller(void) {
+    if (g_current_view != VIEW_SETTINGS || !is_remote_paired()) return VIEW_COUNT;
+    switch (s_settings_from) {
+        case VIEW_ACTIVITIES: case VIEW_DEVICE_BROWSER: return s_settings_from;
+        case VIEW_NUMPAD:
+            if (activity_numpad_enabled() && numpad_is_for(g_active_activity_id)) return VIEW_NUMPAD;
+            break;
+        case VIEW_FAVORITES:
+            if (activity_favorites_enabled() && favorites_is_for(g_active_activity_id)) return VIEW_FAVORITES;
+            break;
+        case VIEW_GESTURES:
+            if (gestures_available() && gestures_is_for(g_active_activity_id)) return VIEW_GESTURES;
+            break;
+        case VIEW_DEVICES: break;
+        default: return VIEW_COUNT;
+    }
+    return remote_activity_running() ? VIEW_DEVICES : VIEW_ACTIVITIES;
+}
+
 /* Only the palette and labels are kept here. Moving focus never loads
  * theme assets, changes the schedule or writes a preference. */
 static theme_preview_t *s_previews;
@@ -90,8 +122,7 @@ static int settings_action_y(int i) {
     return SETTINGS_BOTTOM_Y - (1 - i) * (SETTINGS_ACTION_H + SETTINGS_ACTION_GAP);
 }
 
-/* Three pairs and a full-width Classic swatch with the bundled packages.
- * Additional installed themes paginate in the same two-column grid. */
+/* An unpaired final theme spans the last row. */
 typedef struct { int x, y, w, h; } picker_rect_t;
 
 static picker_rect_t picker_rect(int i) {
@@ -126,11 +157,14 @@ int settings_item_at(int x, int y) {
     return -1;
 }
 
-/* A thin selection edge leaves the full width for names and values.
+/* The inset surface leaves the full width for names and values.
  * The row rectangle is also the tap target, including for physical navigation. */
 static void setting_row(int y, int h, bool selected, bool last) {
     bool down = ui_pressed(0, y, FB_WIDTH, h);
-    ui_row(8, y, FB_WIDTH - 16, h, selected && ui_local_focus(), down, !last);
+    if (g_theme.flat_rows)
+        ui_row(8, y, FB_WIDTH - 16, h, selected && ui_local_focus(), down, !last);
+    else
+        ui_glass(5, y + 1, FB_WIDTH - 10, h - 2, GLASS_ROW, RGB_TEAL, selected && ui_local_focus(), down);
 }
 
 /* Theme symbols describe the setting (language, order, haptics, etc.).
@@ -188,10 +222,11 @@ void render_settings_categories(void) {
         bool large = g_theme.glass_controls &&
                      setting_icon(rtl ? FB_WIDTH - 40 : 12, y + (card_h - 28)/2, 28,
                                   (setting_icon_t){art[i], NULL});
-        bool has_icon = large || setting_icon(rtl ? FB_WIDTH - 36 : 16, y + (card_h - 20)/2, 20, cat_icons[i]);
+        int mark = g_theme.flat_rows ? 20 : 24;
+        int mx = 26 - mark / 2;
+        bool has_icon = large || setting_icon(rtl ? FB_WIDTH - mx - mark : mx,
+                                               y + (card_h - mark)/2, mark, cat_icons[i]);
         int inset = large ? 51 : has_icon ? 47 : 16;
-        if (g_theme.glass_controls && i < 5)
-            fb_fill_rect(rtl ? 12 : inset, y + card_h + 1, FB_WIDTH - inset - 12, 1, RGB_DIVIDER);
         const char *badge = i == 5 && ota ? tr(STR_DETAIL_FORMAT_UPDATE) :
                             i == 0 && g_update_config_available ? tr(STR_DETAIL_FORMAT_SYNC) : NULL;
         const font_aa_t *small = g_theme.font_main_base;
@@ -222,10 +257,50 @@ static void setting_heading(const char *text) {
     ui_back_heading(text, FB_WIDTH);
 }
 
+/* Keep the sample in its own palette. Only the outer navigation ring
+ * belongs to the theme currently driving the remote. */
+static void picker_surface(picker_rect_t r, const theme_palette_t *p,
+                           bool current, bool down, bool focused) {
+    uint16_t face = down ? p->card_sel : p->bg;
+    uint16_t rim = current ? p->accent : RGB_DIVIDER;
+    if (g_theme.footer_navigation) {
+        fb_fill_rect(r.x, r.y, r.w, r.h, face);
+        fb_fill_rect(r.x, r.y, r.w, 17, p->status_bg);
+        fb_fill_rect(r.x, r.y + 17, r.w, 1, p->divider);
+        fb_draw_rect(r.x, r.y, r.w, r.h, rim);
+        if (down || focused) {
+            fb_draw_rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, RGB_TEAL);
+            fb_draw_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, RGB_TEAL);
+        }
+        return;
+    }
+    if (down || focused) {
+        fb_round(r.x - 3, r.y - 3, r.w + 6, r.h + 6, 12, RGB_TEAL, RGB_TEAL);
+        fb_round(r.x - 1, r.y - 1, r.w + 2, r.h + 2, 10, RGB_BG, RGB_BG);
+    }
+    uint16_t edge = current ? rim : fb_mix(rim, p->accent, 7);
+    fb_round(r.x, r.y, r.w, r.h, 9, edge, current ? rim : fb_mix(rim, face, 6));
+    int pad = current ? 2 : 1;
+    int x = r.x + pad, w = r.w - 2 * pad;
+    int radius = 9 - pad;
+    uint16_t glow = down ? face : fb_mix(face, p->accent, 4);
+    fb_round_wash(x, r.y + pad, w, r.h - 2 * pad, radius, glow, face);
+    /* Square off just the lower corners of the miniature status bar. */
+    fb_round(x, r.y + pad, w, 17 - pad, radius, p->status_bg, p->status_bg);
+    fb_fill_rect(x, r.y + 9, w, 8, p->status_bg);
+    fb_fill_rect(x, r.y + 17, w, 1, p->divider);
+}
+
 static void render_theme_picker(void) {
     remote_str_id_t heading = s_picker_row == SETTINGS_DAY ? STR_THEME_DAY :
                               s_picker_row == SETTINGS_NIGHT ? STR_THEME_NIGHT : STR_THEME_MANUAL;
-    setting_heading(tr(heading));
+    if (s_preview_count > SETTINGS_PICKER_PAGE) {
+        char title[96];
+        int pages = (s_preview_count + SETTINGS_PICKER_PAGE - 1) / SETTINGS_PICKER_PAGE;
+        snprintf(title, sizeof(title), "%s  %d/%d", tr(heading),
+                 1 + g_selected_sub_item / SETTINGS_PICKER_PAGE, pages);
+        setting_heading(title);
+    } else setting_heading(tr(heading));
     int first = g_selected_sub_item / SETTINGS_PICKER_PAGE * SETTINGS_PICKER_PAGE;
     for (int i = first; i < s_preview_count && i < first + SETTINGS_PICKER_PAGE; i++) {
         picker_rect_t r = picker_rect(i);
@@ -234,10 +309,7 @@ static void render_theme_picker(void) {
         bool current = !strcmp(preview->name, picker_current());
         bool down = ui_pressed(r.x, r.y, r.w, r.h);
         bool focused = ui_local_focus() && i == g_selected_sub_item;
-        uint16_t bg = down ? p->card_sel : p->bg;
-        fb_fill_rect(r.x, r.y, r.w, r.h, bg);
-        fb_fill_rect(r.x, r.y, r.w, 17, p->status_bg);
-        fb_fill_rect(r.x, r.y + 17, r.w, 1, p->divider);
+        picker_surface(r, p, current, down, focused);
         /* Sample the status bar, accent, focus and text on the real palette. */
         int x = remote_lang_is_rtl() ? r.x + r.w - 42 : r.x + 8;
         fb_round(x, r.y + 7, 17, 4, 1, p->accent, p->accent);
@@ -245,16 +317,13 @@ static void render_theme_picker(void) {
         fb_fill_rect(x + 29, r.y + 7, 4, 4, p->text_muted);
         ui_label(r.x + 4, r.y + 18, r.w - 8, r.h - 18, preview->label, &g_font_title, p->text, true);
         if (current) {
-            int cx = remote_lang_is_rtl() ? r.x + 13 : r.x + r.w - 14;
+            int inset = g_theme.footer_navigation ? 13 : 17;
+            int cx = remote_lang_is_rtl() ? r.x + inset : r.x + r.w - 1 - inset;
+            int cy = r.y + (g_theme.footer_navigation ? 7 : 9);
             for (int k = 0; k <= 8; k++) {
-                if (k <= 4) fb_fill_rect(cx - 6 + k, r.y + 7 + k, 2, 2, p->accent);
-                fb_fill_rect(cx - 2 + k, r.y + 11 - k, 2, 2, p->accent);
+                if (k <= 4) fb_fill_rect(cx - 6 + k, cy + k, 2, 2, p->accent);
+                fb_fill_rect(cx - 2 + k, cy + 4 - k, 2, 2, p->accent);
             }
-        }
-        fb_draw_rect(r.x, r.y, r.w, r.h, current ? p->accent : RGB_DIVIDER);
-        if (down || focused) {
-            fb_draw_rect(r.x - 2, r.y - 2, r.w + 4, r.h + 4, RGB_TEAL);
-            fb_draw_rect(r.x - 3, r.y - 3, r.w + 6, r.h + 6, RGB_TEAL);
         }
     }
     if (s_preview_count > SETTINGS_PICKER_PAGE) {
@@ -320,10 +389,13 @@ static void render_settings_items(settings_subview_t page, int selected, const c
             fb_fill_rect(14, y - SETTINGS_GROUP_GAP / 2 - 1, FB_WIDTH - 28, 1, RGB_DIVIDER);
         setting_row(y, card_h, i == selected, true);
         bool icon = icons && setting_icon(rtl ? FB_WIDTH - 34 : 14, y + (card_h - 20)/2, 20, icons[i]);
-        int inset = icon ? (glass ? 42 : 38) : 14;
+        int inset = icon ? (glass || page == SETTINGS_VIEW_THEME_SCHEDULE ? 42 : 38) : 14;
         int end = 14;
         setting_control_t control = controls ? controls[i] : VALUE;
-        if (!glass && control != SUBPAGE) control = VALUE;
+        bool graphical_switch = (control == SWITCH_ON || control == SWITCH_OFF) &&
+                                !g_has_wallpaper && !g_theme.flat_rows;
+        if (!glass && !graphical_switch && control != SUBPAGE)
+            control = VALUE;
         if (control == SUBPAGE) {
             fb_chevron(rtl ? 15 : FB_WIDTH - 16, cy, rtl, RGB_TEXT_MUTED);
             end += 14;
@@ -519,7 +591,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 [SETTINGS_DAY] = SUBPAGE, [SETTINGS_NIGHT] = SUBPAGE
             };
             render_settings_items(page, selected, tr(STR_DISPLAY_THEME), 6, labels, values, NULL,
-                                  g_theme.glass_controls ? icons : NULL, controls);
+                                  !g_has_wallpaper && !g_theme.flat_rows ? icons : NULL, controls);
             break;
         }
         case SETTINGS_VIEW_DISPLAY: {

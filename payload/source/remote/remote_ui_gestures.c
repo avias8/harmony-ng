@@ -339,8 +339,14 @@ static void blend_disc(int cx, int cy, int r, uint16_t color, int alpha) {
 }
 
 void render_gestures_screen(void) {
-    /* the top handle: as on the stock remote, only a chevron pointing down, back to the activity */
-    draw_chevron(FB_WIDTH / 2, UI_CONTENT_Y + 12, 18, 1, RGB_TEAL);
+    /* The existing top strip closes locally. Keep the pad below it free for RF. */
+    const char *close = tr(STR_GESTURE_CLOSE);
+    int tw = fb_text_width_aa(close, &g_font_main);
+    int left = (FB_WIDTH - tw - 24) / 2;
+    draw_chevron(left + (remote_lang_is_rtl() ? tw + 16 : 8), UI_CONTENT_Y + 14, 14, 1, RGB_TEAL);
+    fb_draw_text_aa(left + (remote_lang_is_rtl() ? 0 : 24),
+                    UI_CONTENT_Y + (GESTURE_TOP_H - g_font_main.height) / 2,
+                    close, RGB_TEAL, &g_font_main);
 
     /* the pad is the whole area below: nothing in it looks like a key. A drawing of a hand
      * swiping, the hint above it, and the mark under the finger; the swipe recognised replaces
