@@ -10,6 +10,8 @@
 
 use std::sync::Mutex as StdMutex;
 
+#[cfg(all(windows, desktop_owner))]
+use hng_core::hub::account::Target as AccountTarget;
 use hng_core::hub::plugins::devices::{self, Suggestion, Thing};
 use hng_core::hub::plugins::matter::{self, Status};
 use hng_core::hub::plugins::pair;
@@ -54,6 +56,10 @@ const PAIRING_WINDOW: Duration = Duration::from_secs(15 * 60);
 
 /// The Matter screen: the bridge's codes, the home app chosen, and how its pairing stands.
 pub struct MatterScreen {
+    #[cfg(all(windows, desktop_owner))]
+    usb_offer: Option<Arc<UsbReview>>,
+    #[cfg(all(windows, desktop_owner))]
+    approved: Option<Arc<UsbReview>>,
     /// Still reading the codes.
     pub reading: bool,
     pub blocked: Option<matter::Blocked>,
@@ -73,6 +79,10 @@ pub struct MatterScreen {
 impl MatterScreen {
     fn new(started: Option<Instant>) -> Self {
         Self {
+            #[cfg(all(windows, desktop_owner))]
+            usb_offer: None,
+            #[cfg(all(windows, desktop_owner))]
+            approved: None,
             reading: true,
             blocked: None,
             manual: None,
@@ -121,6 +131,33 @@ impl MatterScreen {
             self.manual = found.manual;
             self.payload = found.qr;
         }
+    }
+
+    fn update_homes(&mut self, result: Result<matter::Pairing, Stop>) -> bool {
+        let now = result.unwrap_or_else(|stop| {
+            self.problem = Some(stop);
+            matter::Pairing::default()
+        });
+        self.blocked = now.blocked;
+        self.homes_now = now.homes;
+        if self.show_codes() {
+            return true;
+        }
+        self.clear_codes();
+        false
+    }
+
+    #[cfg(all(windows, desktop_owner))]
+    fn approve_usb(&mut self, shown: &Arc<UsbReview>) -> bool {
+        if !self
+            .usb_offer
+            .as_ref()
+            .is_some_and(|r| Arc::ptr_eq(r, shown))
+        {
+            return false;
+        }
+        self.approved = self.usb_offer.take();
+        true
     }
 
     /// Whole minutes left of the pairing window, rounded up; known only for a start this app made.
@@ -387,35 +424,113 @@ fn verify_install(offer: &Offer, hub: &OnHub, before: &OnHub) -> Result<(), Stop
     Ok(())
 }
 
-/// Runs one of the Matter commands on the Hub over SSH (the Hub's owner key, kept by the
-/// install), keeping the connection for the next. `None`: no SSH, or no answer.
+#[cfg(all(windows, desktop_owner))]
+struct UsbReview {
+    identity: ssh::UsbIdentity,
+    selected: AccountTarget,
+}
+
+enum BridgeRoute {
+    Direct(String),
+    Upgrade(maintain::Target),
+    #[cfg(all(windows, desktop_owner))]
+    Usb(Arc<UsbReview>),
+}
+
+fn bridge_access_error(stop: Stop) -> Stop {
+    use crate::stock_backup::Diagnostic;
+    match stop.diagnostic {
+        Diagnostic::TrustChanged => Stop::new(
+            "The saved SSH identity has changed",
+            "A different SSH key answered at this address. Setup stopped before signing in over SSH and kept the saved record unchanged.",
+        ),
+        Diagnostic::TrustMissing => Stop::new(
+            "No trusted SSH record for this address",
+            "Matter needs owner access to check pairing. Setup kept your saved SSH records unchanged.",
+        ),
+        _ => stop,
+    }
+}
+
+impl BridgeRoute {
+    #[cfg(all(windows, desktop_owner))]
+    fn review_usb(&self, selected: AccountTarget) -> Option<Arc<UsbReview>> {
+        let Self::Direct(address) = self else {
+            return None;
+        };
+        if !selected.identified() || selected.ip().to_string() != *address {
+            return None;
+        }
+        let identity = ssh::UsbIdentity::read()?;
+        Some(Arc::new(UsbReview { identity, selected }))
+    }
+
+    fn connect(&self) -> Result<ssh::Session, Stop> {
+        match self {
+            Self::Upgrade(target) => maintain::verified_session(target),
+            Self::Direct(address) => maintain::connect(address)
+                .map(|(session, _)| session)
+                .map_err(bridge_access_error),
+            #[cfg(all(windows, desktop_owner))]
+            Self::Usb(review) => {
+                let files = crate::owner_files::Choices::defaults();
+                let key = files.key.ok_or_else(|| {
+                    Stop::new(
+                        "Owner key unavailable",
+                        "Restore the original Harmony owner key on this PC and check again.",
+                    )
+                })?;
+                let access = install::confirmed_usb(&review.identity, key, files.hosts.as_deref())?;
+                let host = install::host_at(&hng_core::remote::usb_net::HUB_IP.to_string())?;
+                let mut session = access
+                    .connect_existing(&host)
+                    .map_err(|e| bridge_access_error(install::ssh_stop(&e)))?;
+                // A shared owner key or a matching IP cannot identify a physical Hub.
+                let unit = hng_core::hub::unit_id::UnitId::from_session(&mut session)
+                    .map_err(|e| install::ssh_stop(&e))?;
+                if !unit.is_some_and(|id| id.matches_account(&review.selected)) {
+                    return Err(Stop::new(
+                        "Couldn’t match the selected Hub",
+                        "Check the Hub and USB cable, then select the Hub again. Setup did not request a pairing code.",
+                    ));
+                }
+                Ok(session)
+            }
+        }
+    }
+}
+
+/// Reuse the same verified connection for the follow-up home count.
 fn ask_bridge(
     backend: Backend,
-    address: &str,
+    route: &BridgeRoute,
     held: &StdMutex<Option<ssh::Session>>,
-    usb: Option<&maintain::Target>,
     command: &'static str,
-) -> Option<matter::Pairing> {
+) -> Result<matter::Pairing, Stop> {
     if backend == Backend::Simulated {
         std::thread::sleep(Duration::from_millis(300));
-        return sim::bridge(command);
+        return sim::bridge(command).ok_or_else(bridge_unavailable);
     }
     let mut held = held.lock().unwrap_or_else(|e| e.into_inner());
     // a connection the Hub closed is opened again once
     for _ in 0..2 {
         if held.is_none() {
-            *held = Some(match usb {
-                Some(target) => maintain::verified_session(target).ok()?,
-                None => maintain::connect(address).ok()?.0,
-            });
+            *held = Some(route.connect()?);
         }
-        let session = held.as_mut()?;
+        let session = held.as_mut().ok_or_else(bridge_unavailable)?;
         match ssh::Remote::exec(session, command, b"", Duration::from_secs(20)) {
-            Ok(out) => return Some(matter::pairing(&out.stdout_text())),
+            Ok(out) => return Ok(matter::pairing(&out.stdout_text())),
             Err(_) => *held = None,
         }
     }
-    None
+    Err(bridge_unavailable())
+}
+
+fn bridge_unavailable() -> Stop {
+    Stop::new(
+        "Couldn’t reach Matter over SSH",
+        "Check the Hub connection and try again. The plugin can stay installed.",
+    )
 }
 
 fn remove_plugin(
@@ -906,24 +1021,47 @@ impl Setup {
         let Some(host) = self.plugins.host.clone() else {
             return;
         };
+        #[cfg(all(windows, desktop_owner))]
+        let selected = self
+            .plugins
+            .session
+            .as_ref()
+            .filter(|s| !s.expired() && s.host.as_str() == host.as_str())
+            .and_then(Session::access)
+            .map(|a| a.target())
+            .filter(|t| t.identified() && t.ip().to_string() == host.as_str())
+            .cloned();
+        #[cfg(all(windows, desktop_owner))]
+        let approved = self
+            .plugins
+            .matter
+            .as_ref()
+            .and_then(|m| m.approved.clone())
+            .filter(|r| Some(&r.selected) == selected.as_ref());
         self.plugins.close_matter();
+        // The account now uses LAN, but the owner key is pinned to this USB session.
+        let usb = self
+            .upgrade
+            .as_ref()
+            .map(|g| g.target.clone())
+            .filter(|t| maintain::usb_address(&t.address));
+        let route = usb.map(BridgeRoute::Upgrade);
+        #[cfg(all(windows, desktop_owner))]
+        let route = route.or_else(|| approved.map(BridgeRoute::Usb));
+        let route = route.unwrap_or_else(|| BridgeRoute::Direct(host.as_str().to_owned()));
         self.plugins.matter = Some(MatterScreen::new(started));
         self.step = FINISHED;
         let backend = self.backend;
         let held = self.plugins.ssh.clone();
-        // The account now uses LAN, but the owner key is pinned to this USB session.
-        let usb = self.upgrade.as_ref().map(|g| g.target.clone())
-            .filter(|t| maintain::usb_address(&t.address));
-        let address = host.as_str().to_owned();
+        let route = Arc::new(route);
         let task = cx.spawn(async move |this, cx| {
             if started.is_some() && backend != Backend::Simulated {
                 // the bridge makes its passcode in its first moments: let it, rather than race it
                 cx.background_executor().timer(Duration::from_secs(3)).await;
             }
             let ask = |command: &'static str| {
-                let (address, held) = (address.clone(), held.clone());
-                let usb = usb.clone();
-                move || ask_bridge(backend, &address, &held, usb.as_ref(), command)
+                let (route, held) = (route.clone(), held.clone());
+                move || ask_bridge(backend, &route, &held, command)
             };
             let first = cx
                 .background_executor()
@@ -932,12 +1070,41 @@ impl Setup {
                     async move { ask() }
                 })
                 .await;
+            // Reading the public USB identity does not authenticate. Only an
+            // explicit click on this exact offer can select the USB route.
+            #[cfg(all(windows, desktop_owner))]
+            let offer = if first.is_err() && backend == Backend::Usb {
+                let route = route.clone();
+                cx.background_executor()
+                    .spawn(async move { route.review_usb(selected?) })
+                    .await
+            } else {
+                None
+            };
             let go_on = this
                 .update(cx, |this, cx| {
+                    if !Arc::ptr_eq(&held, &this.plugins.ssh) {
+                        return false;
+                    }
                     let Some(m) = &mut this.plugins.matter else {
                         return false;
                     };
-                    m.read_bridge(first);
+                    #[cfg(all(windows, desktop_owner))]
+                    {
+                        m.usb_offer = offer;
+                        if let BridgeRoute::Usb(review) = route.as_ref() {
+                            if first.is_ok() {
+                                m.approved = Some(review.clone());
+                            }
+                        }
+                    }
+                    match first {
+                        Ok(pairing) => m.read_bridge(Some(pairing)),
+                        Err(stop) => {
+                            m.read_bridge(None);
+                            m.problem = Some(stop);
+                        }
+                    }
                     cx.notify();
                     m.show_codes()
                 })
@@ -962,24 +1129,13 @@ impl Setup {
                     .await;
                 let more = this
                     .update(cx, |this, cx| {
+                        if !Arc::ptr_eq(&held, &this.plugins.ssh) {
+                            return false;
+                        }
                         let Some(m) = &mut this.plugins.matter else {
                             return false;
                         };
-                        if now
-                            .as_ref()
-                            .is_none_or(|n| n.blocked.is_some() || n.homes.is_none())
-                        {
-                            m.blocked = now.and_then(|n| n.blocked);
-                            m.homes_now = None;
-                            m.clear_codes();
-                            cx.notify();
-                            return false;
-                        }
-                        m.homes_now = now.and_then(|n| n.homes);
-                        let more = m.show_codes();
-                        if !more {
-                            m.clear_codes();
-                        }
+                        let more = m.update_homes(now);
                         cx.notify();
                         more
                     })
@@ -1543,20 +1699,52 @@ impl Setup {
             }
             content = content.child(home_choice(m.app, cx));
         } else if !paired && !expired {
-            let none = text::no_codes(Device::Computer);
-            content = content
-                .child(notice_card(theme::warning(), none.title, none.detail))
-                .child(row_button(
-                    ("matter-retry", 0),
-                    "Check again",
-                    false,
+            if let Some(stop) = &m.problem {
+                content = content.child(notice_card(
+                    theme::warning(),
+                    stop.title.clone(),
+                    stop.detail.clone(),
+                ));
+            } else {
+                content = content.child(notice_card(
+                    theme::warning(),
+                    "Waiting for the Matter bridge",
+                    "Owner access worked, but the bridge hasn’t returned a usable pairing status and code. Wait a few seconds and check again.",
+                ));
+            }
+            #[cfg(all(windows, desktop_owner))]
+            if let Some(review) = m.usb_offer.clone() {
+                content = content.child(notice_card(
+                    theme::primary(),
+                    "Verify the Hub over USB",
+                    format!("Confirm only if you connected this Hub directly. Setup will match its factory ID to the selected Hub before reading Matter.\nSSH host key\n{}", review.identity.fingerprint()),
+                )).child(row_button(
+                    ("matter-confirm-usb", 0),
+                    "Trust this USB Hub for pairing",
+                    true,
                     true,
                     cx,
-                    {
-                        let started = m.started;
-                        move |this, cx| this.open_matter(started, cx)
+                    move |this, cx| {
+                        let Some(current) = this.plugins.matter.as_mut() else { return };
+                        if !current.approve_usb(&review) {
+                            return;
+                        }
+                        let started = current.started;
+                        this.open_matter(started, cx);
                     },
                 ));
+            }
+            content = content.child(row_button(
+                ("matter-retry", 0),
+                "Check again",
+                false,
+                true,
+                cx,
+                {
+                    let started = m.started;
+                    move |this, cx| this.open_matter(started, cx)
+                },
+            ));
         }
         if !m.restarting && (paired || expired || showing) {
             let said = text::pairing_status(status, m.minutes_left());
@@ -1589,7 +1777,11 @@ impl Setup {
                 content = content.child(numbered_steps(text::home_steps(app, device)));
             }
         }
-        if let Some(stop) = &m.problem {
+        if let Some(stop) = m
+            .problem
+            .as_ref()
+            .filter(|_| paired || expired || showing || m.blocked.is_some())
+        {
             content = content.child(problem_card(stop.title.clone(), stop.detail.clone()));
         }
         let heading = if expired && !m.restarting {
@@ -2899,6 +3091,56 @@ pub(crate) mod sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(windows, desktop_owner))]
+    #[test]
+    #[ignore = "Requires a connected USB Hub with a changed LAN key. Stops before USB approval."]
+    fn live_matter_owner_route() {
+        let address = std::env::var("HNG_MATTER_TEST_HUB").unwrap();
+        let selected = AccountTarget::select(&address, None).unwrap();
+        let route = BridgeRoute::Direct(address);
+        let failure = route.connect().err().expect("expected changed LAN key");
+        assert_eq!(failure.title, "The saved SSH identity has changed");
+        assert!(BridgeRoute::Direct("".into())
+            .review_usb(selected.clone())
+            .is_none());
+        let offer = route.review_usb(selected).expect("expected USB review");
+        let mut m = MatterScreen::new(None);
+        m.usb_offer = Some(offer.clone());
+        let stale = Arc::new(UsbReview {
+            selected: offer.selected.clone(),
+            identity: offer.identity.clone(),
+        });
+        assert!(!m.approve_usb(&stale));
+        assert!(m.approved.is_none());
+    }
+
+    #[test]
+    fn changed_host_is_not_a_missing_owner_key() {
+        let changed = ssh::SshError::HostKeyChanged {
+            host: "10.0.0.2".into(),
+            path: "private-path".into(),
+            line: 1,
+        };
+        let message = bridge_access_error(install::ssh_stop(&changed));
+        assert_eq!(message.title, "The saved SSH identity has changed");
+        assert!(!message.detail.contains("private-path"));
+        assert!(!message.detail.contains("remove"));
+        let other = bridge_access_error(Stop::new("Owner key unavailable", "key"));
+        assert_ne!(message.title, other.title);
+    }
+
+    #[test]
+    fn lost_owner_access_removes_all_pairing_data_and_stops_polling() {
+        let mut m = MatterScreen::new(None);
+        let codes = "Manual pairing code: 34970112332\nQR code text: MT:Y.K9042C00KA0648G00";
+        m.read_bridge(Some(matter::pairing(&format!("{codes}\nhomes: 0"))));
+        assert!(m.update_homes(Ok(matter::pairing("homes: 0"))));
+        assert!(!m.update_homes(Err(bridge_unavailable())));
+        assert!(m.problem.is_some() && m.homes_now.is_none());
+        assert!(m.qr.is_none() && m.manual.is_none() && m.payload.is_none());
+        assert!(!m.show_codes());
+    }
 
     #[test]
     fn time64_matter_install_uses_the_matching_package_at_click_time() {

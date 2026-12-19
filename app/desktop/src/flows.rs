@@ -1337,15 +1337,11 @@ impl Setup {
                     #[cfg(all(windows, feature = "owner-setup"))]
                     let access = if let Some((identity, key, hosts)) = usb {
                         let id = identity.ok_or_else(install::identity_stop)?;
-                        let pin = id
-                            .confirmed_pin(hosts.as_deref())
-                            .map_err(|e| install::Stop::new("Check the USB Hub identity", e))?;
-                        let mut selected = install::selected_ssh(
+                        Some(install::confirmed_usb(
+                            &id,
                             key.ok_or_else(install::identity_stop)?,
-                            pin.path().into(),
-                        )?;
-                        selected.usb_pin = Some(std::sync::Arc::new(pin));
-                        Some(selected)
+                            hosts.as_deref(),
+                        )?)
                     } else {
                         access
                     };

@@ -375,6 +375,22 @@ pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetu
     })
 }
 
+/// Only after the user confirmed the displayed USB identity. The pin is
+/// scoped to this operation and never replaces any permanent trust record.
+#[cfg(all(windows, desktop_owner))]
+pub(crate) fn confirmed_usb(
+    identity: &ssh::UsbIdentity,
+    key: PathBuf,
+    hosts: Option<&Path>,
+) -> Result<SshSetup, Stop> {
+    let pin = identity
+        .confirmed_pin(hosts)
+        .map_err(|e| Stop::new("Check the USB Hub identity", e))?;
+    let mut selected = selected_ssh(key, pin.path().into())?;
+    selected.usb_pin = Some(std::sync::Arc::new(pin));
+    Ok(selected)
+}
+
 #[cfg(not(desktop_owner))]
 fn install_ssh(receipt: &crate::stock_backup::Approval) -> Result<SshSetup, Stop> {
     ssh_setup_for(receipt.unit(), None)
@@ -1138,7 +1154,7 @@ pub(crate) fn ssh_stop(error: &SshError) -> Stop {
         SshError::HostKeyChanged { .. } => Stop::new(
             "The Hub is not the one this computer knows",
             format!("{error}."),
-        ),
+        ).with_diagnostic(crate::stock_backup::Diagnostic::TrustChanged),
         SshError::NotAuthorized { .. } => Stop::new(
             "The Hub does not know this computer's key",
             format!(
