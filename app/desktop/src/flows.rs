@@ -988,7 +988,7 @@ impl Setup {
                 .child(action_row(
                     "start-matter",
                     "Matter",
-                    "Pair a home app or reopen your Matter setup code.",
+                    "Connect Apple Home, Google Home, Alexa or Home Assistant.",
                     cx,
                     |this, window, cx| {
                         this.begin(Flow::Plugins, window, cx);

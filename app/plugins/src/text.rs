@@ -90,7 +90,7 @@ pub const STEPS: [&str; 3] = ["Hub", "Plugins", "Done"];
 pub fn start_choice() -> Message {
     Message::new(
         "Add plugins to a Hub",
-        "Such as the Matter bridge for Apple Home and Google Home. Install, update or remove \
+        "Such as the Matter bridge for smart home apps. Install, update or remove \
          them; none is needed.",
     )
 }
@@ -101,11 +101,11 @@ pub fn after_setup(device: Device) -> Message {
         "Add plugins? (optional)",
         match device {
             Device::Computer => {
-                "Such as the Matter bridge for Apple Home and Google Home. You can also add \
+                "Such as the Matter bridge for smart home apps. You can also add \
                  them later from this app's start screen."
             }
             Device::Phone => {
-                "Such as the Matter bridge for Apple Home and Google Home. You can also add \
+                "Such as the Matter bridge for smart home apps. You can also add \
                  them later from this app."
             }
         },
@@ -117,9 +117,8 @@ pub fn missing_offer(offer: &Offer) -> Message {
     match offer.pairing {
         Some(Pairing::Matter) => Message::new(
             "Add Matter support",
-            "Your Hub has no Matter bridge yet. With it, Apple Home and Google Home show the \
-             Hub's activities as switches and the remote's keys as buttons, locally, with no \
-             cloud.",
+            "Add the Matter bridge to show your activities as switches and supported remote \
+             keys as buttons in your home app.",
         ),
         None => Message::new(format!("Add {}", offer.name), offer.description.clone()),
     }
@@ -566,8 +565,7 @@ pub fn done(pairing: Option<Pairing>, updated: bool) -> Message {
     match (pairing, updated) {
         (Some(Pairing::Matter), true) => Message::new(
             "The Matter bridge is updated",
-            "It kept its pairings: Apple Home and Google Home find it again by themselves \
-             within a minute.",
+            "Your saved pairings are intact. Check your home app again within a minute.",
         ),
         (Some(Pairing::Matter), false) => matter_heading(),
         (None, updated) => Message::new(
@@ -606,7 +604,7 @@ pub fn thing_name(thing: crate::devices::Thing) -> &'static str {
         SamsungTv => "Samsung TV",
         SonyTv => "Sony TV",
         WakeComputer => "A PC or NAS to wake",
-        SmartHome => "Apple Home / Google Home",
+        SmartHome => "Smart home",
     }
 }
 
@@ -673,7 +671,7 @@ pub fn suggestion_line(s: &crate::devices::Suggestion) -> &'static str {
         ("samsung-tv", _) => "Controls it over your network; you allow the Hub on the TV once.",
         ("sony-bravia", _) => "Controls it over your network, with a key you set on the TV.",
         ("wol", _) => "Wakes it with a Wake-on-LAN packet; the Hub finds its MAC address.",
-        (crate::matter::MATTER_ID, _) => "Your activities in Apple Home or Google Home.",
+        (crate::matter::MATTER_ID, _) => "Control activities from your Matter home apps.",
         _ => "",
     }
 }
@@ -854,9 +852,7 @@ pub const ANOTHER_DEVICE: &str = "Set up another";
 pub fn matter_heading() -> Message {
     Message::new(
         "Add your Hub to your home app",
-        "The Matter bridge runs on the Hub now. Add it to Apple Home or Google Home once: each \
-         activity becomes a switch you can ask Siri or Google for, and the remote's smart-home \
-         keys become buttons.",
+        "Choose your home app to pair the bridge. Each Harmony activity appears as a switch.",
     )
 }
 
@@ -866,16 +862,18 @@ pub enum HomeApp {
     Apple,
     Google,
     Alexa,
+    HomeAssistant,
 }
 
 impl HomeApp {
-    pub const ALL: [HomeApp; 3] = [HomeApp::Apple, HomeApp::Google, HomeApp::Alexa];
+    pub const ALL: [Self; 4] = [Self::Apple, Self::Google, Self::Alexa, Self::HomeAssistant];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Apple => "Apple Home",
             Self::Google => "Google Home",
             Self::Alexa => "Amazon Alexa",
+            Self::HomeAssistant => "Home Assistant",
         }
     }
 }
@@ -892,55 +890,77 @@ pub const SCAN_HINT: &str = "Scan it with your phone's home app.";
 /// How to add the bridge in `app`, numbered steps. On a phone the QR code cannot be scanned (it
 /// is on the same screen), so the steps say to type the code.
 pub fn home_steps(app: HomeApp, device: Device) -> Vec<String> {
-    let scan = device == Device::Computer;
-    match app {
-        HomeApp::Apple => vec![
-            "On your iPhone or iPad, open the Home app and tap + › Add Accessory.".to_owned(),
-            if scan {
-                "Point the camera at the QR code. Or tap More options… and type the setup code."
-            } else {
-                "Tap More options…, then type the setup code shown here."
-            }
-            .to_owned(),
-            "It says Uncertified Accessory: tap Add Anyway. The bridge is open source and not \
-             certified by the Connectivity Standards Alliance; it talks only to your Hub, on \
-             your network."
-                .to_owned(),
-            "Choose a room and finish. Each activity is a switch: \u{201c}Hey Siri, turn on Watch \
-             TV.\u{201d} Away from home and in automations, Apple Home needs a home hub: an Apple \
-             TV or a HomePod."
-                .to_owned(),
+    let code = if device == Device::Computer {
+        "Scan the QR code. If a manual code is shown, you can type it instead."
+    } else {
+        "Choose manual entry and type the setup code shown here."
+    };
+    let steps = match app {
+        HomeApp::Apple => [
+            "On your iPhone or iPad, open Home and choose + → Add Accessory.",
+            code,
+            "If Apple flags an uncertified accessory, check that it’s your Harmony bridge before continuing.",
+            "Assign a room, then look for your Harmony activities as switches.",
         ],
-        HomeApp::Alexa => vec![
-            "Use a compatible Matter-enabled Echo or eero on the same network. Alexa pairing is unverified.".to_owned(),
-            "In the Alexa app, open Devices, tap + and choose Add Device. Select Matter and tap Yes.".to_owned(),
-            if scan {
-                "Scan the Matter QR code or enter the numeric setup code."
-            } else {
-                "Enter the numeric setup code shown here."
-            }.to_owned(),
-            "Follow the prompts, then look for your activities in Devices.".to_owned(),
+        HomeApp::Google => [
+            "In Google Home Developer Console, add a Matter integration. Choose Control Bridge, vendor 0xFFF1 and product 0x8001.",
+            "With your Google Matter hub online, use the same account in Google Home. Choose Devices → Add → Matter-enabled device.",
+            code,
+            "Choose your home and room. Check for the activity switches in Devices.",
         ],
-        HomeApp::Google => vec![
-            "Once, before the first pairing: Google Home adds an uncertified bridge only for an \
-             account that declares it. At console.home.google.com, signed in with your Google \
-             account, create a project and add a Matter integration: Control Bridge, Vendor ID \
-             0xFFF1, Product ID 0x8001."
-                .to_owned(),
-            "In the Google Home app, tap + › Device › New device, choose your home, then \
-             Matter-enabled device."
-                .to_owned(),
-            if scan {
-                "Scan the QR code, or tap Set up without QR code and type the setup code."
-            } else {
-                "Tap Set up without QR code and type the setup code shown here."
-            }
-            .to_owned(),
-            "Google pairs it through a Google Matter hub on your network, such as a Nest Hub, \
-             Nest Hub Max or Nest Mini. Then each activity is a switch: \u{201c}Hey Google, turn on \
-             Watch TV.\u{201d}"
-                .to_owned(),
+        HomeApp::Alexa => [
+            "Alexa support is experimental. Use a compatible Matter-enabled Echo or eero on your home network.",
+            "In Alexa, choose Devices → + → Add Device → Matter and confirm.",
+            code,
+            "Complete setup and check Devices for your Harmony activities.",
         ],
+        HomeApp::HomeAssistant => [
+            "In Home Assistant, add the Matter integration under Settings → Devices & services. Check that Matter Server is running.",
+            "On your phone, open Home Assistant Companion → Settings → Connectivity → Matter → Add device.",
+            "Choose “No, it’s new” for this first pairing.",
+            code,
+        ],
+    };
+    steps.into_iter().map(String::from).collect()
+}
+
+impl HomeApp {
+    /// Only the existing controller can authorize an additional Matter fabric.
+    pub fn share_from(self) -> &'static str {
+        match self {
+            Self::Apple => "In Apple Home, open the bridge settings and choose Turn On Pairing Mode. Copy the temporary code.",
+            Self::Google => "In Google Home, open the device settings → Linked Matter apps & services. Choose Use pairing code.",
+            Self::Alexa => "In Alexa, open the device settings → Other Assistants and Apps. If offered, generate a new pairing code.",
+            Self::HomeAssistant => "In Home Assistant, go to Settings → Connectivity → Matter → Devices. Select the bridge and choose Share device twice.",
+        }
+    }
+
+    /// Do this before asking the existing app for a time-limited sharing code.
+    pub fn prepare_sharing(self) -> Option<&'static str> {
+        match self {
+            Self::HomeAssistant => Some("In Home Assistant, check Settings → Devices & services. Add Matter if needed and check that Matter Server is running."),
+            Self::Google => Some("In Google Home Developer Console, add a Matter integration for Control Bridge, vendor 0xFFF1 and product 0x8001. Keep your Google Matter hub online."),
+            Self::Alexa => Some("Alexa support is experimental. Check that your Echo or eero supports Matter."),
+            Self::Apple => None,
+        }
+    }
+
+    pub fn share_to(self) -> &'static str {
+        match self {
+            Self::Apple => "In Apple Home, choose + → Add Accessory → More Options. Select the bridge and enter the temporary code.",
+            Self::Google => "In Google Home, choose Devices → Add → Matter-enabled device. Enter the temporary code using the same account as your project.",
+            Self::Alexa => "In Alexa, choose Devices → + → Add Device → Matter → Yes. Choose Try Numeric Code Instead and enter the temporary code.",
+            Self::HomeAssistant => "Open Home Assistant Companion → Settings → Connectivity → Matter → Add device. Choose “Yes, it’s already in use”, select the existing app and use its temporary code.",
+        }
+    }
+
+    pub fn pairing_help(self) -> &'static str {
+        match self {
+            Self::Apple => "Allow Home to use the local network. If you already added this bridge to another app, use that app’s sharing option.",
+            Self::Google => "Check that your Google Matter hub is online. Use an account on the bridge’s developer project. An uncertified device may be rejected.",
+            Self::Alexa => "Check that your Echo or eero supports Matter. Alexa may reject an uncertified bridge. You can try another controller without resetting the Hub.",
+            Self::HomeAssistant => "Check Settings → Devices & services → Matter. On Home Assistant OS, the default setup installs Matter Server. If you run it separately, check the server connection.",
+        }
     }
 }
 
@@ -973,13 +993,12 @@ pub fn pairing_status(status: crate::matter::Status, minutes_left: Option<u64>) 
             ),
         },
         Status::JustPaired => Message::new(
-            "Your Hub is in your home",
-            "The bridge joined it. The activities show as switches within a minute, and the \
-             remote's smart-home keys as buttons.",
+            "New Matter pairing detected",
+            "Check your home app for the activity switches. It can take a minute for them to appear.",
         ),
         Status::AlreadyPaired => Message::new(
-            "Adding another home?",
-            "Use a new sharing code from the app already connected to this Hub. In Apple Home, open the bridge settings and choose Turn On Pairing Mode. In Google Home, choose Linked Matter apps & services.",
+            "Matter is already paired",
+            "Keep your current connection. To add another app, get a temporary sharing code from one that already controls this bridge.",
         ),
     }
 }
@@ -1137,6 +1156,22 @@ mod tests {
                 .any(|s| s.contains("Scan") || s.contains("Point the camera")));
         }
         assert!(home_steps(HomeApp::Google, Device::Computer)[0].contains("0xFFF1"));
+        assert!(home_steps(HomeApp::HomeAssistant, Device::Computer)[2].contains("it’s new"));
+        assert!(HomeApp::HomeAssistant.share_to().contains("already in use"));
+        assert!(HomeApp::Google
+            .prepare_sharing()
+            .unwrap()
+            .contains("Control Bridge"));
+        assert!(HomeApp::HomeAssistant
+            .prepare_sharing()
+            .unwrap()
+            .contains("Matter Server"));
+        assert!(HomeApp::HomeAssistant.share_from().contains("Share device"));
+        for app in HomeApp::ALL {
+            assert!(app.share_from().contains(app.name()) || app == HomeApp::Alexa);
+            assert!(!app.share_to().contains("QR code"));
+            assert!(!app.pairing_help().is_empty());
+        }
         use crate::matter::Status;
         assert!(pairing_status(Status::Waiting, Some(1))
             .detail

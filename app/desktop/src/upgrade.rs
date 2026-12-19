@@ -716,7 +716,7 @@ impl Setup {
         match g.stage {
             Stage::Matter=> step_layout(self.narrow,hub_illustration(HubLook::Live),
                 "Connect your smart home",
-                "Your Hub is backed up and upgraded. Connect to Apple Home or Google Home. Alexa support is experimental.",
+                "Your Hub is backed up and upgraded. Connect Apple Home, Google Home or Home Assistant. Alexa support is experimental.",
                 body.child(item("1","Review what you’ll share","Sign in to this Hub and check the activity names before adding them to your home."))
                     .child(item("2","Add your Hub once","Setup checks the bridge and shows a QR code when it’s ready. Existing home pairings can stay in place.")),
                 footer(Some(secondary_button("upgrade-skip-home","Skip for now",cx,

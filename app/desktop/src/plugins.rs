@@ -54,6 +54,18 @@ pub struct Installed {
 /// A bridge in no home accepts one for this long after it starts.
 const PAIRING_WINDOW: Duration = Duration::from_secs(15 * 60);
 
+/// The controller issues its own sharing code. Setup only monitors the bridge.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Sharing {
+    ChooseSource,
+    ChooseTarget(HomeApp),
+    Watching {
+        from: HomeApp,
+        to: HomeApp,
+        since: Instant,
+    },
+}
+
 /// The Matter screen: the bridge's codes, the home app chosen, and how its pairing stands.
 pub struct MatterScreen {
     #[cfg(all(windows, desktop_owner))]
@@ -64,7 +76,8 @@ pub struct MatterScreen {
     pub reading: bool,
     pub blocked: Option<matter::Blocked>,
     pub manual: Option<String>,
-    payload: Option<String>,
+    sharing: Option<Sharing>,
+    help: bool,
     pub qr: Option<matter::Qr>,
     pub app: Option<HomeApp>,
     /// The homes the bridge was in when the screen opened, and now.
@@ -86,7 +99,8 @@ impl MatterScreen {
             reading: true,
             blocked: None,
             manual: None,
-            payload: None,
+            sharing: None,
+            help: false,
             qr: None,
             app: Some(HomeApp::Apple),
             homes_before: None,
@@ -101,8 +115,26 @@ impl MatterScreen {
         matter::status(self.homes_before, self.homes_now)
     }
 
+    fn initial_command(&self) -> &'static str {
+        if self.sharing.is_some() {
+            matter::HOMES_COMMAND
+        } else {
+            matter::PAIRING_COMMAND
+        }
+    }
+
+    fn should_poll(&self) -> bool {
+        self.show_codes()
+            || (matches!(self.sharing, Some(Sharing::Watching { .. }))
+                && !self.reading
+                && self.blocked.is_none()
+                && self.problem.is_none()
+                && self.status() == Status::AlreadyPaired)
+    }
+
     fn show_codes(&self) -> bool {
-        !self.reading
+        self.sharing.is_none()
+            && !self.reading
             && !self.restarting
             && self.blocked.is_none()
             && self.status() == Status::Waiting
@@ -113,7 +145,6 @@ impl MatterScreen {
     fn clear_codes(&mut self) {
         self.qr = None;
         self.manual = None;
-        self.payload = None;
     }
 
     fn read_bridge(&mut self, found: Option<matter::Pairing>) {
@@ -123,14 +154,41 @@ impl MatterScreen {
         self.blocked = found.blocked;
         self.homes_before = found.homes;
         self.homes_now = found.homes;
-        if self.blocked.is_none()
+        if self.sharing.is_some() {
+            self.check_sharing();
+        } else if self.blocked.is_none()
             && self.status() == Status::Waiting
             && self.minutes_left() != Some(0)
         {
             self.qr = found.qr.as_deref().and_then(matter::qr);
             self.manual = found.manual;
-            self.payload = found.qr;
         }
+    }
+
+    /// Count changes indicate a new Matter fabric, not which controller joined.
+    /// A removed pairing or lost connection must end this attempt without exposing a code.
+    fn check_sharing(&mut self) {
+        let Some(Sharing::Watching { since, .. }) = self.sharing else {
+            return;
+        };
+        match (self.homes_before, self.homes_now) {
+            (Some(before), Some(now)) if before > 0 && now > before => {}
+            (Some(before), Some(now)) if before > 0 && now == before => {
+                if since.elapsed() < PAIRING_WINDOW {
+                    return;
+                }
+                self.problem = Some(Stop::new("No new pairing detected yet",
+                    "Check your new app. If the bridge is missing, choose Add another app and request a fresh sharing code."));
+            }
+            (_, Some(_)) => {
+                self.problem = Some(Stop::new(
+                    "Saved pairings changed",
+                    "Check pairing again to see whether the Hub is still connected to a home app.",
+                ));
+            }
+            _ => {}
+        }
+        self.sharing = None;
     }
 
     fn update_homes(&mut self, result: Result<matter::Pairing, Stop>) -> bool {
@@ -140,11 +198,11 @@ impl MatterScreen {
         });
         self.blocked = now.blocked;
         self.homes_now = now.homes;
-        if self.show_codes() {
-            return true;
+        self.check_sharing();
+        if !self.show_codes() {
+            self.clear_codes();
         }
-        self.clear_codes();
-        false
+        self.should_poll()
     }
 
     #[cfg(all(windows, desktop_owner))]
@@ -1083,6 +1141,15 @@ impl Setup {
     /// Opens the Matter screen: reads the bridge's codes and homes over SSH, then the homes every
     /// few seconds until it joins one. `started`: when the bridge started, if this app started it.
     pub fn open_matter(&mut self, started: Option<Instant>, cx: &mut Context<Self>) {
+        self.check_matter(started, None, cx);
+    }
+
+    fn check_matter(
+        &mut self,
+        started: Option<Instant>,
+        sharing: Option<Sharing>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(host) = self.plugins.host.clone() else {
             return;
         };
@@ -1112,6 +1179,12 @@ impl Setup {
             .and_then(|m| m.approved.clone())
             .filter(|r| Some(&r.selected) == selected.as_ref())
             .or_else(|| self.remembered_bridge(selected.as_ref()?));
+        let mut screen = MatterScreen::new(started);
+        if let Some(previous) = self.plugins.matter.as_ref() {
+            screen.app = previous.app;
+        }
+        screen.sharing = sharing;
+        let first_command = screen.initial_command();
         self.plugins.close_matter();
         // The account now uses LAN, but the owner key is pinned to this USB session.
         let usb = self
@@ -1123,7 +1196,7 @@ impl Setup {
         #[cfg(all(windows, desktop_owner))]
         let route = route.or_else(|| approved.map(BridgeRoute::Usb));
         let route = route.unwrap_or_else(|| BridgeRoute::Direct(host.as_str().to_owned()));
-        self.plugins.matter = Some(MatterScreen::new(started));
+        self.plugins.matter = Some(screen);
         self.step = FINISHED;
         let backend = self.backend;
         let held = self.plugins.ssh.clone();
@@ -1140,7 +1213,7 @@ impl Setup {
             let first = cx
                 .background_executor()
                 .spawn({
-                    let ask = ask(matter::PAIRING_COMMAND);
+                    let ask = ask(first_command);
                     async move { ask() }
                 })
                 .await;
@@ -1179,7 +1252,7 @@ impl Setup {
                         }
                     }
                     cx.notify();
-                    m.show_codes()
+                    m.should_poll()
                 })
                 .unwrap_or(false);
             if !go_on {
@@ -1231,7 +1304,11 @@ impl Setup {
         let Some(m) = &mut p.matter else {
             return;
         };
-        if m.restarting || m.status() != Status::Waiting || !session.signed_in() {
+        if m.restarting
+            || m.sharing.is_some()
+            || m.status() != Status::Waiting
+            || !session.signed_in()
+        {
             return;
         }
         m.restarting = true;
@@ -1691,7 +1768,7 @@ impl Setup {
 
     /// The Matter screen: the codes, the choice of home app and its steps, how the pairing stands.
     fn matter_view(&self, m: &MatterScreen, cx: &mut Context<Self>) -> AnyElement {
-        let mut content = div().flex().flex_col().gap_4();
+        let mut content = div().flex().flex_col().gap_2();
         let status = m.status();
         let paired = matches!(status, Status::AlreadyPaired | Status::JustPaired);
         let expired = status == Status::Waiting && m.minutes_left() == Some(0);
@@ -1706,7 +1783,12 @@ impl Setup {
         })
         .into_any_element();
         if m.reading {
-            content = content.child(status_chip(theme::primary(), text::READING_CODE, true));
+            let label = if m.sharing.is_some() {
+                "Checking saved pairings…"
+            } else {
+                text::READING_CODE
+            };
+            content = content.child(status_chip(theme::primary(), label, true));
         } else if let Some(reason) = m.blocked {
             let update = self.plugins.entries.iter().position(|e| {
                 e.id() == matter::MATTER_ID
@@ -1754,7 +1836,8 @@ impl Setup {
         } else if m.restarting {
             content = content.child(status_chip(theme::primary(), text::PAIRING_AGAIN, true));
         } else if showing {
-            let codes = matter_codes(m.qr.as_ref(), m.manual.as_deref(), m.payload.as_deref());
+            content = content.child(home_choice(m, cx));
+            let codes = matter_codes(m.qr.as_ref(), m.manual.as_deref());
             if self.narrow {
                 content = content.child(codes);
             } else {
@@ -1770,7 +1853,6 @@ impl Setup {
                     })
                     .into_any_element();
             }
-            content = content.child(home_choice(m.app, cx));
         } else if !paired && !expired {
             if let Some(stop) = &m.problem {
                 content = content.child(notice_card(
@@ -1819,7 +1901,9 @@ impl Setup {
                 },
             ));
         }
-        if !m.restarting && (paired || expired || showing) {
+        if paired && m.sharing.is_some() {
+            content = content.child(sharing_guide(m, cx));
+        } else if !m.restarting && (paired || expired || showing) {
             let said = text::pairing_status(status, m.minutes_left());
             let colour = if expired {
                 theme::warning()
@@ -1832,14 +1916,33 @@ impl Setup {
             if status == Status::Waiting && !restart_below_code {
                 content = content.child(pair_again(m.restarting, p_signed_in(self), cx));
             } else if paired {
-                content = content.child(row_button(
-                    ("matter-status", 0),
-                    "Check pairing again",
-                    false,
-                    true,
-                    cx,
-                    |this, cx| this.open_matter(None, cx),
-                ));
+                content = content
+                    .child(row_button(
+                        ("matter-share", 0),
+                        "Add another app",
+                        true,
+                        true,
+                        cx,
+                        |this, cx| {
+                            if let Some(m) = this.plugins.matter.as_mut() {
+                                if matches!(m.status(), Status::AlreadyPaired | Status::JustPaired)
+                                {
+                                    m.sharing = Some(Sharing::ChooseSource);
+                                    m.problem = None;
+                                    m.help = false;
+                                    cx.notify();
+                                }
+                            }
+                        },
+                    ))
+                    .child(row_button(
+                        ("matter-status", 0),
+                        "Check pairing again",
+                        false,
+                        true,
+                        cx,
+                        |this, cx| this.open_matter(None, cx),
+                    ));
             }
             if let Some(app) = m.app.filter(|_| showing) {
                 let device = if m.qr.is_some() {
@@ -1847,7 +1950,9 @@ impl Setup {
                 } else {
                     Device::Phone
                 };
-                content = content.child(numbered_steps(text::home_steps(app, device)));
+                content = content
+                    .child(numbered_steps(text::home_steps(app, device)))
+                    .child(pairing_tools(app, m.help, cx));
             }
         }
         if let Some(stop) = m
@@ -1867,24 +1972,41 @@ impl Setup {
                 "Check your Matter bridge",
                 "Setup will check the connection before showing pairing instructions.",
             )
-        } else if paired {
+        } else if m.reading && m.sharing.is_some() {
             Message::new(
-                "Matter has a saved pairing",
-                "If you removed this bridge, check again. Setup can show the original code once no pairings remain.",
+                "Checking your bridge",
+                "Setup checks the current connections before you share this bridge.",
             )
+        } else if paired {
+            match m.sharing {
+                Some(Sharing::ChooseSource) => Message::new(
+                    "Which app already controls this Hub?",
+                    "Open that app on your phone. It can share the bridge without removing the existing pairing.",
+                ),
+                Some(Sharing::ChooseTarget(from)) => Message::new(
+                    "Which app are you adding?",
+                    format!("You’ll keep your connection to {}.", from.name()),
+                ),
+                Some(Sharing::Watching { from, to, .. }) => Message::new(
+                    format!("Add {}", to.name()),
+                    format!("Use a temporary code from {}. Keep it private and enter it only in the new app.", from.name()),
+                ),
+                None if status == Status::JustPaired => Message::new(
+                    "Your Hub has a new pairing",
+                    "Confirm the bridge appears in your app. Setup can detect a new connection but can’t identify the app.",
+                ),
+                None => Message::new(
+                    "Keep your current pairing",
+                    "Add another app, or choose Done to finish.",
+                ),
+            }
         } else {
             Message::new(
                 "Connect your home app",
                 if !showing {
                     "Setup checks the Matter bridge before showing a pairing code."
-                } else if m.qr.is_none() {
-                    "Use the manual setup code in your home app."
-                } else if m.app == Some(HomeApp::Alexa) {
-                    "In Amazon Alexa, add a Matter device and scan this QR code."
-                } else if m.app == Some(HomeApp::Google) {
-                    "In Google Home, add a Matter device and scan this QR code."
                 } else {
-                    "In Apple Home, tap + and choose Add Accessory to scan the code."
+                    "Choose your app. Keep the Hub and your phone on the same home network."
                 },
             )
         };
@@ -2136,6 +2258,7 @@ impl Setup {
         self.plugins.activity_names = Some(vec!["Watch TV".into(), "Play a game".into()]);
         sim::bridge_setup(match state {
             "plugins-matter-paired" => sim::Bridge::PairsSoon,
+            "plugins-matter-saved" => sim::Bridge::Saved,
             "plugins-matter-no-ssh" => sim::Bridge::NoSsh,
             "plugins-matter-offline" => sim::Bridge::Offline,
             "plugins-matter-no-ipv6" => sim::Bridge::NoIpv6,
@@ -2149,6 +2272,7 @@ impl Setup {
         self.open_matter(started, cx);
         if let Some(m) = &mut self.plugins.matter {
             m.app = match state {
+                "plugins-matter-ha" => Some(HomeApp::HomeAssistant),
                 "plugins-matter-alexa" => Some(HomeApp::Alexa),
                 "plugins-matter-google" => Some(HomeApp::Google),
                 _ => Some(HomeApp::Apple),
@@ -2327,11 +2451,7 @@ fn p_signed_in(setup: &Setup) -> bool {
 }
 
 /// The QR code beside the setup code.
-fn matter_codes(
-    qr: Option<&matter::Qr>,
-    manual: Option<&str>,
-    payload: Option<&str>,
-) -> impl IntoElement {
+fn matter_codes(qr: Option<&matter::Qr>, manual: Option<&str>) -> impl IntoElement {
     div()
         .flex()
         .flex_wrap()
@@ -2342,9 +2462,6 @@ fn matter_codes(
         .rounded(px(theme::RADIUS_SMALL_CARD))
         .bg(theme::key())
         .children(qr.map(qr_code))
-        .when_some(payload, |d, text| {
-            d.child(div().text_size(px(12.)).child(format!("Matter • {text}")))
-        })
         .children(manual.map(|code| {
             div()
                 .flex()
@@ -2392,25 +2509,154 @@ fn qr_code(qr: &matter::Qr) -> impl IntoElement {
     code
 }
 
-/// Both apps scan the same payload. The selection changes only the instructions.
-fn home_choice(chosen: Option<HomeApp>, cx: &mut Context<Setup>) -> impl IntoElement {
+/// Changing the instructions never changes the Hub or the first pairing code.
+fn home_choice(m: &MatterScreen, cx: &mut Context<Setup>) -> impl IntoElement {
     let mut row = div().flex().flex_wrap().gap_2();
+    let step = m.sharing;
     for (i, app) in HomeApp::ALL.into_iter().enumerate() {
+        if step == Some(Sharing::ChooseTarget(app)) {
+            continue;
+        }
         row = row.child(row_button(
             ("home-app", i),
             app.name(),
-            chosen == Some(app),
+            step.is_none() && m.app == Some(app),
             true,
             cx,
             move |this, cx| {
-                if let Some(m) = &mut this.plugins.matter {
-                    m.app = Some(app);
+                let Some(m) = this.plugins.matter.as_mut() else {
+                    return;
+                };
+                if m.sharing != step {
+                    return;
+                }
+                m.help = false;
+                match step {
+                    None if m.show_codes() => m.app = Some(app),
+                    Some(Sharing::ChooseSource) => m.sharing = Some(Sharing::ChooseTarget(app)),
+                    Some(Sharing::ChooseTarget(from)) if from != app => {
+                        this.check_matter(
+                            None,
+                            Some(Sharing::Watching {
+                                from,
+                                to: app,
+                                since: Instant::now(),
+                            }),
+                            cx,
+                        );
+                    }
+                    _ => return,
                 }
                 cx.notify();
             },
         ));
     }
     row
+}
+
+fn sharing_guide(m: &MatterScreen, cx: &mut Context<Setup>) -> impl IntoElement {
+    let mut guide = div().flex().flex_col().gap_2();
+    if let Some(Sharing::Watching { from, to, .. }) = m.sharing {
+        let steps = to
+            .prepare_sharing()
+            .into_iter()
+            .chain([
+                from.share_from(),
+                to.share_to(),
+                "Finish in the new app. Setup checks for a new connection automatically.",
+            ])
+            .map(String::from)
+            .collect();
+        guide = guide
+            .child(status_chip(
+                theme::primary(),
+                "Waiting for a new pairing…",
+                true,
+            ))
+            .child(numbered_steps(steps))
+            .child(pairing_tools(to, m.help, cx));
+    } else {
+        guide = guide.child(home_choice(m, cx));
+    }
+    guide.child(row_button(
+        ("matter-share-back", 0),
+        if matches!(m.sharing, Some(Sharing::Watching { .. })) {
+            "Stop checking"
+        } else {
+            "Back"
+        },
+        false,
+        true,
+        cx,
+        |this, cx| {
+            let Some(m) = this.plugins.matter.as_mut() else {
+                return;
+            };
+            if matches!(m.sharing, Some(Sharing::Watching { .. })) {
+                this.plugins._poll = None;
+            }
+            m.sharing = match m.sharing {
+                Some(Sharing::ChooseTarget(_)) => Some(Sharing::ChooseSource),
+                _ => None,
+            };
+            cx.notify();
+        },
+    ))
+}
+
+fn pairing_tools(app: HomeApp, expanded: bool, cx: &mut Context<Setup>) -> impl IntoElement {
+    let mut buttons = div().flex().flex_wrap().gap_2();
+    // Fixed public links only. No Hub address, pairing data or account information is sent.
+    let link = match app {
+        HomeApp::HomeAssistant => Some((
+            "Open Home Assistant Matter settings",
+            "https://my.home-assistant.io/redirect/config_matter/",
+        )),
+        HomeApp::Google => Some((
+            "Google Home Developer Console",
+            "https://console.home.google.com/",
+        )),
+        _ => None,
+    };
+    if let Some((label, url)) = link {
+        buttons = buttons.child(row_button(
+            ("matter-guide", 0),
+            label,
+            false,
+            true,
+            cx,
+            move |_, cx| cx.open_url(url),
+        ));
+    }
+    buttons = buttons.child(row_button(
+        ("matter-help", 0),
+        if expanded {
+            "Hide help"
+        } else {
+            "Having trouble?"
+        },
+        false,
+        true,
+        cx,
+        |this, cx| {
+            if let Some(m) = this.plugins.matter.as_mut() {
+                m.help = !m.help;
+                cx.notify();
+            }
+        },
+    ));
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(buttons)
+        .when(expanded, |d| {
+            d.child(notice_card(
+                theme::primary(),
+                app.name(),
+                app.pairing_help(),
+            ))
+        })
 }
 
 /// "Start pairing again", with what it does.
@@ -2704,7 +2950,7 @@ pub(crate) fn row_button(
         .aria_label(label.clone())
         .children(android_node(&label, if enabled { AndroidRole::Button } else { AndroidRole::Disabled }))
         .when(cfg!(target_os = "android"), |v| v.min_h(px(48.)).flex().items_center().justify_center())
-        .px(px(18.0))
+        .px(px(if id.0 == "home-app" { 10.0 } else { 18.0 }))
         .py(px(8.0))
         .rounded_full()
         .text_size(px(14.0))
@@ -3125,6 +3371,8 @@ pub(crate) mod sim {
         PairsLater,
         /// Joins a home at the first check.
         PairsSoon,
+        /// Already paired, for the sharing guide.
+        Saved,
         /// Stays in no home.
         Waits,
         /// This computer has no SSH to the Hub.
@@ -3148,6 +3396,7 @@ pub(crate) mod sim {
             Bridge::NoIpv6 => return Some(matter::pairing("bridge: no-ipv6")),
             Bridge::Offline => return Some(matter::pairing("bridge: offline")),
             Bridge::Waits => 0,
+            Bridge::Saved => 1,
             Bridge::PairsSoon => u32::from(checks > 0) * 2,
             Bridge::PairsLater => u32::from(checks > 20) * 2,
         };
@@ -3238,7 +3487,7 @@ mod tests {
         assert!(m.update_homes(Ok(matter::pairing("homes: 0"))));
         assert!(!m.update_homes(Err(bridge_unavailable())));
         assert!(m.problem.is_some() && m.homes_now.is_none());
-        assert!(m.qr.is_none() && m.manual.is_none() && m.payload.is_none());
+        assert!(m.qr.is_none() && m.manual.is_none());
         assert!(!m.show_codes());
     }
 
@@ -3670,6 +3919,67 @@ mod tests {
         assert!(text::remote_plugins(true)
             .detail
             .contains("without a plugin"));
+    }
+
+    fn sharing_screen() -> MatterScreen {
+        let mut m = MatterScreen::new(None);
+        m.sharing = Some(Sharing::Watching {
+            from: HomeApp::Apple,
+            to: HomeApp::HomeAssistant,
+            since: Instant::now(),
+        });
+        m
+    }
+
+    #[test]
+    fn sharing_uses_only_saved_pairing_counts_and_waits_for_an_increase() {
+        let mut m = sharing_screen();
+        assert_eq!(m.initial_command(), matter::HOMES_COMMAND);
+        m.read_bridge(Some(matter::pairing("homes: 2")));
+        assert!(m.should_poll());
+        assert!(!m.show_codes());
+        assert!(m.update_homes(Ok(matter::pairing("homes: 2"))));
+        assert!(!m.update_homes(Ok(matter::pairing("homes: 3"))));
+        assert_eq!(m.status(), Status::JustPaired);
+        assert!(m.sharing.is_none() && m.qr.is_none() && m.manual.is_none());
+    }
+
+    #[test]
+    fn sharing_stops_if_removed_offline_unreadable_or_no_longer_authorized() {
+        for output in [
+            "homes: 0",
+            "homes: 1",
+            "bridge: offline",
+            "bridge: no-ipv6",
+            "",
+        ] {
+            let mut m = sharing_screen();
+            m.read_bridge(Some(matter::pairing("homes: 2")));
+            assert!(!m.update_homes(Ok(matter::pairing(output))));
+            assert_ne!(m.status(), Status::JustPaired);
+            assert!(!m.show_codes() && m.sharing.is_none());
+        }
+        let mut m = sharing_screen();
+        m.read_bridge(Some(matter::pairing("homes: 1")));
+        assert!(!m.update_homes(Err(bridge_unavailable())));
+        assert!(m.problem.is_some() && m.sharing.is_none());
+    }
+
+    #[test]
+    fn sharing_never_falls_back_to_the_original_code_or_polls_indefinitely() {
+        let mut m = sharing_screen();
+        m.read_bridge(Some(matter::pairing(
+            "homes: 0
+Manual pairing code: 34970112332",
+        )));
+        assert!(!m.show_codes() && !m.should_poll() && m.manual.is_none());
+        let mut m = sharing_screen();
+        m.read_bridge(Some(matter::pairing("homes: 1")));
+        if let Some(Sharing::Watching { since, .. }) = &mut m.sharing {
+            *since = Instant::now().checked_sub(PAIRING_WINDOW).unwrap();
+        }
+        assert!(!m.update_homes(Ok(matter::pairing("homes: 1"))));
+        assert!(m.problem.is_some() && m.sharing.is_none());
     }
 
     #[test]

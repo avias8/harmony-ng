@@ -2364,7 +2364,7 @@ impl Setup {
         let matter = self.step == MATTER_STEP;
         let (heading, help, note, action, skip, next) = if matter {
             ("Connect your home with Matter?",
-             "Control your Harmony activities from Apple Home, Google Home or Amazon Alexa. Alexa pairing is unverified.",
+             "Connect activities to Apple Home, Google Home or Home Assistant. Amazon Alexa support is experimental.",
              "Each activity becomes a switch. If this Hub came from someone else, skip Matter until you’ve reviewed the activities.",
              "Set up Matter", "Skip Matter", DEVICE_STEP)
         } else {

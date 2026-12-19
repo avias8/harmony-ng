@@ -259,11 +259,21 @@ conflict require review.
 
 ## Pairing help (Matter)
 
-The Matter screen comes after the bridge's install and from its row in the library. The user
-picks Apple Home or Google Home (`HomeApp`, Apple first, nothing preselected for good: either
-works, and both can share the bridge) and sees that app's steps (`home_steps`), beside the QR code
-and the 11-digit setup code. Google Home needs a one-time Developer Console project for this
-uncertified bridge (the first Google step says how).
+Windows Setup opens the Matter screen after bridge installation or from **Manage → Matter**.
+For a new bridge, choose Apple Home, Google Home, Amazon Alexa (experimental) or Home Assistant.
+Setup shows instructions alongside the QR and manual setup codes. Google Home requires a
+Developer Console Matter integration for Control Bridge, vendor `0xFFF1` and product `0x8001`.
+
+For [Home Assistant](https://www.home-assistant.io/integrations/matter/), configure the Matter
+integration and Matter Server first. In the Companion app, open **Settings → Connectivity →
+Matter → Add device**. Choose **No, it’s new** to scan the first code.
+
+For an already paired bridge, select **Add another app**, then the current app and the app
+to add. Get a temporary code from the current app. For example, in Apple Home choose **Turn
+On Pairing Mode** in the bridge settings, then choose **Yes, it’s already in use** in Home
+Assistant. Enter the code only in the destination app. Setup reads only pairing counts during
+sharing and watches for an increase for up to 15 minutes. It cannot identify which app joined.
+Stopping the check leaves existing connections intact.
 
 - **The codes:** the bridge prints them only at its first start, so the setup app asks the
   bridge over SSH, with the Hub's owner key: `matter::PAIRING_COMMAND` runs
