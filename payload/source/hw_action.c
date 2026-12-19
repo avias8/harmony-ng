@@ -942,7 +942,7 @@ static int send_ir_command(const cJSON *target_dev, const cJSON *target_cmd, con
     /* a command's own port (Emitter Port of the saved command) before the device's */
     uint8_t cmd_ports = ir_ports;
     cJSON *j_cport = cJSON_GetObjectItemCaseSensitive(target_cmd, "port");
-    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= 7) {
+    if (cJSON_IsNumber(j_cport) && j_cport->valuedouble >= 1 && j_cport->valuedouble <= IR_PORT_ALL) {
         cmd_ports = (uint8_t)j_cport->valuedouble;
     }
     return ir_send_keycode(keycode, cmd_ports, repeats, press_min_repeats,
@@ -1439,7 +1439,7 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
     cJSON *j_cp = cJSON_GetObjectItemCaseSensitive(target_dev, "controlPort");
     if (j_cp && cJSON_IsNumber(j_cp)) {
         int cp_val = (int)j_cp->valuedouble;
-        if (cp_val >= 0 && cp_val <= 7) {
+        if (cp_val >= 0 && cp_val <= IR_PORT_ALL) {
             ir_ports = (uint8_t)cp_val;
         }
     }
