@@ -19,7 +19,7 @@ use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_UNSPEC, SOCKADDR_IN};
 use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ};
 
-use super::usb_net::{is_remote_instance, NetInterface};
+use super::usb_net::{is_gadget_instance, is_remote_instance, NetInterface};
 
 /// The network adapters' class in the `Network` control key.
 const NETWORK_KEY: &str =
@@ -153,8 +153,9 @@ fn instance_id(guid: &str) -> Option<String> {
     (rc == NO_ERROR).then(|| until_null(&text))
 }
 
-/// How many remotes are on USB as a network device, also while Windows has no network driver for
-/// them (it can take one for a serial port). `None`: Windows didn't say.
+/// How many remotes are on USB as a network gadget, also while Windows has no network driver for
+/// them (it can take one for a serial port). Logitech's own vendor ID is left to the HID count
+/// (matching `usb_macos::gadget_devices`). `None`: Windows didn't say.
 pub fn gadget_devices() -> Option<usize> {
     const PRESENT_USB: u32 = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
     let filter = to_wide("USB");
@@ -175,7 +176,9 @@ pub fn gadget_devices() -> Option<usize> {
                     ids.split(|c| *c == 0)
                         .map(String::from_utf16_lossy)
                         // A device with several functions lists each of them as `&MI_nn` too.
-                        .filter(|id| is_remote_instance(id) && !id.contains("&MI_"))
+                        .filter(|id| {
+                            is_gadget_instance(id) && !id.to_ascii_uppercase().contains("&MI_")
+                        })
                         .count(),
                 );
             }
@@ -234,9 +237,7 @@ mod tests {
             .expect("loopback adapter");
         assert!(loopback.up && !loopback.remote_usb && !loopback.name.is_empty());
         assert!(loopback.addresses.contains(&(Ipv4Addr::LOCALHOST, 8)));
-        // A remote's adapter cannot exist without its USB device.
-        let devices = gadget_devices().expect("USB device list");
-        assert!(found.iter().filter(|i| i.remote_usb).count() <= devices);
+        assert!(gadget_devices().is_some());
     }
 
     #[test]

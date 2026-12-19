@@ -531,22 +531,33 @@ fn windows_detect_usb_state() -> Result<UsbLinkState, &'static str> {
     }
 }
 
+/// The USB vendor and product IDs of a Windows device instance (`USB\VID_0525&PID_A4A2\...`).
+/// Serial numbers and other buses never match.
+#[cfg(any(windows, test))]
+fn windows_usb_ids(id: &str) -> Option<(u16, u16)> {
+    let id = id.to_ascii_uppercase();
+    let ids = id.strip_prefix(r"USB\VID_")?;
+    let hex = |text: Option<&str>| text.and_then(|t| u16::from_str_radix(t, 16).ok());
+    let end = ids.as_bytes().get(13);
+    if ids.get(4..9) != Some("&PID_") || !matches!(end, None | Some(b'\\' | b'&')) {
+        return None;
+    }
+    Some((hex(ids.get(..4))?, hex(ids.get(9..13))?))
+}
+
 /// Whether a Windows device instance (`USB\VID_0525&PID_A4A2\...`) is a remote's USB network
 /// device. Serial numbers and other buses never match.
 #[cfg(any(windows, test))]
 pub(super) fn is_remote_instance(id: &str) -> bool {
-    let id = id.to_ascii_uppercase();
-    let Some(ids) = id.strip_prefix(r"USB\VID_") else {
-        return false;
-    };
-    let hex = |text: Option<&str>| text.and_then(|t| u16::from_str_radix(t, 16).ok());
-    let end = ids.as_bytes().get(13);
-    ids.get(4..9) == Some("&PID_")
-        && matches!(end, None | Some(b'\\' | b'&'))
-        && matches!(
-            (hex(ids.get(..4)), hex(ids.get(9..13))),
-            (Some(vendor), Some(product)) if RNDIS_VID_PIDS.contains(&(vendor, product))
-        )
+    windows_usb_ids(id).is_some_and(|pair| RNDIS_VID_PIDS.contains(&pair))
+}
+
+/// Whether a Windows device instance is a non-Logitech USB network gadget.
+/// Logitech's own vendor ID (`046D:C12B`, `046D:C132`) is left to the HID count so a stock remote
+/// is not counted twice (matching `usb_macos::gadget_devices`).
+#[cfg(any(windows, test))]
+pub(super) fn is_gadget_instance(id: &str) -> bool {
+    windows_usb_ids(id).is_some_and(|pair| pair.0 != VENDOR_ID && RNDIS_VID_PIDS.contains(&pair))
 }
 
 #[cfg(test)]
@@ -616,6 +627,37 @@ mod tests {
             "",
         ] {
             assert!(!is_remote_instance(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn windows_gadget_instances_exclude_logitech_hid_ids() {
+        for id in [
+            r"USB\VID_0525&PID_A4A2\8&384b90af&0&2",
+            r"usb\vid_050d&pid_010d\0",
+            r"USB\VID_0525&PID_A4A2",
+        ] {
+            assert!(is_gadget_instance(id), "{id}");
+            assert!(is_remote_instance(id), "{id}");
+        }
+        for id in [
+            r"USB\VID_046D&PID_C12B\7&1",
+            r"USB\VID_046D&PID_C12B&MI_00\7&1",
+            r"USB\VID_046D&PID_C132\7&1",
+            r"USB\VID_046D&PID_C129\7&1",
+        ] {
+            assert!(!is_gadget_instance(id), "{id}");
+        }
+        assert!(is_remote_instance(r"USB\VID_046D&PID_C12B&MI_00\7&1"));
+        assert!(is_remote_instance(r"USB\VID_046D&PID_C132\7&1"));
+        for id in [
+            r"USB\VID_0BDA&PID_8156\401000001",
+            r"USB\VID_0BDA&PID_8156\VID_0525&PID_A4A2",
+            r"USB\VID_0525&PID_A4A21\0",
+            r"ROOT\USB\VID_0525&PID_A4A2",
+            "",
+        ] {
+            assert!(!is_gadget_instance(id), "{id}");
         }
     }
 
