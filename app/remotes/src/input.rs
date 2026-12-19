@@ -13,6 +13,9 @@ pub struct Profile {
     pub steps: Vec<String>,
     /// Where each button sits on that photo. Plugins from before this field have none.
     pub layout: Option<Layout>,
+    /// Default ordered Harmony command candidates per button name, so adding an input
+    /// remote can auto-populate common controls (d-pad, enter, back, playback, etc.).
+    pub default_bindings: BTreeMap<String, Vec<String>>,
 }
 
 /// Button centres, from the top left of a `width` × `height` canvas.
@@ -134,6 +137,23 @@ impl Profile {
             steps.push(plain(hint, 180)?.into());
         }
         let layout = Layout::parse(&map["layout"], &buttons);
+        let mut default_bindings = BTreeMap::new();
+        if let Some(raw_defaults) = def.get("default_bindings") {
+            for (name, candidates) in raw_defaults.as_object()? {
+                if !buttons.contains_key(name) {
+                    return None;
+                }
+                let list = candidates.as_array()?;
+                if list.is_empty() || list.len() > 8 {
+                    return None;
+                }
+                let mut parsed = Vec::with_capacity(list.len());
+                for item in list {
+                    parsed.push(plain(item, 48)?.into());
+                }
+                default_bindings.insert(name.clone(), parsed);
+            }
+        }
         Some(Self {
             id,
             transport,
@@ -141,7 +161,27 @@ impl Profile {
             buttons,
             steps,
             layout,
+            default_bindings,
         })
+    }
+
+    /// Returns the first command in `commands` matching any preferred default candidate
+    /// for `button` (case-insensitive).
+    pub fn default_command_for<'a, S: AsRef<str>>(
+        &self,
+        button: &str,
+        commands: &'a [S],
+    ) -> Option<&'a str> {
+        let prefs = self.default_bindings.get(button)?;
+        for pref in prefs {
+            if let Some(found) = commands
+                .iter()
+                .find(|c| c.as_ref().eq_ignore_ascii_case(pref))
+            {
+                return Some(found.as_ref());
+            }
+        }
+        None
     }
 }
 
@@ -153,9 +193,37 @@ mod tests {
     fn the_published_ps3_layout_places_every_button() {
         let m = include_str!("../../../tests/fixtures/ps3-bd-remote/manifest.json");
         let profile = Profile::parse(&serde_json::from_str(m).unwrap()).unwrap();
-        let layout = profile.layout.unwrap();
+        let layout = profile.layout.as_ref().unwrap();
         assert_eq!((layout.width, layout.height), (170, 690));
         assert_eq!((profile.buttons.len(), layout.spots.len()), (51, 51));
+        assert_eq!(
+            profile.default_command_for("up", &["PowerToggle", "DirectionUp"]),
+            Some("DirectionUp")
+        );
+        assert_eq!(
+            profile.default_command_for("select", &["Enter", "Menu"]),
+            Some("Enter")
+        );
+        assert_eq!(
+            profile.default_command_for("play", &["PlayPause"]),
+            Some("PlayPause")
+        );
+        assert_eq!(profile.default_command_for("up", &["VolumeUp"]), None);
+    }
+
+    #[test]
+    fn default_bindings_reject_unknown_buttons_and_empty_lists() {
+        let mut m = sample_ps3();
+        m["remote_definition"]["default_bindings"] = json!({"nonexistent": ["DirectionUp"]});
+        assert!(Profile::parse(&m).is_none());
+        m["remote_definition"]["default_bindings"] = json!({"up": []});
+        assert!(Profile::parse(&m).is_none());
+        m["remote_definition"]["default_bindings"] = json!({"up": ["DirectionUp", "Up"]});
+        let p = Profile::parse(&m).unwrap();
+        assert_eq!(
+            p.default_command_for("up", &["Up"]),
+            Some("Up")
+        );
     }
 
     #[test]
