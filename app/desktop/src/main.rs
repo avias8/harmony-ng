@@ -116,6 +116,10 @@ pub struct Setup {
     handset_image: Option<Arc<hng_core::release::stable::Touchscreen>>,
     handset_progress: Option<Arc<Mutex<handset::ProgressState>>>,
     handset_last: Option<handset::LastEvidence>,
+    #[cfg(windows)]
+    rndis_busy: bool,
+    #[cfg(windows)]
+    rndis_note: Option<(bool, String)>,
     #[cfg(factory_install)]
     handset_key: Option<std::path::PathBuf>,
     remote_review: handset::Review,
@@ -335,6 +339,10 @@ impl Setup {
             handset_image: None,
             handset_progress: None,
             handset_last: None,
+            #[cfg(windows)]
+            rndis_busy: false,
+            #[cfg(windows)]
+            rndis_note: None,
             #[cfg(factory_install)]
             handset_key: None,
             remote_review: handset::Review::default(),

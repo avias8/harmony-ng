@@ -1072,18 +1072,56 @@ impl Setup {
                 );
             }
             let text = report.text(env!("CARGO_PKG_VERSION"));
-            return Some(
-                body.child(rows)
-                    .child(div().flex().child(secondary_button(
-                        "remote-copy-diagnostic",
-                        "Copy diagnostic details",
-                        cx,
-                        move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                        },
-                    )))
-                    .into_any_element(),
-            );
+            let mut actions = div().flex().flex_wrap().gap_2();
+            #[cfg(windows)]
+            if report.code == Some("driver") {
+                actions = actions.child(self.rndis_driver_button(cx));
+            }
+            actions = actions.child(secondary_button(
+                "remote-copy-diagnostic",
+                "Copy diagnostic details",
+                cx,
+                move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(text.clone())),
+            ));
+            body = body.child(rows).child(actions);
+            #[cfg(windows)]
+            if report.code == Some("driver") {
+                if let Some((ok, note)) = &self.rndis_note {
+                    body = body.child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(if *ok { theme::live() } else { theme::warning() })
+                            .child(note.clone()),
+                    );
+                }
+            }
+            return Some(body.into_any_element());
+        }
+        #[cfg(windows)]
+        if matches!(page, Page::Problem(code, _) if code == "driver") {
+            let mut actions = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(self.rndis_driver_button(cx));
+            if !cfg!(feature = "existing-hub") {
+                actions = actions.child(secondary_button(
+                    "remote-diagnostic",
+                    "View connection details",
+                    cx,
+                    |this, _, cx| this.diagnose_handset(cx),
+                ));
+            }
+            body = body.child(actions);
+            if let Some((ok, note)) = &self.rndis_note {
+                body = body.child(
+                    div()
+                        .text_size(px(13.0))
+                        .text_color(if *ok { theme::live() } else { theme::warning() })
+                        .child(note.clone()),
+                );
+            }
+            return Some(body.into_any_element());
         }
         if cfg!(any(windows, target_os = "macos"))
             && matches!(page, Page::Problem(code, _) if code.ends_with("address"))
@@ -1121,6 +1159,57 @@ impl Setup {
             return Some(body.into_any_element());
         }
         None
+    }
+
+    #[cfg(windows)]
+    fn rndis_driver_button(&self, cx: &mut Context<Self>) -> AnyElement {
+        let label = if self.rndis_busy {
+            "Installing driver…"
+        } else {
+            "Install RNDIS driver"
+        };
+        secondary_button("remote-install-rndis", label, cx, |this, _, cx| {
+            this.install_windows_rndis_driver(cx);
+        })
+        .into_any_element()
+    }
+
+    #[cfg(windows)]
+    fn install_windows_rndis_driver(&mut self, cx: &mut Context<Self>) {
+        if self.rndis_busy {
+            return;
+        }
+        self.rndis_busy = true;
+        self.rndis_note = Some((
+            true,
+            "Waiting for administrator permission (UAC) to install the USB Ethernet/RNDIS driver…".to_owned(),
+        ));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { run_windows_rndis_install() })
+                .await;
+            this.update(cx, |this, cx| {
+                this.rndis_busy = false;
+                match result {
+                    Ok(()) => {
+                        this.rndis_note = Some((
+                            true,
+                            "RNDIS driver installed. Checking the remote…".to_owned(),
+                        ));
+                        cx.notify();
+                        this.run_handset(cx);
+                    }
+                    Err(msg) => {
+                        this.rndis_note = Some((false, msg));
+                        cx.notify();
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Convert a factory-stock remote to owner-authorized USB network access. Runs only from a
@@ -1850,6 +1939,48 @@ impl Setup {
             footer(back, button),
         )
         .into_any_element()
+    }
+}
+
+#[cfg(windows)]
+fn run_windows_rndis_install() -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const SCRIPT: &[u8] = include_bytes!("../../../tools/setup_remote_driver.ps1");
+    const INF: &[u8] = include_bytes!("../../../drivers/windows/rndis/rndis.inf");
+    const CAT: &[u8] = include_bytes!("../../../drivers/windows/rndis/RNDIS.cat");
+
+    let dir = std::env::temp_dir().join("harmony-ng-rndis");
+    let drv_dir = dir.join("drivers").join("windows").join("rndis");
+    std::fs::create_dir_all(&drv_dir)
+        .map_err(|e| format!("Could not prepare temporary driver folder: {e}"))?;
+    let script_path = dir.join("setup_remote_driver.ps1");
+    std::fs::write(&script_path, SCRIPT)
+        .map_err(|e| format!("Could not write driver installer script: {e}"))?;
+    std::fs::write(drv_dir.join("rndis.inf"), INF)
+        .map_err(|e| format!("Could not write rndis.inf: {e}"))?;
+    std::fs::write(drv_dir.join("RNDIS.cat"), CAT)
+        .map_err(|e| format!("Could not write RNDIS.cat: {e}"))?;
+
+    let escaped = script_path.to_string_lossy().replace('\'', "''");
+    let cmd = format!(
+        "try {{ $p = Start-Process powershell.exe -Verb RunAs -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','{escaped}','-NonInteractive') -PassThru -Wait; exit $p.ExitCode }} catch {{ exit 1223 }}"
+    );
+    let status = std::process::Command::new("powershell.exe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
+        .status()
+        .map_err(|e| format!("Could not launch Windows PowerShell: {e}"))?;
+    let _ = std::fs::remove_dir_all(&dir);
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(1223) => Err(
+            "Administrator permission was declined. Click Install RNDIS driver to try again, or use Device Manager.".to_owned(),
+        ),
+        Some(code) => Err(format!(
+            "Driver installer exited with code {code}. Use the Device Manager steps above or Copy diagnostic details."
+        )),
+        None => Err("Driver installer did not complete. Please try again.".to_owned()),
     }
 }
 
