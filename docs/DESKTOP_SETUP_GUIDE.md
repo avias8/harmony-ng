@@ -6,8 +6,8 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 > [!NOTE]
 > **Which Windows download should I use?**
-> - **Build 32 (Unified)** is the single Windows Setup download. It supersedes both Build 29 and Build 18, automatically handling factory Logitech Hub first installs, previously rooted Hub resume, Harmony-NG updates over direct USB or LAN, [Matter pairing](PLUGIN_LIBRARY.md#pairing-help-matter) across all four supported home apps, and unified touchscreen remote conversion, repair, and Linux 6.18 moves.
-> - **Verification status:** Build 32 passed automated unit, clippy, bundle, smoke, and simulated/transcript checks. Live physical hardware validation on spare Hubs and touchscreen remotes is still recommended before converting primary devices.
+> - **Build 33 (Unified)** is the single Windows Setup download. It supersedes Build 32, Build 29, and Build 18, automatically handling factory Logitech Hub first installs, previously rooted Hub resume, mid-install Pro 2400 Linux 6.18 resume and post-reboot IP rediscovery, Harmony-NG updates over direct USB or LAN, [Matter pairing](PLUGIN_LIBRARY.md#pairing-help-matter) across all four supported home apps, and unified touchscreen remote conversion, repair, and Linux 6.18 moves.
+> - **Verification status:** Build 33 passed automated unit, clippy, bundle, smoke, and simulated/transcript checks. Live physical hardware validation on spare Hubs and touchscreen remotes is still recommended before converting primary devices.
 
 ---
 
@@ -16,7 +16,7 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 - **Cable:** A **micro-USB data cable** plugged directly into your computer (many charging cables have no data lines; avoid unpowered hubs or monitor ports).
 - **Network:** A **2.4 GHz Wi-Fi** network (Harmony Hubs do not support 5 GHz). Your computer and Hub must be on the same local network with AP/client isolation disabled.
 - **Power:** Keep the USB cable connected and your computer awake throughout the firmware switch.
-- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400** has a power-only USB port. Use Ethernet with Build 32 if the Hub already accepts your owner key. See [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) for prerequisites.
+- **Which Hub:** Setup installs the standard Harmony Hub (model O-R0004, skins `97` and `106`) on Logitech stock firmware. The **Harmony Pro 2400** has a power-only USB port. Use Ethernet with Build 33 if the Hub already accepts your owner key. See [Harmony Pro 2400 (Ethernet)](FIRST_INSTALL_HUB.md#harmony-pro-2400-ethernet) for prerequisites.
 - **Remotes:** Find your remote in [Remotes](#remotes) before you start. Harmony Companion and Smart Control remotes just pair with the Hub after setup. **Touchscreen remotes** (Elite, Ultimate, Ultimate One, Ultimate Home, Touch, 950 and the Pro 2400 remote) need their own Harmony-NG software, installed over USB with **Set up a remote**. A touchscreen remote still on Logitech software stops working with the Hub once the Hub is converted.
 - **After installation** check for [Hub updates](#7-update-the-hub).
 
@@ -24,7 +24,7 @@ Harmony-NG Desktop Setup runs all Hub and touchscreen device operations in-proce
 
 Extract the entire ZIP to a new private, writable folder outside cloud sync. Keep your earlier backups.
 
-- **Windows x64, latest (Unified)** · [Setup 0.63.0 Build 32 ZIP](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build32/Harmony-NG-Setup-0.63.0-build32-windows-x64-unsigned.zip.sha256) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build32)
+- **Windows x64, latest (Unified)** · [Setup 0.63.0 Build 33 ZIP](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build33/Harmony-NG-Setup-0.63.0-build33-windows-x64-unsigned.zip) · [SHA-256](https://github.com/avias8/harmony-ng/releases/download/windows-setup-0.63.0-build33/Harmony-NG-Setup-0.63.0-build33-windows-x64-unsigned.zip.sha256) · [Release notes](https://github.com/avias8/harmony-ng/releases/tag/windows-setup-0.63.0-build33)
 - **macOS Universal (`arm64` + `x86_64`, notarized):** [`Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip) ([SHA-256](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Setup-0.61.0-build15-macOS-universal.zip.sha256))
 - **Linux (`x86_64` & `aarch64`, `0.61.0~preview1-1`):** [`harmony-ng-desktop-amd64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-amd64.deb) · [`Harmony-NG-Linux-x86_64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-x86_64.tar.gz) · [`harmony-ng-desktop-arm64.deb`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/harmony-ng-desktop-arm64.deb) · [`Harmony-NG-Linux-aarch64.tar.gz`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/Harmony-NG-Linux-aarch64.tar.gz) ([`SHA256SUMS.txt`](https://github.com/avias8/harmony-ng/releases/download/harmony-ng-0.61.0-preview.1/SHA256SUMS.txt))
 
@@ -138,7 +138,7 @@ To have the Hub select the right TV or receiver input in each activity, choose *
 
 ### 7. Update the Hub
 
-On Windows, open Build 32, choose **Update Hub**, select the Hub and choose **Check for updates**. A supported Harmony-NG Hub can use USB and your PC’s internet connection. If the stable version already matches, choose **Manage** or **Done**.
+On Windows, open Build 33, choose **Update Hub**, select the Hub and choose **Check for updates**. A supported Harmony-NG Hub can use USB and your PC’s internet connection. If the stable version already matches, choose **Manage** or **Done**.
 
 You can also update from the Hub web page over your home network.
 
@@ -207,7 +207,7 @@ If it says **The Hub did not find the remote**, keep the remote close to the Hub
 A touchscreen remote runs its own software, so it needs Harmony-NG installed on it before it works with a Harmony-NG Hub. You can do this before converting the Hub (Setup suggests it, see step 4) or any time after. Setup works on one remote at a time.
 
 > [!IMPORTANT]
-> Setup marks converting a remote from Logitech software as **unverified**. It has been done on a real Elite, but not yet on every model (Ultimate, Ultimate Home, Touch, 950, Pro 2400). Build 32's unified touchscreen Linux 6.18 move has passed automated simulation and transcript tests but still needs live validation on spare hardware. The first step changes the remote **before a backup is possible**. If you depend on this remote and have no other way to control your Hub, wait, and keep the remote and the Hub on Logitech software for now.
+> Setup marks converting a remote from Logitech software as **unverified**. It has been done on a real Elite, but not yet on every model (Ultimate, Ultimate Home, Touch, 950, Pro 2400). Build 33's unified touchscreen Linux 6.18 move has passed automated simulation and transcript tests but still needs live validation on spare hardware. The first step changes the remote **before a backup is possible**. If you depend on this remote and have no other way to control your Hub, wait, and keep the remote and the Hub on Logitech software for now.
 
 **What you need:** the remote **charged**, a **micro-USB data cable** plugged straight into the computer (not the charging dock, not a USB hub), and about 15–20 minutes. Keep the computer awake.
 
