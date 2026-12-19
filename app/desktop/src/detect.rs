@@ -99,7 +99,17 @@ impl Backend {
                 Detection::Looking
             }
             Self::Simulated if std::env::args_os().any(|arg| arg == "--preview") => {
-                Detection::Found(simulated_hub(Some("Home Wi-Fi".to_owned())))
+                let hub = simulated_hub(Some("Home Wi-Fi".to_owned()));
+                #[cfg(all(windows, desktop_owner))]
+                let hub = {
+                    let mut hub = hub;
+                    hub.unit = hng_core::hub::unit_id::UnitId::from_serial("20200101000000-123456");
+                    if std::env::var("HNG_DEMO").as_deref() == Ok("start-upgraded") {
+                        hub.system = System::HarmonyNg;
+                    }
+                    hub
+                };
+                Detection::Found(hub)
             }
             Self::Simulated => Detection::Found(simulated_hub(None)),
         }

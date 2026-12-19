@@ -173,14 +173,16 @@ def owner_guide(mac=False, target=None):
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
     lan_help = "" if mac else """
 USB or LAN
-  Choose Manage or Update Hub. Setup selects a single available Hub for review.
-  If you have several, choose yours. Use Enter address for a Hub that is missing.
+  Setup looks for USB and LAN Hubs. Choose Install Harmony-NG for a supported
+  Logitech USB Hub with owner access, or Update for an existing Harmony-NG Hub.
+  For a missing Hub, choose Look again or Other connections to enter an address.
+  Choose Manage for settings, activities, pairing and backups.
   Choose Check for updates to review the version. A matching stable version
   needs no update. Choose Done or Manage to continue without reinstalling.
   A Harmony-NG USB Hub needs its USB network adapter and a data cable.
   Connect only one. Confirm its fingerprint only on a trusted direct cable.
   After verification, Setup remembers the USB Hub for this Windows user.
-  To forget it, choose Update Hub, select it and open Owner access options.
+  To forget it, choose Update for that Hub and open Owner access options.
   Manage > Matter guides Apple Home, Google Home, Home Assistant and
   experimental Alexa pairing. Already paired? Choose Add another app.
   Get a temporary code from the current app. Keep your original pairing.
@@ -193,7 +195,7 @@ Pro 2400 over Ethernet
   programs. The compact image needs 2,972 KB including the safety margin.
   Keep your original Python backups. To check a previous settings TAR, copy
   golden_hub_backup.tar or stock_hub_backup_latest.tar beside Harmony-NG Setup.exe.
-  Choose Install, then Pro 2400 over LAN. Enter the IPv4 address and check
+  Choose Other connections, then Pro 2400 over LAN. Enter the IPv4 address and check
   the owner files. Leave the serial blank for automatic detection or enter
   it for an extra check. Setup requires the factory identity and model to match.
   Select Check Pro 2400, Continue, then Verify owner access.
@@ -218,7 +220,7 @@ Before you start
 {lan_help}
 Save the Logitech settings first
   1. Connect one supported Hub by USB and keep it on its existing network.
-     Choose Set up Hub. Check its address. Select the existing OpenSSH
+     Choose {"Set up Hub" if mac else "Install Harmony-NG"}. Check its address. Select the existing OpenSSH
      private key (without .pub) and the matching trusted-hosts file.
      Keep Wi-Fi and choose Verify owner access. Stop on any mismatch.
   2. Choose whether to keep your devices and activities. Select Back up settings.

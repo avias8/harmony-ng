@@ -10,6 +10,11 @@ use hng_core::hub::reset_auth::ResetAction;
 use hng_core::hub::system::Mode;
 use hng_core::hub::unit_id::UnitId;
 
+#[cfg(all(windows, desktop_owner))]
+mod windows_start;
+#[cfg(all(windows, desktop_owner))]
+pub(super) use windows_start::StartScan;
+
 /// The steps of the update and the recovery.
 pub const HUB: usize = 0;
 pub const WORK: usize = 1;
@@ -237,6 +242,10 @@ impl Setup {
         #[cfg(all(windows, feature = "owner-setup"))]
         {
             self.start_choice = None;
+            #[cfg(desktop_owner)]
+            {
+                self.start_scan = Default::default();
+            }
             self.maintain.usb_identity = None;
         }
         self.stock_backup = None;
@@ -282,6 +291,20 @@ impl Setup {
     }
 
     pub fn begin(&mut self, flow: Flow, window: &mut Window, cx: &mut Context<Self>) {
+        self.begin_for(flow, None, window, cx);
+    }
+
+    fn begin_for(
+        &mut self,
+        flow: Flow,
+        selected: Option<HubChoice>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        #[cfg(all(windows, desktop_owner))]
+        {
+            self.start_scan = Default::default();
+        }
         #[cfg(target_os = "android")]
         {
             self.mobile.recovery_message = None;
@@ -345,7 +368,7 @@ impl Setup {
             }
             self.old_setup = None;
         } else {
-            self.find_hubs(cx);
+            self.find_hubs_for(selected, cx);
             if USB_PICKER {
                 window.focus(&self.focus, cx);
             } else {
@@ -387,6 +410,10 @@ impl Setup {
 
     /// Asks the network for its Harmony-NG Hubs, off the UI thread (about a second and a half).
     pub fn find_hubs(&mut self, cx: &mut Context<Self>) {
+        self.find_hubs_for(None, cx);
+    }
+
+    fn find_hubs_for(&mut self, selected: Option<HubChoice>, cx: &mut Context<Self>) {
         #[cfg(all(windows, desktop_owner))]
         let owner = {
             self.maintain.usb_approval = None;
@@ -435,7 +462,12 @@ impl Setup {
                     })
                     .await
             } else {
-                (None, None, None, None)
+                let live = if backend == Backend::Usb && selected.is_some() {
+                    Some(cx.background_executor().spawn(async move { backend.look() }).await)
+                } else {
+                    None
+                };
+                (None, None, live, None)
             };
             this.update(cx, |this, cx| {
                 #[cfg(all(windows, feature = "owner-setup"))]
@@ -445,8 +477,10 @@ impl Setup {
                         this.maintain.usb_approval = approval;
                     }
                     this.maintain.usb_unit = usb_unit;
-                    if let Some(Detection::Found(hub)) = live_usb {
-                        this.detection = Detection::Found(hub);
+                    if let Some(detection) = live_usb {
+                        if selected.is_some() || matches!(detection, Detection::Found(_)) {
+                            this.detection = detection;
+                        }
                     }
                 }
                 let mut found = found;
@@ -473,7 +507,19 @@ impl Setup {
                             &this.ram,
                         );
                         let address = this.maintain.address.read(cx).text().trim();
-                        if let Some(next) = suggested_address(&choices, address, initial) {
+                        if let Some(selected) = &selected {
+                            // Resolve the selected endpoint again before offering the access check.
+                            if address.is_empty() {
+                                if let Some(next) = selected.refreshed_address(&choices) {
+                                    this.select_hub_address(next, false, cx);
+                                } else {
+                                    this.maintain.problem = Some(install::Stop::new(
+                                        "Your selection changed",
+                                        "Setup couldn’t find the same Hub. Check its connection and choose the Hub again.",
+                                    ));
+                                }
+                            }
+                        } else if let Some(next) = suggested_address(&choices, address, initial) {
                             this.select_hub_address(next, false, cx);
                         }
                         if choices.is_empty() {
@@ -562,15 +608,20 @@ impl Setup {
             this.managing = true;
             cx.notify();
         };
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(all(windows, desktop_owner))]
         if !cfg!(feature = "upgrade-only") {
             let panel = div().flex().flex_col().gap_3();
 
             match self.start_choice {
                 Some(Flow::Install) => {
                     let body = panel
-                        .child(section_eyebrow("USB HUB"))
-                        .child(self.usb_card(cx))
+                        .child(action_row(
+                            "start-manual-update",
+                            "Update a Harmony-NG Hub",
+                            "Look for connected Hubs again or enter an address.",
+                            cx,
+                            |v, w, cx| v.begin(Flow::Update, w, cx),
+                        ))
                         .child(action_row(
                             "start-lan-install",
                             "Pro 2400 over LAN",
@@ -582,8 +633,8 @@ impl Setup {
                     return step_layout(
                         self.narrow,
                         illustration,
-                        "Install Harmony-NG",
-                        "Use a Logitech Hub with owner access. For Harmony-NG, choose Update Hub.",
+                        "Other connections",
+                        "For a Logitech Hub on USB, connect its data cable and return to the Hub list.",
                         body,
                         div().flex().child(secondary_button(
                             "home-back", "Back", cx, |v, _, cx| {
@@ -629,30 +680,13 @@ impl Setup {
                 }
                 _ => {}
             }
-            let body = panel
-                .child(action_row(
-                    "install",
-                    "Install",
-                    "Set up a Logitech Hub with existing owner access over USB or Ethernet.",
-                    cx,
-                    |v, _, cx| {
-                        v.start_choice = Some(Flow::Install);
-                        cx.notify()
-                    },
-                ))
+            let body = self.start_hub_list(cx)
                 .child(action_row(
                     "manage",
                     "Manage",
                     "Configure devices, activities, Matter and remotes, or restore a backup.",
                     cx,
                     manage,
-                ))
-                .child(action_row(
-                    "upgrade",
-                    "Update Hub",
-                    "Back up and update Harmony-NG over USB or LAN.",
-                    cx,
-                    |v, w, cx| v.begin(Flow::Update, w, cx),
                 ))
                 .child(action_row(
                     "remote-options",
@@ -667,15 +701,8 @@ impl Setup {
             return step_layout(
                 self.narrow,
                 illustration,
-                "What would you like to do?",
-                match &self.detection {
-                    Detection::Found(hub) if hub.system == System::HarmonyNg =>
-                        "Your USB Hub already runs Harmony-NG. Choose Update Hub to check for updates or Manage to change settings.",
-                    Detection::Found(hub) if matches!(hub.system, System::Stock { .. }) =>
-                        "Your USB Hub runs Logitech software. Choose Install if you already have owner access.",
-                    Detection::Problem { .. } => "Check your USB cable or choose a Hub on your home network.",
-                    _ => "Choose a task. Setup will look for devices over USB and on your home network.",
-                },
+                "Choose your Hub",
+                "Setup checks for Logitech or Harmony-NG software. You’ll review any changes before they start.",
                 body,
                 div(),
             )
@@ -1090,7 +1117,7 @@ impl Setup {
                 };
                 #[cfg(all(windows, feature = "owner-setup"))]
                 let detail = match hub.system {
-                    System::HarmonyNg => "Choose Update Hub or Manage on the main screen.".to_owned(),
+                    System::HarmonyNg => "Choose Update or Manage on the main screen.".to_owned(),
                     System::Unknown => "Wait for the Hub to start or reconnect the USB data cable.".to_owned(),
                     System::Stock { .. } => self.hub_network().and_then(|w| w.address.as_deref())
                         .map_or_else(|| "Wi-Fi setup needed for installation".to_owned(), |address| format!("Wi-Fi connected  |  {address}")),
@@ -1219,7 +1246,7 @@ impl Setup {
                         let help = if USB_PICKER {
                             match usb.map(|hub| &hub.system) {
                                 Some(System::Stock { .. }) if flow != Flow::Recover =>
-                                    "The USB Hub still runs Logitech software. Go back and choose Install, or select another Hub by address.",
+                                    "Go back to install on the Logitech USB Hub, or enter another Hub’s address.",
                                 Some(System::HarmonyNg) =>
                                     "The USB Hub hasn’t answered yet. Let it finish starting, check the data cable and choose Look again.",
                                 _ => "Connect one Harmony-NG Hub with a USB data cable or join its home network. Check that the Hub has power, then choose Look again.",
@@ -1374,6 +1401,9 @@ impl Setup {
             match flow {
                 Flow::Update if USB_PICKER && looking => "Checking for updates".into(),
                 _ if USB_PICKER && looking => "Connecting to your Hub".into(),
+                Flow::Update if USB_PICKER && !typed.is_empty() && !m.manual_address => {
+                    "Review your Hub".into()
+                }
                 Flow::Update => "Choose a Hub to update".into(),
                 Flow::Plugins if self.accounts.open() => "Choose a Hub for sign-in".into(),
                 Flow::Plugins if self.plugins.matter_direct => {
@@ -2888,11 +2918,26 @@ fn suggested_address<'a>(
 /// A Hub the "which Hub" step offers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HubChoice {
+    // A discovery hint only. Owner access still needs independent verification.
+    unit: Option<UnitId>,
     pub address: String,
     pub name: String,
     pub detail: String,
     /// What this flow can do with it: a Hub on Logitech's firmware only takes a recovery.
     pub usable: bool,
+}
+
+impl HubChoice {
+    fn refreshed_address<'a>(&self, choices: &'a [Self]) -> Option<&'a str> {
+        let mut matches = choices.iter().filter(|row| row.address == self.address);
+        let row = matches.next()?;
+        (self.usable
+            && row.usable
+            && row.name == self.name
+            && row.unit == self.unit
+            && matches.next().is_none())
+        .then_some(row.address.as_str())
+    }
 }
 
 /// The Hubs to pick from: those that answered on the network, by name, and the one plugged in
@@ -2910,10 +2955,14 @@ pub(crate) fn hub_choices(
     let direct = found
         .iter()
         .find(|h| maintain::usb_address(&h.address.to_string()));
+    let conflicting_address = usb
+        .filter(|s| USB_PICKER && s.system != System::HarmonyNg)
+        .and_then(|_| usb_address.as_deref()?.parse::<std::net::Ipv4Addr>().ok());
     let paired = direct.and_then(|_| {
         found.iter().find(|h| {
             let ip = h.address.to_string();
-            !maintain::usb_address(&ip)
+            Some(h.address) != conflicting_address
+                && !maintain::usb_address(&ip)
                 && match usb_unit {
                     Some(unit) => UnitId::from_serial(&h.id) == Some(unit),
                     // An authenticated Hub may hide /api/status. Use only a
@@ -2927,6 +2976,9 @@ pub(crate) fn hub_choices(
     });
     let mut choices: Vec<HubChoice> = found
         .iter()
+        // A stock or unidentified USB Hub may still report a cached LAN address.
+        // Never offer that address as a second, upgradable Hub.
+        .filter(|h| Some(h.address) != conflicting_address)
         .filter(|h| !paired.is_some_and(|lan| lan.address == h.address))
         .map(|entry| {
             let combined = paired.filter(|_| direct.is_some_and(|h| h.address == entry.address));
@@ -2963,6 +3015,11 @@ pub(crate) fn hub_choices(
                 detail.push_str(" · plugged in here");
             }
             HubChoice {
+                unit: if direct.is_some_and(|h| h.address == entry.address) {
+                    usb_unit.or_else(|| UnitId::from_serial(&hub.id))
+                } else {
+                    UnitId::from_serial(&hub.id)
+                },
                 address,
                 name: hub.name.clone(),
                 detail,
@@ -2975,10 +3032,14 @@ pub(crate) fn hub_choices(
             && !choices.iter().any(|c| c.address == address)
         {
             let stock = matches!(status.system, System::Stock { .. });
-            let usable = !stock || flow == Flow::Recover;
+            let usable = flow == Flow::Recover
+                || (!stock && (!USB_PICKER || status.system == System::HarmonyNg));
             choices.push(HubChoice {
+                unit: status.unit,
                 name: "The Hub plugged into this computer".to_owned(),
-                detail: if stock && !usable {
+                detail: if USB_PICKER && status.system == System::Unknown {
+                    format!("Firmware not identified · {address}")
+                } else if stock && !usable {
                     format!("Logitech firmware · {address}: install Harmony-NG on it first")
                 } else if stock {
                     format!("Logitech firmware · {address}")
@@ -3288,6 +3349,24 @@ mod hub_list_tests {
         assert_eq!(list[0].name, "Living Room");
         assert!(list[0].detail.ends_with("plugged in here"));
         assert!(!list[1].detail.contains("plugged"));
+    }
+
+    #[cfg(all(windows, desktop_owner))]
+    #[test]
+    fn conflicting_lan_advertisement_cannot_turn_a_stock_or_unknown_hub_into_an_update() {
+        for system in [detect::simulated_hub(None).system, System::Unknown] {
+            let usb = on_usb(system, "10.0.0.121");
+            let list = hub_choices(
+                &[found("Old name", 121), found("Theatre", 245)],
+                Some(&usb),
+                None,
+                Flow::Update,
+                &Default::default(),
+            );
+            assert_eq!(list.len(), 2);
+            assert!(list[0].usable && list[0].name == "Theatre");
+            assert!(!list[1].usable && list[1].address == "10.0.0.121");
+        }
     }
 
     #[test]

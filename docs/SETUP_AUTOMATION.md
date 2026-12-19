@@ -5,6 +5,22 @@ permission checks and pairing preparation. Creating the Hub admin account and
 choosing its password should be the only routine credential step. A returning
 owner with a valid saved grant should go straight to the requested task.
 
+## Windows Setup 30
+
+Setup checks USB and listens for Harmony-NG Hubs on the local network when the
+Hub list opens. Choose **Look again** after a network change.
+
+- **Install Harmony-NG** opens the first-install review for a supported Logitech
+  USB Hub. A firmware match alone cannot confirm owner access. This build still
+  requires an existing owner key and trusted host record.
+- **Update** opens the update review for the selected Harmony-NG Hub. Setup
+  rechecks the selection after discovery. A different Hub is never substituted
+  automatically. Choose **Check for updates** to verify access and the version.
+- **Other connections** offers manual address entry, the Pro 2400 Ethernet check
+  and Logitech settings backup. A Pro 2400 on Logitech firmware needs its address
+  and existing owner access.
+- **Manage** and **Update remote** stay available regardless of USB state.
+
 ## Windows Setup 28
 
 - **Update Hub** preselects a sole usable result for review. When several Hubs

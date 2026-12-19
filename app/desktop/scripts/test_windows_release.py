@@ -108,6 +108,13 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "verified Windows runtime"):
                 release.setup.package(None, b"", owner_setup=True)
 
+    def test_windows_guide_describes_automatic_hub_routing(self):
+        guide = release.setup.owner_guide()
+        self.assertIn("Setup looks for USB and LAN Hubs", guide)
+        self.assertIn("Choose Install Harmony-NG", guide)
+        self.assertIn("Other connections, then Pro 2400", guide)
+        self.assertNotIn("Choose Install, then Pro 2400", guide)
+
     def test_owner_checkpoints_have_matching_actions_and_platform_guidance(self):
         for mac, show, absent in ((False, "Show in File Explorer", "Show in Finder"),
                                   (True, "Show in Finder", "Show in File Explorer")):
