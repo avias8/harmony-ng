@@ -393,6 +393,7 @@ fn ask_bridge(
     backend: Backend,
     address: &str,
     held: &StdMutex<Option<ssh::Session>>,
+    usb: Option<&maintain::Target>,
     command: &'static str,
 ) -> Option<matter::Pairing> {
     if backend == Backend::Simulated {
@@ -403,7 +404,10 @@ fn ask_bridge(
     // a connection the Hub closed is opened again once
     for _ in 0..2 {
         if held.is_none() {
-            *held = Some(maintain::connect(address).ok()?.0);
+            *held = Some(match usb {
+                Some(target) => maintain::verified_session(target).ok()?,
+                None => maintain::connect(address).ok()?.0,
+            });
         }
         let session = held.as_mut()?;
         match ssh::Remote::exec(session, command, b"", Duration::from_secs(20)) {
@@ -907,6 +911,9 @@ impl Setup {
         self.step = FINISHED;
         let backend = self.backend;
         let held = self.plugins.ssh.clone();
+        // The account now uses LAN, but the owner key is pinned to this USB session.
+        let usb = self.upgrade.as_ref().map(|g| g.target.clone())
+            .filter(|t| maintain::usb_address(&t.address));
         let address = host.as_str().to_owned();
         let task = cx.spawn(async move |this, cx| {
             if started.is_some() && backend != Backend::Simulated {
@@ -915,7 +922,8 @@ impl Setup {
             }
             let ask = |command: &'static str| {
                 let (address, held) = (address.clone(), held.clone());
-                move || ask_bridge(backend, &address, &held, command)
+                let usb = usb.clone();
+                move || ask_bridge(backend, &address, &held, usb.as_ref(), command)
             };
             let first = cx
                 .background_executor()
@@ -2893,9 +2901,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn time64_matter_install_uses_the_matching_package_at_click_time() {
+        let hub: OnHub = serde_json::from_value(serde_json::json!({
+            "platform":"v4-time64", "ipv6_available":true, "plugins":[]
+        }))
+        .unwrap();
+        let entry = plugins::release_library(Vec::new(), &hub)
+            .into_iter()
+            .find(|e| e.id() == matter::MATTER_ID)
+            .unwrap();
+        let offer = entry.offer.as_ref().unwrap();
+        assert!(entry.can_install() && install_allowed(&hub, offer, None));
+        assert!(!install_allowed(&hub, &plugins::built_in()[0], None));
+    }
+
+    #[test]
     fn installed_matter_status_is_independent_of_the_catalog_download() {
         let hub: OnHub = serde_json::from_value(serde_json::json!({
-            "platform":"v4-time64", "ipv6_available":true, "plugins":[{
+            "platform":"unknown", "ipv6_available":true, "plugins":[{
                 "id":"harmony-matter","name":"Matter","version":"0.3.1",
                 "compatible":true,"enabled":true,"running":true
             }]

@@ -915,6 +915,10 @@ fn fork_files_match(report: &str, online: Option<&Online>) -> bool {
 }
 
 pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
+    verified_session(target).map(drop)
+}
+
+pub(crate) fn verified_session(target: &Target) -> Result<ssh::Session, Stop> {
     let (mut session, _) = target.connect()?;
     if Some(recovery_unit(&mut session)?) != target.unit {
         return Err(install::identity_stop());
@@ -930,7 +934,7 @@ pub(crate) fn verify_fork(target: &Target) -> Result<(), Stop> {
         return Err(Stop::new("Couldn’t verify the avias8 release",
             "The Hub answered, but Setup couldn’t confirm both Hub and radio files. Your local backup is preserved."));
     }
-    Ok(())
+    Ok(session)
 }
 
 /// The Hub answers SSH and runs what the job needs: the 6.18 system (and Harmony-NG for the
@@ -1254,7 +1258,7 @@ fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
     result
 }
 
-fn usb_address(address: &str) -> bool {
+pub(crate) fn usb_address(address: &str) -> bool {
     cfg!(all(windows, feature = "owner-setup")) && address == "192.168.7.1"
 }
 

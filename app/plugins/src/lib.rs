@@ -268,10 +268,18 @@ struct Pin {
     #[serde(flatten)]
     offer: Offer,
     platform: String,
+    time64: Option<Archive>,
     #[serde(default)]
     require_known_source: bool,
     #[serde(default)]
     needs: Vec<Capability>,
+}
+
+#[derive(Deserialize)]
+struct Archive {
+    download_url: String,
+    sha256: String,
+    unpacked_bytes: u64,
 }
 
 #[derive(Deserialize)]
@@ -288,12 +296,17 @@ fn policy(id: &str) -> Option<&'static Pin> {
 }
 
 impl Pin {
-    fn incompatibility(&self, hub: &OnHub) -> Option<String> {
-        if hub.platform.as_deref() != Some(self.platform.as_str()) {
-            return Some(format!(
-                "This download needs a {} Hub running the Harmony-NG fork. Check for a Hub update in Setup",
-                self.platform
-            ));
+    fn select_archive(&self, hub: &OnHub, offer: &mut Offer) -> Option<String> {
+        if hub.platform.as_deref() == Some("v4-time64") {
+            // A v4 preview is never a substitute for a reviewed time64 asset.
+            let Some(archive) = self.time64.as_ref().filter(|_| *offer == self.offer) else {
+                return Some("No verified download is available for this Hub platform".into());
+            };
+            offer.download_url.clone_from(&archive.download_url);
+            offer.sha256.clone_from(&archive.sha256);
+            offer.unpacked_bytes = Some(archive.unpacked_bytes);
+        } else if hub.platform.as_deref() != Some(self.platform.as_str()) {
+            return Some("No verified download is available for this Hub platform".into());
         }
         self.needs.iter().find_map(|need| match need {
             Capability::Ipv6 if !hub.ipv6_available => Some(
@@ -646,6 +659,9 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
     let mut entries: Vec<Entry> = Vec::new();
     let mut pins = built_in;
     for pin in &mut pins {
+        if on_hub.platform.as_deref() == Some("v4-time64") {
+            continue;
+        }
         if let Some(newer) = market
             .iter()
             .filter(|o| fork_update(pin, o))
@@ -664,7 +680,7 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
         .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID))
         .filter(|o| o.id != PS3_BD_REMOTE_ID || !on_hub.bundled.contains(&o.id));
     for mut offer in pins.into_iter().chain(community) {
-        if let Some(reason) = policy(&offer.id).and_then(|p| p.incompatibility(on_hub)) {
+        if let Some(reason) = policy(&offer.id).and_then(|p| p.select_archive(on_hub, &mut offer)) {
             offer.compatible = false;
             offer.incompatible_reason = Some(reason);
         }
@@ -1251,7 +1267,7 @@ pub(crate) mod tests {
     #[test]
     fn fork_downloads_require_the_matching_platform_and_matter_needs_ipv6() {
         let mut hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
-        for platform in [None, Some("v4-time64".to_owned())] {
+        for platform in [None, Some("unknown".to_owned())] {
             hub.platform = platform;
             assert!(library(built_in(), vec![], &hub)
                 .iter()
@@ -1265,6 +1281,29 @@ pub(crate) mod tests {
         assert!(library(built_in(), vec![], &hub)
             .iter()
             .all(Entry::can_install));
+    }
+
+    #[test]
+    fn time64_uses_reviewed_variants_and_keeps_capability_checks() {
+        let mut hub: OnHub = serde_json::from_str(r#"{"platform":"v4-time64","plugins":[]}"#).unwrap();
+        let entries = release_library(vec![], &hub);
+        assert!(!entries[0].can_install());
+        assert!(text::incompatible(&entries[0]).unwrap().contains("IPv6"));
+        hub.ipv6_available = true;
+        let mut wrong = built_in()[0].clone();
+        wrong.sha256 = "0".repeat(64);
+        let entries = release_library(vec![wrong.clone()], &hub);
+        assert!(!library(vec![wrong], vec![], &hub)[0].can_install());
+        for (entry, legacy) in entries.iter().zip(built_in()) {
+            assert!(entry.can_install());
+            let offer = entry.offer.as_ref().unwrap();
+            assert!(offer.download_url.ends_with("-v4-time64.tar.gz"));
+            assert_ne!(offer.sha256, legacy.sha256);
+            assert_eq!(offer.version, legacy.version);
+        }
+        let matter = entries[0].offer.as_ref().unwrap();
+        assert_eq!(matter.unpacked_bytes, Some(2168993));
+        assert_eq!(matter.sha256, "1c8a1871022d888fed7ea51d067c7986079c44c5c42369d5cfd1273e67a39716");
     }
 
     #[test]
