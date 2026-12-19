@@ -1,18 +1,38 @@
-//! Windows Setup remembers an explicit direct-cable approval only after
+//! Desktop Setup remembers an explicit direct-cable approval only after
 //! owner authentication and a successful factory read. No secrets or paths
 //! are stored. The receipt can never authorize LAN or enroll a new SSH key.
 use super::{revision, Files, Revision};
-use crate::{install, stock_backup};
+use crate::install;
 use hng_core::{hub::unit_id::UnitId, hub_ssh::UsbIdentity, owner_key};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+#[cfg(windows)]
+use crate::stock_backup::fixed_drive as private_path;
+
+/// Only remember approvals in an owner-controlled folder. Do not follow
+/// symlinks or automatically choose a private key readable by other users.
+#[cfg(unix)]
+fn private_path(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(meta) = path.symlink_metadata() else {
+        return false;
+    };
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    path.is_absolute()
+        && meta.uid() == uid
+        && ((meta.is_dir() && meta.mode() & 0o022 == 0)
+            || (meta.is_file() && meta.mode() & 0o077 == 0))
+}
+
 /// Some existing Setup installs have the private file but no .pub sidecar.
 /// Never guess an unrelated SSH identity or generate a replacement.
 pub(crate) fn standard_key(dir: &Path) -> Option<PathBuf> {
     let key = dir.join("harmony_owner_ed25519");
-    (stock_backup::fixed_drive(&key)
+    (private_path(dir)
+        && private_path(&key)
         && key.with_extension("pub").try_exists().ok() == Some(false)
         && revision(&key).is_some())
     .then_some(key)
@@ -36,6 +56,11 @@ fn receipt(dir: &Path, pin: &str, file: Revision, hosts: Option<&Path>) -> PathB
     ] {
         hash.update(n.to_le_bytes());
     }
+    #[cfg(unix)]
+    {
+        hash.update(file.changed.1.to_le_bytes());
+        hash.update(file.modified.1.to_le_bytes());
+    }
     if let Some(hosts) = hosts {
         hash.update(hosts.as_os_str().as_encoded_bytes());
     }
@@ -44,14 +69,14 @@ fn receipt(dir: &Path, pin: &str, file: Revision, hosts: Option<&Path>) -> PathB
 
 fn location(id: &UsbIdentity, file: Revision, hosts: Option<&Path>) -> Option<PathBuf> {
     let dir = owner_key::ssh_dir().ok()?;
-    if !stock_backup::fixed_drive(&dir) {
+    if !private_path(&dir) {
         return None;
     }
     Some(receipt(&dir, &id.local_pin_id(), file, hosts))
 }
 
 fn read(path: PathBuf) -> Option<Approval> {
-    if revision(&path)?.length != 32 {
+    if !private_path(&path) || revision(&path)?.length != 32 {
         return None;
     }
     let unit = std::fs::read_to_string(&path).ok()?;
@@ -60,7 +85,7 @@ fn read(path: PathBuf) -> Option<Approval> {
 }
 
 pub(crate) fn lookup(id: &UsbIdentity, key: &Path, hosts: Option<&Path>) -> Option<Approval> {
-    if !stock_backup::fixed_drive(key) {
+    if !private_path(key) {
         return None;
     }
     read(location(id, revision(key)?, hosts)?)
@@ -120,6 +145,13 @@ mod tests {
         assert!(standard_key(dir).is_none());
         let path = dir.join("harmony_owner_ed25519");
         std::fs::write(&path, "example").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(standard_key(dir).is_none());
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
         assert_eq!(standard_key(dir).as_ref(), Some(&path));
         std::fs::write(path.with_extension("pub"), "invalid").unwrap();
         assert!(standard_key(dir).is_none());

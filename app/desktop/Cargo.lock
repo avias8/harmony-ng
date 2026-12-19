@@ -2855,6 +2855,7 @@ dependencies = [
  "hng-apple-passwords",
  "hng-core",
  "hng-input-editor",
+ "libc",
  "oo7",
  "rustls",
  "security-framework",

@@ -1,4 +1,4 @@
-//! Windows home page. Discovery suggests a task only. The selected flow owns all
+//! Desktop home page. Discovery suggests a task only. The selected flow owns all
 //! access checks, model verification, backups and confirmation before writing.
 use super::*;
 

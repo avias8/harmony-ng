@@ -103,9 +103,9 @@ pub struct Setup {
     /// What the app does; `None`: the start screen asks.
     flow: Option<Flow>,
     managing: bool,
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     start_choice: Option<Flow>,
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     start_scan: flows::StartScan,
     #[cfg(target_os = "linux")]
     usb_page: linux::UsbPage,
@@ -281,14 +281,14 @@ impl Setup {
                         (Detection::Found(_), _) | (_, Detection::Found(_)) => true,
                         _ => false,
                     };
-                    #[cfg(all(windows, desktop_owner))]
+                    #[cfg(desktop_owner)]
                     let changed = this.found()
                         != match &detection {
                             Detection::Found(hub) => Some(hub),
                             _ => None,
                         };
                     this.detection = detection;
-                    #[cfg(all(windows, desktop_owner))]
+                    #[cfg(desktop_owner)]
                     if this.flow.is_none()
                         && this.start_choice.is_none()
                         && (changed || this.start_scan.idle())
@@ -313,9 +313,9 @@ impl Setup {
             backend,
             flow: None,
             managing: false,
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             start_choice: None,
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             start_scan: Default::default(),
             gear: None,
             gear_demo: None,

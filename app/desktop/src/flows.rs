@@ -10,10 +10,10 @@ use hng_core::hub::reset_auth::ResetAction;
 use hng_core::hub::system::Mode;
 use hng_core::hub::unit_id::UnitId;
 
-#[cfg(all(windows, desktop_owner))]
-mod windows_start;
-#[cfg(all(windows, desktop_owner))]
-pub(super) use windows_start::StartScan;
+#[cfg(desktop_owner)]
+mod desktop_start;
+#[cfg(desktop_owner)]
+pub(super) use desktop_start::StartScan;
 
 /// The steps of the update and the recovery.
 pub const HUB: usize = 0;
@@ -78,9 +78,9 @@ pub struct MaintainStep {
     /// The Harmony-NG Hubs that answered on the network; `None` while the app asks.
     pub nearby: Option<Vec<FoundHub>>,
     usb_unit: Option<UnitId>,
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     pub(super) usb_identity: Option<hng_core::hub_ssh::UsbIdentity>,
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     pub(super) usb_approval: Option<owner_files::usb::Approval>,
     /// The question on the network, while it runs.
     pub finding: Option<Task<()>>,
@@ -135,9 +135,9 @@ impl MaintainStep {
             manual_address: false,
             nearby: None,
             usb_unit: None,
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             usb_identity: None,
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             usb_approval: None,
             finding: None,
             looking: false,
@@ -239,13 +239,10 @@ impl Setup {
         if self.copying_stock() || self.flashing_stock_fw() {
             return;
         }
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         {
             self.start_choice = None;
-            #[cfg(desktop_owner)]
-            {
-                self.start_scan = Default::default();
-            }
+            self.start_scan = Default::default();
             self.maintain.usb_identity = None;
         }
         self.stock_backup = None;
@@ -301,7 +298,7 @@ impl Setup {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        #[cfg(all(windows, desktop_owner))]
+        #[cfg(desktop_owner)]
         {
             self.start_scan = Default::default();
         }
@@ -345,7 +342,7 @@ impl Setup {
                 .update(cx, |field, cx| field.set_text("", cx));
         }
         if flow == Flow::Install {
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(desktop_owner)))]
             {
                 self.detection = Detection::Looking;
             }
@@ -414,7 +411,7 @@ impl Setup {
     }
 
     fn find_hubs_for(&mut self, selected: Option<HubChoice>, cx: &mut Context<Self>) {
-        #[cfg(all(windows, desktop_owner))]
+        #[cfg(desktop_owner)]
         let owner = {
             self.maintain.usb_approval = None;
             (
@@ -423,7 +420,7 @@ impl Setup {
                 self.owner.generation.clone(),
             )
         };
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         {
             self.maintain.usb_identity = None;
         }
@@ -435,7 +432,7 @@ impl Setup {
                 .background_executor()
                 .spawn(async move { backend.find_hubs() })
                 .await;
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             let (usb_identity, usb_unit, live_usb, approval) = if backend == Backend::Usb
                 && found
                     .iter()
@@ -470,7 +467,7 @@ impl Setup {
                 (None, None, live, None)
             };
             this.update(cx, |this, cx| {
-                #[cfg(all(windows, feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 {
                     this.maintain.usb_identity = usb_identity;
                     if Arc::ptr_eq(&this.owner.generation, &owner.2) {
@@ -535,6 +532,20 @@ impl Setup {
         cx.notify();
     }
 
+    #[cfg(target_os = "linux")]
+    fn usb_diagnostics(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        action_row(
+            "usb",
+            "Check USB connection",
+            "Test a Hub or touchscreen without changing settings or firmware.",
+            cx,
+            |this, _, cx| {
+                this.usb_page = linux::UsbPage::Ready(linux::DeviceKind::Hub);
+                cx.notify();
+            },
+        )
+    }
+
     pub fn start_screen(&self, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "android")]
         if !self.managing {
@@ -569,7 +580,7 @@ impl Setup {
         };
         let (badge_color, badge_label, badge_pulsing) = match &self.detection {
             Detection::Found(_) => (theme::live(), "Connected via USB", false),
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             Detection::Looking if self.start_choice.is_none() => {
                 (theme::primary(), "USB optional", false)
             }
@@ -608,7 +619,7 @@ impl Setup {
             this.managing = true;
             cx.notify();
         };
-        #[cfg(all(windows, desktop_owner))]
+        #[cfg(desktop_owner)]
         if !cfg!(feature = "upgrade-only") {
             let panel = div().flex().flex_col().gap_3();
 
@@ -630,6 +641,8 @@ impl Setup {
                             |v, w, cx| v.start_lan_install(w, cx),
                         ))
                         .child(self.lan_button(cx));
+                    #[cfg(target_os = "linux")]
+                    let body = body.child(self.usb_diagnostics(cx));
                     return step_layout(
                         self.narrow,
                         illustration,
@@ -649,7 +662,7 @@ impl Setup {
                         .child(action_row(
                             "setup-remote",
                             "Touchscreen over USB",
-                            "Connect the remote directly to this PC to back up and update it.",
+                            "Connect the remote directly to this computer to back up and update it.",
                             cx,
                             |v, _, cx| v.open_handset(cx),
                         ))
@@ -756,16 +769,7 @@ impl Setup {
                             |this, window, cx| this.begin(Flow::Update, window, cx),
                         )),
                 )
-                .child(action_row(
-                    "usb",
-                    "Check USB connection",
-                    "Test a Hub or touchscreen without changing settings or firmware.",
-                    cx,
-                    |this, _, cx| {
-                        this.usb_page = linux::UsbPage::Ready(linux::DeviceKind::Hub);
-                        cx.notify();
-                    },
-                ));
+                .child(self.usb_diagnostics(cx));
             #[cfg(not(any(target_os = "android", feature = "upgrade-only")))]
             let choices = choices.child(self.lan_button(cx));
             return step_layout(
@@ -992,7 +996,7 @@ impl Setup {
             self.narrow,
             hub_illustration(HubLook::Idle),
             "Manage an existing Hub",
-            if cfg!(all(windows, feature = "owner-setup")) {
+            if cfg!(desktop_owner) {
                 "Choose a task, then select a USB or LAN Hub."
             } else {
                 "Choose a task, then select a Harmony-NG Hub on your network."
@@ -1115,14 +1119,14 @@ impl Setup {
                     System::HarmonyNg => (theme::live(), "Harmony-NG installed".to_owned()),
                     System::Unknown => (theme::warning(), "Unknown firmware".to_owned()),
                 };
-                #[cfg(all(windows, feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 let detail = match hub.system {
                     System::HarmonyNg => "Choose Update or Manage on the main screen.".to_owned(),
                     System::Unknown => "Wait for the Hub to start or reconnect the USB data cable.".to_owned(),
                     System::Stock { .. } => self.hub_network().and_then(|w| w.address.as_deref())
                         .map_or_else(|| "Wi-Fi setup needed for installation".to_owned(), |address| format!("Wi-Fi connected  |  {address}")),
                 };
-                #[cfg(not(all(windows, feature = "owner-setup")))]
+                #[cfg(not(desktop_owner))]
                 let detail = self.hub_network().and_then(|w|w.address.as_deref())
                     .map_or_else(||"Wi-Fi setup needed".to_owned(), |address|format!("Wi-Fi connected  ·  {address}"));
                 (color,title,detail)
@@ -1231,7 +1235,7 @@ impl Setup {
                 None => {
                     content = content.child(div().flex().child(status_chip(
                         theme::primary(),
-                        if cfg!(all(windows, feature = "owner-setup")) {
+                        if cfg!(desktop_owner) {
                             "Looking for USB and LAN Hubs..."
                         } else {
                             "Looking for Hubs on your network…"
@@ -1263,7 +1267,7 @@ impl Setup {
                         show_address |= !typed.is_empty()
                             && !choices.iter().any(|c| c.usable && c.address == typed);
                         content = content.child(field_label(
-                            if cfg!(all(windows, feature = "owner-setup")) {
+                            if cfg!(desktop_owner) {
                                 "USB and LAN Hubs"
                             } else {
                                 "Hubs on your network"
@@ -1333,28 +1337,28 @@ impl Setup {
             content = content.child(self.owner_pick_row(owner_pick::PickFor::Hub(None), cx));
         }
         let usb_review =
-            cfg!(all(windows, feature = "owner-setup")) && needs_files && typed == "192.168.7.1";
-        #[cfg(all(windows, desktop_owner))]
+            cfg!(desktop_owner) && needs_files && typed == "192.168.7.1";
+        #[cfg(desktop_owner)]
         let remembered = usb_review && m.usb_approval.is_some();
-        #[cfg(not(all(windows, desktop_owner)))]
+        #[cfg(not(desktop_owner))]
         let remembered = false;
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let fingerprint = m
             .usb_identity
             .as_ref()
             .filter(|_| usb_review)
             .map(|id| id.fingerprint());
-        #[cfg(not(all(windows, feature = "owner-setup")))]
+        #[cfg(not(desktop_owner))]
         let fingerprint: Option<String> = None;
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let usb_ready = fingerprint.is_some() && self.owner.key.is_some();
-        #[cfg(not(all(windows, feature = "owner-setup")))]
+        #[cfg(not(desktop_owner))]
         let usb_ready = false;
         if usb_review && !remembered && !looking && m.nearby.is_some() {
             content = content.child(match fingerprint.as_ref() {
                 Some(pin) if usb_ready => notice_card(
                     theme::primary(),
-                    "Remember this USB Hub on this PC?",
+                    "Remember this USB Hub on this computer?",
                     format!("Confirm only for a Hub you connected directly. Setup will verify its identity each time. SSH host key\n{pin}"),
                 ).into_any_element(),
                 Some(_) => div().into_any_element(),
@@ -1409,7 +1413,7 @@ impl Setup {
                 Flow::Plugins if self.plugins.matter_direct => {
                     "Which Hub should connect to your home?".into()
                 }
-                Flow::Plugins if cfg!(all(windows, feature = "owner-setup")) && self.gear_start => {
+                Flow::Plugins if cfg!(desktop_owner) && self.gear_start => {
                     "Choose a Hub to configure".into()
                 }
                 Flow::Plugins => text::which_hub(Device::Computer).title,
@@ -1421,8 +1425,8 @@ impl Setup {
             } else if USB_PICKER && looking {
                 "Keep your Hub connected while Setup checks your access.".into()
             } else if USB_PICKER && flow == Flow::Update {
-                "USB uses this PC’s internet connection. You’ll review the update before anything is installed.".into()
-            } else if cfg!(all(windows, feature = "owner-setup")) {
+                "USB uses this computer’s internet connection. You’ll review the update before anything is installed.".into()
+            } else if cfg!(desktop_owner) {
                 "Choose a connected USB Hub or a Hub on your local network.".into()
             } else if flow == Flow::Update {
                 "Use the computer with your Hub’s owner key on the same Wi-Fi network. Setup will check your version before making changes.".into()
@@ -1523,7 +1527,7 @@ impl Setup {
         #[cfg(desktop_owner)]
         if self.backend == Backend::Usb
             && self.missing_stock_key
-            && !(cfg!(all(windows, feature = "owner-setup")) && address == "192.168.7.1")
+            && !(cfg!(desktop_owner) && address == "192.168.7.1")
         {
             return;
         }
@@ -1531,7 +1535,7 @@ impl Setup {
             return;
         }
         // Enter in the address field and automatic retries cannot grant USB trust.
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if self.backend == Backend::Usb && address == "192.168.7.1" {
             let current = self
                 .maintain
@@ -1567,7 +1571,7 @@ impl Setup {
             #[cfg(not(desktop_pick))]
             None
         };
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         let usb = if backend == Backend::Usb && address == "192.168.7.1" {
             Some((
                 self.maintain.usb_identity.clone(),
@@ -1579,7 +1583,7 @@ impl Setup {
             None
         };
         let task = cx.spawn(async move |this, cx| {
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             let refresh = usb.clone().filter(|(_, _, _, saved)| saved.is_none());
             let found = cx
                 .background_executor()
@@ -1588,12 +1592,12 @@ impl Setup {
                     let access = owner
                         .filter(|_| {
                             backend == Backend::Usb
-                                && !(cfg!(all(windows, feature = "owner-setup"))
+                                && !(cfg!(desktop_owner)
                                     && address == "192.168.7.1")
                         })
                         .map(|(key, hosts)| install::selected_ssh(key, hosts))
                         .transpose()?;
-                    #[cfg(all(windows, feature = "owner-setup"))]
+                    #[cfg(desktop_owner)]
                     let access = if let Some((identity, key, hosts, approval)) = &usb {
                         let id = identity.as_ref().ok_or_else(install::identity_stop)?;
                         let selected = install::confirmed_usb(
@@ -1617,7 +1621,7 @@ impl Setup {
                         chosen,
                     )
                     .and_then(|mut info| {
-                        #[cfg(all(windows, desktop_owner))]
+                        #[cfg(desktop_owner)]
                         if let Some((Some(id), _, hosts, approval)) = &usb {
                             let unit = info.unit.ok_or_else(install::identity_stop)?;
                             if let Some(saved) = approval {
@@ -1652,7 +1656,7 @@ impl Setup {
                 .await;
             // The identity check can succeed before the release check fails.
             // A retry may reuse only the persisted approval, never a button click.
-            #[cfg(all(windows, feature = "owner-setup"))]
+            #[cfg(desktop_owner)]
             let remembered = if let Some((Some(id), Some(key), hosts, _)) = refresh {
                 cx.background_executor()
                     .spawn(async move { owner_files::usb::lookup(&id, &key, hosts.as_deref()) })
@@ -1673,7 +1677,7 @@ impl Setup {
                     cx.notify();
                     return;
                 }
-                #[cfg(all(windows, feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 if remembered.is_some() {
                     this.maintain.usb_approval = remembered;
                 }
@@ -2881,7 +2885,7 @@ pub(crate) fn action_row(
         )
 }
 
-const USB_PICKER: bool = cfg!(all(windows, feature = "owner-setup"));
+const USB_PICKER: bool = cfg!(desktop_owner);
 
 fn picker_problem(stop: &install::Stop, lan: bool) -> (String, String) {
     use stock_backup::Diagnostic;
@@ -2891,7 +2895,7 @@ fn picker_problem(stop: &install::Stop, lan: bool) -> (String, String) {
             "Setup stopped because the Hub’s identity changed. Check the selected Hub and its address. You can connect it directly by USB and choose Look again. Saved network trust was left unchanged.".into(),
         ),
         Diagnostic::TrustMissing if lan => (
-            "This PC doesn’t recognize the Hub at this address".into(),
+            "This computer doesn’t recognize the Hub at this address".into(),
             "Connect the Hub directly by USB and choose Look again, or use Owner access options to select the original trusted hosts file.".into(),
         ),
         _ => (stop.title.clone(), stop.detail.clone()),
@@ -2991,7 +2995,7 @@ pub(crate) fn hub_choices(
                 Some(version) => format!("Online · {memory} · Harmony-NG {version} · {address}"),
                 None => format!("Online · {memory} · Harmony-NG · {address}"),
             };
-            if cfg!(all(windows, feature = "owner-setup")) {
+            if cfg!(desktop_owner) {
                 if hub.address == hng_core::remote::usb_net::HUB_IP {
                     detail = format!(
                         "USB  |  Harmony-NG {}  |  No Wi-Fi needed",
@@ -3210,7 +3214,7 @@ mod hub_list_tests {
     }
 
     #[test]
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     fn direct_usb_without_wifi_is_available_for_updates_and_configuration() {
         let mut usb = found("USB Hub", 1);
         usb.address = hng_core::remote::usb_net::HUB_IP;
@@ -3225,7 +3229,7 @@ mod hub_list_tests {
     }
 
     #[test]
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     fn dual_connected_hub_is_one_choice_and_theatre_stays_separate() {
         let mut direct = found("USB Hub", 1);
         direct.address = hng_core::remote::usb_net::HUB_IP;
@@ -3263,7 +3267,7 @@ mod hub_list_tests {
         );
     }
 
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     #[test]
     fn manual_input_dismisses_the_old_problem_and_invalid_submit_does_not_connect() {
         let mut app = gpui::TestAppContext::single();
@@ -3351,7 +3355,7 @@ mod hub_list_tests {
         assert!(!list[1].detail.contains("plugged"));
     }
 
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     #[test]
     fn conflicting_lan_advertisement_cannot_turn_a_stock_or_unknown_hub_into_an_update() {
         for system in [detect::simulated_hub(None).system, System::Unknown] {

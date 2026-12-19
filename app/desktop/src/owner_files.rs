@@ -7,7 +7,7 @@ use std::path::Path;
 #[cfg(desktop_owner)]
 use std::path::PathBuf;
 
-#[cfg(all(windows, desktop_owner))]
+#[cfg(desktop_owner)]
 pub(super) mod usb;
 
 #[cfg(desktop_owner)]
@@ -31,7 +31,6 @@ pub(super) fn issue(hub: &HubStatus) -> Option<&'static str> {
 #[cfg(desktop_owner)]
 #[derive(Default)]
 pub(super) struct Choices {
-    #[cfg(windows)]
     expanded: bool,
     // Invalidate an outstanding file dialog on reconnect, even at the same address.
     pub(super) generation: Arc<()>,
@@ -52,7 +51,6 @@ impl Choices {
             ..Self::default()
         }
     }
-    #[cfg(windows)]
     pub fn management() -> Self {
         let mut choices = Self::defaults();
         if choices.key.is_none() {
@@ -170,10 +168,7 @@ pub(super) fn files(key: Option<&Path>, hosts: Option<&Path>) -> Result<Files, i
 #[cfg(desktop_owner)]
 impl Setup {
     pub(super) fn reset_owner(&mut self, cx: &mut Context<Self>) {
-        #[cfg(windows)]
-        {
-            self.maintain.usb_approval = None;
-        }
+        self.maintain.usb_approval = None;
         self.old_setup = None;
         self.wifi.attempt = Attempt::None;
         self.wifi.changing = false;
@@ -191,14 +186,11 @@ impl Setup {
                     || (self.flow == Some(Flow::Install)
                         && (self.lan_install.is_some() || self.found().is_some_and(supported))))
             {
-                #[cfg(windows)]
                 if matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
                     Choices::management()
                 } else {
                     Choices::defaults()
                 }
-                #[cfg(not(windows))]
-                Choices::defaults()
             } else {
                 Choices::default()
             };
@@ -207,10 +199,7 @@ impl Setup {
     }
 
     pub(super) fn invalidate_check(&mut self) {
-        #[cfg(windows)]
-        {
-            self.maintain.usb_approval = None;
-        }
+        self.maintain.usb_approval = None;
         self.owner.access = Access::Unchecked;
         self.owner.generation = Arc::new(());
     }
@@ -298,7 +287,6 @@ impl Setup {
             }
         }
         let mut rows = div().flex().flex_col().gap_2();
-        #[cfg(windows)]
         if !demo && matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
             let usb = maintain::usb_address(self.maintain.address.read(cx).text().trim());
             let ready = self.owner.key.is_some() && (usb || !self.missing_stock_key);
@@ -306,7 +294,7 @@ impl Setup {
                 let note = if usb && self.maintain.usb_approval.is_some() {
                     "Remembered USB Hub. Setup will recheck its identity."
                 } else {
-                    "Setup found an owner key on this PC."
+                    "Setup found an owner key on this computer."
                 };
                 return rows
                     .child(field_label(note))
@@ -324,7 +312,7 @@ impl Setup {
             if !ready && !self.owner.expanded {
                 let (title, help, label, key) = if self.owner.key.is_none() {
                     ("Use the PC that set up this Hub",
-                     "Setup couldn’t find the Hub’s owner key. If you saved it on this PC, choose the original private file. Your Hub password is separate.",
+                     "Setup couldn’t find the Hub’s owner key. If you saved it on this computer, choose the original private file. Your Hub password is separate.",
                      "Choose owner key…", true)
                 } else if self.owner.hosts.is_none() {
                     ("Use USB or choose your saved Hub record",
@@ -410,7 +398,7 @@ impl Setup {
                     .child(div().flex_1().min_w_0().truncate().child(name)),
             );
         }
-        let note = if cfg!(all(windows, feature = "owner-setup"))
+        let note = if cfg!(desktop_owner)
             && !demo
             && matches!(self.flow, Some(Flow::Update | Flow::Recover))
             && self.maintain.address.read(cx).text().trim() == "192.168.7.1"

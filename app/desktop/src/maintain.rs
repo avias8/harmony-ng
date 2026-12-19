@@ -169,7 +169,7 @@ impl HubInfo {
         let release = match Stable::latest() {
             Ok(release) => release,
             Err(Failure::Offline) if usb_address(&self.address) => return Err(Stop::new(
-                "Connect this PC to the internet",
+                "Connect this computer to the internet",
                 "Setup needs to verify the latest signed release. The Hub can stay offline.")),
             Err(Failure::Offline) => return Ok(()),
             Err(Failure::Invalid) => return Err(Stop::new(
@@ -729,11 +729,11 @@ pub fn run(
             if usb_address(&target.address) {
                 if let Some(o) = target.online.as_ref().filter(|o| o.pc.get().is_none()) {
                     progress(format!(
-                        "downloading and verifying {} on this PC",
+                        "downloading and verifying {} on this computer",
                         o.release.version()
                     ));
                     let files=o.release.hub_files(true).map_err(|_| Stop::new(
-                        "Could not verify the USB update","Check this PC's internet connection and try again. Nothing was written."))?;
+                        "Could not verify the USB update","Check this computer's internet connection and try again. Nothing was written."))?;
                     let _ = o.pc.set(files);
                 }
             }
@@ -1280,7 +1280,7 @@ fn update_online(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ra
 }
 
 pub(crate) fn usb_address(address: &str) -> bool {
-    cfg!(all(windows, feature = "owner-setup")) && address == "192.168.7.1"
+    cfg!(desktop_owner) && address == "192.168.7.1"
 }
 
 fn cache_path(path: &str) -> bool {

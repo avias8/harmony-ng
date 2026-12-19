@@ -261,8 +261,8 @@ impl Setup {
                 format!("Selected Hub · {}", info.address)
             } else {
                 match info.online.as_ref() {
-                    Some(_) if cfg!(all(windows,feature="owner-setup")) && info.address=="192.168.7.1" =>
-                        format!("This PC downloads and verifies signed {version}, then sends it through USB. Keep the Hub connected through restart. No Hub Wi-Fi needed."),
+                    Some(_) if cfg!(desktop_owner) && info.address=="192.168.7.1" =>
+                        format!("This computer downloads and verifies signed {version}, then sends it through USB. Keep the Hub connected through restart. No Hub Wi-Fi needed."),
                     Some(o) if o.bridge => format!("Setup installs {} first, then the Hub downloads signed stable {version}. Keep it online through both restarts.",install::preview_version()),
                     Some(_) => format!("The Hub will download and verify signed stable {version}. Plugins may pause briefly. Keep the Hub online through restart."),
                     None if self.backend != crate::detect::Backend::Simulated && !cfg!(target_os = "android") =>
@@ -476,7 +476,7 @@ impl Setup {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    #[cfg(all(windows, feature = "owner-setup"))]
+                    #[cfg(desktop_owner)]
                     {
                         hng_core::hub::wifi::join(unit, &credentials, || {
                             fence.active()
@@ -484,7 +484,7 @@ impl Setup {
                                 && fence.active()
                         })
                     }
-                    #[cfg(not(all(windows, feature = "owner-setup")))]
+                    #[cfg(not(desktop_owner))]
                     {
                         let _ = (unit, credentials, fence);
                         Err::<(), _>("Use the Hub web interface to configure Wi-Fi.")
@@ -578,7 +578,7 @@ impl Setup {
             ));
         } else {
             content = content.child(notice_card(theme::live(), "Hub upgrade complete",
-                "Keep the USB cable connected. If the Hub is already online, check that this PC is on the same network and Hub discovery is enabled."))
+                "Keep the USB cable connected. If the Hub is already online, check that this computer is on the same network and Hub discovery is enabled."))
                 .child(div().flex().flex_wrap().gap_2().child(secondary_button("guide-wifi", "Set up Wi-Fi", cx, |this, window, cx| {
                     this.clear_upgrade_wifi(cx);
                     if let Some(g) = &mut this.upgrade { g.network = Network::Form; }

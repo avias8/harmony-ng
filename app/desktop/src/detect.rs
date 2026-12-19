@@ -100,7 +100,7 @@ impl Backend {
             }
             Self::Simulated if std::env::args_os().any(|arg| arg == "--preview") => {
                 let hub = simulated_hub(Some("Home Wi-Fi".to_owned()));
-                #[cfg(all(windows, desktop_owner))]
+                #[cfg(desktop_owner)]
                 let hub = {
                     let mut hub = hub;
                     hub.unit = hng_core::hub::unit_id::UnitId::from_serial("20200101000000-123456");
@@ -165,7 +165,7 @@ impl Backend {
         match self {
             Self::Usb => {
                 let found = find::discover(find::LISTEN);
-                #[cfg(all(windows, feature = "owner-setup"))]
+                #[cfg(desktop_owner)]
                 let found = {
                     let mut found = found;
                     found.retain(|h| h.address != hng_core::remote::usb_net::HUB_IP);
@@ -401,7 +401,7 @@ pub fn simulated_hub(network: Option<String>) -> HubStatus {
 
 /// Display hint only. Never turn the shared USB endpoint into an account
 /// identity. The owner check and directed LAN probe remain independent.
-#[cfg(all(windows, feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 pub(super) fn usb_unit() -> Option<hng_core::hub::unit_id::UnitId> {
     use hng_core::{
         net,
@@ -422,7 +422,7 @@ pub(super) fn usb_unit() -> Option<hng_core::hub::unit_id::UnitId> {
 
 /// The HID status can be incomplete while another Setup window is polling.
 /// Require a live Hub service on the same verified USB network interface.
-#[cfg(all(windows, feature = "owner-setup"))]
+#[cfg(desktop_owner)]
 fn direct_hub() -> Option<FoundHub> {
     use hng_core::remote::usb_net::{hub_adapter, HUB_IP};
     let adapter = hub_adapter()?;
@@ -449,7 +449,7 @@ fn look_usb() -> Detection {
             title: "Couldn’t confirm a standard Logitech Hub",
             detail: "Setup needs a standard Hub with a readable factory ID. Connect one Hub directly, wait for it to start and try again. The Pro 2400 uses Ethernet.".to_owned(),
         },
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         Ok(mut found) if found.system == System::Unknown && direct_hub().is_some() => {
             found.system = System::HarmonyNg;
             Detection::Found(found)

@@ -10,7 +10,7 @@
 
 use std::sync::Mutex as StdMutex;
 
-#[cfg(all(windows, desktop_owner))]
+#[cfg(desktop_owner)]
 use hng_core::hub::account::Target as AccountTarget;
 use hng_core::hub::plugins::devices::{self, Suggestion, Thing};
 use hng_core::hub::plugins::matter::{self, Status};
@@ -68,9 +68,9 @@ enum Sharing {
 
 /// The Matter screen: the bridge's codes, the home app chosen, and how its pairing stands.
 pub struct MatterScreen {
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     usb_offer: Option<Arc<UsbReview>>,
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     approved: Option<Arc<UsbReview>>,
     /// Still reading the codes.
     pub reading: bool,
@@ -92,9 +92,9 @@ pub struct MatterScreen {
 impl MatterScreen {
     fn new(started: Option<Instant>) -> Self {
         Self {
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             usb_offer: None,
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             approved: None,
             reading: true,
             blocked: None,
@@ -205,7 +205,7 @@ impl MatterScreen {
         self.should_poll()
     }
 
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     fn approve_usb(&mut self, shown: &Arc<UsbReview>) -> bool {
         if !self
             .usb_offer
@@ -353,7 +353,7 @@ impl PluginStep {
 
     // Manage → Matter is itself the request to check pairing. Only go
     // straight there with a live, identified admin grant and a running bridge.
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     pub(super) fn ready_for_matter(&self) -> bool {
         self.matter_direct
             && !self.after_install
@@ -501,7 +501,7 @@ fn verify_install(offer: &Offer, hub: &OnHub, before: &OnHub) -> Result<(), Stop
     Ok(())
 }
 
-#[cfg(all(windows, desktop_owner))]
+#[cfg(desktop_owner)]
 struct UsbReview {
     identity: ssh::UsbIdentity,
     selected: AccountTarget,
@@ -510,8 +510,8 @@ struct UsbReview {
 
 enum BridgeRoute {
     Direct(String),
-    Upgrade(maintain::Target),
-    #[cfg(all(windows, desktop_owner))]
+    Upgrade(Box<maintain::Target>),
+    #[cfg(desktop_owner)]
     Usb(Arc<UsbReview>),
 }
 
@@ -531,7 +531,7 @@ fn bridge_access_error(stop: Stop) -> Stop {
 }
 
 impl BridgeRoute {
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     fn review_usb(&self, selected: AccountTarget) -> Option<Arc<UsbReview>> {
         let Self::Direct(address) = self else {
             return None;
@@ -553,13 +553,13 @@ impl BridgeRoute {
             Self::Direct(address) => maintain::connect(address)
                 .map(|(session, _)| session)
                 .map_err(bridge_access_error),
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             Self::Usb(review) => {
                 let files = crate::owner_files::Choices::management();
                 let key = files.key.ok_or_else(|| {
                     Stop::new(
                         "Owner key unavailable",
-                        "Restore the original Harmony owner key on this PC and check again.",
+                        "Restore the original Harmony owner key on this computer and check again.",
                     )
                 })?;
                 let access = install::confirmed_usb(&review.identity, key, files.hosts.as_deref())?;
@@ -1118,7 +1118,7 @@ impl Setup {
         cx.notify();
     }
 
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     fn remembered_bridge(&self, target: &AccountTarget) -> Option<Arc<UsbReview>> {
         use hng_core::hub::unit_id::UnitId;
         let m = &self.maintain;
@@ -1161,7 +1161,7 @@ impl Setup {
             cx.notify();
             return;
         }
-        #[cfg(all(windows, desktop_owner))]
+        #[cfg(desktop_owner)]
         let selected = self
             .plugins
             .session
@@ -1171,7 +1171,7 @@ impl Setup {
             .map(|a| a.target())
             .filter(|t| t.identified() && t.ip().to_string() == host.as_str())
             .cloned();
-        #[cfg(all(windows, desktop_owner))]
+        #[cfg(desktop_owner)]
         let approved = self
             .plugins
             .matter
@@ -1192,8 +1192,8 @@ impl Setup {
             .as_ref()
             .map(|g| g.target.clone())
             .filter(|t| maintain::usb_address(&t.address));
-        let route = usb.map(BridgeRoute::Upgrade);
-        #[cfg(all(windows, desktop_owner))]
+        let route = usb.map(Box::new).map(BridgeRoute::Upgrade);
+        #[cfg(desktop_owner)]
         let route = route.or_else(|| approved.map(BridgeRoute::Usb));
         let route = route.unwrap_or_else(|| BridgeRoute::Direct(host.as_str().to_owned()));
         self.plugins.matter = Some(screen);
@@ -1218,7 +1218,7 @@ impl Setup {
                 })
                 .await;
             // A new USB identity still needs an explicit click on this exact offer.
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             let offer = if first.is_err() && backend == Backend::Usb {
                 let route = route.clone();
                 cx.background_executor()
@@ -1235,7 +1235,7 @@ impl Setup {
                     let Some(m) = &mut this.plugins.matter else {
                         return false;
                     };
-                    #[cfg(all(windows, desktop_owner))]
+                    #[cfg(desktop_owner)]
                     {
                         m.usb_offer = offer;
                         if let BridgeRoute::Usb(review) = route.as_ref() {
@@ -1867,12 +1867,12 @@ impl Setup {
                     "Owner access worked, but the bridge hasn’t returned a usable pairing status and code. Wait a few seconds and check again.",
                 ));
             }
-            #[cfg(all(windows, desktop_owner))]
+            #[cfg(desktop_owner)]
             if let Some(review) = m.usb_offer.clone() {
                 content = content.child(notice_card(
                     theme::primary(),
                     "Verify the Hub over USB",
-                    format!("Confirm only if you connected this Hub directly. Setup will check its factory ID and remember it on this PC.\nSSH host key\n{}", review.identity.fingerprint()),
+                    format!("Confirm only if you connected this Hub directly. Setup will check its factory ID and remember it on this computer.\nSSH host key\n{}", review.identity.fingerprint()),
                 )).child(row_button(
                     ("matter-confirm-usb", 0),
                     "Trust and remember USB Hub",
@@ -2441,7 +2441,7 @@ fn installed_bridge(entries: &[Entry]) -> bool {
         .any(|entry| entry.id() == matter::MATTER_ID && entry.installed.is_some())
 }
 
-#[cfg(all(windows, desktop_owner))]
+#[cfg(desktop_owner)]
 fn running_bridge(plugin: &plugins::Installed) -> bool {
     plugin.id == matter::MATTER_ID && plugin.running && plugin.enabled && plugin.compatible
 }
@@ -3419,7 +3419,7 @@ pub(crate) mod sim {
 mod tests {
     use super::*;
 
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     #[test]
     #[ignore = "Requires a connected USB Hub with a changed LAN key. Stops before USB approval."]
     fn live_matter_owner_route() {
@@ -3444,7 +3444,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     fn auto_pairing_requires_a_compatible_enabled_running_bridge() {
         let mut bridge: plugins::Installed = serde_json::from_value(serde_json::json!({
             "id":"harmony-matter","name":"Matter","version":"0.3.1","running":true,"enabled":true

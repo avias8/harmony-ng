@@ -728,10 +728,16 @@ fn copy(selected: Selection, progress: &Arc<Mutex<String>>) -> Result<Page, Stop
                 notify(export::Progress::Verifying);
                 let mut prior = export::existing_archive(&dir, unit).map_err(backup_problem)?;
                 if prior.is_none() {
-                    if let Some(folder) = std::env::current_exe()
-                        .ok()
-                        .and_then(|p| p.parent().map(Path::to_owned))
-                    {
+                    if let Some(folder) = std::env::current_exe().ok().and_then(|exe| {
+                        let dir = exe.parent()?;
+                        // Legacy archives sit beside the .app, outside its signed bundle.
+                        let root = if dir.ends_with("Contents/MacOS") {
+                            dir.ancestors().nth(3)?
+                        } else {
+                            dir
+                        };
+                        Some(root.to_owned())
+                    }) {
                         for file in ["golden_hub_backup.tar", "stock_hub_backup_latest.tar"] {
                             prior = export::adopt_legacy(&mut remote, unit, &folder.join(file), &dir)
                                 .map_err(backup_problem)?;
@@ -1266,8 +1272,8 @@ impl Setup {
                 #[cfg(not(target_os="android"))]
                 let checkpoint = if demo {
                     format!("Sample data from the simulated Hub at {address}. Stop here to keep the backup.")
-                } else if cfg!(all(windows, feature = "owner-setup")) && saved.selected.target.lan_model == Some("Pro 2400") {
-                    format!("Settings saved for {address}. Continue to download signed Harmony-NG {} on this PC and install it over Ethernet. Keep the Hub powered.", hng_core::release::stable::PRO_VERSION)
+                } else if cfg!(desktop_owner) && saved.selected.target.lan_model == Some("Pro 2400") {
+                    format!("Settings saved for {address}. Continue to download signed Harmony-NG {} on this computer and install it over Ethernet. Keep the Hub powered.", hng_core::release::stable::PRO_VERSION)
                 } else {
                     format!("Settings saved for {address}. Stop here to keep the backup, or continue to replace the Hub firmware. Keep the Hub powered.")
                 };

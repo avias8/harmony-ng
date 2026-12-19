@@ -240,7 +240,14 @@ const ADDRESS_STEPS: [&str; 4] = [
     "Enter IP address 192.168.2.2 and subnet mask 255.255.255.0 (or subnet prefix length 24). Leave Gateway and DNS empty, then choose Save.",
     "Come back here and choose Check again.",
 ];
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+const ADDRESS_STEPS: [&str; 4] = [
+    "Open Network settings and select the remote’s USB Ethernet connection. Leave your normal network unchanged.",
+    "In IPv4 settings, choose Manual.",
+    "Enter 192.168.2.2 with prefix 24 (255.255.255.0). Leave gateway and DNS empty. Apply the change.",
+    "Reconnect the USB network connection, then choose Check again.",
+];
+#[cfg(not(any(windows, target_os = "linux")))]
 const ADDRESS_STEPS: [&str; 4] = [
     "Open System Settings, then Network. Choose the remote’s connection, usually named RNDIS/Ethernet Gadget. If it’s off, turn it on.",
     "Choose Details, then TCP/IP. Set Configure IPv4 to Manually.",

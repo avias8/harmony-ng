@@ -211,7 +211,7 @@ fn open(
         };
         (parsed.clone(), preview(&parsed), auth)
     } else {
-        #[cfg(all(windows, feature = "owner-setup"))]
+        #[cfg(desktop_owner)]
         if parsed.as_str() == "192.168.7.1" && hng_core::remote::usb_net::hub_adapter().is_none() {
             return Err(Stop::new("USB Hub disconnected", "Reconnect one Hub and choose Look again."));
         }
@@ -722,7 +722,7 @@ impl Setup {
                 self.plugins.on_hub = Some(hub);
                 self.plugins.entries = entries;
                 self.plugins.set_review(names);
-                #[cfg(all(windows, desktop_owner))]
+                #[cfg(desktop_owner)]
                 if self.plugins.ready_for_matter() && self.backend == Backend::Usb {
                     self.open_matter(None, cx);
                 }

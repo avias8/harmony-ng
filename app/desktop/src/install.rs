@@ -269,7 +269,7 @@ fn not_an_install_phase(phase: Phase) -> Stop {
 pub(crate) struct SshSetup {
     #[cfg(desktop_owner)]
     revision: crate::owner_files::Files,
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     pub usb_pin: Option<std::sync::Arc<tempfile::NamedTempFile>>,
     pub key: PathBuf,
     pub known_hosts: PathBuf,
@@ -312,12 +312,12 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         )
     })?
     .map(|key| key.private_path);
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     let first = first.or_else(|| crate::owner_files::usb::standard_key(&dir));
-    // Automatic Windows Setup access is restricted to Harmony owner files.
-    #[cfg(all(windows, desktop_owner))]
+    // Automatic Setup access is restricted to Harmony owner files.
+    #[cfg(desktop_owner)]
     let mut others: Vec<PathBuf> = Vec::new();
-    #[cfg(not(all(windows, desktop_owner)))]
+    #[cfg(not(desktop_owner))]
     let mut others = owner_key::candidates(&dir);
     let key = first.or_else(|| (!others.is_empty()).then(|| others.remove(0))).ok_or_else(|| {
         Stop::new(
@@ -343,7 +343,7 @@ pub(crate) fn ssh_setup_for(unit: Option<UnitId>, chosen: Option<&Path>) -> Resu
         )
     })?;
     Ok(SshSetup {
-        #[cfg(all(desktop_owner, windows))]
+        #[cfg(desktop_owner)]
         usb_pin: None,
         #[cfg(desktop_owner)]
         revision: crate::owner_files::files(Some(&key), Some(&known_hosts))?,
@@ -372,7 +372,6 @@ pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetu
     let folder = backup::harmony_folder().ok_or_else(|| files_stop("Release folder not found"))?;
     Ok(SshSetup {
         revision,
-        #[cfg(windows)]
         usb_pin: None,
         key,
         known_hosts,
@@ -382,7 +381,7 @@ pub(crate) fn selected_ssh(key: PathBuf, known_hosts: PathBuf) -> Result<SshSetu
 
 /// Only after the user confirmed the displayed USB identity. The pin is
 /// scoped to this operation and never replaces any permanent trust record.
-#[cfg(all(windows, desktop_owner))]
+#[cfg(desktop_owner)]
 pub(crate) fn confirmed_usb(
     identity: &ssh::UsbIdentity,
     key: PathBuf,
@@ -411,7 +410,6 @@ fn reconnect_rejects_changed_owner_files() {
         std::fs::write(path, "fixture").unwrap();
     }
     let setup = SshSetup {
-        #[cfg(windows)]
         usb_pin: None,
         revision: crate::owner_files::files(Some(&key), Some(&known_hosts)).unwrap(),
         key,
@@ -425,7 +423,7 @@ fn reconnect_rejects_changed_owner_files() {
 }
 
 impl SshSetup {
-    #[cfg(all(windows, desktop_owner))]
+    #[cfg(desktop_owner)]
     pub(super) fn owner_revision(&self) -> crate::owner_files::Files {
         self.revision
     }
@@ -448,14 +446,11 @@ impl SshSetup {
         #[cfg(desktop_owner)]
         {
             self.confirm_files()?;
-            #[cfg(windows)]
             let session = if host.as_str() == "192.168.7.1" {
                 ssh::Session::connect_usb_hub(&self.key, &self.known_hosts)?
             } else {
                 ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?
             };
-            #[cfg(not(windows))]
-            let session = ssh::Session::connect_trusted(host, &self.key, &self.known_hosts)?;
             self.confirm_files()?;
             Ok(session)
         }
@@ -694,7 +689,7 @@ pub(crate) fn verify_update_bundle() -> Result<(), Stop> {
 }
 
 fn pro_payload(target: &Target, base: &Path) -> Result<Option<tempfile::TempDir>, Stop> {
-    #[cfg(all(windows, feature = "owner-setup"))]
+    #[cfg(desktop_owner)]
     if target.is_lan() && target.lan_model == Some("Pro 2400") {
         verify_bundle(base).map_err(files_stop)?;
         return hng_core::release::stable::pro_install(base).map(Some).map_err(|e|
@@ -1314,7 +1309,7 @@ fn network_stop(target: &Target, e: &net::NetError) -> Stop {
 
 /// The end: Harmony-NG answers at the address, with its version and web UI.
 fn check_installed(target: &Target) -> Result<Ran, Stop> {
-    let pro = cfg!(all(windows, feature = "owner-setup"))
+    let pro = cfg!(desktop_owner)
         && target.is_lan()
         && target.lan_model == Some("Pro 2400");
     let mut ran = check_at(&target.address, !pro)?;

@@ -59,6 +59,9 @@ embed-resource = "3"
 
 # The Wi-Fi step's list of nearby networks (src/wifi_scan.rs): the WLAN API. Already in the
 # build through GPUI; only the feature is new.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
 
