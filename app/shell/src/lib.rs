@@ -284,13 +284,7 @@ mod desktop {
             self.width >= MIN_WIDTH && self.height >= MIN_HEIGHT
         }
 
-        pub(super) fn intersects_rect(
-            &self,
-            rx: i32,
-            ry: i32,
-            rw: u32,
-            rh: u32,
-        ) -> bool {
+        pub(super) fn intersects_rect(&self, rx: i32, ry: i32, rw: u32, rh: u32) -> bool {
             let right = i64::from(self.x) + i64::from(self.width);
             let bottom = i64::from(self.y) + i64::from(self.height);
             let r_right = i64::from(rx) + i64::from(rw);
@@ -366,7 +360,9 @@ mod desktop {
         }
         let win_handle = win.clone();
         win.on_window_event(move |event| match event {
-            WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::CloseRequested { .. } => {
+            WindowEvent::Moved(_)
+            | WindowEvent::Resized(_)
+            | WindowEvent::CloseRequested { .. } => {
                 save_window_state(&path, &win_handle);
             }
             _ => {}

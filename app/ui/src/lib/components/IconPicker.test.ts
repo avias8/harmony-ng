@@ -126,9 +126,7 @@ describe('IconPicker', () => {
     );
     expect(screen.getByText(/^6\d\d icons$/)).toBeInTheDocument();
     // GUID filenames are never rendered in tile captions.
-    expect(
-      screen.queryByText(/3AEBFA09-DE9A-46F5-86FB-AC5E585295FB/i),
-    ).toBeNull();
+    expect(screen.queryByText(/3AEBFA09-DE9A-46F5-86FB-AC5E585295FB/i)).toBeNull();
   });
 
   it('selects an icon stored with `.png` on the same icon without it, offered once', async () => {

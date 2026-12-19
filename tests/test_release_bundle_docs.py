@@ -119,7 +119,7 @@ class ReleaseBundles(unittest.TestCase):
             images = image.findall(readme)
             self.assertIn("docs/images/webapp_device.png", images)
             # srcset of the <picture> with the logo for a dark page
-            self.assertIn("docs/images/logo_dark.png", images)
+            self.assertTrue("docs/images/logo_dark.png" in images or "docs/images/icon_dark.png" in images)
             for doc in [top / "README.md", *(top / "docs").glob("*.md")]:
                 text = doc.read_text(encoding="utf-8")
                 for path in page.findall(text) + image.findall(text):

@@ -132,7 +132,9 @@ describe('icon catalogue', () => {
         duplicateLabel: true,
       }),
     ).toBeUndefined();
-    expect(iconTileDetail({ key: 'hopsmenu.png', isCustom: false, duplicateLabel: false })).toBeUndefined();
+    expect(
+      iconTileDetail({ key: 'hopsmenu.png', isCustom: false, duplicateLabel: false }),
+    ).toBeUndefined();
     expect(iconTileDetail({ key: 'hopsmenu.png', isCustom: false, duplicateLabel: true })).toBe(
       'hopsmenu.png',
     );
