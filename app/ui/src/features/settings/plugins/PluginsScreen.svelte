@@ -72,7 +72,6 @@
   // A plugin whose build this Hub can't run: the marketplace offers the build for this Hub
   // (marketplaceOffer), so its card opens the marketplace on that plugin.
   function showInMarketplace(plugin: InstalledPlugin): void {
-    kind = '';
     query = plugin.name;
     tab = 'marketplace';
   }
