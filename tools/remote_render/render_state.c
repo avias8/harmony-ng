@@ -200,6 +200,7 @@ void render_load(const render_options_t *o) {
     memset(&g_now_playing, 0, sizeof(g_now_playing));
     if (o->np_state != RF_NP_STOPPED && o->np_title && o->np_title[0]) {
         g_now_playing.state = (uint8_t)o->np_state;
+        if (o->np_device) snprintf(g_now_playing.device_id, sizeof(g_now_playing.device_id), "%s", o->np_device);
         snprintf(g_now_playing.title, sizeof(g_now_playing.title), "%s", o->np_title);
         if (o->np_artist) snprintf(g_now_playing.artist, sizeof(g_now_playing.artist), "%s", o->np_artist);
         if (o->np_app) snprintf(g_now_playing.app, sizeof(g_now_playing.app), "%s", o->np_app);

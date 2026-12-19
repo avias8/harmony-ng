@@ -27,6 +27,7 @@ typedef struct {
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
     int np_state;        /* RF_NP_STOPPED..RF_NP_LOADING */
+    const char *np_device;
     const char *np_title;
     const char *np_artist;
     const char *np_app;

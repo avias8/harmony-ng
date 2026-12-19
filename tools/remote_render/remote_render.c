@@ -287,6 +287,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(v, "loading")) o.np_state = RF_NP_LOADING;
             else o.np_state = atoi(v);
         }
+        else if (!strcmp(a, "--np-device")) { TAKE(); o.np_device = v; }
         else if (!strcmp(a, "--np-title")) { TAKE(); o.np_title = v; }
         else if (!strcmp(a, "--np-artist")) { TAKE(); o.np_artist = v; }
         else if (!strcmp(a, "--np-app")) { TAKE(); o.np_app = v; }

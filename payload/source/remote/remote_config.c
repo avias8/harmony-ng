@@ -376,9 +376,13 @@ static bool control_icon(const char *label, char *out, size_t len) {
     key[n] = 0;
     static const struct { const char *alias, *icon; } aliases[] = {
         {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
-        {"prev", "previous"}, {"skipback", "previous"}, {"skipforward", "next"},
+        {"prev", "previous"}, {"skipback", "previous"}, {"skipbackward", "previous"},
+        {"skiprev", "previous"}, {"skip-", "previous"},
+        {"skipforward", "next"}, {"skipfwd", "next"}, {"skip+", "next"},
         {"vol+", "volumeup"}, {"volup", "volumeup"},
-        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"}
+        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"},
+        {"subtitle", "subtitles"}, {"cc", "subtitles"}, {"captions", "subtitles"},
+        {"appswitcher", "menu"}, {"apps", "menu"}
     };
     const char *stem = key;
     for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
@@ -448,9 +452,9 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
-    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip+")) {
+    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip fwd") || strstr(low, "skip forward") || strstr(low, "skip+")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/144.png");
-    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip-")) {
+    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip back") || strstr(low, "skip backward") || strstr(low, "skip-")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/143.png");
     } else if (strstr(low, "mute")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/91.png");

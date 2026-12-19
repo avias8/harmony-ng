@@ -1084,23 +1084,27 @@ void *api_server_worker(void *arg) {
                 write(cli, header, hlen);
                 write(cli, res_body, strlen(res_body));
             } else if (route_is(buf, "POST /api/rf/now-playing")) {
-                char st_s[16] = "", title[128] = "", artist[128] = "", app[64] = "";
-                char el_s[16] = "", dur_s[16] = "";
+                char st_s[16] = "", dev_id[32] = "", title[128] = "", artist[128] = "", app[64] = "";
+                char el_s[16] = "", dur_s[16] = "", to_s[8] = "";
                 req_param(buf, "state_code", st_s, sizeof(st_s));
                 if (!st_s[0]) req_param(buf, "state", st_s, sizeof(st_s));
+                req_param(buf, "device_id", dev_id, sizeof(dev_id));
+                if (!dev_id[0]) req_param(buf, "device", dev_id, sizeof(dev_id));
                 req_param(buf, "title", title, sizeof(title));
                 req_param(buf, "artist", artist, sizeof(artist));
                 req_param(buf, "app", app, sizeof(app));
                 req_param(buf, "elapsed_s", el_s, sizeof(el_s));
                 req_param(buf, "duration_s", dur_s, sizeof(dur_s));
+                req_param(buf, "time_only", to_s, sizeof(to_s));
                 uint8_t st = RF_NP_STOPPED;
                 if (st_s[0] >= '0' && st_s[0] <= '3' && st_s[1] == '\0') st = (uint8_t)(st_s[0] - '0');
                 else if (strcasecmp(st_s, "playing") == 0) st = RF_NP_PLAYING;
                 else if (strcasecmp(st_s, "paused") == 0) st = RF_NP_PAUSED;
                 else if (strcasecmp(st_s, "loading") == 0) st = RF_NP_LOADING;
-                rf_send_now_playing(st, title, artist, app,
+                int time_only = (strcmp(to_s, "1") == 0 || strcasecmp(to_s, "true") == 0);
+                rf_send_now_playing(st, dev_id, title, artist, app,
                                     (uint32_t)strtoul(el_s, NULL, 10),
-                                    (uint32_t)strtoul(dur_s, NULL, 10));
+                                    (uint32_t)strtoul(dur_s, NULL, 10), time_only);
                 const char *res = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}";
                 write(cli, res, strlen(res));
             } else if (route_is(buf, "POST /api/rf/wake")) {

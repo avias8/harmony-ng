@@ -2133,6 +2133,38 @@ paths:
         "400": {description: Unknown input or device without an input profile}
         "409": {description: Cannot change the position during an activity transition}
 
+  /api/now-playing:
+    get:
+      tags:
+        - Devices & Commands
+      summary: Live Now Playing media state
+      description: |
+        Returns the active activity-resolved Now Playing metadata plus a per-device `devices` array
+        populated by plugins over `HARMONY_HUB_SOCKET` (`now_playing` / `media` datagram) or REST POST.
+        Open to all authenticated roles. Also broadcast as the `now_playing` WebSocket event.
+      parameters:
+        - name: device
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Optional device ID filter for the returned `devices` array.
+      responses:
+        '200':
+          description: Active and per-device media state.
+    post:
+      tags:
+        - Devices & Commands
+      summary: Update Now Playing media state (admin)
+      description: |
+        Updates per-device Now Playing metadata (same fields as the plugin datagram: `device_id`,
+        `host`, `state`, `title`, `artist`/`subtitle`, `album`, `app`, `elapsed_s`, `duration_s`).
+      responses:
+        '200':
+          description: Updated snapshot.
+        '400':
+          description: Invalid payload.
+
   /api/device-state:
     get:
       tags:

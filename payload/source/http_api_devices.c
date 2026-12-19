@@ -1019,9 +1019,11 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Route: GET /api/now-playing (every role) */
+    /* Route: GET /api/now-playing[?device=<id>] (every role) */
     if (strcmp(clean_path, "/api/now-playing") == 0 && strcmp(method, "GET") == 0) {
-        cJSON *np = plugin_ipc_get_now_playing();
+        char want[64] = "";
+        if (query) http_query_param(query, "device", want, sizeof(want));
+        cJSON *np = plugin_ipc_get_now_playing(want[0] ? want : NULL);
         if (!np) {
             send_json_error(client_fd, 500, "Out of memory");
         } else {
@@ -1036,12 +1038,12 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
     /* Route: POST /api/now-playing (admin only) */
     if (strcmp(clean_path, "/api/now-playing") == 0 && strcmp(method, "POST") == 0) {
         cJSON *req_j = body ? cJSON_Parse(body) : NULL;
-        if (!req_j || plugin_ipc_set_now_playing("api", req_j) != 0) {
+        if (!req_j || plugin_ipc_set_now_playing("api", req_j, 0) != 0) {
             cJSON_Delete(req_j);
             send_json_error(client_fd, 400, "Invalid now_playing JSON");
         } else {
             cJSON_Delete(req_j);
-            cJSON *np = plugin_ipc_get_now_playing();
+            cJSON *np = plugin_ipc_get_now_playing(NULL);
             if (np) {
                 cJSON_AddBoolToObject(np, "ok", 1);
                 send_cjson_resp(client_fd, 200, np);

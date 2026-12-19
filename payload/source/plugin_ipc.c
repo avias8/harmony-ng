@@ -2,6 +2,8 @@
 #include "plugin_ipc.h"
 #include "plugin_mgr.h"
 #include "device_state.h"
+#include "config_store.h"
+#include "orchestrator.h"
 #include "hub_events.h"
 #include "rf_proto.h"
 #include "cJSON.h"
@@ -350,22 +352,31 @@ static void handle_state_datagram(const cJSON *obj) {
 
 static void handle_now_playing_datagram(const cJSON *obj);
 
-/* ---- Now Playing state (plugin -> Hub -> /ws + hub_rf -> RF remotes) ---- */
+/* ---- Generic Per-Device Now Playing table (plugins/API -> Hub -> /ws + hub_rf -> RF remotes) ---- */
+#define NP_MAX_DEVS      32
+#define NP_STALE_MS      (15LL * 60LL * 1000LL)
+
 typedef struct {
+    int used;
     int state;              /* RF_NP_STOPPED..RF_NP_LOADING */
+    char device_id[32];
+    char device_name[64];
     char reporter[64];
-    char device[64];
     char title[128];
     char artist[128];
     char album[128];
     char app[64];
     uint32_t elapsed_s;
     uint32_t duration_s;
+    long long updated_mono_ms;
     time_t updated_ts;
 } hub_now_playing_t;
 
 static pthread_mutex_t s_np_lock = PTHREAD_MUTEX_INITIALIZER;
-static hub_now_playing_t s_np;
+static hub_now_playing_t s_np_devs[NP_MAX_DEVS];
+static hub_now_playing_t s_np_last_sent;
+static char s_np_last_act[32] = "";
+static int s_np_has_sent = 0;
 
 static const char *np_state_name(int st) {
     switch (st) {
@@ -389,9 +400,15 @@ static int parse_np_state(const cJSON *v) {
     return RF_NP_STOPPED;
 }
 
-static void np_copy_clean(char *dst, size_t dst_sz, const cJSON *obj, const char *key) {
+static void np_id_text(const cJSON *j, char *out, size_t sz) {
+    out[0] = '\0';
+    if (cJSON_IsString(j) && j->valuestring) snprintf(out, sz, "%s", j->valuestring);
+    else if (cJSON_IsNumber(j)) snprintf(out, sz, "%d", j->valueint);
+}
+
+static void np_copy_clean_str(char *dst, size_t dst_sz, const char *s) {
+    if (!dst || dst_sz == 0) return;
     dst[0] = '\0';
-    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, key));
     if (!s) return;
     size_t j = 0;
     for (size_t i = 0; s[i] && j + 1 < dst_sz; i++) {
@@ -402,20 +419,100 @@ static void np_copy_clean(char *dst, size_t dst_sz, const cJSON *obj, const char
     dst[j] = '\0';
 }
 
-static cJSON *np_to_json_locked(void) {
+static void np_copy_clean(char *dst, size_t dst_sz, const cJSON *obj, const char *key) {
+    const char *s = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, key));
+    np_copy_clean_str(dst, dst_sz, s);
+}
+
+static cJSON *np_entry_to_json(const hub_now_playing_t *e) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return NULL;
-    cJSON_AddStringToObject(o, "state", np_state_name(s_np.state));
-    cJSON_AddNumberToObject(o, "state_code", s_np.state);
-    cJSON_AddStringToObject(o, "reporter", s_np.reporter);
-    cJSON_AddStringToObject(o, "device", s_np.device);
-    cJSON_AddStringToObject(o, "title", s_np.title);
-    cJSON_AddStringToObject(o, "artist", s_np.artist);
-    cJSON_AddStringToObject(o, "album", s_np.album);
-    cJSON_AddStringToObject(o, "app", s_np.app);
-    cJSON_AddNumberToObject(o, "elapsed_s", s_np.elapsed_s);
-    cJSON_AddNumberToObject(o, "duration_s", s_np.duration_s);
-    cJSON_AddNumberToObject(o, "updated_ts", (double)s_np.updated_ts);
+    cJSON_AddStringToObject(o, "state", np_state_name(e->state));
+    cJSON_AddNumberToObject(o, "state_code", e->state);
+    cJSON_AddStringToObject(o, "reporter", e->reporter);
+    cJSON_AddStringToObject(o, "device_id", e->device_id);
+    cJSON_AddStringToObject(o, "device", e->device_id);
+    cJSON_AddStringToObject(o, "device_name", e->device_name);
+    cJSON_AddStringToObject(o, "title", e->title);
+    cJSON_AddStringToObject(o, "artist", e->artist);
+    cJSON_AddStringToObject(o, "album", e->album);
+    cJSON_AddStringToObject(o, "app", e->app);
+    cJSON_AddNumberToObject(o, "elapsed_s", e->elapsed_s);
+    cJSON_AddNumberToObject(o, "duration_s", e->duration_s);
+    cJSON_AddNumberToObject(o, "updated_ts", (double)e->updated_ts);
+    return o;
+}
+
+static int np_state_priority(int st) {
+    if (st == RF_NP_PLAYING) return 3;
+    if (st == RF_NP_LOADING) return 2;
+    if (st == RF_NP_PAUSED)  return 1;
+    return 0;
+}
+
+/* Resolves which device's media should be shown for the currently running activity.
+ * Returns 1 if an active entry was found (copied to *out), 0 if stopped/none. */
+static int np_resolve_active_locked(hub_now_playing_t *out) {
+    memset(out, 0, sizeof(*out));
+    orch_status_t ost;
+    orch_get_status(&ost);
+    const char *act_id = (ost.state == ORCH_STATE_STARTING || ost.state == ORCH_STATE_RUNNING) ? ost.target : ost.activity;
+    if (!act_id || !act_id[0] || strcmp(act_id, ORCH_POWEROFF_ID) == 0 || ost.state == ORCH_STATE_IDLE) {
+        return 0;
+    }
+
+    char act_devs[MAX_IR_DEVICES][32];
+    int act_dev_n = 0;
+    cfg_snap_t *as = NULL;
+    const cJSON *aroot = config_store_activities_acquire(&as);
+    const cJSON *a = NULL;
+    cJSON_ArrayForEach(a, cJSON_GetObjectItemCaseSensitive(aroot, "activities")) {
+        char aid[32];
+        np_id_text(cJSON_GetObjectItemCaseSensitive(a, "id"), aid, sizeof(aid));
+        if (strcmp(aid, act_id) != 0) continue;
+        const cJSON *d = NULL;
+        cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(a, "deviceIds")) {
+            if (act_dev_n >= MAX_IR_DEVICES) break;
+            np_id_text(d, act_devs[act_dev_n], sizeof(act_devs[0]));
+            if (act_devs[act_dev_n][0]) act_dev_n++;
+        }
+        break;
+    }
+    config_store_release(&as);
+
+    int best = -1, best_pri = 0;
+    long long best_ms = -1;
+    for (int i = 0; i < NP_MAX_DEVS; i++) {
+        if (!s_np_devs[i].used || s_np_devs[i].state == RF_NP_STOPPED) continue;
+        int in_act = 0;
+        for (int k = 0; k < act_dev_n; k++) {
+            if (strcmp(s_np_devs[i].device_id, act_devs[k]) == 0) { in_act = 1; break; }
+        }
+        if (!in_act) continue;
+        int pri = np_state_priority(s_np_devs[i].state);
+        if (pri > best_pri || (pri == best_pri && s_np_devs[i].updated_mono_ms > best_ms)) {
+            best = i; best_pri = pri; best_ms = s_np_devs[i].updated_mono_ms;
+        }
+    }
+    if (best < 0) return 0;
+    *out = s_np_devs[best];
+    return 1;
+}
+
+static cJSON *np_snapshot_locked(const char *filter_dev) {
+    hub_now_playing_t active;
+    (void)np_resolve_active_locked(&active);
+    cJSON *o = np_entry_to_json(&active);
+    if (!o) return NULL;
+    cJSON *arr = cJSON_AddArrayToObject(o, "devices");
+    if (arr) {
+        for (int i = 0; i < NP_MAX_DEVS; i++) {
+            if (!s_np_devs[i].used) continue;
+            if (filter_dev && filter_dev[0] && strcmp(s_np_devs[i].device_id, filter_dev) != 0) continue;
+            cJSON *item = np_entry_to_json(&s_np_devs[i]);
+            if (item) cJSON_AddItemToArray(arr, item);
+        }
+    }
     return o;
 }
 
@@ -450,16 +547,126 @@ static void *np_rf_post_worker(void *arg) {
     return NULL;
 }
 
-int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj) {
+static void np_dispatch_update_locked(const hub_now_playing_t *active, int force_full) {
+    int same_meta = s_np_has_sent &&
+        s_np_last_sent.state == active->state &&
+        strcmp(s_np_last_sent.device_id, active->device_id) == 0 &&
+        strcmp(s_np_last_sent.title, active->title) == 0 &&
+        strcmp(s_np_last_sent.artist, active->artist) == 0 &&
+        strcmp(s_np_last_sent.app, active->app) == 0;
+    int time_only = (!force_full && same_meta && active->state != RF_NP_STOPPED &&
+                     (s_np_last_sent.elapsed_s != active->elapsed_s || s_np_last_sent.duration_s != active->duration_s));
+    int rf_changed = force_full || !same_meta || time_only;
+
+    s_np_last_sent = *active;
+    s_np_has_sent = 1;
+
+    cJSON *ev = np_snapshot_locked(NULL);
+    char *rf_body = NULL;
+    if (rf_changed) {
+        cJSON *ro = np_entry_to_json(active);
+        if (ro) {
+            if (time_only) cJSON_AddBoolToObject(ro, "time_only", 1);
+            rf_body = cJSON_PrintUnformatted(ro);
+            cJSON_Delete(ro);
+        }
+    }
+
+    if (ev) hub_events_emit(HUB_EV_NOW_PLAYING, ev);
+    if (rf_body) {
+        pthread_t th;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setstacksize(&attr, 64 * 1024);
+        if (pthread_create(&th, &attr, np_rf_post_worker, rf_body) != 0) free(rf_body);
+        pthread_attr_destroy(&attr);
+    }
+}
+
+/* Resolves raw device_id / host hint against devices.json and checks plugin ownership. */
+static int np_resolve_device(const char *reporter, const char *raw_id, const char *raw_host,
+                             int is_plugin, char out_id[32], char out_name[64]) {
+    out_id[0] = '\0';
+    out_name[0] = '\0';
+    cfg_snap_t *ds = NULL;
+    const cJSON *droot = config_store_devices_acquire(&ds);
+    const cJSON *devs = cJSON_GetObjectItemCaseSensitive(droot, "devices");
+
+    int found = 0;
+    const cJSON *solo = NULL;
+    int owned_count = 0;
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, devs) {
+        char did[32], pid[64] = "";
+        np_id_text(cJSON_GetObjectItemCaseSensitive(d, "id"), did, sizeof(did));
+        int owns = plugin_mgr_device_plugin_id(d, pid, sizeof(pid)) && reporter && strcmp(pid, reporter) == 0;
+        if (owns) { owned_count++; solo = d; }
+
+        /* 1. Exact device_id match */
+        if (raw_id && raw_id[0] && strcmp(did, raw_id) == 0) {
+            if (is_plugin && !owns) { found = -1; break; }
+            snprintf(out_id, 32, "%s", did);
+            np_copy_clean(out_name, 64, d, "name");
+            found = 1;
+            break;
+        }
+        /* 2. Host / IP match for plugin devices */
+        const char *hint = (raw_host && raw_host[0]) ? raw_host : raw_id;
+        if (hint && hint[0] && (!is_plugin || owns)) {
+            const cJSON *cfg = cJSON_GetObjectItemCaseSensitive(d, "config");
+            const char *h1 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cfg ? cfg : d, "host"));
+            const char *h2 = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cfg ? cfg : d, "ip_address"));
+            if ((h1 && strcmp(h1, hint) == 0) || (h2 && strcmp(h2, hint) == 0)) {
+                snprintf(out_id, 32, "%s", did);
+                np_copy_clean(out_name, 64, d, "name");
+                found = 1;
+                break;
+            }
+        }
+    }
+    /* 3. If plugin sent no device hint and owns exactly one device, bind to it */
+    if (found == 0 && is_plugin && owned_count == 1 && solo) {
+        np_id_text(cJSON_GetObjectItemCaseSensitive(solo, "id"), out_id, 32);
+        np_copy_clean(out_name, 64, solo, "name");
+        found = 1;
+    }
+    config_store_release(&ds);
+    return found;
+}
+
+int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj, int is_plugin) {
     if (!np_obj || !cJSON_IsObject(np_obj)) return -1;
+    char raw_id[64] = "", raw_host[64] = "";
+    np_id_text(cJSON_GetObjectItemCaseSensitive(np_obj, "device_id"), raw_id, sizeof(raw_id));
+    if (!raw_id[0]) np_copy_clean(raw_id, sizeof(raw_id), np_obj, "device");
+    np_copy_clean(raw_host, sizeof(raw_host), np_obj, "host");
+
+    char dev_id[32] = "", dev_name[64] = "";
+    int rc = np_resolve_device(reporter, raw_id, raw_host, is_plugin, dev_id, dev_name);
+    if (rc < 0) {
+        printf("[!] Plugin '%s' media report rejected: device '%s' belongs to another plugin\n",
+               reporter ? reporter : "?", raw_id);
+        return -1;
+    }
+    if (rc == 0) {
+        if (is_plugin) return -1;
+        /* Allow non-plugin API tests with an explicit device_id */
+        snprintf(dev_id, sizeof(dev_id), "%s", raw_id[0] ? raw_id : "api");
+        snprintf(dev_name, sizeof(dev_name), "%s", dev_id);
+    }
+
     hub_now_playing_t next;
     memset(&next, 0, sizeof(next));
+    next.used = 1;
     next.state = parse_np_state(cJSON_GetObjectItemCaseSensitive(np_obj, "state"));
+    snprintf(next.device_id, sizeof(next.device_id), "%s", dev_id);
+    snprintf(next.device_name, sizeof(next.device_name), "%s", dev_name);
     snprintf(next.reporter, sizeof(next.reporter), "%s", reporter ? reporter : "api");
-    np_copy_clean(next.device, sizeof(next.device), np_obj, "device");
     if (next.state != RF_NP_STOPPED) {
         np_copy_clean(next.title, sizeof(next.title), np_obj, "title");
         np_copy_clean(next.artist, sizeof(next.artist), np_obj, "artist");
+        if (!next.artist[0]) np_copy_clean(next.artist, sizeof(next.artist), np_obj, "subtitle");
         np_copy_clean(next.album, sizeof(next.album), np_obj, "album");
         np_copy_clean(next.app, sizeof(next.app), np_obj, "app");
         const cJSON *je = cJSON_GetObjectItemCaseSensitive(np_obj, "elapsed_s");
@@ -467,32 +674,56 @@ int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj) {
         if (cJSON_IsNumber(je) && je->valuedouble > 0) next.elapsed_s = (uint32_t)je->valuedouble;
         if (cJSON_IsNumber(jd) && jd->valuedouble > 0) next.duration_s = (uint32_t)jd->valuedouble;
     }
+    next.updated_mono_ms = mono_ms();
     next.updated_ts = time(NULL);
 
     pthread_mutex_lock(&s_np_lock);
-    s_np = next;
-    cJSON *ev = np_to_json_locked();
-    pthread_mutex_unlock(&s_np_lock);
-
-    if (ev) {
-        char *body = cJSON_PrintUnformatted(ev);
-        hub_events_emit(HUB_EV_NOW_PLAYING, ev);
-        if (body) {
-            pthread_t th;
-            pthread_attr_t attr;
-            pthread_attr_init(&attr);
-            pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-            pthread_attr_setstacksize(&attr, 64 * 1024);
-            if (pthread_create(&th, &attr, np_rf_post_worker, body) != 0) free(body);
-            pthread_attr_destroy(&attr);
-        }
+    int slot = -1, free_slot = -1;
+    for (int i = 0; i < NP_MAX_DEVS; i++) {
+        if (s_np_devs[i].used && strcmp(s_np_devs[i].device_id, dev_id) == 0) { slot = i; break; }
+        if (!s_np_devs[i].used && free_slot < 0) free_slot = i;
     }
+    if (slot < 0) slot = free_slot;
+    if (slot >= 0) {
+        if (next.state == RF_NP_STOPPED) memset(&s_np_devs[slot], 0, sizeof(s_np_devs[slot]));
+        else s_np_devs[slot] = next;
+    }
+    hub_now_playing_t active;
+    (void)np_resolve_active_locked(&active);
+    np_dispatch_update_locked(&active, 0);
+    pthread_mutex_unlock(&s_np_lock);
     return 0;
 }
 
-cJSON *plugin_ipc_get_now_playing(void) {
+void plugin_ipc_clear_plugin_now_playing(const char *plugin_id) {
+    if (!plugin_id || !plugin_id[0]) return;
     pthread_mutex_lock(&s_np_lock);
-    cJSON *o = np_to_json_locked();
+    int cleared = 0;
+    for (int i = 0; i < NP_MAX_DEVS; i++) {
+        if (s_np_devs[i].used && strcmp(s_np_devs[i].reporter, plugin_id) == 0) {
+            memset(&s_np_devs[i], 0, sizeof(s_np_devs[i]));
+            cleared = 1;
+        }
+    }
+    if (cleared) {
+        hub_now_playing_t active;
+        (void)np_resolve_active_locked(&active);
+        np_dispatch_update_locked(&active, 0);
+    }
+    pthread_mutex_unlock(&s_np_lock);
+}
+
+void plugin_ipc_on_activity_change(void) {
+    pthread_mutex_lock(&s_np_lock);
+    hub_now_playing_t active;
+    (void)np_resolve_active_locked(&active);
+    np_dispatch_update_locked(&active, 1);
+    pthread_mutex_unlock(&s_np_lock);
+}
+
+cJSON *plugin_ipc_get_now_playing(const char *device_id) {
+    pthread_mutex_lock(&s_np_lock);
+    cJSON *o = np_snapshot_locked(device_id);
     pthread_mutex_unlock(&s_np_lock);
     return o;
 }
@@ -500,8 +731,9 @@ cJSON *plugin_ipc_get_now_playing(void) {
 static void handle_now_playing_datagram(const cJSON *obj) {
     const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
     const cJSON *np = cJSON_GetObjectItemCaseSensitive(obj, "now_playing");
+    if (!np) np = cJSON_GetObjectItemCaseSensitive(obj, "media");
     if (!reporter || !plugin_mgr_is_safe_id(reporter) || !cJSON_IsObject(np)) return;
-    plugin_ipc_set_now_playing(reporter, np);
+    plugin_ipc_set_now_playing(reporter, np, 1);
 }
 
 void plugin_ipc_poll(void) {
@@ -526,7 +758,8 @@ void plugin_ipc_poll(void) {
         if (cJSON_GetObjectItemCaseSensitive(obj, "id")) {
             handle_reply_datagram(obj);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&
-                   cJSON_GetObjectItemCaseSensitive(obj, "now_playing")) {
+                   (cJSON_GetObjectItemCaseSensitive(obj, "now_playing") ||
+                    cJSON_GetObjectItemCaseSensitive(obj, "media"))) {
             handle_now_playing_datagram(obj);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&
                    cJSON_GetObjectItemCaseSensitive(obj, "states")) {
@@ -545,4 +778,26 @@ void plugin_ipc_tick(void) {
         }
     }
     pthread_mutex_unlock(&s_lock);
+
+    orch_status_t ost;
+    orch_get_status(&ost);
+    const char *cur_act = (ost.state == ORCH_STATE_STARTING || ost.state == ORCH_STATE_RUNNING) ? ost.target : ost.activity;
+    if (!cur_act || ost.state == ORCH_STATE_IDLE) cur_act = ORCH_POWEROFF_ID;
+
+    pthread_mutex_lock(&s_np_lock);
+    int expired = 0;
+    for (int i = 0; i < NP_MAX_DEVS; i++) {
+        if (s_np_devs[i].used && now - s_np_devs[i].updated_mono_ms > NP_STALE_MS) {
+            memset(&s_np_devs[i], 0, sizeof(s_np_devs[i]));
+            expired = 1;
+        }
+    }
+    int act_changed = (strcmp(s_np_last_act, cur_act) != 0);
+    if (act_changed) snprintf(s_np_last_act, sizeof(s_np_last_act), "%s", cur_act);
+    if (expired || act_changed) {
+        hub_now_playing_t active;
+        (void)np_resolve_active_locked(&active);
+        np_dispatch_update_locked(&active, act_changed ? 1 : 0);
+    }
+    pthread_mutex_unlock(&s_np_lock);
 }

@@ -38,8 +38,9 @@ void rf_send_hub_activity_sync_slot(const char *act_id, uint8_t seq, uint8_t slo
 void rf_send_hub_activity_sync_seq(const char *act_id, uint8_t seq);
 void rf_send_hub_activity_sync_state(const char *act_id, uint8_t seq, uint8_t state);
 void rf_send_hub_activity_sync(const char *act_id);
-void rf_send_now_playing(uint8_t state, const char *title, const char *artist, const char *app,
-                         uint32_t elapsed_s, uint32_t duration_s);
+void rf_send_now_playing(uint8_t state, const char *device_id, const char *title,
+                         const char *artist, const char *app,
+                         uint32_t elapsed_s, uint32_t duration_s, int time_only);
 /* Answer to a remote's RF_MSG_SYNC_REQUEST: the running activity, or the target of the running
    switch (RF_ACT_SYNC_QUERY_SWITCHING) for a remote that reports RF_CAP_SWITCH_START */
 void rf_send_hub_activity_query_reply(uint8_t seq, uint8_t slot);

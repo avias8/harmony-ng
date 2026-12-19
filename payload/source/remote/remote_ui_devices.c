@@ -312,12 +312,12 @@ void execute_active_dev_cmd(int filtered_idx) {
 
 #define NP_COMPACT_H 46
 
-static void np_format_time(char *out, size_t sz, uint32_t s) {
+void np_format_time(char *out, size_t sz, uint32_t s) {
     if (s >= 3600) snprintf(out, sz, "%u:%02u:%02u", s / 3600, (s % 3600) / 60, s % 60);
     else snprintf(out, sz, "%u:%02u", s / 60, s % 60);
 }
 
-static uint32_t np_live_elapsed(void) {
+uint32_t np_live_elapsed(void) {
     uint32_t el = g_now_playing.elapsed_s;
     if (g_now_playing.state == RF_NP_PLAYING && g_now_playing.updated_ms > 0) {
         uint64_t now = get_monotonic_ms();
@@ -327,7 +327,7 @@ static uint32_t np_live_elapsed(void) {
     return el;
 }
 
-static void np_build_subtitle(char *out, size_t sz, bool include_app) {
+void np_build_subtitle(char *out, size_t sz, bool include_app) {
     out[0] = '\0';
     bool has_artist = g_now_playing.artist[0] != '\0';
     bool has_app = include_app && g_now_playing.app[0] != '\0' &&
@@ -340,21 +340,22 @@ static void np_build_subtitle(char *out, size_t sz, bool include_app) {
         snprintf(out, sz, "%s", g_now_playing.app);
 }
 
-static bool np_active(void) {
+bool np_active(void) {
     return g_current_view == VIEW_DEVICES &&
            g_now_playing.state != RF_NP_STOPPED &&
            g_now_playing.title[0] != '\0';
 }
 
-/* Reserve height below the button grid ONLY when buttons exist.
- * In Hero mode (no screen buttons), Now Playing replaces the full activity canvas. */
+/* Reserve height below the button grid ONLY when explicit screen buttons exist.
+ * In Hero mode (no screen buttons), draw_activity_card() renders the Media Card
+ * above the rapid-access device rows. */
 int now_playing_bar_h(void) {
     if (!np_active()) return 0;
     if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) return 0;
     return NP_COMPACT_H;
 }
 
-static void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_col) {
+void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_col) {
     if (state == RF_NP_PLAYING) {
         int h = (sz >= 12) ? 9 : 7;
         int w = (sz >= 12) ? 7 : 6;
@@ -376,7 +377,7 @@ static void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_
     }
 }
 
-static void np_draw_eq(int x, int cy, uint16_t col, uint8_t state) {
+void np_draw_eq(int x, int cy, uint16_t col, uint8_t state) {
     static const int k_play[4] = { 5, 10, 7, 12 };
     static const int k_pause[4] = { 3, 3, 3, 3 };
     const int *h = (state == RF_NP_PLAYING) ? k_play : k_pause;
@@ -386,8 +387,8 @@ static void np_draw_eq(int x, int cy, uint16_t col, uint8_t state) {
     }
 }
 
-static void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
-                             uint16_t accent, uint16_t track) {
+void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
+                      uint16_t accent, uint16_t track) {
     if (dur == 0 || w <= 6) return;
     int r = h / 2 > 0 ? h / 2 : 1;
     fb_round(x, y, w, h, r, track, track);
@@ -396,127 +397,12 @@ static void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t d
         if (fill < h) fill = h;
         if (fill > w) fill = w;
         fb_round(x, y, fill, h, r, fb_mix(accent, RGB_WHITE, 6), accent);
-        /* Crisp playhead dot */
-        int px = x + fill - 2;
+        int dot = h + 2;
+        int px = x + fill - dot / 2;
         if (px < x) px = x;
-        if (px > x + w - 4) px = x + w - 4;
-        fb_round(px, y - 1, 4, h + 2, 2, RGB_WHITE, fb_mix(accent, RGB_WHITE, 20));
+        if (px > x + w - dot) px = x + w - dot;
+        fb_round(px, y - 1, dot, dot, dot / 2, accent, fb_mix(accent, RGB_WHITE, 10));
     }
-}
-
-/* Full-area Now Playing view: replaces the redundant Hero logo / activity name / "Active" graphic
- * whenever media is playing, paused, or loading on an activity with no screen buttons. */
-static void render_now_playing_hero(void) {
-    const rf_activity_t *act = remote_activity_running() ? rf_activity_by_id(g_active_activity_id) : NULL;
-    bool is_light = (g_theme.pal.bg > 0x7FFF);
-    uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
-                      (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
-    uint16_t glyph_col = is_light ? RGB_CARD : 0x0000;
-    if (g_now_playing.state == RF_NP_PLAYING && !is_light) glyph_col = RGB_BLACK;
-    uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 6);
-
-    int top = UI_CONTENT_Y;
-    int bot = activity_screen_bottom();
-    int avail = bot - top;
-    bool compact_h = (avail < 245); /* original theme with taller footer */
-
-    const font_aa_t *f_small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-    const font_aa_t *f_title = &g_font_title;
-    uint32_t el = np_live_elapsed();
-    uint32_t dur = g_now_playing.duration_s;
-
-    int pad = 16;
-    int content_w = FB_WIDTH - 2 * pad;
-
-    /* Subtle ambient glow behind the artwork / icon */
-    int icon_sz = compact_h ? 48 : 58;
-    int icon_y = top + (compact_h ? 28 : 42);
-    if (!is_light) {
-        fb_light(FB_WIDTH / 2, icon_y + icon_sz / 2, 74, 52, accent, 5);
-    }
-
-    /* Top status pill: Playing / Paused / Loading + optional app badge */
-    const char *st_lbl = (g_now_playing.state == RF_NP_PLAYING) ? "Now Playing" :
-                         (g_now_playing.state == RF_NP_PAUSED)  ? "Paused"      : "Loading";
-    int pill_h = 20;
-    int pill_y = top + (compact_h ? 5 : 12);
-    bool show_app_inline = g_now_playing.app[0] != '\0';
-    char pill_txt[64];
-    if (show_app_inline) snprintf(pill_txt, sizeof(pill_txt), "%s \xC2\xB7 %s", st_lbl, g_now_playing.app);
-    else snprintf(pill_txt, sizeof(pill_txt), "%s", st_lbl);
-    char fit_pill[64];
-    fb_fit_text_aa(fit_pill, sizeof(fit_pill), pill_txt, f_small, content_w - 28);
-    int pill_tw = fb_text_width_aa(fit_pill, f_small);
-    int pill_w = pill_tw + 30;
-    if (pill_w > content_w) pill_w = content_w;
-    int pill_x = (FB_WIDTH - pill_w) / 2;
-    uint16_t pill_bg = is_light ? fb_mix(RGB_CARD, accent, 5) : fb_mix(RGB_BG, accent, 6);
-    fb_round(pill_x, pill_y, pill_w, pill_h, 10, pill_bg, fb_mix(pill_bg, RGB_BG, 4));
-    if (g_now_playing.state == RF_NP_LOADING) {
-        np_draw_glyph(pill_x + 12, pill_y + pill_h / 2, 10, g_now_playing.state, accent);
-    } else {
-        np_draw_eq(pill_x + 8, pill_y + pill_h / 2, accent, g_now_playing.state);
-    }
-    fb_draw_text_aa(pill_x + 25, pill_y + (pill_h - f_small->height) / 2, fit_pill,
-                    fb_mix(accent, RGB_WHITE, is_light ? 0 : 12), f_small);
-
-    /* Centered artwork / activity icon */
-    char icon_path[128] = "";
-    if (act) resolve_activity_icon(act->icon_id, act->icon, act->name, icon_path, sizeof(icon_path));
-    if (icon_path[0]) {
-        fb_activity_icon((FB_WIDTH - icon_sz) / 2, icon_y, icon_sz, icon_path, true);
-    } else {
-        fb_round((FB_WIDTH - icon_sz) / 2, icon_y, icon_sz, icon_sz, 14,
-                 fb_mix(RGB_CARD, accent, 8), RGB_CARD);
-        np_draw_glyph(FB_WIDTH / 2, icon_y + icon_sz / 2, 16, g_now_playing.state, accent);
-    }
-
-    /* Title (up to 2 cleanly wrapped lines, centered) */
-    int ty = icon_y + icon_sz + (compact_h ? 10 : 16);
-    char l1[128] = "", l2[128] = "";
-    int lines = fb_split_text(l1, l2, sizeof(l1), g_now_playing.title, f_title, content_w, false);
-    if (lines == 0) {
-        f_title = &g_font_main;
-        lines = fb_split_text(l1, l2, sizeof(l1), g_now_playing.title, f_title, content_w, true);
-    }
-    for (int i = 0; i < lines; i++) {
-        const char *ln = i ? l2 : l1;
-        char fit_ln[128];
-        fb_fit_text_aa(fit_ln, sizeof(fit_ln), ln, f_title, content_w);
-        int lw = fb_text_width_aa(fit_ln, f_title);
-        fb_draw_text_aa((FB_WIDTH - lw) / 2, ty + i * (f_title->height + 1), fit_ln, RGB_WHITE, f_title);
-    }
-
-    /* Subtitle (artist / episode, deduplicated against app already in pill) */
-    char sub[96];
-    np_build_subtitle(sub, sizeof(sub), !show_app_inline);
-    if (show_app_inline && sub[0] && strcasecmp(sub, g_now_playing.app) == 0) sub[0] = '\0';
-    int sy = ty + lines * (f_title->height + 1) + 4;
-    if (sub[0]) {
-        char fit_s[64];
-        fb_fit_text_aa(fit_s, sizeof(fit_s), sub, f_small, content_w);
-        int sw = fb_text_width_aa(fit_s, f_small);
-        fb_draw_text_aa((FB_WIDTH - sw) / 2, sy, fit_s, RGB_TEXT_MUTED, f_small);
-    }
-
-    /* Progress bar + elapsed / duration timestamps anchored softly near bottom */
-    if (dur > 0) {
-        int bar_y = bot - (compact_h ? 26 : 38);
-        np_draw_progress(pad, bar_y, content_w, 4, el, dur, accent, track_col);
-        char te[16], td[16];
-        np_format_time(te, sizeof(te), el);
-        np_format_time(td, sizeof(td), dur);
-        int ly = bar_y + 8;
-        fb_draw_text_aa(pad, ly, te, RGB_TEXT_MUTED, f_small);
-        int dw = fb_text_width_aa(td, f_small);
-        fb_draw_text_aa(FB_WIDTH - pad - dw, ly, td, RGB_TEXT_MUTED, f_small);
-    } else if (g_now_playing.state != RF_NP_STOPPED) {
-        /* Subtle state caption when stream has no duration (live TV / loading) */
-        const char *live = (g_now_playing.state == RF_NP_LOADING) ? "Buffering..." : "Live";
-        int lw = fb_text_width_aa(live, f_small);
-        fb_draw_text_aa((FB_WIDTH - lw) / 2, bot - (compact_h ? 26 : 36), live, RGB_TEXT_MUTED, f_small);
-    }
-    (void)glyph_col;
 }
 
 /* Compact docked Now Playing strip below the button grid (when screen buttons exist). */
@@ -527,8 +413,7 @@ void render_now_playing_bar(void) {
     bool is_light = (g_theme.pal.bg > 0x7FFF);
     uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
                       (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
-    uint16_t card_top = is_light ? RGB_CARD : fb_mix(RGB_CARD, accent, 3);
-    uint16_t card_bot = is_light ? fb_mix(RGB_CARD, RGB_BG, 2) : fb_mix(RGB_CARD, RGB_BG, 6);
+    uint16_t card_fill = is_light ? RGB_CARD : fb_mix(RGB_CARD, accent, 2);
     uint16_t border_col = is_light ? fb_mix(RGB_CARD_BORDER, accent, 6) : fb_mix(RGB_CARD_BORDER, accent, 7);
     uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 5);
     uint16_t glyph_col = is_light ? RGB_CARD : 0x0000;
@@ -537,11 +422,11 @@ void render_now_playing_bar(void) {
     int x = 8;
     int w = FB_WIDTH - 16;
     int h = bh - 6;
-    int y = activity_screen_bottom() + 2;
+    int y = activity_screen_bottom() + 4;
 
     fb_clip_reset();
     fb_round(x, y, w, h, 8, border_col, border_col);
-    fb_round(x + 1, y + 1, w - 2, h - 2, 7, card_top, card_bot);
+    fb_round(x + 1, y + 1, w - 2, h - 2, 7, card_fill, card_fill);
 
     const font_aa_t *f_small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
     uint32_t el = np_live_elapsed();
@@ -594,11 +479,6 @@ void render_devices_screen(void) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
 
     if (total <= 0) {
-        if (np_active()) {
-            render_now_playing_hero();
-            render_gestures_pull_handle();
-            return;
-        }
         if (render_activity_hero()) {
             render_gestures_pull_handle();
             return;
@@ -676,37 +556,42 @@ void render_devices_screen(void) {
         }
 
         if (w_enum == RF_BTN_WIDTH_THIRD) {
-            /* Keep the control's direction visible in a narrow key. Use
-             * the compact spelling only for an exact built-in volume label. */
+            /* Compact labels only when the full caption overflows a 1/3 cell. */
             const char *caption = disp;
             if (fb_text_width_aa(caption, f) > w - 6) {
                 if (!strcasecmp(disp, "Volume Up") || !strcasecmp(disp, "VolumeUp")) caption = "Vol +";
-                if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
+                else if (!strcasecmp(disp, "Volume Down") || !strcasecmp(disp, "VolumeDown")) caption = "Vol -";
+                else if (!strcasecmp(disp, "Skip Fwd") || !strcasecmp(disp, "Skip Forward")) caption = "Skip +";
+                else if (!strcasecmp(disp, "Skip Back") || !strcasecmp(disp, "Skip Backward")) caption = "Skip -";
             }
-            if (fb_text_width_aa(caption, f) > w - 6) f = g_theme.font_main_base;
+            if (fb_text_width_aa(caption, f) > w - 6 && g_theme.font_main_base) f = g_theme.font_main_base;
             int tw = fb_text_width_aa(caption, f);
-            int isz = 20;
-            int top = y + (h - isz - f->height) / 2;
-            if (!confirming && has_btn_icon && tw <= w - 2 && top >= y &&
+            int isz = 18;
+            int gap_iy = 3;
+            int top = y + (h - isz - gap_iy - f->height) / 2;
+            if (!confirming && has_btn_icon && tw <= w - 4 && top >= y + 2 &&
                 blit_png_file(x + (w - isz) / 2, top, isz, isz, btn_icon_path)) {
-                fb_draw_text_aa(x + (w - tw) / 2, top + isz, caption, RGB_WHITE, f);
+                fb_draw_text_aa(x + (w - tw) / 2, top + isz + gap_iy, caption, text_col, f);
                 continue;
             }
             ui_label(x + 3, y + 1, w - 6, h - 2, caption, f, text_col, true);
         } else {
             bool icon_drawn = false;
+            int avail_text_w = w - (has_btn_icon ? 36 : 14);
+            if (w_enum == RF_BTN_WIDTH_HALF && fb_text_width_aa(disp, f) > avail_text_w && g_theme.font_main_base)
+                f = g_theme.font_main_base;
             if (!confirming && has_btn_icon) {
                 int tw = fb_text_width_aa(disp, f);
-                if (w_enum == RF_BTN_WIDTH_HALF && tw + 26 <= w - 8) {
-                    int left = x + (w - 26 - tw)/2;
-                    if (blit_png_file(rtl ? left + tw + 6 : left, y + (h - 20)/2, 20, 20, btn_icon_path)) {
-                        fb_draw_text_aa(rtl ? left : left + 26, y + (h - f->height)/2, disp, text_col, f);
+                if (w_enum == RF_BTN_WIDTH_HALF && tw + 24 <= w - 10) {
+                    int left = x + (w - 24 - tw)/2;
+                    if (blit_png_file(rtl ? left + tw + 6 : left, y + (h - 18)/2, 18, 18, btn_icon_path)) {
+                        fb_draw_text_aa(rtl ? left : left + 24, y + (h - f->height)/2, disp, text_col, f);
                         continue;
                     }
                 }
-                icon_drawn = blit_png_file(rtl ? x+w-30 : x+8, y + (h - 22) / 2, 22, 22, btn_icon_path);
+                icon_drawn = blit_png_file(rtl ? x+w-26 : x+6, y + (h - 18) / 2, 18, 18, btn_icon_path);
             }
-            int tx = icon_drawn ? (x + 36) : (x + 10);
+            int tx = icon_drawn ? (x + 28) : (x + 10);
             int max_tw = (x + w - 8) - tx;
             if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
@@ -714,7 +599,7 @@ void render_devices_screen(void) {
             fb_fit_text_aa(fit, sizeof(fit), disp, f, max_tw > 12 ? max_tw : 12);
             int ty = y + (h - f->height) / 2;
             if (rtl) {
-                int right = icon_drawn ? x+w-36 : x+w-10;
+                int right = icon_drawn ? x+w-33 : x+w-10;
                 fb_draw_text_aa(right-fb_text_width_aa(fit,f),ty,fit,text_col,f);
             } else {
                 ui_label(tx, y + 1, max_tw, h - 2, disp, f, text_col,
@@ -1206,15 +1091,29 @@ void render_device_browser_view(void) {
         ui_cell(r->x, y, r->w, card_h, is_sel || is_held, pressed);
         if (is_held) ui_draw_hold_feedback(r->x, y, r->w, card_h, hold_pulse);
         /* An icon must never displace a command name. */
-        int icon_size = 20;
-        int tw = fb_text_width_aa(label, &g_font_main);
-        int block = tw + icon_size + 6;
+        int icon_size = 18;
+        int icon_gap = 4;
+        const font_aa_t *cf = &g_font_main;
+        int tw = fb_text_width_aa(label, cf);
+        if (tw > r->w - 12 && g_theme.font_main_base) {
+            cf = g_theme.font_main_base;
+            tw = fb_text_width_aa(label, cf);
+        }
+        int block = tw + icon_size + icon_gap;
+        if (block > r->w - 8 && g_theme.font_main_base && cf != g_theme.font_main_base) {
+            int tw_s = fb_text_width_aa(label, g_theme.font_main_base);
+            if (tw_s + icon_size + icon_gap <= r->w - 8) {
+                cf = g_theme.font_main_base;
+                tw = tw_s;
+                block = tw + icon_size + icon_gap;
+            }
+        }
         int bx = r->x + (r->w - block) / 2;
-        if (block <= r->w - 12 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
+        if (block <= r->w - 8 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
             blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, RGB_WHITE, &g_font_main);
+            fb_draw_text_aa(bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, RGB_WHITE, cf);
         } else {
-            ui_label(r->x + 6, y, r->w - 12, card_h, label, &g_font_main, RGB_WHITE, true);
+            ui_label(r->x + 6, y, r->w - 12, card_h, label, cf, RGB_WHITE, true);
         }
     }
     fb_clip_reset();

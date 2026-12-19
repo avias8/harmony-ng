@@ -332,6 +332,50 @@ Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID 
 
 **The reported `input` is checked against the device's inputs** (`docs/API.md` 3.2, capability `device_inputs`). When the device has an input list, `input` must be one of its names, compared without case for ASCII letters, and it is stored as the list spells it. Any other name is dropped: the entry is applied with `input` null, `power` and the display fields as reported (the Hub logs the device and the reason, `"input is not one of the device's inputs"`; a datagram gets no answer). An `input` that is empty, longer than 63 bytes or not UTF-8 text still rejects that device's whole entry: the device goes to `unknown` until a report the Hub takes. A device without a list takes any name of 1 to 63 bytes. The user sets the names, so a plugin reads them instead of assuming its own: `GET http://127.0.0.1:8089/api/inventory` gives each device with its `inputs` (`[{"name", "command"}]`). A request from `127.0.0.1` needs no token, with or without authentication. Map the device's own input to one of those names (for example by the command the entry names), and send `"input": null` when none of them matches; read the list at each plugin start, and again when the configuration changes (the WebSocket event `config_changed`, `docs/API.md` 10.10).
 
+#### Optional Media / Now Playing Datagram (to `HARMONY_HUB_SOCKET`)
+Any plugin (`apple-tv`, `roku-ecp`, `android-tv`, `lg-webos`, `openwebif`, etc.) can report live media playback metadata to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`) using `"now_playing"` (or alias `"media"`):
+
+```json
+{
+  "reporter": "apple-tv",
+  "now_playing": {
+    "device_id": "8",
+    "host": "<DEVICE_IP>",
+    "state": "playing",
+    "title": "Severance",
+    "artist": "S2E4 · Woe's Hollow",
+    "album": "",
+    "app": "Apple TV",
+    "elapsed_s": 1340,
+    "duration_s": 2940
+  }
+}
+```
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `reporter` | `string` | **Required.** Your plugin ID (must own the target device). |
+| `device_id` | `string` | Hub device ID (from the inbound command datagram's `device_id`). Optional if `host` matches a device's `config.host`/`config.ip_address` or the plugin owns a single device. |
+| `host` | `string` | Optional IP/hostname hint used to match a device when `device_id` is omitted. |
+| `state` | `string` | `"playing"`, `"paused"`, `"loading"` (alias `"seeking"`), or `"stopped"` (alias `"idle"`). |
+| `title` | `string` | Primary media title (up to 45 UTF-8 bytes relayed to RF remotes). |
+| `artist` | `string` | Artist, episode, or subtitle (alias `"subtitle"`, up to 46 UTF-8 bytes relayed to RF remotes). |
+| `album` | `string` | Optional album/collection name (available on `/api/now-playing` and `/ws`). |
+| `app` | `string` | Display name of the app/channel (up to 17 UTF-8 bytes relayed to RF remotes). |
+| `elapsed_s` | `number` | Current playback position in seconds. |
+| `duration_s` | `number` | Total duration in seconds (`0` for live streams or unknown). |
+
+**Behavior:**
+- `hub_daemon` keeps a RAM-only table keyed by `device_id`, rejects cross-plugin device spoofing, and expires silent entries after 15 minutes.
+- When multiple devices report media, the Hub automatically resolves the active one for the currently running activity's `deviceIds` (`playing` > `loading` > `paused`, newest update wins).
+- Changes broadcast on WebSocket event `now_playing`, are readable at `GET /api/now-playing[?device=<id>]`, and relay compactly over `RF_MSG_NOW_PLAYING` (`0x3C`) to paired touchscreen remotes reporting `RF_CAP_NOW_PLAYING`. When only `elapsed_s`/`duration_s` changes for the same item, the Hub sends a single `PART_TIME` frame.
+
+Minimal shell example:
+```sh
+printf '{"reporter":"my-plugin","now_playing":{"device_id":"%s","state":"playing","title":"Track","artist":"Artist","app":"Spotify","elapsed_s":12,"duration_s":210}}' "$DEV_ID" \
+  | nc -u -U "$HARMONY_HUB_SOCKET"
+```
+
 #### KeyCode Overrides
 For custom keybindings, commands can specify a direct keycode override in the format:
 ```

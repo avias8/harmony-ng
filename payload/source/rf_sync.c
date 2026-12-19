@@ -356,15 +356,20 @@ void rf_send_hub_activity_sync(const char *act_id) {
     rf_send_hub_activity_sync_seq(act_id, ++g_tx_seq);
 }
 
-static size_t np_utf8_copy(char *dst, size_t max_bytes, const char *src) {
-    if (!src || !max_bytes) { if (dst) memset(dst, 0, max_bytes); return 0; }
+static size_t np_utf8_len(const char *src, size_t max_bytes) {
+    if (!src || !max_bytes) return 0;
     size_t len = strlen(src);
     if (len > max_bytes) {
         len = max_bytes;
-        /* Never split a multi-byte UTF-8 character */
         while (len > 0 && ((unsigned char)src[len] & 0xC0) == 0x80) len--;
     }
-    memcpy(dst, src, len);
+    return len;
+}
+
+static size_t np_utf8_copy(char *dst, size_t max_bytes, const char *src) {
+    if (!src || !max_bytes) { if (dst) memset(dst, 0, max_bytes); return 0; }
+    size_t len = np_utf8_len(src, max_bytes);
+    if (len) memcpy(dst, src, len);
     if (len < max_bytes) memset(dst + len, 0, max_bytes - len);
     return len;
 }
@@ -376,18 +381,47 @@ static void np_put_u32_le(uint8_t *p, uint32_t v) {
     p[3] = (uint8_t)((v >> 24) & 0xFF);
 }
 
-void rf_send_now_playing(uint8_t state, const char *title, const char *artist, const char *app,
-                         uint32_t elapsed_s, uint32_t duration_s) {
+void rf_send_now_playing(uint8_t state, const char *device_id, const char *title,
+                         const char *artist, const char *app,
+                         uint32_t elapsed_s, uint32_t duration_s, int time_only) {
     static uint8_t s_np_seq = 0;
+    static int s_np_seq_valid = 0;
     if (g_rf_fd < 0 || !g_has_paired_device) return;
     if (is_ota_busy() || g_config_push_running) return;
     if (state > RF_NP_LOADING) state = RF_NP_STOPPED;
 
+    if (time_only && s_np_seq_valid && state != RF_NP_STOPPED) {
+        uint8_t payload[12] = {0};
+        payload[0] = (uint8_t)((RF_NP_PART_TIME << 4) | (state & 0x03));
+        payload[1] = s_np_seq;
+        payload[2] = RF_NP_TIME_ONLY;
+        np_put_u32_le(&payload[3], elapsed_s);
+        np_put_u32_le(&payload[7], duration_s);
+        for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
+            if (!g_paired_remotes[i].active || g_paired_remotes[i].link_lost) continue;
+            uint8_t slot = g_paired_remotes[i].slot;
+            if (slot < 1 || slot > MAX_PAIRED_REMOTES || is_companion_slot(slot)) continue;
+            if (!(g_remote_versions[slot - 1].caps & RF_CAP_NOW_PLAYING)) continue;
+            rf_frame_t f;
+            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
+            rf_send_frame(&f);
+        }
+        return;
+    }
+
     uint8_t seq = ++s_np_seq;
+    s_np_seq_valid = (state != RF_NP_STOPPED);
+
+    size_t tlen = (state != RF_NP_STOPPED) ? np_utf8_len(title, 45) : 0;
+    size_t alen = (state != RF_NP_STOPPED) ? np_utf8_len(artist, 46) : 0;
+    int has_app_or_dev = (state != RF_NP_STOPPED) && ((app && app[0]) || (device_id && device_id[0]));
+
     uint8_t flags = 0;
     if (state != RF_NP_STOPPED) {
-        if (artist && artist[0]) flags |= RF_NP_FLAG_HAS_ARTIST;
-        if (app && app[0]) flags |= RF_NP_FLAG_HAS_APP;
+        if (tlen > 22) flags |= RF_NP_FLAG_HAS_TITLE2;
+        if (alen > 0)  flags |= RF_NP_FLAG_HAS_ARTIST;
+        if (alen > 23) flags |= RF_NP_FLAG_HAS_ARTIST2;
+        if (has_app_or_dev) flags |= RF_NP_FLAG_HAS_APP;
         if (duration_s > 0 || elapsed_s > 0) flags |= RF_NP_FLAG_HAS_TIME;
     }
 
@@ -400,21 +434,39 @@ void rf_send_now_playing(uint8_t state, const char *title, const char *artist, c
         rf_frame_t f;
         uint8_t payload[25];
 
-        /* PART_TITLE (0) */
+        /* PART_TITLE (0): title[0..21] */
         memset(payload, 0, sizeof(payload));
         payload[0] = (uint8_t)((RF_NP_PART_TITLE << 4) | (state & 0x03));
         payload[1] = seq;
         payload[2] = flags;
-        if (state != RF_NP_STOPPED) np_utf8_copy((char *)&payload[3], 22, title);
+        if (tlen > 0) memcpy(&payload[3], title, tlen < 22 ? tlen : 22);
         rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
         rf_send_frame(&f);
 
+        if (flags & RF_NP_FLAG_HAS_TITLE2) {
+            usleep(6000);
+            memset(payload, 0, sizeof(payload));
+            payload[0] = (uint8_t)((RF_NP_PART_TITLE2 << 4) | (state & 0x03));
+            payload[1] = seq;
+            memcpy(&payload[2], title + 22, tlen - 22);
+            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_send_frame(&f);
+        }
         if (flags & RF_NP_FLAG_HAS_ARTIST) {
             usleep(6000);
             memset(payload, 0, sizeof(payload));
             payload[0] = (uint8_t)((RF_NP_PART_ARTIST << 4) | (state & 0x03));
             payload[1] = seq;
-            np_utf8_copy((char *)&payload[3], 22, artist);
+            memcpy(&payload[2], artist, alen < 23 ? alen : 23);
+            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_send_frame(&f);
+        }
+        if (flags & RF_NP_FLAG_HAS_ARTIST2) {
+            usleep(6000);
+            memset(payload, 0, sizeof(payload));
+            payload[0] = (uint8_t)((RF_NP_PART_ARTIST2 << 4) | (state & 0x03));
+            payload[1] = seq;
+            memcpy(&payload[2], artist + 23, alen - 23);
             rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }
@@ -423,7 +475,12 @@ void rf_send_now_playing(uint8_t state, const char *title, const char *artist, c
             memset(payload, 0, sizeof(payload));
             payload[0] = (uint8_t)((RF_NP_PART_APP << 4) | (state & 0x03));
             payload[1] = seq;
-            np_utf8_copy((char *)&payload[3], 22, app);
+            if (device_id && device_id[0]) {
+                size_t dl = strlen(device_id);
+                if (dl > 6) dl = 6;
+                memcpy(&payload[2], device_id, dl);
+            }
+            np_utf8_copy((char *)&payload[8], 17, app);
             rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }

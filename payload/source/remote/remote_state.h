@@ -247,8 +247,9 @@ typedef struct {
     uint8_t state;       /* RF_NP_STOPPED, _PLAYING, _PAUSED, _LOADING */
     uint8_t seq;
     uint8_t flags;
-    char title[48];
-    char artist[48];
+    char device_id[8];
+    char title[64];
+    char artist[64];
     char app[32];
     uint32_t elapsed_s;
     uint32_t duration_s;
@@ -256,6 +257,14 @@ typedef struct {
 } remote_now_playing_t;
 
 extern remote_now_playing_t g_now_playing;
+bool np_active(void);
+uint32_t np_live_elapsed(void);
+void np_format_time(char *out, size_t sz, uint32_t s);
+void np_build_subtitle(char *out, size_t sz, bool include_app);
+void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_col);
+void np_draw_eq(int x, int cy, uint16_t col, uint8_t state);
+void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
+                      uint16_t accent, uint16_t track);
 int now_playing_bar_h(void);
 void render_now_playing_bar(void);
 

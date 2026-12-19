@@ -152,28 +152,36 @@
  *   (ASCII, NUL-padded); FINISH [1] 1 = apply the suggested replacements, 0 = none; CANCEL. */
 #define RF_MSG_PAIR_STATUS         0x3A  /* Hub -> Remote: the pairing session (ACK'd) */
 #define RF_MSG_PAIR_INPUT          0x3B  /* Remote -> Hub: a step of the pairing session (ACK'd) */
-/* Live media Now Playing metadata pushed by Hub plugins (e.g. apple-tv AirPlay 2 / MRP) to
- * paired touchscreen remotes reporting RF_CAP_NOW_PLAYING (VERSION_REPORT payload[9] ==
- * RF_CAP_NP_TAG). Non-ACK'd multi-part sequence so it never stalls key traffic or wakes deep sleep:
+/* Live media Now Playing metadata pushed by Hub plugins (e.g. apple-tv AirPlay 2 / MRP,
+ * roku-ecp, android-tv, lg-webos, openwebif) to paired touchscreen remotes reporting
+ * RF_CAP_NOW_PLAYING (VERSION_REPORT payload[9] == RF_CAP_NP_TAG). Non-ACK'd multi-part sequence
+ * so it never stalls key traffic or wakes deep sleep:
  *   payload[0] = (part << 4) | (state & 0x03)   (RF_NP_PART_*, RF_NP_STOPPED..LOADING)
  *   payload[1] = seq                            (groups parts of one update)
- *   payload[2] = flags (PART_TITLE only):       RF_NP_FLAG_HAS_ARTIST | _HAS_APP | _HAS_TIME
- *   PART_TITLE  (0): payload[3..24] = UTF-8 title (22 bytes max, NUL-padded)
- *   PART_ARTIST (1): payload[3..24] = UTF-8 artist/subtitle
- *   PART_APP    (2): payload[3..24] = UTF-8 app name
- *   PART_TIME   (3): payload[3..6] = elapsed_s (u32 LE), payload[7..10] = duration_s (u32 LE) */
+ *   PART_TITLE   (0): payload[2] = flags (RF_NP_FLAG_*), payload[3..24] = title[0..21] (22 B)
+ *   PART_TITLE2  (1): payload[2..24] = title[22..44] (23 B -> 45 B total UTF-8)
+ *   PART_ARTIST  (2): payload[2..24] = artist[0..22] (23 B)
+ *   PART_ARTIST2 (3): payload[2..24] = artist[23..45] (23 B -> 46 B total UTF-8)
+ *   PART_APP     (4): payload[2..7] = device_id (6 B NUL-padded), payload[8..24] = app (17 B)
+ *   PART_TIME    (5): payload[2] = RF_NP_TIME_ONLY (0x01) for seek/tick on active seq, else 0;
+ *                     payload[3..6] = elapsed_s (u32 LE), payload[7..10] = duration_s (u32 LE) */
 #define RF_MSG_NOW_PLAYING         0x3C  /* Hub -> Remote: live Now Playing update */
 #define RF_NP_STOPPED              0
 #define RF_NP_PLAYING              1
 #define RF_NP_PAUSED               2
 #define RF_NP_LOADING              3
 #define RF_NP_PART_TITLE           0
-#define RF_NP_PART_ARTIST          1
-#define RF_NP_PART_APP             2
-#define RF_NP_PART_TIME            3
-#define RF_NP_FLAG_HAS_ARTIST      0x01
-#define RF_NP_FLAG_HAS_APP         0x02
-#define RF_NP_FLAG_HAS_TIME        0x04
+#define RF_NP_PART_TITLE2          1
+#define RF_NP_PART_ARTIST          2
+#define RF_NP_PART_ARTIST2         3
+#define RF_NP_PART_APP             4
+#define RF_NP_PART_TIME            5
+#define RF_NP_FLAG_HAS_TITLE2      0x01
+#define RF_NP_FLAG_HAS_ARTIST      0x02
+#define RF_NP_FLAG_HAS_ARTIST2     0x04
+#define RF_NP_FLAG_HAS_APP         0x08
+#define RF_NP_FLAG_HAS_TIME        0x10
+#define RF_NP_TIME_ONLY            0x01
 /* RF_MSG_DEVICE_CMD_META, after a device's RF_MSG_DEVICE_CMD_CHUNK frames, to a remote that reports
  * RF_CAP_DEVICE_LAYOUT: [0] device index, [1] first command index, [2] commands in this frame (up to
  * RF_DEVICE_META_PER_FRAME), [3] the device's layout (device_layouts.h: an index into dl_layouts,

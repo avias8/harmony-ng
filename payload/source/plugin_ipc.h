@@ -51,11 +51,17 @@ int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, si
 /* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
 void plugin_ipc_forget(const char *req_id);
 
-/* Stores a plugin's or API caller's live Now Playing update, emits HUB_EV_NOW_PLAYING, and
- * forwards a compact update asynchronously to hub_rf (127.0.0.1:8092/api/rf/now-playing). */
-int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj);
-/* Returns a newly allocated cJSON snapshot of the current Now Playing state (caller deletes). */
-cJSON *plugin_ipc_get_now_playing(void);
+/* Stores a plugin's or API caller's per-device live Now Playing update, validates ownership
+ * when is_plugin != 0, emits HUB_EV_NOW_PLAYING, and forwards the activity-resolved active
+ * media state asynchronously to hub_rf (127.0.0.1:8092/api/rf/now-playing). */
+int plugin_ipc_set_now_playing(const char *reporter, const cJSON *np_obj, int is_plugin);
+/* Clears all Now Playing entries owned by plugin_id and updates active RF state. */
+void plugin_ipc_clear_plugin_now_playing(const char *plugin_id);
+/* Re-evaluates which device's media matches the currently running activity and relays if changed. */
+void plugin_ipc_on_activity_change(void);
+/* Returns a newly allocated cJSON snapshot of active + per-device Now Playing state (caller deletes).
+ * If device_id is non-NULL/non-empty, returns that device's entry inside "devices". */
+cJSON *plugin_ipc_get_now_playing(const char *device_id);
 
 #ifdef __cplusplus
 }
