@@ -116,8 +116,11 @@ static void draw_now_playing_card(const rf_activity_t *act, int x, int card_y, i
         resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, src_icon, sizeof(src_icon));
         if (src_icon[0]) has_src_icon = fb_activity_icon(ix, row1_y, row1_h, src_icon, true);
     }
-    const char *src_name = g_now_playing.app[0] ? g_now_playing.app :
-                           (np_dev_idx >= 0 ? g_rf_devices[np_dev_idx].name : (act ? act->name : ""));
+    const char *app_name = g_now_playing.app[0] ? g_now_playing.app : "";
+    bool app_only = (app_name[0] && g_now_playing.title[0] && strcasecmp(g_now_playing.title, app_name) == 0);
+    const char *src_name = (!app_only && app_name[0]) ? app_name :
+                           (np_dev_idx >= 0 ? g_rf_devices[np_dev_idx].name :
+                            (app_name[0] ? app_name : (act ? act->name : "")));
     int sx = ix + (has_src_icon ? row1_h + 5 : 0);
     int src_max_w = pill_x - 6 - sx;
     if (src_max_w > 12 && src_name[0]) {
@@ -131,7 +134,8 @@ static void draw_now_playing_card(const rf_activity_t *act, int x, int card_y, i
     /* Bottom scrubber / live row geometry */
     uint32_t el = np_live_elapsed();
     uint32_t dur = g_now_playing.duration_s;
-    int bot_block_h = (dur > 0) ? (4 + 5 + f_meta->height) : f_meta->height;
+    bool show_bot = (dur > 0) || (g_now_playing.state == RF_NP_LOADING) || (el > 0) || !app_only;
+    int bot_block_h = (dur > 0) ? (4 + 5 + f_meta->height) : (show_bot ? f_meta->height : 0);
     int bot_y = card_y + ch - pad_y - bot_block_h;
 
     /* Middle: Title (1-2 wrapped lines) + deduplicated subtitle, vertically centered */
@@ -192,7 +196,7 @@ static void draw_now_playing_card(const rf_activity_t *act, int x, int card_y, i
         fb_draw_text_aa(ix, ty + title_h + sub_gap, fit_sub, RGB_TEXT_MUTED, f_meta);
     }
 
-    /* Bottom scrubber + timestamps (or Live / Buffering...) */
+    /* Bottom scrubber + timestamps (or Live / elapsed / Buffering...) */
     if (dur > 0) {
         np_draw_progress(ix, bot_y, iw, 4, el, dur, accent, track_col);
         char te[16], td[16];
@@ -202,10 +206,19 @@ static void draw_now_playing_card(const rf_activity_t *act, int x, int card_y, i
         fb_draw_text_aa(ix, ly, te, RGB_TEXT_MUTED, f_meta);
         int dw = fb_text_width_aa(td, f_meta);
         fb_draw_text_aa(ix + iw - dw, ly, td, RGB_TEXT_MUTED, f_meta);
-    } else {
-        const char *live = (g_now_playing.state == RF_NP_LOADING) ? "Buffering..." : "Live";
-        fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
-        fb_draw_text_aa(ix + 10, bot_y, live, RGB_TEXT_MUTED, f_meta);
+    } else if (show_bot) {
+        if (g_now_playing.state == RF_NP_LOADING) {
+            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
+            fb_draw_text_aa(ix + 10, bot_y, "Buffering...", RGB_TEXT_MUTED, f_meta);
+        } else if (el > 0) {
+            char te[16];
+            np_format_time(te, sizeof(te), el);
+            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
+            fb_draw_text_aa(ix + 10, bot_y, te, RGB_TEXT_MUTED, f_meta);
+        } else {
+            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
+            fb_draw_text_aa(ix + 10, bot_y, "Live", RGB_TEXT_MUTED, f_meta);
+        }
     }
 }
 
