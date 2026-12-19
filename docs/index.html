@@ -469,7 +469,7 @@
 
       <details class="faq" open>
         <summary>Stock Logitech Hub vs. Upgrading an existing Harmony-NG Hub</summary>
-        <p><strong>Unified Setup routing:</strong> Connect one Hub via USB data cable (or Ethernet/LAN for Pro 2400 and networked Hubs). Setup automatically detects factory Logitech firmware, previously rooted Hubs, Harmony-NG Hubs needing an update (including direct USB updates without Hub Wi-Fi), or already up-to-date Hubs ready to manage. <strong>Touchscreen remotes:</strong> Plug in over USB and Setup shows one proactive card to convert stock remotes (2-step journey with frozen-logo resume), repair partial installs, move to Linux 6.18 (4.1.2) with live 6-step progress, or confirm the remote is up to date.</p>
+        <p><strong>Unified Setup routing:</strong> Connect one Hub via USB data cable (or Ethernet/LAN for Pro 2400 and networked Hubs). Setup automatically detects factory Logitech firmware, previously rooted Hubs, Harmony-NG Hubs needing an update (including direct USB updates without Hub Wi-Fi), or already up-to-date Hubs ready to manage. <strong>Touchscreen remotes:</strong> Plug in over USB and Setup shows one proactive card to convert stock remotes (2-step journey with frozen-logo resume), repair partial installs, move to Linux 6.18 (4.1.7) with live 6-step progress, or confirm the remote is up to date.</p>
       </details>
 
       <details class="faq" id="console">
@@ -489,7 +489,7 @@
 
       <details class="faq" id="plugins">
         <summary>Apple TV (v1.1.0) &amp; Matter Bridge (Apple Home, Google Home &amp; Alexa)</summary>
-        <p>Always use <strong>Update</strong> (not Uninstall) on <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.1.0">Apple TV 1.1.0</a> to preserve pairing keys. The on-Hub <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter 0.3.1 bridge</a> uses Linux 6.18 on-demand IPv6 (<code>#438</code>): scan its pairing QR/code from <code>/tmp/plugins/harmony-matter.log</code> in <strong>Apple Home</strong>, then use <strong>Turn On Pairing Mode</strong> for multi-admin pairing into <strong>Google Home</strong> or <strong>Amazon Alexa</strong>. Pairings are preserved across plugin updates.</p>
+        <p>Always use <strong>Update</strong> (not Uninstall) on <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.2.0">Apple TV 1.2.0</a> to preserve pairing keys and enable live AirPlay 2 / MRP Now Playing on touchscreen remotes. The on-Hub <a href="https://github.com/avias8/harmony-matter/releases/tag/v0.3.1">Matter 0.3.1 bridge</a> uses Linux 6.18 on-demand IPv6 (<code>#438</code>): scan its pairing QR/code from <code>/tmp/plugins/harmony-matter.log</code> in <strong>Apple Home</strong>, then use <strong>Turn On Pairing Mode</strong> for multi-admin pairing into <strong>Google Home</strong> or <strong>Amazon Alexa</strong>. Pairings are preserved across plugin updates.</p>
       </details>
 
       <details class="faq" id="help">
@@ -503,7 +503,7 @@
     <div class="sec-head">
       <div class="kicker">Upstream convergence · 18 December 2026</div>
       <h2 id="conv-title">Built to converge back upstream</h2>
-      <p>The goal is no fork-only firmware: fork Hubs take <code>iranl/harmony-ng</code> releases and upstream maintains the remote firmware. 35+ of our upstream pull requests are merged and 11 are open. Fork Hubs run 4.1.2; upstream's newest release is 4.0.1.</p>
+      <p>The goal is no fork-only firmware: fork Hubs take <code>iranl/harmony-ng</code> releases and upstream maintains the remote firmware. 35+ of our upstream pull requests are merged and 11 are open. Fork Hubs run 4.1.7; upstream's newest release is 4.0.1.</p>
     </div>
 
     <div class="track-grid">
@@ -520,7 +520,7 @@
           <li class="done">Update and flash fixes, time zones</li>
           <li class="done">Host tools, MCP server, remote simulator</li>
           <li class="done">Svelte web UI fixes</li>
-          <li>Upstream release numbered above 4.1.2</li>
+          <li>Upstream release numbered above 4.1.7</li>
           <li>Network pairing (<code>/api/pair-session</code>) and discovery</li>
           <li>Plugins moved to RAM during an update</li>
           <li>Wrong-platform plugin replacement</li>
@@ -563,7 +563,7 @@
           <li>Setup: install an already-rooted Pro 2400 over LAN, plus upstream installer extras (RNDIS driver, network discovery, languages, log export, 6.18 rollback, factory reset)</li>
           <li>Open fork PRs: <a href="https://github.com/avias8/harmony-ng/pull/54">#54</a>, <a href="https://github.com/avias8/harmony-ng/pull/50">#50</a>, <a href="https://github.com/avias8/harmony-ng/pull/45">#45</a>, <a href="https://github.com/avias8/harmony-ng/pull/38">#38</a>, <a href="https://github.com/avias8/harmony-ng/pull/32">#32</a></li>
           <li>Fix the BLE remote key test and forced-colours tile outline</li>
-          <li>Setup build input with remote 4.1.2; remote bundle out of beta</li>
+          <li>Setup build input with remote 4.1.7; remote bundle out of beta</li>
           <li>TestFlight review, AutoFill domain, Mac Companion choice</li>
           <li>Sync with upstream (27 commits behind)</li>
           <li>Native apps into <code>Harmony-NG/harmony-ng-apps</code></li>

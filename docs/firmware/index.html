@@ -27,19 +27,19 @@
     <h1>Hub &amp; remote firmware</h1>
     <p>Release history for the avias8 fork. Your Hub and touchscreen remote run their own software and update separately from Setup and Companion.</p>
   </div>
-  <article id="v4-1-2" class="current">
+  <article id="v4-1-7" class="current">
     <div class="notes">
-      <div class="meta"><span class="stable">Current · 4.1.2</span><time datetime="2026-12-17">December 17, 2026</time></div>
-      <h2>4.1.2</h2>
-      <h3>Hub &amp; touchscreen remotes on Linux 6.18</h3>
-      <p>Includes touchscreen remote firmware 4.1.2 with the Linux 6.18 migration directly inside Setup, refreshed touchscreen layouts with Aurora/Dusk/Tide/Original themes, and full Svelte 5 web console parity.</p>
-      <h3>Synced with upstream v4.0</h3>
-      <p>Incorporates upstream timezone updates, MCP server, offline remote simulator, plugin catalog migration, and safer file-by-file web UI updates.</p>
+      <div class="meta"><span class="stable">Current · 4.1.7</span><time datetime="2026-12-19">December 19, 2026</time></div>
+      <h2>4.1.7</h2>
+      <h3>Live Now Playing on touchscreen remotes &amp; Apple TV 1.2.0</h3>
+      <p>Fixes <code>RF_MSG_NOW_PLAYING</code> frame acceptance on touchscreen remotes (<code>RF_MSG_LAST</code>) and live <code>VIEW_ACTIVITIES</code> redraws, enabling real-time track, artist, app, and play/pause status streamed from the <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.2.0">Apple TV 1.2.0 plugin</a> over AirPlay 2 / MRP.</p>
+      <h3>Glass UI polish &amp; Setup Build 36</h3>
+      <p>Includes the ui-27 glass UI, navigation, and confirmation refinements across Harmony Ultimate, Touch, Elite, 950, and Pro 2400 remotes, paired with unified 0.63.0 Build 36 Setup/Companion apps and <code>hng-mcp</code> v0.4.0.</p>
       <div class="links">
-        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.1.2">Release &amp; downloads ↗</a>
-        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.1.2/manifest.json">Manifest ↓</a>
-        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.1.2/manifest.json.sig">Signature ↓</a>
-        <a href="https://github.com/avias8/harmony-ng/releases/tag/remote-v4.1.2-kernel6-beta.1">Touchscreen remote 4.1.2 ↗</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.1.7">Release &amp; downloads ↗</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.1.7/manifest.json">Manifest ↓</a>
+        <a href="https://github.com/avias8/harmony-ng/releases/download/hub-v4.1.7/manifest.json.sig">Signature ↓</a>
+        <a href="https://github.com/avias8/harmony-ng-plugins/releases/tag/apple-tv-v1.2.0">Apple TV 1.2.0 plugin ↗</a>
       </div>
     </div>
     <aside id="update">
@@ -48,14 +48,21 @@
       <ol>
         <li>Back up your configuration and open <strong>Software Update</strong> in the Hub web interface at <code>http://&lt;hub-ip&gt;:8089</code>.</li>
         <li>Select <strong>Stable releases</strong> and choose <strong>Check for Updates</strong>.</li>
-        <li>Confirm version <strong>4.1.2</strong>. Keep the Hub powered until it restarts, then check the version again.</li>
-        <li>Open <strong>Plugins</strong> and choose <strong>Update</strong> for Apple TV, Matter and any other plugin. Don’t uninstall them, because that deletes their pairings.</li>
+        <li>Confirm version <strong>4.1.7</strong>. Keep the Hub powered until it restarts, then check the version again.</li>
+        <li>Open <strong>Plugins</strong> and choose <strong>Update</strong> for Apple TV (1.2.0), Matter, and any other plugin. Don’t uninstall them, because that deletes their pairings.</li>
       </ol>
-      <p>New to Harmony-NG? Setup 0.63.0 installs the Hub over USB or LAN/Ethernet (<a href="https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md">Setup guide</a>) and moves touchscreen remotes to Linux 6.18.</p>
+      <p>New to Harmony-NG? Setup 0.63.0 Build 36 installs the Hub over USB or LAN/Ethernet (<a href="https://github.com/avias8/harmony-ng/blob/main/docs/DESKTOP_SETUP_GUIDE.md">Setup guide</a>) and moves touchscreen remotes to Linux 6.18.</p>
     </aside>
   </article>
   <div class="history">
     <h2>Earlier releases</h2>
+    <article id="v4-1-2">
+      <div><h3>4.1.2</h3><time datetime="2026-12-17">December 17, 2026</time></div>
+      <div><h4>Hub &amp; touchscreen remotes on Linux 6.18</h4>
+        <p>Included touchscreen remote firmware 4.1.2 with the Linux 6.18 migration directly inside Setup, refreshed touchscreen layouts with Aurora/Dusk/Tide/Original themes, and full Svelte 5 web console parity.</p>
+        <a href="https://github.com/avias8/harmony-ng/releases/tag/hub-v4.1.2">Release &amp; downloads ↗</a>
+      </div>
+    </article>
     <article id="v4-0-8">
       <div><h3>4.0.8</h3><time datetime="2026-12-17">December 17, 2026</time></div>
       <div><h4>v4-time64 base system &amp; redesigned web console</h4>
