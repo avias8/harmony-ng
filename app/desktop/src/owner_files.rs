@@ -264,6 +264,9 @@ impl Setup {
                     return;
                 }
                 view.invalidate_check();
+                if matches!(flow, Some(Flow::Update | Flow::Recover)) {
+                    view.maintain.problem = None;
+                }
                 if view.lan_install.is_some() {
                     view.lan_stock = None;
                 }
@@ -299,7 +302,7 @@ impl Setup {
         if !demo && matches!(self.flow, Some(Flow::Update | Flow::Recover)) {
             let usb = maintain::usb_address(self.maintain.address.read(cx).text().trim());
             let ready = self.owner.key.is_some() && (usb || !self.missing_stock_key);
-            if ready && !self.owner.expanded && self.maintain.problem.is_none() {
+            if ready && !self.owner.expanded {
                 let note = if usb && self.maintain.usb_approval.is_some() {
                     "Remembered USB Hub. Setup will recheck its identity."
                 } else {
@@ -317,6 +320,52 @@ impl Setup {
                         },
                     ))
                     .into_any_element();
+            }
+            if !ready && !self.owner.expanded {
+                let (title, help, label, key) = if self.owner.key.is_none() {
+                    ("Use the PC that set up this Hub",
+                     "Setup couldn’t find the Hub’s owner key. If you saved it on this PC, choose the original private file. Your Hub password is separate.",
+                     "Choose owner key…", true)
+                } else if self.owner.hosts.is_none() {
+                    ("Use USB or choose your saved Hub record",
+                     "Connect this Hub directly with a USB data cable and choose Look again. For a network connection, use the trusted hosts file from the original setup.",
+                     "Choose trusted hosts…", false)
+                } else {
+                    (
+                        "Check the saved owner files",
+                        self.owner
+                            .problem()
+                            .unwrap_or("Check the original files for this Hub."),
+                        "Review files",
+                        false,
+                    )
+                };
+                return rows
+                    .child(notice_card(theme::warning(), title, help))
+                    .child(secondary_button(
+                        "missing-owner-file",
+                        label,
+                        cx,
+                        move |view, _, cx| {
+                            view.owner.expanded = true;
+                            if key || view.owner.hosts.is_none() {
+                                view.choose_owner(key, cx);
+                            }
+                            cx.notify();
+                        },
+                    ))
+                    .into_any_element();
+            }
+            if ready {
+                rows = rows.child(secondary_button(
+                    "hide-owner-files",
+                    "Hide owner access options",
+                    cx,
+                    |view, _, cx| {
+                        view.owner.expanded = false;
+                        cx.notify();
+                    },
+                ));
             }
             if usb {
                 if let Some(saved) = self.maintain.usb_approval.clone() {

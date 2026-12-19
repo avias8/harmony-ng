@@ -5,6 +5,23 @@ permission checks and pairing preparation. Creating the Hub admin account and
 choosing its password should be the only routine credential step. A returning
 owner with a valid saved grant should go straight to the requested task.
 
+## Windows Setup 28
+
+- **Update Hub** preselects a sole usable result for review. When several Hubs
+  appear, choose one. A refresh never switches to a different address.
+  Use **Enter address** to type an IP address or host name.
+- **Check for updates** checks access and software. When an identified Hub on
+  the expected platform reports the same version as the complete signed stable
+  release, choose **Manage** or **Done**. This compares version numbers only.
+  Setup leaves the firmware and backups alone.
+- Missing owner files and an unexpected Hub identity have separate recovery
+  guidance. Confirm a new USB connection explicitly. Setup can reuse approval
+  saved before a failed release check after rechecking the device and files.
+- **Review again** returns to the read-only check. After a failed final restart
+  check, **Check again** repeats only that check. Neither repeats the write.
+- To preview the version-match screen, set `HNG_DEMO=update-current` and
+  launch Setup with `--preview`. This uses simulated data.
+
 ## Windows Setup 27
 
 | Situation | Setup handles | Owner action |

@@ -173,7 +173,10 @@ def owner_guide(mac=False, target=None):
     demo = ('"./Harmony-NG Setup.app/Contents/MacOS/harmony-ng-setup"' if mac else '"Harmony-NG Setup.exe"')
     lan_help = "" if mac else """
 USB or LAN
-  Choose Manage or Update Hub, then select the connected USB Hub or a LAN Hub.
+  Choose Manage or Update Hub. Setup selects a single available Hub for review.
+  If you have several, choose yours. Use Enter address for a Hub that is missing.
+  Choose Check for updates to review the version. A matching stable version
+  needs no update. Choose Done or Manage to continue without reinstalling.
   A Harmony-NG USB Hub needs its USB network adapter and a data cable.
   Connect only one. Confirm its fingerprint only on a trusted direct cable.
   After verification, Setup remembers the USB Hub for this Windows user.

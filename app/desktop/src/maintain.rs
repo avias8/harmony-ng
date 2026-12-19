@@ -105,6 +105,8 @@ pub struct Target {
 #[derive(Debug, Clone)]
 pub struct HubInfo {
     pub(crate) bridge_ready: bool,
+    /// A complete signed release can match the Hub even when there's no upgrade route.
+    pub(crate) stable_version: Option<String>,
     pub online: Option<Online>,
     #[cfg(desktop_owner)]
     pub(crate) access: Option<install::SshSetup>,
@@ -156,6 +158,8 @@ fn upgrade_route(platform: &str, current: &str, latest: &str, bridge_ready: bool
 impl HubInfo {
     pub fn check_stable(&mut self) -> Result<(), Stop> {
         use hng_core::release::stable::{Failure, Stable};
+        self.stable_version = None;
+        self.online = None;
         let Some(from) = self.version.as_deref() else {
             return Ok(());
         };
@@ -173,6 +177,9 @@ impl HubInfo {
                 "Check the release signature and platform before trying again. No changes were made.",
             )),
         };
+        if release.hub_ready() {
+            self.stable_version = Some(release.version().to_owned());
+        }
         if let Some(bridge) =
             upgrade_route(&self.platform, from, release.version(), self.bridge_ready)
         {
@@ -191,6 +198,18 @@ impl HubInfo {
             });
         }
         Ok(())
+    }
+
+    /// Compare the reported version only. A matching number does not attest to installed files.
+    pub(crate) fn matches_stable(&self) -> bool {
+        let (Some(current), Some(latest)) = (&self.version, &self.stable_version) else {
+            return false;
+        };
+        self.mode == Mode::Current
+            && self.unit.is_some()
+            && self.platform == "v4-time64"
+            && self.online.is_none()
+            && current.strip_prefix('v').unwrap_or(current) == latest
     }
 
     pub fn destination(&self) -> &str {
@@ -312,7 +331,7 @@ fn platform_of(markers: &str) -> &'static str {
 }
 
 /// Shown when the Hub runs a newer Harmony-NG than the release this Setup carries.
-pub const NEWER_THAN_BUNDLE: &str = "This Hub already runs a newer Harmony-NG than the release in this Setup, so there is nothing to upgrade here. Keep it up to date from the Hub's web page: Settings, Hub, Software update.";
+pub const NEWER_THAN_BUNDLE: &str = "Your Hub is newer than the files included with Setup. Setup will keep your installed version. Check your internet connection and try again to check for a newer release.";
 
 /// "4.1.2" from "v4.1.2-rc1+abc", when it is a Harmony-NG 4.x.y version.
 fn harmony_ng_4(version: &str) -> Option<&str> {
@@ -340,6 +359,7 @@ pub fn look(
         std::thread::sleep(Duration::from_millis(800));
         return Ok(HubInfo {
             bridge_ready: false,
+            stable_version: None,
             online: None,
             #[cfg(desktop_owner)]
             access: None,
@@ -405,6 +425,7 @@ pub fn look(
         && check_bridge(&mut session)?;
     Ok(HubInfo {
         bridge_ready,
+        stable_version: None,
         online: None,
         #[cfg(desktop_owner)]
         access: Some(setup),
@@ -1995,6 +2016,7 @@ mod tests {
     fn upgrade_requires_compatible_platform_identity_and_version() {
         let mut hub = HubInfo {
             bridge_ready: false,
+            stable_version: None,
             online: None,
             #[cfg(desktop_owner)]
             access: None,
@@ -2046,6 +2068,44 @@ mod tests {
             .upgrade_issue(Backend::Simulated, release)
             .unwrap()
             .contains("6.18"));
+    }
+
+    #[test]
+    fn current_version_requires_a_confirmed_release_and_a_matching_hub() {
+        let mut hub = HubInfo {
+            bridge_ready: false,
+            stable_version: None,
+            online: None,
+            #[cfg(desktop_owner)]
+            access: None,
+            unit: UnitId::from_serial("20200101000000-123456"),
+            address: "192.168.7.1".into(),
+            tag: String::new(),
+            mode: Mode::Current,
+            platform: "v4-time64".into(),
+            kernel: String::new(),
+            version: Some("4.1.2".into()),
+            health: None,
+            no_room: None,
+        };
+        assert!(!hub.matches_stable());
+        hub.stable_version = Some("4.1.2".into());
+        assert!(hub.matches_stable());
+        // A successful version check never enables writing the older bundle.
+        assert!(hub
+            .upgrade_issue(Backend::Usb, Some(install::preview_version()))
+            .is_some());
+        for version in ["4.1.2-rc1", "4.1.2+custom", "4.0.9", "4.1.3"] {
+            hub.version = Some(version.into());
+            assert!(!hub.matches_stable());
+        }
+        hub.version = Some("v4.1.2".into());
+        assert!(hub.matches_stable());
+        hub.platform = "v4".into();
+        assert!(!hub.matches_stable());
+        hub.platform = "v4-time64".into();
+        hub.unit = None;
+        assert!(!hub.matches_stable());
     }
 
     #[test]

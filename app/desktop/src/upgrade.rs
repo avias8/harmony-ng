@@ -169,19 +169,54 @@ impl Setup {
                 .map(SharedString::from)
                 .or_else(|| info.no_room.clone().map(SharedString::from)),
         };
-        let versions = if issue.is_some() || cfg!(target_os = "android") {
+        let newer = issue.as_deref() == Some(maintain::NEWER_THAN_BUNDLE);
+        let current_stable = newer && info.matches_stable();
+        let versions = if current_stable {
+            format!("{}  ·  Harmony-NG {current}", info.address)
+        } else if issue.is_some() || cfg!(target_os = "android") {
             format!("Hub {current}  ·  Setup includes {version}")
         } else {
             format!("{}  ·  {}  →  avias8 {}", info.address, current, version)
         };
-        let mut body = div().flex().flex_col().gap_2()
-            .child(status_chip(theme::primary(), &versions, false));
-        if let Some(reason) = issue.clone() {
-            body = body.child(if reason.as_ref() == crate::maintain::NEWER_THAN_BUNDLE {
-                notice_card(theme::primary(), "Already newer than this Setup", reason)
+        let mut body = div().flex().flex_col().gap_2();
+        if let Some(name) = self.selected_hub_name(Flow::Update, &info.address) {
+            body = body.child(
+                div()
+                    .truncate()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
+            );
+        }
+        body = body.child(status_chip(
+            if current_stable {
+                theme::live()
             } else {
-                notice_card(theme::warning(), "Upgrade unavailable", reason)
-            });
+                theme::primary()
+            },
+            &versions,
+            false,
+        ));
+        if let Some(reason) = issue.clone() {
+            let (color, title, detail): (_, _, SharedString) = if current_stable {
+                (
+                    theme::live(),
+                    "No update needed",
+                    "No firmware was changed. Choose Manage to set up Matter, devices or remotes."
+                        .into(),
+                )
+            } else if let Some(latest) = info.stable_version.as_ref().filter(|_| newer) {
+                (theme::primary(), "Keeping your installed version",
+                    format!("The latest stable version is {latest}. Setup can’t offer a compatible upgrade for this Hub. Check Software update in the Hub’s settings.").into())
+            } else if newer {
+                (
+                    theme::warning(),
+                    "Couldn’t confirm the latest version",
+                    reason,
+                )
+            } else {
+                (theme::warning(), "Upgrade unavailable", reason)
+            };
+            body = body.child(notice_card(color, title, detail));
         } else {
             body = body
                 .child(item(
@@ -212,9 +247,17 @@ impl Setup {
         }
         step_layout(
             self.narrow,
-            hub_illustration(HubLook::Idle),
-            if issue.is_some() { "Check Hub compatibility" } else { "Upgrade to Harmony-NG by avias8" },
-            if issue.is_some() || cfg!(target_os = "android") {
+            hub_illustration(if current_stable { HubLook::Live } else { HubLook::Idle }),
+            if current_stable {
+                "Your Hub is up to date"
+            } else if issue.is_some() {
+                "Check Hub compatibility"
+            } else {
+                "Upgrade to Harmony-NG by avias8"
+            },
+            if current_stable {
+                "Your Hub reports the same version as the latest signed release.".to_owned()
+            } else if issue.is_some() || cfg!(target_os = "android") {
                 format!("Selected Hub · {}", info.address)
             } else {
                 match info.online.as_ref() {
@@ -242,13 +285,29 @@ impl Setup {
                 })
                 .child(footer(
                     back,
-                    primary_button(
-                        "upgrade-start",
-                        "Back up and upgrade",
-                        issue.is_none(),
-                        cx,
-                        |this, _, cx| this.start_job(cx),
-                    ),
+                    if current_stable {
+                        div().flex().gap_2()
+                            .child(secondary_button("manage-current", "Manage", cx, |this, _, cx| {
+                                this.go_start(cx);
+                                this.managing = true;
+                            }))
+                            .child(primary_button("finish-check", "Done", true, cx, |this, _, cx| {
+                                this.go_start(cx);
+                            }))
+                            .into_any_element()
+                    } else if newer && info.stable_version.is_none() {
+                        primary_button("check-release", "Check again", true, cx, |this, _, cx| {
+                            this.review_update_again(cx);
+                        }).into_any_element()
+                    } else if issue.is_some() {
+                        primary_button("close-review", "Back to start", true, cx, |this, _, cx| {
+                            this.go_start(cx);
+                        }).into_any_element()
+                    } else {
+                        primary_button("upgrade-start", "Back up and upgrade", true, cx, |this, _, cx| {
+                            this.start_job(cx);
+                        }).into_any_element()
+                    },
                 )),
         )
         .into_any_element()
@@ -717,6 +776,7 @@ mod tests {
         let address = "192.168.1.50";
         let info = HubInfo {
             bridge_ready: false,
+            stable_version: None,
             online: None,
             #[cfg(desktop_owner)]
             access: None,
