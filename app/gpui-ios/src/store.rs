@@ -231,16 +231,55 @@ pub fn factory_id(id: &str) -> bool {
         })
 }
 
+/// Ties `origin` to the Hub that proved it is `unit`. The same Hub saved at another address has
+/// moved there: that entry goes, and its name stays with the Hub when the new entry has none.
 pub fn bind(origin: &str, unit: &str) {
-    let mut list = with_hub(saved_hubs(), origin, None);
-    for h in &mut list {
-        if h.origin == origin {
-            h.unit = Some(unit.to_owned());
-        } else if h.unit.as_deref() == Some(unit) {
-            h.unit = None;
+    let (list, moved) = bound(saved_hubs(), origin, unit);
+    write_hubs(&list);
+    for old in moved {
+        delete_login(&old.origin);
+        if saved_hub().as_deref() == Some(old.origin.as_str()) {
+            save_hub(Some(origin));
         }
     }
-    write_hubs(&list);
+}
+
+/// The list with `origin` first and tied to `unit`, and the entries it replaced.
+fn bound(list: Vec<SavedHub>, origin: &str, unit: &str) -> (Vec<SavedHub>, Vec<SavedHub>) {
+    let (moved, mut list): (Vec<_>, Vec<_>) = with_hub(list, origin, None)
+        .into_iter()
+        .partition(|h| h.origin != origin && h.unit.as_deref() == Some(unit));
+    if let Some(hub) = list.iter_mut().find(|h| h.origin == origin) {
+        hub.unit = Some(unit.to_owned());
+        if hub.name == shown_address(origin)
+            && let Some(old) = moved.iter().find(|h| h.name != shown_address(&h.origin))
+        {
+            hub.name = old.name.clone();
+        }
+    }
+    (list, moved)
+}
+
+/// Takes a Hub off the list without signing out the same Hub saved at another address: its
+/// sign-in is kept while another entry still points at it.
+pub fn remove_hub(origin: &str) {
+    let Ok(_guard) = GRANTS.lock() else { return };
+    let list = saved_hubs();
+    let unit = list
+        .iter()
+        .find(|h| h.origin == origin)
+        .and_then(|h| h.unit.clone());
+    let rest = without_hub(list, origin);
+    if let Some(unit) = unit
+        && !rest.iter().any(|h| h.unit.as_ref() == Some(&unit))
+    {
+        delete_login(&format!("unit:{unit}"));
+    }
+    delete_login(origin);
+    write_hubs(&rest);
+    if saved_hub().as_deref() == Some(origin) {
+        save_hub(None);
+    }
 }
 
 fn matches_address(
@@ -510,6 +549,33 @@ mod tests {
         let list = without_hub(list, "http://10.0.0.9:8089");
         assert_eq!(list.len(), 1);
         assert_eq!(shown_address("http://hub.local:8080"), "hub.local:8080");
+    }
+
+    #[test]
+    fn a_hub_that_moved_replaces_its_old_entry() {
+        let id = "12345678901234-123456";
+        let old = SavedHub {
+            origin: "http://192.168.1.112:8089".into(),
+            unit: Some(id.into()),
+            name: "Harmony Hub".into(),
+        };
+        let other = SavedHub {
+            origin: "http://192.168.1.46:8089".into(),
+            unit: Some("12345678901234-654321".into()),
+            name: "Bar Harmony Hub".into(),
+        };
+        let (list, moved) = bound(vec![other.clone(), old.clone()], "http://192.168.1.45:8089", id);
+        assert_eq!(moved, [old]);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].origin, "http://192.168.1.45:8089");
+        assert_eq!(list[0].unit.as_deref(), Some(id));
+        // the Hub keeps the name it had at its old address
+        assert_eq!(list[0].name, "Harmony Hub");
+        assert_eq!(list[1], other);
+        // binding again changes nothing
+        let (again, moved) = bound(list.clone(), "http://192.168.1.45:8089", id);
+        assert_eq!(again, list);
+        assert!(moved.is_empty());
     }
 
     #[test]
