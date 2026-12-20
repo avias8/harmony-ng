@@ -357,6 +357,8 @@ With touch enabled, these keys go to the Hub like every other button, except in 
 | **Plug Off** (bottom plug key) | `203` (`KEY_PROG4`) | Next tab (activity screen, its number pad, devices; from the gesture screen, the number pad); cancels a confirmation |
 | **Back Key** | `158` (`KEY_BACK`) | Back / Cancel / Dismiss confirmation |
 
+At the Hub these keys are `RockerUp`, `RockerDown` and `Ha1` to `Ha4` (Light 1, Light 2, Plug 1, Plug 2) of the activity's key map. The stock config migration (`tools/migrate_hub_configs.py`) binds them from the stock keys `HomeControlPlus`, `HomeControlMinus` and `HomeControl1` to `HomeControl4`, with their hold and double press.
+
 ---
 
 ## Device Browser & Physical Button Control
@@ -419,6 +421,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 - **`Sync Config from Hub`**: shows the config version (`[NEW]` when the Hub has a newer one) and asks the Hub for a full config push.
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Text size gives them. Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
 
 ### 2. Display
 - **`Display Brightness`**: `[ LVL 1 ]` to `[ LVL 5 ]`. Adjusts LCD backlight PWM duty cycle.
@@ -485,7 +488,7 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   byte, not Hz.
 - **Clean Wake** keeps the LCD powered while the screen is blank. It defaults to off and takes effect when the screen next goes dark.
   - With Clean Wake off, the remote powers down the panel for the lowest idle draw. On wake, the backlight stays dark until the panel settles and displays its first frame.
-  - With Clean Wake on, only the backlight turns off. The display controller keeps running until deep standby. See [battery behaviour](REMOTE_BATTERY_OPTIMIZATION.md).
+  - With Clean Wake on, only the backlight turns off. The display controller keeps running until deep standby. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume). See [battery behaviour](REMOTE_BATTERY_OPTIMIZATION.md).
 - **`Deep Standby`**: `[ AT ONCE ]` (default), `[ 15m ]`, `[ 30m ]`, `[ 60m ]`, `[ 120m ]`, `[ 240m ]`, `[ NEVER ]`: when the suspend to RAM starts after the screen blanks, on battery (see "Sleep Behavior").
 - **Battery level** shows the percentage. Tap the row for voltage and charging state.
   - The percentage (`remote_battery.c`): the voltage maps to a curve through the stock firmware's points for this remote (3.55 V shutdown = 0 %, 3.70 V = 30 %, 3.85 V = 75 %, 3.90 V = 90 %, 3.95 V and up = 100 %, linear between them).

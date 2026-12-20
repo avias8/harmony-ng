@@ -586,7 +586,7 @@ plugins_to_ram() {
   for _pt_e in $(for _pt_d in "$PLUGIN_DIR"/*; do
                    [ -d "$_pt_d" ] && [ ! -L "$_pt_d" ] || continue
                    _pt_k=$(du -sk "$_pt_d" 2>/dev/null | awk '{ print $1 }')
-                   case "$_pt_k" in ''|*[!0-9]*) continue ;; esac
+                   case "$_pt_k" in (''|*[!0-9]*) continue ;; esac
                    echo "$_pt_k:${_pt_d##*/}"
                  done | sort -rn); do
     [ "$_pt_sum" -ge "$_pt_need" ] && break
