@@ -644,8 +644,11 @@ class Installer(ToolSteps):
             if moved_pid:
                 for key in pinned:
                     ssh_hostkeys.record_host_key(hub.address, key)
-                self.ui.log("info", f"Hub moved from {self.ip} to {hub.address} after deployment.")
-                self.ip = hub.address
+                old_ip, self.ip = self.ip, hub.address
+                self.ui.step("verify", "progress", text(
+                    "verify.moved", "The Hub moved from {old} to {new} after deployment",
+                    old=old_ip, new=self.ip,
+                ))
                 return moved_pid
         return None
 
