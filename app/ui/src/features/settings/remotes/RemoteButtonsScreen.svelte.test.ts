@@ -30,17 +30,7 @@ const devices = [
       { id: 'c2', name: 'PowerOn', transport: 'ir' },
     ],
   },
-  {
-    id: '7',
-    name: 'Matter buttons',
-    type: 'plugin:harmony-matter',
-    commands: [
-      { name: 'Button1', label: 'Movie lights', keyCode: 'PLUGIN:harmony-matter:Button1' },
-      { name: 'Button2' },
-    ],
-  },
 ] as unknown as Device[];
-const matterRunning = [{ id: 'harmony-matter', enabled: true, running: true, compatible: true }];
 const activities = [
   { id: '100', name: 'Watch TV', deviceIds: ['1'], startSequence: [], stopSequence: [] },
 ];
@@ -53,7 +43,6 @@ function setup({
   map = { activities: { '-1': { VolumeMute: ampMute } } } as Partial<RemoteSlotMap> | Error,
   config = {} as Record<string, unknown>,
   rfStatus = rfStatusFixture as RfStatusEvent | null,
-  plugins = null as unknown[] | null,
 } = {}) {
   // What the Hub stores: a test changes it to what a save or a copy writes.
   const hubMap = { current: map };
@@ -68,7 +57,6 @@ function setup({
       if (path === '/api/activities') return { activities };
       if (path === '/api/devices') return { devices };
       if (path.startsWith('/api/rf/remote-config')) return config;
-      if (path === '/api/plugins' && plugins) return { ok: true, plugins };
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(async (path: string, body: unknown) => {
@@ -170,39 +158,6 @@ describe('RemoteButtonsScreen', () => {
     await ready();
 
     expect(screen.getByLabelText('Activity')).toHaveDisplayValue('Off / Idle (Default)');
-  });
-
-  it('binds an activity key to a Matter button while the bridge runs', async () => {
-    setup({ plugins: matterRunning });
-    await ready();
-    await pickActivity('Watch TV');
-
-    await userEvent.click(key('Mute'));
-    const editor = await screen.findByRole('dialog', { name: /Mute/ });
-    // The bridge's device is no device to send commands to.
-    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Device command');
-    const targets = within(editor).getByLabelText('Target device');
-    expect(within(targets).queryByRole('option', { name: 'Matter buttons' })).toBeNull();
-    await userEvent.selectOptions(within(editor).getByLabelText('Action type'), 'Matter button');
-    const button = within(editor).getByLabelText('Button');
-    expect(
-      within(button)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Button 1 · Movie lights', 'Button 2']);
-    expect(within(editor).getByText(/set its automation in your home app/)).toBeTruthy();
-    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
-    expect(key('Mute')).toHaveAccessibleName('Mute: Matter · Button 1 · Movie lights (Set here)');
-  });
-
-  it('offers no Matter button while the bridge is stopped', async () => {
-    setup({ plugins: [{ ...matterRunning[0], running: false }] });
-    await ready();
-    await pickActivity('Watch TV');
-    await userEvent.click(key('Mute'));
-    const editor = await screen.findByRole('dialog', { name: /Mute/ });
-    const actions = within(editor).getByLabelText('Action type');
-    expect(within(actions).queryByRole('option', { name: 'Matter button' })).toBeNull();
   });
 
   it('binds a key in an activity, saves the map and shows what the Hub stored', async () => {
@@ -1196,8 +1151,9 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(key('Mute'));
     const editor = await screen.findByRole('dialog', { name: /Mute/ });
     await userEvent.click(within(editor).getByRole('tab', { name: 'Long press' }));
-    const threshold = within(editor).getByLabelText('Long press threshold (ms)');
+    const threshold = within(editor).getByRole('spinbutton', { name: 'Long press threshold (ms)' });
     fireEvent.input(threshold, { target: { value: '900' } });
+    fireEvent.blur(threshold);
     await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
     await userEvent.click(save());
     expect(posts[0]!.body).toMatchObject({

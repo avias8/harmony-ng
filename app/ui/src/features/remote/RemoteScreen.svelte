@@ -1,15 +1,16 @@
 <script lang="ts">
   import hubIcon from '@phosphor-icons/core/assets/regular/wifi-slash.svg?raw';
-  import SleepTimerMenu from '../shell/SleepTimerMenu.svelte';
-  import { getScreenStatus } from '../../lib/components/screen-status';
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import IconTile from '../../lib/components/IconTile.svelte';
+  import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
+  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { fillPattern } from '../../lib/router/match';
   import EquipmentArt from '../devices/EquipmentArt.svelte';
-  import { equipmentKind, equipmentPath } from '../devices/equipment-panel';
-  import { activityIconKeyword, activityIconPaths } from '../../lib/icons/item-icons';
+  import { equipmentKind } from '../devices/equipment-panel';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import {
     getActivityControl,
@@ -21,6 +22,7 @@
   import { servedByHub } from '../../lib/services/platform';
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
+  import { shownDevices } from '../devices/devices';
   import InventoryGate from '../devices/InventoryGate.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
@@ -49,8 +51,8 @@
     http = appHubHttp,
   }: Props = $props();
 
-  const screenStatus = getScreenStatus();
   const isAdmin = $derived(session.role === 'admin');
+  const uid = $props.id();
   const noHubPaths = phosphorPaths(hubIcon);
 
   // The devices line of each card; read again when the devices change on the Hub. The screen
@@ -91,9 +93,6 @@
 {:else if control.phase === 'running'}
   {@const running = control.running}
   {#if running}
-    {#if inventory.devices === null}
-      <Button variant="power" onclick={() => void control.powerOff()}>{t('terms.turn_off')}</Button>
-    {/if}
     <InventoryGate {inventory}>
       <!-- Another activity gets a remote of its own: its keys, its layout, its send log. -->
       {#key running.id}
@@ -105,11 +104,7 @@
           notice={failure}
           {http}
           canEdit={isAdmin}
-        >
-          {#snippet timer()}
-            {#if control.sleepTimerSupported}<SleepTimerMenu {control} compact />{/if}
-          {/snippet}
-        </RunningRemote>
+        />
       {/key}
     </InventoryGate>
   {:else}
@@ -124,16 +119,12 @@
     </div>
   {/if}
 {:else}
-  {@const visible = (inventory.devices ?? []).filter((d) => !d.hideInDevicesTab)}
+  {@const visible = shownDevices(inventory.devices ?? [])}
   {@const unknown = control.phase === 'unknown'}
-  <div class="state launcher">
+  <div class="state">
     <ScreenTitle
       title={t(unknown ? 'remote.unknown_title' : 'remote.off_title')}
-      subtitle={unknown
-        ? t('remote.unknown_subtitle')
-        : screenStatus()
-          ? undefined
-          : t('remote.off_subtitle')}
+      subtitle={t(unknown ? 'remote.unknown_subtitle' : 'remote.off_subtitle')}
     />
     {@render failure()}
     <!-- An empty Hub offers one step at a time: a device, then an activity (UI_DESIGN.md 7.7). -->
@@ -148,62 +139,34 @@
         action={isAdmin ? createActivity : undefined}
       />
     {:else}
-      <section>
-        <h2>{t('nav.activities')}</h2>
-        <ul class="tiles" aria-label={t('nav.activities')}>
-          {#each control.activities as activity (activity.id)}
-            {@const kind = activityIconKeyword(activity)}
-            {@const audio = ['music', 'sonos', 'hifi', 'receiver', 'soundbar'].includes(kind)}
-            <li>
-              <button
-                class:audio
-                class:game={['game', 'ps', 'xbox', 'switch'].includes(kind)}
-                type="button"
-                disabled={unknown}
-                onclick={() => void control.startActivity(activity.id)}
-              >
-                <span class="scene" aria-hidden="true">
-                  {#if audio}
-                    <span class="record"></span>
-                  {:else}
-                    <svg viewBox="0 0 240 152" preserveAspectRatio="xMaxYMax slice">
-                      <circle cx="169" cy="53" r="31" fill="#ffe3ad" />
-                      <path
-                        d="M0 111 56 77 89 91 133 52 175 87 209 47 240 66V152H0Z"
-                        fill="#fff"
-                        opacity=".28"
-                      />
-                      <path
-                        d="M0 128 83 84 123 104 188 66 211 92 240 79V152H0Z"
-                        fill="#172854"
-                        opacity=".5"
-                      />
-                      <path d="M0 133Q115 90 158 106T240 88V152H0Z" fill="#0a2549" opacity=".65" />
-                      <path
-                        d="M0 149 132 124 175 130 240 106V152H0Z"
-                        fill="#0a193c"
-                        opacity=".66"
-                      />
-                    </svg>
-                  {/if}
-                </span>
-                <span class="symbol"><Icon paths={activityIconPaths(activity)} size={24} /></span>
-                <strong>{activity.name}</strong>
-                {#if devicesLine(activity)}<small>{devicesLine(activity)}</small>{/if}
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </section>
+      <!-- role: Safari drops the list, and its name, from a list without markers. -->
+      <ul class="tiles" role="list" aria-label={t('nav.activities')}>
+        {#each control.activities as activity (activity.id)}
+          {@const devices = devicesLine(activity)}
+          <li>
+            <button
+              type="button"
+              disabled={unknown}
+              onclick={() => void control.startActivity(activity.id)}
+            >
+              <IconTile>
+                {#snippet icon()}<Icon paths={activityIconPaths(activity)} />{/snippet}
+              </IconTile>
+              <strong>{activity.name}</strong>
+              {#if devices}<small>{devices}</small>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
     {/if}
 
     {#if visible.length}
-      <section class="shortcuts">
-        <h2>{t('nav.devices')}</h2>
-        <ul class="equipment" aria-label={t('nav.devices')}>
+      <section>
+        <SectionLabel label={t('nav.devices')} id={`${uid}-devices`} />
+        <ul class="equipment" aria-labelledby={`${uid}-devices`}>
           {#each visible as device (device.id)}
             <li>
-              <a href={'#' + equipmentPath(device)}>
+              <a href={'#' + fillPattern('/devices/:id', { id: device.id })}>
                 <div class="mini"><EquipmentArt kind={equipmentKind(device)} /></div>
                 <div>
                   <strong>{device.name}</strong>
@@ -240,138 +203,6 @@
 {/snippet}
 
 <style>
-  .launcher :global(.screen-title .title) {
-    font-size: clamp(1.875rem, 3.2vw, 2.5rem);
-    letter-spacing: -0.035em;
-    font-weight: 650;
-  }
-  .launcher h2 {
-    margin: 0 0 var(--space-3);
-    font-size: 1.125rem;
-    letter-spacing: -0.02em;
-    font-weight: 600;
-  }
-  .tiles {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
-    gap: var(--space-4);
-    list-style: none;
-    padding: 0;
-    margin: 0;
-  }
-  .tiles button {
-    --base: #102c56;
-    --sky: #439ee0;
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    align-items: flex-start;
-    width: 100%;
-    height: 100%;
-    min-height: 9.5rem;
-    padding: 20px;
-    border: 0;
-    border-radius: var(--radius-card);
-    background: linear-gradient(115deg, var(--base), var(--sky));
-    color: #fff;
-    font: inherit;
-    text-align: start;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-  }
-  .tiles .audio {
-    --base: #371e5b;
-    --sky: #c889cf;
-  }
-  .tiles .game {
-    --base: #093d46;
-    --sky: #24a995;
-  }
-  .scene,
-  .scene::after {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    pointer-events: none;
-  }
-  .scene::after {
-    content: '';
-    z-index: 1;
-    background:
-      linear-gradient(90deg, var(--base), transparent 88%),
-      linear-gradient(transparent 18%, rgb(6 12 40 / 75%));
-  }
-  .scene svg {
-    position: absolute;
-    inset: 0 0 0 auto;
-    height: 100%;
-    width: min(72%, 340px);
-  }
-  .record {
-    position: absolute;
-    top: -15%;
-    right: max(-12%, -64px);
-    width: min(68%, 300px);
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle, #251331 2%, #ffbe99 2.5% 17%, #201335 17.5% 21%, transparent 21.5%),
-      repeating-radial-gradient(circle, transparent 0 4px, #ffffff25 5px, transparent 6px),
-      conic-gradient(from 10deg, #251433, #89569e, #1b112d, #281639, #a773b5, #190f2a, #251433);
-    box-shadow:
-      0 0 0 1px #ffffff50,
-      0 14px 32px #18092555;
-  }
-  .symbol {
-    display: grid;
-    place-items: center;
-    background: #ffffff20;
-    border: 1px solid #ffffff38;
-    border-radius: var(--radius-key);
-    width: 46px;
-    height: 46px;
-    margin-bottom: auto;
-  }
-  @media (min-width: 768px) {
-    .tiles button {
-      min-height: 12rem;
-      padding: var(--space-5);
-    }
-  }
-  .tiles strong {
-    font-size: var(--size-card-title);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    margin-top: var(--space-3);
-    line-height: 1.15;
-  }
-  .tiles small {
-    font-size: var(--size-label);
-    line-height: 1.45;
-  }
-  .tiles button:disabled {
-    opacity: 0.6;
-    cursor: default;
-  }
-  /* Forced colours drop the gradient: an outline keeps each tile a button. */
-  @media (forced-colors: active) {
-    .tiles button {
-      border: 1px solid ButtonText;
-    }
-  }
-  .tiles button:focus-visible {
-    box-shadow: var(--focus-ring);
-  }
-  .tiles button:enabled:hover .symbol {
-    background: #ffffff40;
-  }
-  .tiles button:active:enabled .symbol {
-    background: #ffffff55;
-  }
-
   .equipment {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
@@ -421,7 +252,7 @@
     justify-items: center;
     border-radius: 12px;
     padding: 5px;
-    background: linear-gradient(140deg, #274963, #0a192a);
+    background: linear-gradient(140deg, var(--equipment-bg-start), var(--equipment-bg-end));
   }
   @media (min-width: 980px) {
     .equipment a {
@@ -438,18 +269,62 @@
       width: 100%;
       height: 108px;
       background:
-        radial-gradient(ellipse at 80% -30%, #326887, transparent 68%),
-        linear-gradient(135deg, #1d3752, #0d1c2b);
+        radial-gradient(ellipse at 80% -30%, var(--equipment-bg-glow), transparent 68%),
+        linear-gradient(135deg, var(--equipment-bg-start), var(--equipment-bg-end));
     }
     .mini :global(svg) {
       max-width: 205px;
     }
   }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: var(--space-3);
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  .tiles button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+    width: 100%;
+    height: 100%;
+    padding: var(--space-4);
+    /* Forced colours drop the fill: the border then draws the tile. */
+    border: 1px solid transparent;
+    border-radius: var(--radius-card);
+    background: var(--card);
+    color: var(--text);
+    font: inherit;
+    text-align: start;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .tiles button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .tiles button:focus-visible {
+    box-shadow: var(--focus-ring);
+  }
+  @media (hover: hover) {
+    .tiles button:enabled:hover {
+      background: var(--key);
+    }
+  }
+  .tiles small {
+    color: var(--text-variant);
+    font-size: var(--size-subtitle);
+  }
+
+  /* The Remote route is wide for the running remote; its lists keep to 720 px. */
   .state {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    max-width: 960px;
+    max-width: 720px;
     margin-inline: auto;
   }
 

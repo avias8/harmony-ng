@@ -248,7 +248,7 @@
       return;
     }
     void run(async () => {
-      await sendIrCode(http, cleanCode(form.code), testPress(device, form));
+      await sendIrCode(http, cleanCode(form.code), testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -256,7 +256,7 @@
   /** A plugin command's infrared alternative goes out as an infrared command of the device would. */
   function testIrAlternative(code: string): void {
     void run(async () => {
-      await sendIrCode(http, code, testPress(device, form));
+      await sendIrCode(http, code, testPress(device, form, outputs));
       return t('commands.code_sent');
     });
   }
@@ -341,17 +341,19 @@
         options={holdClassOptions()}
         bind:value={form.commandClass}
       />
-      <p class="note">
-        {t(
-          resolved.mode === 'auto'
-            ? resolved.repeats
-              ? 'hold_ui.auto_repeats'
-              : 'hold_ui.auto_once'
-            : resolved.repeats
-              ? 'hold_ui.explicit_repeats'
-              : 'hold_ui.explicit_once',
-        )}
-      </p>
+      {#if resolved}
+        <p class="note">
+          {t(
+            resolved.mode === 'auto'
+              ? resolved.repeats
+                ? 'hold_ui.auto_repeats'
+                : 'hold_ui.auto_once'
+              : resolved.repeats
+                ? 'hold_ui.explicit_repeats'
+                : 'hold_ui.explicit_once',
+          )}
+        </p>
+      {/if}
     </div>
   {/if}
   {#if irAlt}

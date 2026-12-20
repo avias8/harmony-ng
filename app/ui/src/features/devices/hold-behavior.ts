@@ -4,7 +4,7 @@ import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from '../settings/remotes/remote-confi
 
 /**
  * Pure helpers describing how physical and on-screen buttons behave when held,
- * mirroring `hw_command_is_repeatable()` in `payload/source/hw_action.c` and
+ * mirroring `hw_command_is_repeatable()` in `payload/source/cmd_class.h` and
  * the disambiguator bounds in `docs/INPUT_MODEL.md`.
  */
 
@@ -46,54 +46,107 @@ export function clampDoublePressMs(value: number): number {
   return clampTiming(value, DOUBLE_PRESS_MS, 280);
 }
 
-const FIRE_ONCE_NAMES = new Set([
-  'power',
-  'powertoggle',
-  'poweron',
-  'poweroff',
-  'mute',
-  'mutetoggle',
-  'volumemute',
+/** Exact fire-once command names from `cmd_class_name_is_fire_once_default()` in `payload/source/cmd_class.h`. */
+export const FIRE_ONCE_NAMES: ReadonlySet<string> = new Set([
   'connect',
   'disconnect',
   'bt_connect',
   'bt_disconnect',
+  'powertoggle',
+  'poweron',
+  'poweroff',
+  'power',
+  'mute',
+  'mutetoggle',
+  'audiomute',
+  'subtitles',
+  'subtitle',
+  'caption',
+  'closedcaption',
+  'cc',
+  'eject',
+  'sleep',
 ]);
 
+function isMqttDevice(device: Device): boolean {
+  const raw = device as unknown as Record<string, unknown>;
+  const enabled = raw['mqttEnabled'];
+  if (enabled === true) return true;
+  if (typeof enabled === 'number' && enabled > 0) return true;
+  if (typeof enabled === 'string' && (enabled === '1' || enabled.toLowerCase() === 'true')) {
+    return true;
+  }
+  if (typeof device.type === 'string' && device.type.toLowerCase().includes('mqtt')) return true;
+  if (
+    typeof device.manufacturer === 'string' &&
+    device.manufacturer.toLowerCase().includes('mqtt')
+  ) {
+    return true;
+  }
+  const topic = raw['mqttTopic'];
+  return typeof topic === 'string' && topic.length > 0;
+}
+
 /**
- * Resolves whether a command actually repeats while held on the Hub, taking
- * explicit `commandClass` overrides and `auto` heuristics into account.
+ * Resolves whether a command repeats while held on the Hub, mirroring
+ * `hw_command_is_repeatable()` in `payload/source/cmd_class.h`.
+ * Returns `null` when no device or command is provided.
  */
 export function effectiveHoldBehavior(
   device: Device | null | undefined,
   command: DeviceCommand | null | undefined,
-): { mode: CommandClass; repeats: boolean } {
-  const explicit = command?.commandClass;
+): { mode: CommandClass; repeats: boolean } | null {
+  if (!device || !command) return null;
+
+  const explicit = command.commandClass;
   if (explicit === 'repeatable') return { mode: 'repeatable', repeats: true };
   if (explicit === 'fire_once') return { mode: 'fire_once', repeats: false };
-  if (!device || !command) return { mode: 'auto', repeats: true };
 
-  const transport = commandTransport(device, command);
   const isMacroCmd =
     command.transport === 'macro' ||
     (Array.isArray(command.macroSteps) && command.macroSteps.length > 0);
-  if (isMacroCmd || transport === 'network' || transport === 'mqtt') {
+  if (isMacroCmd) return { mode: 'auto', repeats: false };
+
+  const combined = device.type === 'Combined';
+  const transport = commandTransport(device, command);
+
+  // Home Assistant decides repeat vs one-shot in ha_command_send(), never here.
+  if (
+    device.type === 'HomeAssistant' ||
+    (combined && (transport === 'ha' || Boolean(command.ha)))
+  ) {
+    return { mode: 'auto', repeats: true };
+  }
+
+  if (combined) {
+    if (transport === 'network' || transport === 'mqtt') {
+      return { mode: 'auto', repeats: false };
+    }
+  } else {
+    if (transport === 'network') return { mode: 'auto', repeats: false };
+    const isPlugin =
+      Boolean(device.plugin) ||
+      (typeof device.type === 'string' && device.type.toLowerCase().startsWith('plugin:'));
+    if (!isPlugin && isMqttDevice(device)) return { mode: 'auto', repeats: false };
+  }
+
+  const code =
+    (typeof command.keyCode === 'string' && command.keyCode) ||
+    (typeof command.raw === 'string' ? command.raw : '');
+  if (code.startsWith('BLE_ADV:') || code.startsWith('G:MQTT')) {
     return { mode: 'auto', repeats: false };
   }
-  const raw = typeof command.raw === 'string' ? command.raw : '';
-  const keyCode = typeof command.keyCode === 'string' ? command.keyCode : '';
-  if (raw.startsWith('BLE_ADV:') || keyCode.startsWith('BLE_ADV:')) {
-    return { mode: 'auto', repeats: false };
-  }
+
   const lower = command.name.toLowerCase();
   if (
     FIRE_ONCE_NAMES.has(lower) ||
+    lower.startsWith('toggle') ||
     lower.startsWith('input') ||
-    lower.startsWith('source') ||
-    lower.startsWith('toggle')
+    lower.startsWith('source')
   ) {
     return { mode: 'auto', repeats: false };
   }
+
   const isInput = device.inputs?.some((entry) => entry.command.toLowerCase() === lower) ?? false;
   if (isInput) return { mode: 'auto', repeats: false };
 

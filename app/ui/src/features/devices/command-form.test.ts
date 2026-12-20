@@ -244,7 +244,7 @@ describe('commandFields', () => {
 });
 
 describe('testPress', () => {
-  it('sends on the command’s port, else the device’s, else all, with the device’s repeats', () => {
+  it('sends on the command’s port, else the device’s, else all for the Hub, keeping 0', () => {
     const form = commandForm({ name: 'Mute', raw: PRONTO });
 
     expect(testPress({ ...tv, controlPort: 1, pressMinRepeats: 0 }, { ...form, port: 4 })).toEqual({
@@ -252,6 +252,8 @@ describe('testPress', () => {
       repeats: 0,
     });
     expect(testPress({ ...tv, controlPort: 1 }, form)).toEqual({ port: 1 });
-    expect(testPress(tv, form)).toEqual({ port: 127 });
+    expect(testPress(tv, form)).toEqual({ port: 7 });
+    expect(testPress(tv, form, 7)).toEqual({ port: 127 });
+    expect(testPress({ ...tv, controlPort: 0 }, form, 7)).toEqual({ port: 0 });
   });
 });

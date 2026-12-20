@@ -107,6 +107,8 @@ class Ui(install_core.Ui):
                     lambda: f"Harmony-NG is installed. Web UI: {hub['web_ui']}")
 
 
+# deploy_hub.py keep_migration_report(): the stock commands the import left out
+STOCK_LEFT_OUT_LINE = "[!] Stock commands left out: "
 STOCK_BACKUP = "stock_hub_backup"   # stock_hub_backup_<date>.tar, from the root tools
 # a stock backup taken before (the one restore_stock.py takes first)
 EARLIER_BACKUPS = ("stock_hub_backup_latest.tar", "stock_hub_backup_*.tar", "golden_hub_backup*.tar")
@@ -558,13 +560,17 @@ class Installer(ToolSteps):
             raise StepFailed("kernel6_failed", text("error.kernel6_failed", "install_kernel6.py stopped (exit status "
                                                     "{status}); see its output.", status=rc))
         relocated = _relocated_ip(out)
+        old_ip = self.ip
         if relocated:
-            self.ui.log("info", f"Hub moved from {self.ip} to {relocated} after the Linux 6.18 reboot.")
+            self.ui.log("info", f"Hub moved from {old_ip} to {relocated} after the Linux 6.18 reboot.")
             self.ip = relocated
         self.mode = install_kernel6.CURRENT
         if "nothing to write" in out:
             self.ui.step("kernel6", "skipped", text("kernel6.unchanged", "The Hub already holds this kernel and root "
                                                     "file system"))
+        elif relocated:
+            self.ui.step("kernel6", "done", text("kernel6.moved", "The Hub runs the Linux 6.18 system (moved from "
+                                                 "{old} to {new})", old=old_ip, new=relocated))
         else:
             self.ui.step("kernel6", "done", text("kernel6.done", "The Hub runs the Linux 6.18 system"))
 
@@ -577,8 +583,13 @@ class Installer(ToolSteps):
                              self.ui.pick(f"Run {self.command()} from the release bundle or the repository.",
                                           text("hint.deploy_missing", "Use the installer of a complete release "
                                                "bundle.")))
-        rc, _ = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
-                                     *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        rc, out = self.run_tool(tool, [self.ip, "--skip-kernel-check", *(["--key", self.key] if self.key else []),
+                                       *(["--start-fresh"] if self.args.start_fresh else []), *self.password_stdin()])
+        # the stock commands the import left out, and where the deploy kept their list: a warning
+        # of its own, not only a line of the deploy's output (a debug line with --json)
+        for line in out.splitlines():
+            if line.startswith(STOCK_LEFT_OUT_LINE):
+                self.ui.log("warn", line.removeprefix("[!] "))
         if rc != 0:
             raise StepFailed("deploy_failed", text("error.deploy_failed", "deploy_hub.py stopped (exit status "
                                                    "{status}); see its output.", status=rc))

@@ -53,6 +53,9 @@
 
   const stateView = $derived(states[pluginState(plugin)]);
   const pairing = $derived(pluginPairing(plugin));
+  const portField = $derived(
+    plugin.device_definition?.config_fields?.find((field) => field.key === 'port'),
+  );
   const deviceHref = $derived(plugin.device_definition ? addDeviceHref(plugin.id) : null);
   const deviceType = $derived(
     plugin.device_definition?.display_name ?? plugin.device_definition?.device_type,
@@ -210,6 +213,7 @@
     pluginId={plugin.id}
     name={plugin.name}
     {pairing}
+    portLabel={portField?.label}
     onclose={() => (pairingOpen = false)}
   />
 {/if}

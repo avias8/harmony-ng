@@ -25,7 +25,6 @@
     iconFileKey,
     iconTileDetail,
     loadStockIcons,
-    stockCategory,
     type CatalogIcon,
     type IconCategory,
     type StockIcons,
@@ -90,9 +89,7 @@
     text: string;
   }
 
-  let catalog = $state.raw<CatalogIcon[]>([]);
   let stockData = $state.raw<StockIcons>({});
-  let showRemoteOnly = $state(false);
   /** The Hub's lists as last read; `custom` stays `null` until the uploaded icons are read. */
   let hubNames = $state.raw<string[]>([]);
   let custom = $state.raw<CustomIcon[] | null>(null);
@@ -103,12 +100,15 @@
   let deleting = $state.raw<IconChoice | null>(null);
   let reads = 0;
 
-  const servedKeys = $derived(new Set(hubNames.map(iconFileKey)));
   const ownKeys = $derived(new Set(choices.map((choice) => iconFileKey(choice.key))));
-  const hasUnservedStock = $derived(
-    Object.keys(stockData).some(
-      (file) => !ownKeys.has(iconFileKey(file)) && !servedKeys.has(iconFileKey(file)),
-    ),
+  const catalog = $derived(
+    buildCatalog({
+      stock: stockData,
+      hubNames,
+      custom: custom ?? [],
+      baseUrl: http.baseUrl,
+      revision,
+    }),
   );
   const labelCounts = $derived.by(() => {
     const counts = new SvelteMap<string, number>();
@@ -154,19 +154,14 @@
   );
   const current = $derived.by<Entry | null>(() => {
     if (!value || selected) return null;
-    const stockMatch = Object.entries(stockData).find(
-      ([file]) => file === value || iconFileKey(file) === iconFileKey(value),
-    );
     return {
       choice: {
         key: value,
-        label: stockMatch ? stockMatch[1][0] : t('activity_icons.current'),
+        label: t('activity_icons.current'),
         paths: draw(value),
       },
-      category: stockMatch
-        ? stockCategory(stockMatch[0], stockMatch[1][0], stockMatch[1][1])
-        : choicesCategory,
-      text: `${stockMatch?.[1][0] ?? ''} ${value}`.toLowerCase(),
+      category: choicesCategory,
+      text: value.toLowerCase(),
     };
   });
   /** The stored icon's tile comes first, so the icon set shows without scrolling. */
@@ -203,30 +198,10 @@
       const error = [names, uploaded].find((read) => read.status === 'rejected');
       if (error) failed = errorMessage(error.reason);
       stockData = stock;
-      catalog = buildCatalog({
-        stock,
-        hubNames,
-        custom: custom ?? [],
-        baseUrl: http.baseUrl,
-        revision,
-        includeUnserved: showRemoteOnly || (hubNames.length === 0 && Boolean(failed)),
-      });
     } catch (error) {
       // The stock set is a file of the app: a page offline after an update cannot load it.
       if (run === reads) failed = errorMessage(error);
     }
-  }
-
-  function toggleRemoteOnly(): void {
-    showRemoteOnly = !showRemoteOnly;
-    catalog = buildCatalog({
-      stock: stockData,
-      hubNames,
-      custom: custom ?? [],
-      baseUrl: http.baseUrl,
-      revision,
-      includeUnserved: showRemoteOnly || (hubNames.length === 0 && Boolean(failed)),
-    });
   }
 
   onMount(load);
@@ -319,13 +294,6 @@
         <span {@attach nextBatchWhenSeen}></span>
       {/key}
       <Button variant="text" onclick={() => (shown += BATCH)}>{t('icon_picker.more')}</Button>
-    </div>
-  {/if}
-  {#if hasUnservedStock && !(hubNames.length === 0 && failed)}
-    <div class="more">
-      <Button variant="text" onclick={toggleRemoteOnly}>
-        {t(showRemoteOnly ? 'icon_picker.hide_remote_only' : 'icon_picker.show_remote_only')}
-      </Button>
     </div>
   {/if}
 </div>

@@ -433,6 +433,29 @@ def write_temp_known_hosts(ip: str, keys: list[str], port: int = 22) -> pathlib.
     return pathlib.Path(tmp)
 
 
+def pinned_probe_command(
+    host: str,
+    known_hosts: pathlib.Path,
+    key_file: str | None = None,
+    command: str = "true",
+    port: int = 22,
+    timeout: int = 4,
+) -> list[str]:
+    """Build an ssh command pinned strictly to a private temporary known_hosts file."""
+    cmd = [
+        "ssh", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}", "-o", "LogLevel=ERROR",
+        "-o", "StrictHostKeyChecking=yes", "-o", "HashKnownHosts=no",
+        "-o", f"UserKnownHostsFile={format_ssh_path(known_hosts)}",
+        "-o", "CheckHostIP=no",
+    ]
+    if port != 22:
+        cmd += ["-p", str(port)]
+    if key_file:
+        cmd += ["-i", key_file]
+    cmd += [f"root@{entry_name(host)}", command]
+    return cmd
+
+
 def record_pinned_keys(host: str, keys: list[str], path: pathlib.Path | None = None) -> bool:
     """Record already-verified host keys for host without replacing any existing key of that type."""
     added = False

@@ -114,10 +114,19 @@
   <ListRow title={t('system.activity')} value={activity ?? '–'} />
   <ListRow title={t('system.devices')} value={devices ? formatNumber(devices.length) : '–'} />
   <ListRow title={t('system.commands')} value={commands === null ? '–' : formatNumber(commands)} />
-  <ListRow title={t('system.ir_outputs')} value={formatNumber(irOutputs)} />
+  {#if irOutputs >= 7}
+    <ListRow title={t('system.ir_outputs')} value={formatNumber(irOutputs)} />
+  {/if}
 </ListGroup>
 
-<IrOutputsSection {http} outputs={irOutputs} {devices} disabled={hub.connection !== 'connected'} />
+{#if irOutputs >= 7}
+  <IrOutputsSection
+    {http}
+    outputs={irOutputs}
+    {devices}
+    disabled={hub.connection !== 'connected'}
+  />
+{/if}
 
 <SectionLabel label={t('system.storage')} id="storage-label" />
 {#if diskFailed}<p class="error">{t('system.load_failed')}</p>{/if}

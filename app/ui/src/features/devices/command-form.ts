@@ -182,11 +182,15 @@ export function commandFields(
 
 /**
  * How Test sends the code typed: as a tap of the saved command would, on the command's port,
- * else the device's (7 when it has none), with the device's press repeats (docs/API.md 5.1).
+ * else the device's (all outputs of the Hub when it has none; 0 stays 0), with the device's
+ * press repeats (docs/API.md 5.1).
  */
-export function testPress(device: Device, form: CommandForm): CodePress {
+export function testPress(device: Device, form: CommandForm, outputs = 3): CodePress {
+  const all = outputs >= 7 ? IR_PORTS_ALL : 7;
+  const port =
+    form.port > 0 ? form.port : device.controlPort === 0 ? 0 : Number(device.controlPort) || all;
   return {
-    port: form.port || Number(device.controlPort) || IR_PORTS_ALL,
+    port,
     ...(typeof device.pressMinRepeats === 'number' && { repeats: device.pressMinRepeats }),
   };
 }

@@ -228,6 +228,12 @@ def find_key(explicit: str | None) -> str | None:
     return str(owners[0]) if owners else None   # else ssh's own choice
 
 
+BACKUP_STREAM_TIMEOUT = 900
+BACKUP_BLOCK_BYTES = 1024 * 1024
+BACKUP_BLOCK_TIMEOUT = 120
+BACKUP_PROGRESS_STEP = 2 * 1024 * 1024
+
+
 class Hub:
     name = "Hub"   # in messages (tools/install_remote_kernel6.py: "remote")
 
@@ -272,11 +278,15 @@ class Hub:
         try:
             try:
                 r = subprocess.run(self._cmd(f"cat '{remote}'"), stdout=f, stderr=subprocess.PIPE,
-                                   stdin=subprocess.DEVNULL, timeout=900)
+                                   stdin=subprocess.DEVNULL, timeout=BACKUP_STREAM_TIMEOUT)
             except subprocess.TimeoutExpired:
                 if not re.fullmatch(r"/dev/mtd[0-9]+", remote):
                     raise
-                print(f"Reading {remote} timed out. Retrying in 256 KiB blocks.")
+                if BACKUP_BLOCK_BYTES >= 1024 * 1024 and BACKUP_BLOCK_BYTES % (1024 * 1024) == 0:
+                    block_label = f"{BACKUP_BLOCK_BYTES // (1024 * 1024)} MiB"
+                else:
+                    block_label = f"{BACKUP_BLOCK_BYTES // 1024} KiB"
+                print(f"Reading {remote} timed out. Retrying in {block_label} blocks.", flush=True)
                 f.seek(0)
                 f.truncate()
                 self._pull_blocks(remote, f)
@@ -303,13 +313,18 @@ class Hub:
                  if len(row := line.split()) >= 2 and row[0] == device + ":" and re.fullmatch("[0-9a-fA-F]{1,8}", row[1])]
         if len(sizes) != 1 or not 0 < sizes[0] <= 128 * 1024 * 1024 or sizes[0] % 4096:
             raise SystemExit(f"Error: cannot verify the size of {remote}")
-        for start in range(0, sizes[0], 262144):
-            length = min(262144, sizes[0] - start)
+        last_printed = 0
+        for start in range(0, sizes[0], BACKUP_BLOCK_BYTES):
+            length = min(BACKUP_BLOCK_BYTES, sizes[0] - start)
             cmd = f"dd if={remote} bs=4096 skip={start // 4096} count={length // 4096}"
-            r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+            r = subprocess.run(self._cmd(cmd), stdin=subprocess.DEVNULL, capture_output=True, timeout=BACKUP_BLOCK_TIMEOUT)
             if r.returncode or len(r.stdout) != length:
                 raise SystemExit(f"Error: incomplete read of {remote} at byte {start}")
             out.write(r.stdout)
+            done = start + length
+            if sizes[0] > BACKUP_BLOCK_BYTES and (done == sizes[0] or done - last_printed >= BACKUP_PROGRESS_STEP):
+                print(f"  {done / (1024 * 1024):.1f} / {sizes[0] / (1024 * 1024):.1f} MiB", flush=True)
+                last_printed = done
 
     def mtd(self, name: str) -> str:
         n = self.run(f"grep '\"{name}\"' /proc/mtd | cut -d: -f1").strip()
@@ -665,41 +680,19 @@ class Installer:
                      "/bin/sh -c true && (sleep 1; echo b > /proc/sysrq-trigger 2>/dev/null; reboot -f) >/dev/null 2>&1 &",
                      check=False, timeout=30)
 
-    def _read_hub_serial(self) -> str:
-        """Best-effort read of the Hub's factory serial / unit ID for relocation checks."""
-        out = self.hub.run(
-            "cat /data/harmony/hub_id 2>/dev/null || "
-            "/usr/lib/kernel6/bin/hub_util mfg serial 2>/dev/null || "
-            "grep -o 'serial=[^ ]*' /proc/cmdline 2>/dev/null | cut -d= -f2; true",
-            check=False,
-            timeout=15,
-        ).strip()
-        return out.splitlines()[-1].strip() if out else ""
-
-    def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str], pre_serial: str) -> tuple[str, str] | None:
-        """Verify candidate IP matches the pinned SSH host key, Linux 6.18 overlay root, and
-        (when known) the pre-reboot factory serial. Returns (kernel_rel, ip) or None."""
+    def _probe_relocated_candidate(self, ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
+        """Verify candidate IP matches the pinned SSH host key. Returns ('ok', rel, ip) on the
+        expected Linux 6.18 overlay root, ('unexpected', rel, ip) when the pinned key matches on
+        another system, or None if unreachable / host key differs."""
         pin_file = ssh_hostkeys.write_temp_known_hosts(ip, pinned_keys)
         try:
-            cmd = [
-                "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=4", "-o", "LogLevel=ERROR",
-                "-o", "StrictHostKeyChecking=yes", "-o", "HashKnownHosts=no",
-                "-o", f"UserKnownHostsFile={ssh_hostkeys.format_ssh_path(pin_file)}",
-                "-o", "CheckHostIP=no",
-            ]
-            if self.hub.key:
-                cmd += ["-i", self.hub.key]
             check_cmd = (
                 "uname -r; echo ---MTD---; cat /proc/mtd; echo ---OVR---; "
-                "grep -c '^overlay / overlay' /proc/mounts; "
-                "echo ---SER---; "
-                "cat /data/harmony/hub_id 2>/dev/null || "
-                "/usr/lib/kernel6/bin/hub_util mfg serial 2>/dev/null || "
-                "grep -o 'serial=[^ ]*' /proc/cmdline 2>/dev/null | cut -d= -f2; true"
+                "grep -c '^overlay / overlay' /proc/mounts; true"
             )
+            cmd = ssh_hostkeys.pinned_probe_command(ip, pin_file, key_file=self.hub.key, command=check_cmd)
             try:
-                r = subprocess.run(cmd + [f"root@{ip}", check_cmd],
-                                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+                r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
             except (subprocess.TimeoutExpired, OSError):
                 return None
             if r.returncode != 0:
@@ -712,28 +705,20 @@ class Installer:
             if len(parts_ovr) != 2:
                 return None
             mtd = parts_ovr[0]
-            parts_ser = parts_ovr[1].split("---SER---", 1)
-            if len(parts_ser) != 2:
-                return None
-            ovr = parts_ser[0].strip().splitlines()[0].strip() if parts_ser[0].strip() else ""
-            ser = parts_ser[1].strip().splitlines()[-1].strip() if parts_ser[1].strip() else ""
+            ovr = parts_ovr[1].strip().splitlines()[0].strip() if parts_ovr[1].strip() else ""
             try:
-                if detect_mode(rel, mtd) != CURRENT or ovr != "1":
-                    return None
+                if detect_mode(rel, mtd) == CURRENT and ovr == "1":
+                    return "ok", rel, ip
             except SystemExit:
-                return None
-            if pre_serial and ser and ser != pre_serial:
-                return None
-            if pre_serial and not ser:
-                return None
-            return rel, ip
+                pass
+            return "unexpected", rel, ip
         finally:
             try:
                 pin_file.unlink()
             except OSError:
                 pass
 
-    def _find_relocated_hub(self, orig_ip: str, pinned_keys: list[str], pre_serial: str) -> tuple[str, str] | None:
+    def _find_relocated_hub(self, orig_ip: str, pinned_keys: list[str]) -> tuple[str, str, str] | None:
         """Scan nearby private /24 IPs for port 22 and verify pinned SSH host key + 6.18 state."""
         candidates = ssh_hostkeys.nearby_lan_ips(orig_ip)
         if not candidates or not pinned_keys:
@@ -751,15 +736,16 @@ class Installer:
             with concurrent.futures.ThreadPoolExecutor(max_workers=len(chunk)) as pool:
                 open_ips = [ip for ip in pool.map(_port_open, chunk) if ip is not None]
             for ip in open_ips:
-                hit = self._probe_relocated_candidate(ip, pinned_keys, pre_serial)
+                hit = self._probe_relocated_candidate(ip, pinned_keys)
                 if hit is not None:
                     return hit
         return None
 
-    def wait_back(self, pre_serial: str = "") -> None:
+    def wait_back(self) -> None:
         print("=== Waiting for the Hub (the first boot writes the root file system: a few minutes) ===")
         orig_ip = self.hub.host
         pinned_keys = ssh_hostkeys.pinned_keys_for_host(orig_ip)
+        announced_scan = False
         time.sleep(20)
         end = time.time() + 600
         attempts = 0
@@ -774,11 +760,20 @@ class Installer:
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
             attempts += 1
             if attempts >= 3 and attempts % 2 == 1 and pinned_keys:
-                hit = self._find_relocated_hub(orig_ip, pinned_keys, pre_serial)
+                if not announced_scan:
+                    subnet = ".".join(orig_ip.split(".")[:3]) + ".0/24"
+                    print(f"  not at {orig_ip}: looking for the Hub on {subnet}")
+                    announced_scan = True
+                hit = self._find_relocated_hub(orig_ip, pinned_keys)
                 if hit is not None:
-                    rel, new_ip = hit
+                    state, rel, new_ip = hit
                     ssh_hostkeys.record_pinned_keys(new_ip, pinned_keys)
                     self.hub.host = new_ip
+                    if state != "ok":
+                        raise SystemExit(
+                            f"Error: the Hub is back at {new_ip} but not as expected ({rel}; root file system boot: no). "
+                            "Over SSH: cat /tmp/rc.log, ls /cache/kernel6"
+                        )
                     print(f"  back: {rel}, one data partition, root file system boot (Hub moved to {new_ip})")
                     print(f"HUB_RELOCATED_IP={new_ip}")
                     return
@@ -1014,7 +1009,6 @@ def main() -> None:
                                 OLD_LAYOUT: "6.18 system, old flash layout: switch to one data partition",
                                 CURRENT: "6.18 system: update"}[mode] + " ===")
     inst.refuse_during_update()
-    pre_serial = inst._read_hub_serial()
     with inst.unsafe:
         if mode == CURRENT:
             changed = inst.update(confirm=None if a.yes else lambda: confirm_install(CURRENT))
@@ -1023,7 +1017,7 @@ def main() -> None:
                 confirm_install(mode)
             changed = {STOCK: inst.from_stock, OLD_LAYOUT: inst.from_old_layout}[mode]() is not False
         if changed:
-            inst.wait_back(pre_serial=pre_serial)
+            inst.wait_back()
         inst.push_rescue_busybox()
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:

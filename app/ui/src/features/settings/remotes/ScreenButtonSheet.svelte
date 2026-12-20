@@ -228,7 +228,7 @@
     {/if}
     <SwitchRow label={t('remotes.confirm_press')} bind:checked={form.confirm} />
   {/if}
-  {#if form.action === 'command' && selectedCommand}
+  {#if form.action === 'command' && selectedCommand && holdInfo}
     <div class="hold-summary">
       <div class="hold-summary-text">
         <strong>{t('hold_ui.section_title')}</strong>
@@ -262,14 +262,14 @@
     gap: var(--space-3);
     padding: var(--space-3);
     border: 1px solid var(--divider);
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface-variant, var(--canvas)) 50%, transparent);
+    border-radius: var(--radius-key);
+    background: var(--card);
   }
 
   .hold-summary-text {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-1);
     font-size: var(--size-caption);
     color: var(--text-variant);
   }

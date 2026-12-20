@@ -269,7 +269,7 @@
         value={device.id}
         onchange={switchTo}
       />
-      {#if view !== 'controls'}<p class="properties">{deviceProperties(device)}</p>{/if}
+      <p class="properties">{deviceProperties(device)}</p>
     </div>
     {#if power}
       <ul class="state-strip" aria-label={t('devices.state')}>
@@ -284,8 +284,8 @@
       id="device-view"
       label={t('devices.views')}
       segments={[
-        ...(panel ? [{ id: 'controls', label: t('equipment.controls') }] : []),
         { id: 'remote', label: t('terms.remote') },
+        ...(panel ? [{ id: 'controls', label: t('equipment.controls') }] : []),
         { id: 'commands', label: t('devices.commands_tab', { count: commands.length }) },
       ]}
       selected={view}

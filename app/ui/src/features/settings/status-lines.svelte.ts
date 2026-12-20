@@ -87,11 +87,11 @@ export class SettingsStatus {
     ),
   }));
 
-  private ram() {
+  private ram(): string | undefined {
     const kb = this.status?.mem_total_kb;
     if (!kb || !Number.isInteger(kb)) return;
-    if (kb >= 24576 && kb <= 32768) return t('dashboard.ram', { size: 32 });
-    if (kb >= 57344 && kb <= 65536) return t('dashboard.ram', { size: 64 });
+    if (kb >= 24576 && kb <= 32768) return t('status.ram', { size: 32 });
+    if (kb >= 57344 && kb <= 65536) return t('status.ram', { size: 64 });
   }
 
   private hubLine(): string | undefined {

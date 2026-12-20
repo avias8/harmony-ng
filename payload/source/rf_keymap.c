@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "json_number.h"
 #include "rf_keymap.h"
-#include "rf_hid_keyboard.h"
 #include "rf_button_list.h"
 #include "hub_key_channel.h"
 #include "hub_log.h"
@@ -38,6 +37,46 @@ static pthread_mutex_t g_rf_activities_lock = PTHREAD_MUTEX_INITIALIZER;
 static char s_layer_act[MAX_PAIRED_REMOTES + 1][32];
 static char s_layer_name[MAX_PAIRED_REMOTES + 1][24];
 static unsigned long s_layer_switches[MAX_PAIRED_REMOTES + 1];
+
+/* Where the layers are written for hub_btstack (remote_slots.h). Tests point it at their own file. */
+const char *g_rf_layer_file = RF_LAYER_FILE;
+/* hub_rf is on its way out (rf_keymap_layer_file_remove()): the file is gone and stays so */
+static bool s_layer_file_closed = false;
+
+/* Writes every slot's layer there, under g_map_lock, after each change: hub_btstack reads the
+ * file at a key of its Bluetooth remote and never asks. A file that cannot be written is removed:
+ * a reader with no state uses the activity's keys, one with an old state the wrong layer's. */
+static void layer_file_write_unlocked(void) {
+    char tmp[160];
+    if (s_layer_file_closed) return;
+    if (snprintf(tmp, sizeof(tmp), "%s.tmp", g_rf_layer_file) >= (int)sizeof(tmp)) return;
+    FILE *f = fopen(tmp, "w");
+    int ok = f != NULL;
+    for (int s = 1; ok && s <= MAX_PAIRED_REMOTES; s++) {
+        if (!s_layer_act[s][0]) continue;
+        ok = fprintf(f, "%d %lu %s%s%s\n", s, s_layer_switches[s], s_layer_act[s],
+                     s_layer_name[s][0] ? " " : "", s_layer_name[s]) > 0;
+    }
+    if (f && fclose(f) != 0) ok = 0;
+    if (ok && rename(tmp, g_rf_layer_file) == 0) return;
+    printf("[-] RF key layers: cannot write %s\n", g_rf_layer_file);
+    unlink(tmp);
+    unlink(g_rf_layer_file);
+}
+
+void rf_keymap_layer_file_init(void) {
+    pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = false;
+    layer_file_write_unlocked();
+    pthread_mutex_unlock(&g_map_lock);
+}
+
+void rf_keymap_layer_file_remove(void) {
+    pthread_mutex_lock(&g_map_lock);
+    s_layer_file_closed = true;
+    unlink(g_rf_layer_file);
+    pthread_mutex_unlock(&g_map_lock);
+}
 
 /* The device command a key's press resolved to, per slot and key, under g_map_lock: the key's
  * holds and its release send that same command, whatever the layer or the activity is by
@@ -220,10 +259,15 @@ static void stop_activity(void) {
     int st = http_post_local(DAEMON_PORT, "/api/poweroff", "{}");
     if (st < 200 || st >= 300) return;
     pthread_mutex_lock(&g_map_lock);
+    int turned = 0;
     for (int s = 1; s <= MAX_PAIRED_REMOTES; s++) {
-        if (s_layer_act[s][0]) printf("[*] RF key layer of slot %d off: the activity is stopped\n", s);
+        if (s_layer_act[s][0]) {
+            printf("[*] RF key layer of slot %d off: the activity is stopped\n", s);
+            turned = 1;
+        }
         s_layer_act[s][0] = s_layer_name[s][0] = '\0';
     }
+    if (turned) layer_file_write_unlocked();
     pthread_mutex_unlock(&g_map_lock);
 }
 
@@ -237,6 +281,7 @@ static int layer_on_unlocked(uint8_t slot, const char *act_id, unsigned long swi
     }
     printf("[*] RF key layer of slot %u off: the activity was switched (now %s)\n", slot, act_id ? act_id : "-1");
     s_layer_act[slot][0] = s_layer_name[slot][0] = '\0';
+    layer_file_write_unlocked();
     return 0;
 }
 
@@ -753,6 +798,7 @@ int rf_keymap_layer_set(uint8_t slot, int on, const char *name) {
     }
     printf("[*] RF key layer of slot %u %s%s%s (API)\n", slot, s_layer_act[slot][0] ? "on" : "off",
            s_layer_name[slot][0] ? ": " : "", s_layer_name[slot]);
+    layer_file_write_unlocked();
     pthread_mutex_unlock(&g_map_lock);
     return 0;
 }
@@ -913,19 +959,6 @@ static bool lookup_device_cache_cmd(const char *dev_id, const char *button_name,
     }
     pthread_mutex_unlock(&g_rf_devices_lock);
     return out_cmd[0] != '\0';
-}
-
-/* The command a key reaches while the remote browses dev_id, as run_remote_button() finds it: the
- * remote map's entry for the device, else the device's own command of that name or an alias. The
- * caller holds g_map_lock (map is that slot's, or NULL). */
-bool rf_keymap_device_key_command(cJSON *map, const char *dev_id, const char *key, char *out, size_t out_len) {
-    if (!out || !out_len) return false;
-    out[0] = '\0';
-    char cid[32], tr[16], plug[64];
-    if (lookup_device_fallback_cmd_ref(map, dev_id, key, out, out_len, cid, sizeof(cid), tr, sizeof(tr),
-                                       plug, sizeof(plug), NULL, 0))
-        return true;
-    return lookup_device_cache_cmd(dev_id, key, out, out_len);
 }
 
 /* Runs the button through the maps: starts or stops an activity, or, when the key is mapped to a
@@ -1106,6 +1139,7 @@ static int apply_layer_toggle_unlocked(uint8_t slot, cJSON *btn_cfg, const char 
     printf("[*] RF key layer of slot %u %s%s%s in activity %s\n", slot,
            s_layer_act[slot][0] ? "on" : "off",
            s_layer_name[slot][0] ? ": " : "", s_layer_name[slot], act_id);
+    layer_file_write_unlocked();
     return 1;
 }
 
@@ -1420,9 +1454,6 @@ static int send_key_event_ex(uint8_t slot, const char *button, const char *actio
     return -1;
 }
 
-/* rf_netpair.c, in hub_rf; weak, so the tests that build this file alone need no stub */
-extern bool rf_netpair_key(uint8_t slot, const char *button, const char *action) __attribute__((weak));
-
 static int send_key_event(uint8_t slot, const char *button, const char *action,
                           const char *dev, const char *cmd, const char *cmd_id,
                           const char *tr, const char *plug, const char *value, uint64_t ts_ms) {
@@ -1710,7 +1741,6 @@ void rf_keymap_tick_disambig(void) {
 static void dispatch_remote_button_at(uint8_t slot, const char *button_name, const char *action_state,
                                       const char *dev_id, uint64_t ts_ms) {
     const char *action = action_state ? action_state : "press";
-    if (rf_netpair_key && button_name && rf_netpair_key(slot, button_name, action)) return;
     kd_ev_t ev = (strcmp(action, "press") == 0) ? KD_EV_PRESS
                : (strcmp(action, "hold") == 0) ? KD_EV_HOLD : KD_EV_RELEASE;
     char kd_key[64];
@@ -1788,7 +1818,6 @@ typedef struct {
     char tr[16];
     char plug[64];
     char value[RF_VALUE_MAX]; /* a screen button's fixed value (RF_EV_DEVICE_CMD), "" for none */
-    char action[12]; /* RF_EV_DEVICE_CMD action: "tap", "press", "hold", "release" */
     int btn_idx;
     int is_fav;
     uint64_t ts_ms; /* when the key or the screen button came in (RF_EV_BUTTON, RF_EV_DEVICE_CMD) */
@@ -1903,29 +1932,15 @@ void enqueue_remote_device_cmd_ref(const char *dev_id, const char *cmd, const ch
     enqueue_remote_device_cmd_slot(1, dev_id, cmd, cmd_id, tr, plug, NULL);
 }
 
-void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                      const char *tr, const char *plug, const char *value, const char *action) {
+void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
+                                    const char *tr, const char *plug, const char *value) {
     if (!dev_id || !cmd) return;
-    const char *act = (action && action[0]) ? action : "tap";
     pthread_mutex_lock(&g_rf_q_mutex);
-    if (strcmp(act, "release") == 0) {
-        int i = g_rf_q_tail;
-        while (i != g_rf_q_head) {
-            if (g_rf_queue[i].kind == RF_EV_DEVICE_CMD && g_rf_queue[i].slot == slot &&
-                strcmp(g_rf_queue[i].action, "hold") == 0 &&
-                strcmp(g_rf_queue[i].param1, dev_id) == 0 &&
-                strcmp(g_rf_queue[i].param2, cmd) == 0) {
-                g_rf_queue[i].kind = RF_EV_NONE;
-            }
-            i = (i + 1) % RF_QUEUE_SIZE;
-        }
-    }
     int next = (g_rf_q_head + 1) % RF_QUEUE_SIZE;
     if (next != g_rf_q_tail) {
         g_rf_queue[g_rf_q_head].kind = RF_EV_DEVICE_CMD;
         g_rf_queue[g_rf_q_head].slot = slot;
         snprintf(g_rf_queue[g_rf_q_head].value, sizeof(g_rf_queue[0].value), "%s", value ? value : "");
-        snprintf(g_rf_queue[g_rf_q_head].action, sizeof(g_rf_queue[0].action), "%s", act);
         strncpy(g_rf_queue[g_rf_q_head].param1, dev_id, sizeof(g_rf_queue[0].param1) - 1);
         g_rf_queue[g_rf_q_head].param1[sizeof(g_rf_queue[0].param1) - 1] = '\0';
         strncpy(g_rf_queue[g_rf_q_head].param2, cmd, sizeof(g_rf_queue[0].param2) - 1);
@@ -1942,11 +1957,6 @@ void enqueue_remote_device_cmd_action(uint8_t slot, const char *dev_id, const ch
         printf("[-] Warning: RF dispatch queue overflow on dev_cmd!\n");
     }
     pthread_mutex_unlock(&g_rf_q_mutex);
-}
-
-void enqueue_remote_device_cmd_slot(uint8_t slot, const char *dev_id, const char *cmd, const char *cmd_id,
-                                    const char *tr, const char *plug, const char *value) {
-    enqueue_remote_device_cmd_action(slot, dev_id, cmd, cmd_id, tr, plug, value, "tap");
 }
 
 void enqueue_remote_device_cmd_id(const char *dev_id, const char *cmd, const char *cmd_id) {
@@ -1978,12 +1988,20 @@ void enqueue_remote_activity(const char *act_id) {
 
 static struct {
     uint16_t current_key;
+    bool current_is_kb;
     char current_name[32];
-    bool keyboard;
     uint64_t press_start_ms;
     uint64_t last_repeat_ms;
     bool hold_sent;
+    uint8_t prev_kb_keys[6];
 } s_companion_state[MAX_PAIRED_REMOTES];
+
+static bool kb_report_contains(const uint8_t *keys, size_t count, uint8_t code) {
+    for (size_t i = 0; i < count; i++) {
+        if (keys[i] == code) return true;
+    }
+    return false;
+}
 /* s_companion_state is written by the RF receive thread (handle_companion_packet) and read
  * by the dispatch worker (check_companion_timeouts): every access holds this lock, so the
  * worker never sees a new key with the start time of the previous one. Taken before
@@ -1999,13 +2017,15 @@ void check_companion_timeouts(void) {
             /* Safety timeout: release if the key-up was lost (link lost or stuck for >30 seconds).
              * Tested before the repeat branch, which covers every hold longer than 350 ms. */
             if (held_ms > 30000) {
-                if (!s_companion_state[s].keyboard)
-                    printf("[*] Companion button AUTO-RELEASE (safety timeout): slot=%d name=%s\n",
+                printf("[*] Companion button AUTO-RELEASE (safety timeout): slot=%d name=%s\n",
                        s + 1, s_companion_state[s].current_name);
                 enqueue_remote_button(s + 1, s_companion_state[s].current_name, "release", NULL);
                 s_companion_state[s].current_key = 0;
+                s_companion_state[s].current_is_kb = false;
                 s_companion_state[s].current_name[0] = '\0';
                 s_companion_state[s].hold_sent = false;
+                /* the lost key-up left the key in the last report: the next press must count */
+                memset(s_companion_state[s].prev_kb_keys, 0, sizeof(s_companion_state[s].prev_kb_keys));
             }
             /* Trigger continuous HOLD repeat pulses (initial hold >= 350ms, then every 140ms) */
             else if (held_ms >= 350) {
@@ -2032,13 +2052,102 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     uint16_t key_code = 0;
     uint8_t mod = 0;
 
+    if (sub_id == 0x01) {
+        /* Keyboard: pkt[3] = HID modifier mask, pkt[4..9] = up to 6 simultaneous HID keycodes.
+         * Some keyboards (e.g. Harmony Smart Keyboard) fill pkt[4..9] from pkt[9] down. */
+        mod = pkt[3];
+        uint8_t cur_keys[6] = {0};
+        size_t nonzero = 0, rollover = 0;
+        for (size_t i = 4; i < len && i < 10; i++) {
+            cur_keys[i - 4] = pkt[i];
+            if (pkt[i] != 0) {
+                nonzero++;
+                if (pkt[i] == 0x01) rollover++;
+            }
+        }
+        int sidx = slot - 1;
+        pthread_mutex_lock(&s_companion_lock);
+        uint64_t now_ms = get_monotonic_ms();
+
+        RF_LOG(LOG_LEVEL_DEBUG,
+               "[*] Companion RX (slot=%d sub=0x01): raw=[%02X %02X %02X %02X %02X %02X %02X %02X %02X %02X] mod=0x%02X\n",
+               slot, pkt[0], pkt[1], pkt[2], pkt[3],
+               cur_keys[0], cur_keys[1], cur_keys[2], cur_keys[3], cur_keys[4], cur_keys[5], mod);
+
+        /* HID ErrorRollOver (all non-zero slots are 0x01): keep current pressed state. */
+        if (nonzero > 0 && rollover == nonzero) {
+            pthread_mutex_unlock(&s_companion_lock);
+            return;
+        }
+
+        /* Release the tracked key if it left the report (or if the report is all zeros). */
+        if (s_companion_state[sidx].current_key != 0 && s_companion_state[sidx].current_is_kb) {
+            uint8_t held = (uint8_t)(s_companion_state[sidx].current_key & 0xFF);
+            if (!kb_report_contains(cur_keys, 6, held)) {
+                uint64_t held_ms = now_ms - s_companion_state[sidx].press_start_ms;
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
+                       slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms,
+                       s_companion_state[sidx].hold_sent);
+                enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
+                s_companion_state[sidx].current_key = 0;
+                s_companion_state[sidx].current_is_kb = false;
+                s_companion_state[sidx].current_name[0] = '\0';
+                s_companion_state[sidx].hold_sent = false;
+            }
+        }
+
+        /* Diff against previous report so releasing a newer key never re-presses an older one. */
+        bool pressed_any = false;
+        for (size_t i = 0; i < 6; i++) {
+            uint8_t code = cur_keys[i];
+            if (code == 0) continue;
+            if (kb_report_contains(cur_keys, i, code)) continue;
+            if (kb_report_contains(s_companion_state[sidx].prev_kb_keys, 6, code)) continue;
+
+            const char *name = is_smart_keyboard_slot(slot)
+                ? map_smart_keyboard_code(0x01, mod, code)
+                : map_button_code(0, code);
+            if (!name) name = "Unknown";
+
+            if (s_companion_state[sidx].current_key != 0) {
+                enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
+            }
+            s_companion_state[sidx].current_key = code;
+            s_companion_state[sidx].current_is_kb = true;
+            strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
+            s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
+            s_companion_state[sidx].press_start_ms = now_ms;
+            s_companion_state[sidx].last_repeat_ms = now_ms;
+            s_companion_state[sidx].hold_sent = false;
+
+            if (mod != 0) {
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X mod=0x%02X name=%s\n",
+                       slot, code, mod, name);
+            } else {
+                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, code, name);
+            }
+            enqueue_remote_button(slot, name, "press", NULL);
+            pressed_any = true;
+        }
+
+        if (!pressed_any && s_companion_state[sidx].current_key != 0 && s_companion_state[sidx].current_is_kb) {
+            if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
+                if (now_ms - s_companion_state[sidx].last_repeat_ms >= 140) {
+                    s_companion_state[sidx].last_repeat_ms = now_ms;
+                    s_companion_state[sidx].hold_sent = true;
+                    enqueue_remote_button(slot, s_companion_state[sidx].current_name, "hold", NULL);
+                }
+            }
+        }
+
+        memcpy(s_companion_state[sidx].prev_kb_keys, cur_keys, sizeof(cur_keys));
+        pthread_mutex_unlock(&s_companion_lock);
+        return;
+    }
+
     if (sub_id == 0x03) {
         /* Consumer Control / Media / Activity */
         key_code = ((uint16_t)pkt[4] << 8) | pkt[3];
-    } else if (sub_id == 0x01) {
-        /* Keyboard: pkt[3] = HID modifier mask, pkt[4] = primary keycode */
-        mod = pkt[3];
-        key_code = pkt[4];
     } else {
         printf("[*] Companion RX (slot=%d sub=0x%02X unknown): len=%zu\n", slot, sub_id, len);
         return;
@@ -2056,15 +2165,17 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
     pthread_mutex_lock(&s_companion_lock);
     uint64_t now_ms = get_monotonic_ms();
 
-    /* Never dump HID reports. Even the unused array slots can contain text. */
+    RF_LOG(LOG_LEVEL_DEBUG, "[*] Companion RX (slot=%d sub=0x%02X): raw=[%02X %02X %02X %02X %02X %02X %02X] -> key=0x%04X\n",
+           slot, sub_id, pkt[0], pkt[1], pkt[2], pkt[3], pkt[4], (len > 5 ? pkt[5] : 0), (len > 6 ? pkt[6] : 0), key_code);
+
     if (key_code == 0) {
         if (s_companion_state[sidx].current_key != 0) {
             uint64_t held_ms = now_ms - s_companion_state[sidx].press_start_ms;
-            if (!s_companion_state[sidx].keyboard)
-                RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
-                       slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button RELEASE: slot=%d name=%s (held %llums, hold_sent=%d)\n",
+                   slot, s_companion_state[sidx].current_name, (unsigned long long)held_ms, s_companion_state[sidx].hold_sent);
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
             s_companion_state[sidx].current_key = 0;
+            s_companion_state[sidx].current_is_kb = false;
             s_companion_state[sidx].current_name[0] = '\0';
             s_companion_state[sidx].hold_sent = false;
         }
@@ -2072,20 +2183,26 @@ void handle_companion_packet(const uint8_t *pkt, size_t len) {
         return;
     }
 
-    if (s_companion_state[sidx].current_key != key_code) {
+    if (s_companion_state[sidx].current_key != key_code || s_companion_state[sidx].current_is_kb) {
         if (s_companion_state[sidx].current_key != 0) {
             enqueue_remote_button(slot, s_companion_state[sidx].current_name, "release", NULL);
         }
         s_companion_state[sidx].current_key = key_code;
-        s_companion_state[sidx].keyboard = sub_id == 0x01;
+        s_companion_state[sidx].current_is_kb = false;
+        /* a consumer key took over: a keyboard key pressed next is a new press */
+        memset(s_companion_state[sidx].prev_kb_keys, 0, sizeof(s_companion_state[sidx].prev_kb_keys));
         strncpy(s_companion_state[sidx].current_name, name, sizeof(s_companion_state[sidx].current_name) - 1);
         s_companion_state[sidx].current_name[sizeof(s_companion_state[sidx].current_name) - 1] = '\0';
         s_companion_state[sidx].press_start_ms = now_ms;
         s_companion_state[sidx].last_repeat_ms = now_ms;
         s_companion_state[sidx].hold_sent = false;
 
-        if (sub_id != 0x01)
+        if (mod != 0) {
+            RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X mod=0x%02X name=%s\n",
+                   slot, key_code, mod, name);
+        } else {
             RF_LOG(LOG_LEVEL_DEV, "[*] Companion button PRESS: slot=%d code=0x%04X name=%s\n", slot, key_code, name);
+        }
         enqueue_remote_button(slot, name, "press", NULL);
     } else {
         if (now_ms - s_companion_state[sidx].press_start_ms >= 350) {
@@ -2137,8 +2254,7 @@ void *dispatch_worker(void *arg) {
              * (one tap on the key channel, with the time it came in), so hub_daemon drops it when
              * it is late instead of sending it late. Without a key channel, the same as a live
              * POST /api/ir-send. */
-            const char *dev_act = ev.action[0] ? ev.action : "tap";
-            if (send_key_event(ev.slot, ev.param2, dev_act, ev.param1, ev.param2, ev.param3,
+            if (send_key_event(ev.slot, ev.param2, "tap", ev.param1, ev.param2, ev.param3,
                                ev.tr, ev.plug, ev.value, ev.ts_ms) == 0) continue;
             char body[896], e_dev[192], e_cmd[192], e_cid[64], e_tr[32], e_plug[96];
             snprintf(body, sizeof(body),

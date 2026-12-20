@@ -1,3 +1,4 @@
+import { t } from '../../lib/i18n/index.svelte';
 import { commandOf } from '../../lib/services/devices';
 import { isMacro } from '../../lib/services/commands';
 import type { Device, DeviceCommand } from '../../lib/services/types';
@@ -68,11 +69,16 @@ function token(name: string) {
 }
 
 export function equipmentKind(device: Device): Equipment {
-  const text = [device.type, device.name, device.model].join(' ').toLowerCase();
+  const splitCamel = (value: string | undefined) =>
+    (value ?? '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
+  const text = [device.type, device.name, device.model].map(splitCamel).join(' ').toLowerCase();
   if (/\b(projector|beamer)\b/.test(text)) return 'projector';
   if (/\b(xbox|playstation|ps[345]|console|nintendo)\b/.test(text)) return 'console';
   if (/\b(blu[ -]?ray|bdp|dvd|uhd player|disc player)\b/.test(text)) return 'disc';
-  if (/\b(apple tv|roku|shield|fire ?tv|streamer|chromecast)\b/.test(text)) return 'player';
+  if (
+    /\b(apple tv|roku|shield|fire ?tv|streamer|chromecast|media ?player|set[- ]?top)\b/.test(text)
+  )
+    return 'player';
   if (
     /\b(avr\d*|amplifier|amp|sound ?bar|stereo|preamp|av ?receiver|receiver|str-[ad]|rx-[av]|tx-[nr])/.test(
       text,
@@ -105,7 +111,6 @@ const names: Record<string, string> = {
   cblsat: 'CBL / SAT',
   sacdcd: 'SA-CD / CD',
   tv: 'TV',
-  tvaudio: 'TV audio',
   dvd: 'DVD',
   cd: 'CD',
   aux: 'AUX',
@@ -113,9 +118,6 @@ const names: Record<string, string> = {
   am: 'AM',
   usb: 'USB',
   phono: 'Phono',
-  tuner: 'Tuner',
-  mediabox: 'Media Box',
-  mediaplayer: 'Media Player',
   bluetooth: 'Bluetooth',
   hdmi: 'HDMI',
   cbl: 'CBL',
@@ -125,7 +127,6 @@ const names: Record<string, string> = {
   dynamiceq: 'Dynamic EQ',
   hdr: 'HDR',
   dtsx: 'DTS:X',
-  '2chmulti': '2ch / Multi',
   stbdvr: 'STB / DVR',
 };
 function caption(raw: string) {
@@ -134,10 +135,13 @@ function caption(raw: string) {
     .replace(/^key[_\s-]+/i, '')
     .replace(/[_\s]+/g, ' ')
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/^zone([1-9])/i, 'Zone $1')
+    .replace(/^zone([1-9])/i, (_, n: string) => t('equipment.zone', { number: n }))
     .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2');
-  return Object.hasOwn(names, token(raw))
-    ? names[token(raw)]
+  const key = token(raw);
+  if (key === 'tuner') return t('equipment.tuner');
+  if (key === 'mediaplayer') return t('equipment.player');
+  return Object.hasOwn(names, key)
+    ? names[key]
     : text.replace(
         /\b(hdmi|aux|av|usb|optical)(\d+)\b/i,
         (_, prefix: string, num: string) => prefix.toUpperCase() + ' ' + num,
@@ -154,11 +158,11 @@ const types: [Group, RegExp][] = [
   ],
   [
     'levels',
-    /^(bass|treble|sub(woofer)?|swlevel|lfe|cent(er|re)|balance|tone|surroundlevel|channel(level|trim)|dialog|speakerlevel|rearlevel|lip(sync)?|audiodelay)/,
+    /^(bass|treble|subwoofer|swlevel|sub(?:level|vol|gain)?(?:up|down|plus|minus)?$|lfe|cent(er|re)|balance|tone|surroundlevel|channel(level|trim)|dialog|speakerlevel|rearlevel|lip(sync)?|audiodelay)/,
   ],
   [
     'sound',
-    /^(2ch|multich|stereo|direct|puredirect|pureaudio|sound|surround|frontsurround|listening|music|movie$|cinema(dsp)?$|dsp|dolby|atmos|dts|thx|allch|enhancer|prologic|night|audyssey|dynamiceq|dynamicvolume|dialogue|virtual|neural|audio(mode|format)|eq|straight|concert|hall|standard$)/,
+    /^(2ch|multich|stereo|direct$|puredirect|pureaudio|sound|surround|frontsurround|listening|music|movie$|cinema(dsp)?$|dsp|dolby|atmos|dts|thx|allch|enhancer|prologic|night|audyssey|dynamiceq|dynamicvolume|dialogue|virtual|neural|audio(mode|format)|eq|straight|concert|hall|standard$)/,
   ],
   [
     'picture',
@@ -166,7 +170,7 @@ const types: [Group, RegExp][] = [
   ],
   [
     'disc',
-    /^(topmenu|popup|eject|openclose|chapter|subtitle|angle|disc|audio$|repeat|shuffle|title|tray|audio(track|language))/,
+    /^(topmenu|popup|submenu|eject|openclose|chapter|subtitle|angle|disc|audio$|repeat|shuffle|title|tray|audio(track|language))/,
   ],
   ['tuner', /^(tune|radio|preset|band|memory|seek|station|fmam|scan|dab)/],
   [
@@ -201,6 +205,7 @@ function classify(code: string, kind: Equipment): Group {
   )
     return 'sources';
   if (kind === 'projector' && /^(game|cinema|movie)$/.test(code)) return 'picture';
+  if (kind !== 'console' && /^(a|b|x|y|start|view)$/.test(code)) return 'other';
   return types.find(([, regex]) => regex.test(code))?.[0] ?? 'other';
 }
 const priority: Group[] = [

@@ -7,7 +7,16 @@ import IrOutputsSection from './IrOutputsSection.svelte';
 
 const devices: Device[] = [
   { id: '1', name: 'Projector', type: 'Television', controlPort: 1 << 3, commands: [] },
-  { id: '2', name: 'Denon AVR', type: 'Audio', controlPort: 1 | (1 << 5), commands: [] },
+  {
+    id: '2',
+    name: 'Denon AVR',
+    type: 'Audio',
+    controlPort: 1 | (1 << 5),
+    commands: [
+      { name: 'PowerOn', port: 1 << 4 },
+      { name: 'PowerOff', port: 1 << 4 },
+    ],
+  },
   { id: '3', name: 'Apple TV', type: 'plugin:apple-tv', plugin: 'apple-tv', commands: [] },
 ];
 
@@ -18,7 +27,6 @@ describe('IrOutputsSection', () => {
       async () => ({}),
       async () => ({ ok: true }),
     );
-    const { post } = http;
 
     render(IrOutputsSection, {
       props: { http, outputs: 7, devices },
@@ -29,12 +37,13 @@ describe('IrOutputsSection', () => {
     expect(screen.getByText('Blaster 6')).toBeInTheDocument();
     expect(screen.getByText('Projector')).toBeInTheDocument();
     expect(screen.getAllByText('Denon AVR')).toHaveLength(2);
+    expect(screen.getByText('Denon AVR (2 commands)')).toBeInTheDocument();
     expect(screen.queryByText('Apple TV')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Pulse Blaster 3' }));
-    expect(post).toHaveBeenCalledWith('/api/ir-raw', {
+    expect(http.post).toHaveBeenCalledWith('/api/ir-raw', {
       frequency: 38000,
-      timings: [9000, -4500, 9000, -4500, 9000, -4500],
+      timings: [20000, -20000, 20000, -20000],
       port: 8,
       repeats: 4,
     });

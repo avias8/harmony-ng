@@ -135,8 +135,7 @@ class Builder:
                 text, err = fetch(url, os.path.join(self.work, "svg", "licences", url.split("//", 1)[1].replace("/", "_")))
             if not text:
                 raise SystemExit(f"[-] {url}: {err}")
-            with open(text, encoding="utf-8") as src:
-                lines += [f"## {title} ({licence})", "", src.read().strip(), ""]
+            lines += [f"## {title} ({licence})", "", open(text, encoding="utf-8").read().strip(), ""]
         with open(out, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(lines))
 
@@ -148,13 +147,16 @@ def build(name, cfg, out_root, builder, themes=THEMES, packages=()):
     out = os.path.join(out_root, name)
     shutil.rmtree(out, ignore_errors=True)
     os.makedirs(out)
+    wallpaper = os.path.join(src_dir, "wallpaper.png")
+    if os.path.isfile(wallpaper):
+        shutil.copy(wallpaper, out)
     builder.used = set()
     parent = sources.get("palette_of")
     if parent is None:
         shutil.copy(os.path.join(src_dir, "theme.json"), out)
     else:
-        # A colour choice inherits the exact same sizes, glyphs and layout.
-        # Merge here so the handset only parses one small file at selection.
+        # A colour variant inherits layout, fonts, icons and stock glyphs from a full sibling.
+        # Any wallpaper.png inside the variant's folder is kept above and preferred at runtime.
         if not isinstance(parent, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,31}", parent) or parent == name:
             raise SystemExit(f"[-] {name}: invalid palette_of")
         base = os.path.join(themes, parent)
@@ -264,7 +266,7 @@ def main():
                     t.add(os.path.join(args.out, name, entry), arcname=entry)
             with open(os.path.join(args.out, name, "theme.json"), encoding="utf-8") as src:
                 index.append({"id": name, "name": json.load(src).get("name", name)})
-        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8") as f:
+        with open(os.path.join(args.tar, "index.json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(index, f)
 
 

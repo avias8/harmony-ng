@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Device } from '../../lib/services/types';
-import { equipmentPath, panelFor, stepsFor } from './equipment-panel';
+import { equipmentKind, equipmentPath, panelFor, stepsFor } from './equipment-panel';
 
 function device(commands: Device['commands'], model = ''): Device {
   return { name: 'Equipment', model, id: 'd/1', type: 'IR', commands };
@@ -33,7 +33,7 @@ describe('IR equipment panels', () => {
       'Movie',
       'Music',
       'Game',
-      '2ch / Multi',
+      '2 Ch/Multi',
       'Pure Direct',
     ]);
     expect(p.sections.flatMap((s) => s.keys.map((k) => k.slot)).sort((a, b) => a - b)).toEqual(
@@ -148,5 +148,45 @@ describe('IR equipment panels', () => {
     ['SoundMode', 'receiver'],
   ])('uses %s when the model is missing', (name, kind) => {
     expect(panelFor(device([name]))?.kind).toBe(kind);
+  });
+
+  it('splits CamelCase device types before matching kind', () => {
+    expect(equipmentKind({ ...device([]), name: 'Living room', type: 'GameConsole' })).toBe(
+      'console',
+    );
+    expect(equipmentKind({ ...device([]), name: 'Living room', type: 'MediaPlayer' })).toBe(
+      'player',
+    );
+    expect(equipmentKind({ ...device([]), name: 'Living room', type: 'Television' })).toBe(
+      'display',
+    );
+  });
+
+  it('routes Subtitle/Subtitles/SubMenu to disc, DirecTV out of sound, and A/B/C/D off TV game controls', () => {
+    const discPanel = panelFor(
+      device(['Subtitle', 'Subtitles', 'SubMenu', 'Subwoofer +', 'Subwoofer -', 'SubLevelUp']),
+    )!;
+    expect(
+      discPanel.sections.find((s) => s.group === 'disc')?.keys.map((k) => k.command.name),
+    ).toEqual(['Subtitle', 'Subtitles', 'SubMenu']);
+    expect(
+      discPanel.sections.find((s) => s.group === 'levels')?.keys.map((k) => k.command.name),
+    ).toEqual(['Subwoofer +', 'Subwoofer -', 'SubLevelUp']);
+
+    const avrPanel = panelFor(device(['DirecTV', 'Direct', 'PureDirect'], 'AVR-X'))!;
+    expect(
+      avrPanel.sections.find((s) => s.group === 'sound')?.keys.map((k) => k.command.name),
+    ).toEqual(['Direct', 'PureDirect']);
+
+    const tvPanel = panelFor({ ...device(['A', 'B', 'C', 'D']), type: 'Television' })!;
+    expect(tvPanel.sections.find((s) => s.group === 'game')).toBeUndefined();
+    expect(
+      tvPanel.sections.find((s) => s.group === 'other')?.keys.map((k) => k.command.name),
+    ).toEqual(['A', 'B', 'C', 'D']);
+
+    const consolePanel = panelFor({ ...device(['A', 'B', 'X', 'Y']), type: 'GameConsole' })!;
+    expect(
+      consolePanel.sections.find((s) => s.group === 'game')?.keys.map((k) => k.command.name),
+    ).toEqual(['A', 'B', 'X', 'Y']);
   });
 });

@@ -216,21 +216,25 @@
     position: relative;
     isolation: isolate;
     overflow: hidden;
-    border-radius: 22px;
+    border-radius: var(--radius-card);
     padding: clamp(16px, 4vw, 26px);
     background:
-      radial-gradient(ellipse at 90% -10%, #235373, transparent 68%),
-      linear-gradient(130deg, #172c42, #081727);
-    color: #fff;
-    box-shadow: 0 5px 12px #080e1c10;
+      radial-gradient(ellipse at 90% -10%, var(--equipment-bg-glow), transparent 68%),
+      linear-gradient(130deg, var(--equipment-bg-start), var(--equipment-bg-end));
+    color: var(--equipment-ink);
+    box-shadow: var(--equipment-shadow);
   }
   .face::before {
     content: '';
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: repeating-linear-gradient(125deg, transparent 0 6px, #a4dfff08 6px 7px);
-    mask-image: linear-gradient(90deg, transparent, black);
+    background: repeating-linear-gradient(
+      125deg,
+      transparent 0 6px,
+      var(--equipment-stripe) 6px 7px
+    );
+    mask-image: linear-gradient(90deg, transparent, currentColor);
   }
   .unit {
     display: flex;
@@ -247,7 +251,7 @@
     font-weight: 600;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    color: #90dafa;
+    color: var(--equipment-kicker);
   }
   strong {
     display: block;
@@ -271,19 +275,19 @@
   .volume :global(.remote-key) {
     padding-inline: 4px;
     min-height: 54px;
-    background: #ffffff12;
-    border: 1px solid #aacbe13d;
-    color: white;
+    background: var(--equipment-key-bg);
+    border: 1px solid var(--equipment-key-border);
+    color: var(--equipment-ink);
     font-size: 0.85rem;
     gap: 6px;
     flex-wrap: wrap;
   }
   .volume :global(.remote-key:hover:enabled) {
-    background: #ffffff26;
+    background: var(--equipment-key-hover);
   }
   .volume :global(.remote-key.pressed:enabled) {
-    background: #96dffb;
-    color: #082036;
+    background: var(--equipment-key-pressed-bg);
+    color: var(--equipment-key-pressed-ink);
   }
 
   .console :global(.status) {

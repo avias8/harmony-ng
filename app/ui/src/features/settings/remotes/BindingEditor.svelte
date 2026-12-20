@@ -236,7 +236,7 @@
         bind:value={form.commandIndex}
         options={commandsShown}
       />
-      {#if selectedCommand}
+      {#if selectedCommand && holdInfo}
         <p class="hold-hint">
           {t(
             holdInfo.mode === 'auto'
@@ -302,7 +302,7 @@
     {#if stage !== 'short'}
       <HoldBehaviorCard
         compact
-        repeats={holdInfo.repeats}
+        repeats={holdInfo?.repeats ?? true}
         longPressMs={longMsNum}
         doublePressMs={doubleMsNum}
         onchange={({ longPressMs, doublePressMs }) => {

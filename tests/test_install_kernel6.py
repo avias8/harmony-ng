@@ -19,28 +19,33 @@ NEW_MTD = 'mtd4: 009f0000 00010000 "data"\nmtd5: 00010000 00010000 "state"\n'
 
 class BackupTransfer(unittest.TestCase):
     def test_stalled_partition_restarts_and_only_publishes_verified_bytes(self):
+        from contextlib import redirect_stdout
         from unittest.mock import patch
         import hashlib
+        import io
         import subprocess
 
-        data = b"a" * 262144 + b"b" * 4096
+        block = ik.BACKUP_BLOCK_BYTES
+        data = b"a" * block + b"b" * 4096
         hub = ik.Hub("example", None)
         for failure in ("short", "timeout", "checksum", None):
             def run(cmd, **kwargs):
                 if cmd.startswith("cat "):
                     kwargs["stdout"].write(b"partial")
-                    raise subprocess.TimeoutExpired(cmd, 900)
-                if cmd == "dd if=/dev/mtd4 bs=4096 skip=0 count=64":
-                    return subprocess.CompletedProcess(cmd, 0, data[:262144])
-                self.assertEqual(cmd, "dd if=/dev/mtd4 bs=4096 skip=64 count=1")
+                    raise subprocess.TimeoutExpired(cmd, ik.BACKUP_STREAM_TIMEOUT)
+                if cmd == f"dd if=/dev/mtd4 bs=4096 skip=0 count={block // 4096}":
+                    return subprocess.CompletedProcess(cmd, 0, data[:block])
+                self.assertEqual(cmd, f"dd if=/dev/mtd4 bs=4096 skip={block // 4096} count=1")
                 if failure == "timeout":
-                    raise subprocess.TimeoutExpired(cmd, 60)
-                return subprocess.CompletedProcess(cmd, 0, b"x" if failure == "short" else data[262144:])
+                    raise subprocess.TimeoutExpired(cmd, ik.BACKUP_BLOCK_TIMEOUT)
+                return subprocess.CompletedProcess(cmd, 0, b"x" if failure == "short" else data[block:])
 
             digest = "wrong" if failure == "checksum" else hashlib.md5(data).hexdigest()
+            buf = io.StringIO()
             with tempfile.TemporaryDirectory() as tmp, patch.object(hub, "_cmd", side_effect=lambda c: c), \
-                    patch.object(hub, "run", side_effect=["mtd4: 00041000 00010000", digest]), \
-                    patch.object(ik.subprocess, "run", side_effect=run):
+                    patch.object(hub, "run", side_effect=[f"mtd4: {len(data):08x} 00010000", digest]), \
+                    patch.object(ik.subprocess, "run", side_effect=run), \
+                    redirect_stdout(buf):
                 path = pathlib.Path(tmp) / "data.bin"
                 if failure:
                     with self.assertRaises(SystemExit):
@@ -49,6 +54,9 @@ class BackupTransfer(unittest.TestCase):
                 else:
                     hub.pull("/dev/mtd4", path)
                     self.assertEqual(path.read_bytes(), data)
+                    out = buf.getvalue()
+                    self.assertIn("1 MiB blocks", out)
+                    self.assertIn("MiB", out)
 
 
 class DetectMode(unittest.TestCase):
@@ -1371,7 +1379,7 @@ class UncutPart(unittest.TestCase):
                 (files / name).write_bytes(b"x")
             out = io.StringIO()
             with mock.patch.object(ik, "Hub", StubHub), mock.patch.object(ik.Installer, "update", update), \
-                    mock.patch.object(ik.Installer, "wait_back", lambda s, pre_serial="": print("BACK")), \
+                    mock.patch.object(ik.Installer, "wait_back", lambda s: print("BACK")), \
                     mock.patch.object(ik.Installer, "push_rescue_busybox", lambda s: print("RESCUE")), \
                     mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), "--yes",
                                                     "--no-deploy"]), \
@@ -1749,15 +1757,39 @@ class RelocatedHubWait(unittest.TestCase):
             buf = io.StringIO()
             with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
                  mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys") as record_mock, \
-                 mock.patch.object(inst, "_find_relocated_hub", return_value=("6.18.65-harmony", "192.168.1.127")), \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("ok", "6.18.65-harmony", "192.168.1.127")), \
                  mock.patch.object(ik.time, "sleep"), \
                  contextlib.redirect_stdout(buf):
-                inst.wait_back(pre_serial="SER123")
+                inst.wait_back()
             self.assertEqual(hub.host, "192.168.1.127")
             record_mock.assert_called_once_with("192.168.1.127", ["ssh-ed25519 AAAA1"])
+            self.assertIn("not at 192.168.1.128: looking for the Hub on 192.168.1.0/24", buf.getvalue())
             self.assertIn("HUB_RELOCATED_IP=192.168.1.127", buf.getvalue())
 
-    def test_probe_relocated_candidate_rejects_mismatched_serial(self):
+    def test_wait_back_fails_fast_when_relocated_hub_not_expected_system(self):
+        import contextlib
+        import io
+        from unittest import mock
+
+        class MovedHub(FakeHub):
+            host = "192.168.1.128"
+            key = None
+
+            def reachable(self):
+                return False
+
+        hub = MovedHub()
+        with tempfile.TemporaryDirectory() as d:
+            inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
+            with mock.patch.object(ik.ssh_hostkeys, "pinned_keys_for_host", return_value=["ssh-ed25519 AAAA1"]), \
+                 mock.patch.object(ik.ssh_hostkeys, "record_pinned_keys"), \
+                 mock.patch.object(inst, "_find_relocated_hub", return_value=("unexpected", "2.6.31", "192.168.1.127")), \
+                 mock.patch.object(ik.time, "sleep"), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                with self.assertRaisesRegex(SystemExit, "back at 192.168.1.127 but not as expected"):
+                    inst.wait_back()
+
+    def test_probe_relocated_candidate_uses_strict_pinned_key(self):
         import subprocess
         from unittest import mock
 
@@ -1766,19 +1798,21 @@ class RelocatedHubWait(unittest.TestCase):
         hub.key = None
         with tempfile.TemporaryDirectory() as d:
             inst = ik.Installer(hub, pathlib.Path(d), pathlib.Path(d), None, pathlib.Path(d))
-            good_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n---SER---\nSER123\n"
-            bad_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n---SER---\nOTHER\n"
+            good_out = f"6.18.65-harmony\n---MTD---\n{NEW_MTD}---OVR---\n1\n"
+            bad_out = "2.6.31\n---MTD---\n---OVR---\n0\n"
             with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, bad_out, "")):
-                self.assertIsNone(inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"], "SER123"))
+                self.assertEqual(
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("unexpected", "2.6.31", "192.168.1.127"),
+                )
             with mock.patch.object(ik.subprocess, "run", return_value=subprocess.CompletedProcess(["ssh"], 0, good_out, "")) as run_mock:
                 self.assertEqual(
-                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"], "SER123"),
-                    ("6.18.65-harmony", "192.168.1.127"),
+                    inst._probe_relocated_candidate("192.168.1.127", ["ssh-ed25519 AAAA1"]),
+                    ("ok", "6.18.65-harmony", "192.168.1.127"),
                 )
                 cmd = run_mock.call_args[0][0]
                 self.assertIn("StrictHostKeyChecking=yes", cmd)
                 self.assertNotIn("StrictHostKeyChecking=no", cmd)
-
 
 if __name__ == "__main__":
     unittest.main()

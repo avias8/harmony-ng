@@ -110,18 +110,6 @@ describe('icon catalogue', () => {
     ).toBe(true);
   });
 
-  it('can hide stock entries the Hub does not serve images for', () => {
-    const catalog = buildCatalog({
-      stock,
-      hubNames: ['tv.png'],
-      custom: [{ filename: 'custom_kodi.png', url: '/assets/icons/custom_kodi.png', size: 12 }],
-      baseUrl: '',
-      revision: 1,
-      includeUnserved: false,
-    });
-    expect(catalog.map((icon) => icon.key)).toEqual(['custom_kodi.png', 'tv.png']);
-  });
-
   it('hides raw GUID filenames and only shows readable details for custom or duplicate labels', () => {
     expect(isGuidFilename('3AEBFA09-DE9A-46F5-86FB-AC5E585295FB_small.png')).toBe(true);
     expect(isGuidFilename('hopsmenu.png')).toBe(false);

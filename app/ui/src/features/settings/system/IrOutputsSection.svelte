@@ -5,7 +5,7 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
   import { t } from '../../../lib/i18n/index.svelte';
-  import { deviceTransports } from '../../../lib/services/devices';
+  import { commandOf, deviceTransports } from '../../../lib/services/devices';
   import type { HubHttpClient } from '../../../lib/services/http';
   import type { Device } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
@@ -27,20 +27,36 @@
   let pulsing = $state<number | null>(null);
 
   const count = $derived(outputs >= 7 ? 7 : 3);
+  const all = $derived(count >= 7 ? IR_PORTS_ALL : 7);
   const labels = $derived(irPortLabels(count));
-
-  const irDevices = $derived(
-    (devices ?? []).filter(
-      (device) => typeof device.controlPort === 'number' || deviceTransports(device).includes('ir'),
-    ),
-  );
 
   const rows = $derived(
     labels.map((name, bit) => {
       const mask = 1 << bit;
-      const assigned = irDevices
-        .filter((device) => ((device.controlPort ?? IR_PORTS_ALL) & mask) !== 0)
-        .map((device) => device.name);
+      const assigned: string[] = [];
+      for (const device of devices ?? []) {
+        const isIr =
+          typeof device.controlPort === 'number' || deviceTransports(device).includes('ir');
+        if (isIr && ((device.controlPort ?? all) & mask) !== 0) {
+          assigned.push(device.name);
+          continue;
+        }
+        let cmdCount = 0;
+        for (const entry of device.commands) {
+          const cmd = commandOf(entry);
+          if (typeof cmd.port === 'number' && cmd.port > 0 && (cmd.port & mask) !== 0) {
+            cmdCount++;
+          }
+        }
+        if (cmdCount > 0) {
+          assigned.push(
+            t('system.ir_output_device_commands', {
+              name: device.name,
+              commands: t('counts.commands', { count: cmdCount }),
+            }),
+          );
+        }
+      }
       return {
         bit,
         mask,
@@ -55,7 +71,7 @@
     try {
       await http.post('/api/ir-raw', {
         frequency: 38000,
-        timings: [9000, -4500, 9000, -4500, 9000, -4500],
+        timings: [20000, -20000, 20000, -20000],
         port: mask,
         repeats: 4,
       });

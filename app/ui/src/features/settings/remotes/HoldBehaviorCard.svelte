@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import Stepper from '../../../lib/components/Stepper.svelte';
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import {
     clampDoublePressMs,
@@ -10,9 +11,10 @@
   import { DOUBLE_PRESS_MS, LONG_PRESS_MS } from './remote-config';
 
   /**
-   * Visual hold & multi-press timing configurator with preset chips, smooth sliders,
-   * and an interactive "Press & hold to test" tactile pad so users can feel the exact
-   * tap, double-press, long-press, and hold-to-repeat rhythm before saving.
+   * Visual hold & multi-press timing configurator with preset chips, accessible
+   * Stepper controls, and an interactive "Press & hold to test" tactile pad so
+   * users can feel the exact tap, double-press, long-press, and hold-to-repeat
+   * rhythm before saving.
    */
   interface Props {
     longPressMs: number;
@@ -190,78 +192,27 @@
     </span>
   </div>
 
-  <div class="sliders">
-    <div class="slider-row">
-      <div class="slider-head">
-        <label for="hold-long-ms">{t('remotes.long_press_ms')}</label>
-        <div class="ms-stepper">
-          <button
-            type="button"
-            class="step-btn"
-            aria-label={t('remote_settings.long_press_shorter')}
-            disabled={longPressMs <= LONG_PRESS_MS.min}
-            onclick={() => applyTiming(longPressMs - 50, doublePressMs)}
-          >
-            −
-          </button>
-          <span class="ms-pill">{longPressMs} ms</span>
-          <button
-            type="button"
-            class="step-btn"
-            aria-label={t('remote_settings.long_press_longer')}
-            disabled={longPressMs >= LONG_PRESS_MS.max}
-            onclick={() => applyTiming(longPressMs + 50, doublePressMs)}
-          >
-            +
-          </button>
-        </div>
-      </div>
-      <input
-        id="hold-long-ms"
-        type="range"
-        min={LONG_PRESS_MS.min}
-        max={LONG_PRESS_MS.max}
-        step={50}
-        value={longPressMs}
-        oninput={(e) => applyTiming(Number(e.currentTarget.value), doublePressMs)}
-      />
-    </div>
-
-    <div class="slider-row">
-      <div class="slider-head">
-        <label for="hold-double-ms">{t('remotes.double_press_ms')}</label>
-        <div class="ms-stepper">
-          <button
-            type="button"
-            class="step-btn"
-            aria-label={t('remote_settings.double_press_shorter')}
-            disabled={doublePressMs <= DOUBLE_PRESS_MS.min}
-            onclick={() => applyTiming(longPressMs, doublePressMs - 10)}
-          >
-            −
-          </button>
-          <span class="ms-pill">{doublePressMs} ms</span>
-          <button
-            type="button"
-            class="step-btn"
-            aria-label={t('remote_settings.double_press_longer')}
-            disabled={doublePressMs >= DOUBLE_PRESS_MS.max}
-            onclick={() => applyTiming(longPressMs, doublePressMs + 10)}
-          >
-            +
-          </button>
-        </div>
-      </div>
-      <input
-        id="hold-double-ms"
-        type="range"
-        min={DOUBLE_PRESS_MS.min}
-        max={DOUBLE_PRESS_MS.max}
-        step={10}
-        value={doublePressMs}
-        oninput={(e) => applyTiming(longPressMs, Number(e.currentTarget.value))}
-      />
-    </div>
+  <div class="steppers">
+    <Stepper
+      label={t('remotes.long_press_ms')}
+      decrementLabel={t('remote_settings.long_press_shorter')}
+      incrementLabel={t('remote_settings.long_press_longer')}
+      min={LONG_PRESS_MS.min}
+      max={LONG_PRESS_MS.max}
+      step={50}
+      value={longPressMs}
+      onchange={(value) => applyTiming(value, doublePressMs)}
+    />
+    <Stepper
+      label={t('remotes.double_press_ms')}
+      decrementLabel={t('remote_settings.double_press_shorter')}
+      incrementLabel={t('remote_settings.double_press_longer')}
+      min={DOUBLE_PRESS_MS.min}
+      max={DOUBLE_PRESS_MS.max}
+      step={10}
+      value={doublePressMs}
+      onchange={(value) => applyTiming(longPressMs, value)}
+    />
   </div>
 
   <button
@@ -289,8 +240,8 @@
     gap: var(--space-3);
     padding: var(--space-3);
     border: 1px solid var(--divider);
-    border-radius: var(--radius-card, 12px);
-    background: color-mix(in srgb, var(--surface-variant, var(--canvas)) 55%, transparent);
+    border-radius: var(--radius-card);
+    background: var(--card);
   }
 
   .hold-card.compact {
@@ -306,11 +257,12 @@
   .preset-chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
+    gap: var(--space-2);
+    min-height: var(--touch-min);
+    padding: var(--space-2) var(--space-3);
     border: 1px solid var(--divider);
-    border-radius: 999px;
-    background: transparent;
+    border-radius: var(--radius-full);
+    background: var(--key);
     color: var(--text);
     font: inherit;
     font-size: var(--size-caption);
@@ -326,9 +278,9 @@
   }
 
   .preset-chip.active {
-    border-color: var(--accent, var(--primary, #38bdf8));
-    background: color-mix(in srgb, var(--accent, var(--primary, #38bdf8)) 18%, transparent);
-    color: var(--text);
+    border-color: var(--primary);
+    background: var(--primary-container);
+    color: var(--on-primary-container);
     opacity: 1;
   }
 
@@ -341,72 +293,24 @@
     font-variant-numeric: tabular-nums;
   }
 
-  .sliders {
+  .preset-chip.active .chip-ms {
+    color: var(--on-primary-container);
+  }
+
+  .steppers {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
     gap: var(--space-3);
-  }
-
-  .slider-row {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: var(--size-caption);
-    color: var(--text-variant);
-  }
-
-  .slider-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .ms-stepper {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .step-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 24px;
-    border: 1px solid var(--divider);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .step-btn:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  .ms-pill {
-    font-variant-numeric: tabular-nums;
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  input[type='range'] {
-    width: 100%;
-    accent-color: var(--accent, var(--primary, #38bdf8));
   }
 
   .test-pad {
     position: relative;
     overflow: hidden;
-    min-height: 44px;
-    padding: 10px 14px;
-    border: 1px dashed var(--divider);
-    border-radius: 10px;
-    background: var(--surface, rgba(255, 255, 255, 0.04));
+    min-height: var(--touch-min);
+    padding: var(--space-3) var(--space-4);
+    border: 1px dashed var(--outline);
+    border-radius: var(--radius-key);
+    background: var(--key);
     color: var(--text);
     font: inherit;
     font-size: var(--size-subtitle);
@@ -420,24 +324,25 @@
 
   .test-pad.holding {
     border-style: solid;
-    border-color: var(--accent, var(--primary, #38bdf8));
+    border-color: var(--primary);
   }
 
   .test-pad[data-tone='long'],
   .test-pad[data-tone='repeat'] {
     border-style: solid;
-    border-color: #22c55e;
+    border-color: var(--live);
   }
 
   .test-pad[data-tone='double'] {
     border-style: solid;
-    border-color: #a855f7;
+    border-color: var(--warning);
   }
 
   .fill {
     position: absolute;
     inset: 0 auto 0 0;
-    background: color-mix(in srgb, var(--accent, var(--primary, #38bdf8)) 26%, transparent);
+    background: var(--primary-container);
+    opacity: 0.55;
     pointer-events: none;
     transition: width 30ms linear;
   }

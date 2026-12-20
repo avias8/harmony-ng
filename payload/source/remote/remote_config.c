@@ -117,18 +117,18 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
             return;
         }
     } else if (icon_id > 0 && icon_id < 0x8000) {
-        /* The Hub also sends a keyword's own stock image as an index; a theme draws its icon
-           for the keyword instead, and only other stock images are drawn as they are */
-        /* Older Hub configs may use the file alias "switch.png" (the
-         * notification sliders) for the console keyword. Keep other explicit
-         * stock choices and per-activity uploads intact. */
-        bool console_alias = image_key && strcmp(image_key, "switch") == 0 &&
-                             icon_id == lookup_stock_icon_id("switch.png");
-        if (image_key && (lookup_stock_icon_id(image_key) == icon_id || console_alias) &&
-            theme_keyword_icon(rf_activity_icon_keyword(rf_activity_icon_match(image_key)), out_path, max_len)) {
+        /* Older Hubs also send a keyword's own stock image, alias or placeholder (e.g.
+           default.png, dvd.png, switch.png, or a stock GUID) as an index; a theme draws its icon
+           for the keyword instead, and only other stock images are drawn as they are. */
+        uint8_t key_type = image_key ? rf_activity_icon_match(image_key) : 0;
+        const char *stock = get_stock_icon_path(icon_id);
+        if (key_type && stock &&
+            (lookup_stock_icon_id(image_key) == icon_id ||
+             icon_id == lookup_stock_icon_id("default.png") ||
+             rf_activity_icon_from_icon(stock) == key_type) &&
+            theme_keyword_icon(rf_activity_icon_keyword(key_type), out_path, max_len)) {
             return;
         }
-        const char *stock = get_stock_icon_path(icon_id);
         if (stock && stock[0]) {
             strncpy(out_path, stock, max_len - 1);
             out_path[max_len - 1] = '\0';
@@ -362,39 +362,6 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
-/* Use the theme's transport symbols for exact command names. A label like
- * "Input Media Player" must never acquire a play triangle by substring. */
-static bool control_icon(const char *label, char *out, size_t len) {
-    if (!g_theme.dir[0]) return false;
-    char key[16];
-    size_t n = 0;
-    for (; *label; label++) {
-        if (*label == ' ' || *label == '_') continue;
-        if (n == sizeof(key) - 1) return false;
-        key[n++] = *label;
-    }
-    key[n] = 0;
-    static const struct { const char *alias, *icon; } aliases[] = {
-        {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
-        {"prev", "previous"}, {"skipback", "previous"}, {"skipbackward", "previous"},
-        {"skiprev", "previous"}, {"skip-", "previous"},
-        {"skipforward", "next"}, {"skipfwd", "next"}, {"skip+", "next"},
-        {"vol+", "volumeup"}, {"volup", "volumeup"},
-        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"},
-        {"subtitle", "subtitles"}, {"cc", "subtitles"}, {"captions", "subtitles"},
-        {"appswitcher", "menu"}, {"apps", "menu"}
-    };
-    const char *stem = key;
-    for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
-        if (!strcmp(key, aliases[i].alias)) { stem = aliases[i].icon; break; }
-    if (!stem[0] || strspn(stem, "abcdefghijklmnopqrstuvwxyz") != strlen(stem)) return false;
-    char path[128];
-    snprintf(path, sizeof(path), "%s/controls/%s.png", g_theme.dir, stem);
-    if (!fs_readable(path)) return false;
-    snprintf(out, len, "%s", path);
-    return true;
-}
-
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -432,29 +399,28 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         }
         if (is_num && low[0]) {
             snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/%s.png", low);
-            if (fs_readable(out_path)) return true;
+            if (access(out_path, R_OK) == 0) return true;
             out_path[0] = '\0';
         }
     }
 
-    if (control_icon(low, out_path, max_len)) return true;
     if (strstr(low, "power") || strstr(low, "pwr") || strstr(low, "standby")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/playpause.png");
-    } else if (strstr(low, "play") && !strstr(low, "player") && !strstr(low, "display")) {
+    } else if (strstr(low, "play")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/113.png");
     } else if (strstr(low, "pause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
-    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip fwd") || strstr(low, "skip forward") || strstr(low, "skip+")) {
+    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip+")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/144.png");
-    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip back") || strstr(low, "skip backward") || strstr(low, "skip-")) {
+    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip-")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/143.png");
     } else if (strstr(low, "mute")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/91.png");
@@ -502,13 +468,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (rf_has_word(low, "red")) {
+    } else if (strstr(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (rf_has_word(low, "green")) {
+    } else if (strstr(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (rf_has_word(low, "yellow")) {
+    } else if (strstr(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (rf_has_word(low, "blue")) {
+    } else if (strstr(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;
@@ -639,34 +605,21 @@ void save_rf_config(void) {
         if (g_rf_devices[i].icon[0]) {
             cJSON_AddStringToObject(d, "icon", g_rf_devices[i].icon);
         }
-        if (g_rf_devices[i].pairable) cJSON_AddBoolToObject(d, "pairable", 1);
         if (g_rf_devices[i].icon_id > 0) {
             cJSON_AddNumberToObject(d, "icon_id", g_rf_devices[i].icon_id);
         }
         /* One pass over the table per device: it holds up to MAX_RF_DEV_CMDS names */
         const char *names[256] = {0};
-        uint8_t metas[256];
-        memset(metas, DL_GROUP_NONE, sizeof(metas));
-        bool metas_known = false;
         int max_idx = -1;
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
             names[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].name;
-            metas[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].meta;
-            if (g_rf_dev_cmds[c].meta != DL_GROUP_NONE) metas_known = true;
             if (g_rf_dev_cmds[c].cmd_idx > max_idx) max_idx = g_rf_dev_cmds[c].cmd_idx;
         }
         if (max_idx >= 0) {
             cJSON *cmds = cJSON_AddArrayToObject(d, "commands");
             for (int k = 0; k <= max_idx; k++) {
                 cJSON_AddItemToArray(cmds, cJSON_CreateString(names[k] ? names[k] : ""));
-            }
-            /* RF_MSG_DEVICE_CMD_META: the layout and one byte per command, as the Hub sent them */
-            if (g_rf_dev_layout[i] != DL_KEEP_ORDER || metas_known) {
-                cJSON_AddNumberToObject(d, "layout", g_rf_dev_layout[i]);
-                cJSON_AddNumberToObject(d, "layout_tables", dl_table_id);
-                cJSON *jm = cJSON_AddArrayToObject(d, "meta");
-                for (int k = 0; k <= max_idx; k++) cJSON_AddItemToArray(jm, cJSON_CreateNumber(metas[k]));
             }
         }
         cJSON_AddItemToArray(devs, d);
@@ -816,7 +769,6 @@ void load_rf_config(void) {
     cJSON *devs = cJSON_GetObjectItem(root, "devices");
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
-    reset_rf_dev_layouts();
     if (devs && cJSON_IsArray(devs)) {
         cJSON *d = NULL;
         cJSON_ArrayForEach(d, devs) {
@@ -840,7 +792,6 @@ void load_rf_config(void) {
                 } else {
                     map_icon_type_to_str(0, g_rf_devices[g_rf_device_count].name, g_rf_devices[g_rf_device_count].icon, sizeof(g_rf_devices[0].icon));
                 }
-                g_rf_devices[g_rf_device_count].pairable = cJSON_IsTrue(cJSON_GetObjectItem(d, "pairable"));
                 cJSON *j_dev_icon_id = cJSON_GetObjectItem(d, "icon_id");
                 g_rf_devices[g_rf_device_count].icon_id = (j_dev_icon_id && cJSON_IsNumber(j_dev_icon_id)) ? (uint16_t)j_dev_icon_id->valueint : 0;
                 int k = 0;
@@ -849,21 +800,6 @@ void load_rf_config(void) {
                     if (k > 255) break;
                     if (cJSON_IsString(jc) && jc->valuestring[0]) store_rf_dev_cmd(g_rf_device_count, k, jc->valuestring);
                     k++;
-                }
-                cJSON *jlay = cJSON_GetObjectItem(d, "layout");
-                cJSON *jmeta = cJSON_GetObjectItem(d, "meta");
-                if (cJSON_IsNumber(jlay) && cJSON_IsArray(jmeta)) {
-                    uint8_t mb[256];
-                    int mn = 0;
-                    cJSON *jx = NULL;
-                    cJSON_ArrayForEach(jx, jmeta) {
-                        if (mn >= 256) break;
-                        mb[mn++] = cJSON_IsNumber(jx) ? (uint8_t)jx->valueint : DL_GROUP_NONE;
-                    }
-                    /* saved with the tables of the remote that saved it (an update may bring others) */
-                    cJSON *jtab = cJSON_GetObjectItem(d, "layout_tables");
-                    store_rf_dev_meta((uint8_t)g_rf_device_count, 0, mn, (uint8_t)jlay->valueint,
-                                      cJSON_IsNumber(jtab) ? (uint8_t)jtab->valueint : (uint8_t)~dl_table_id, mb);
                 }
                 g_rf_device_count++;
             }
@@ -1210,7 +1146,6 @@ void load_settings_conf(void) {
             else if (strcmp(key, "btn_backlight") == 0) g_btn_backlight_mode = (val >= 0 && val <= 2) ? val : 2;
             else if (strcmp(key, "battery_display") == 0) { if (val >= 0 && val < BATTERY_DISPLAY_COUNT) g_battery_display = val; }
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
-            else if (strcmp(key, "clock_12h") == 0) g_clock_12h = (val != 0);
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
             else if (strcmp(key, "timeout") == 0) g_timeout_seconds = val;
@@ -1301,7 +1236,6 @@ void save_settings_conf(void) {
         "btn_backlight=%d\n"
         "battery_display=%d\n"
         "clean_wake=%d\n"
-        "clock_12h=%d\n"
         "night_start=%d\n"
         "night_end=%d\n"
         "timeout=%d\n"
@@ -1338,7 +1272,6 @@ void save_settings_conf(void) {
         g_btn_backlight_mode,
         g_battery_display,
         g_clean_wake ? 1 : 0,
-        g_clock_12h ? 1 : 0,
         g_night_start_hour,
         g_night_end_hour,
         g_timeout_seconds,

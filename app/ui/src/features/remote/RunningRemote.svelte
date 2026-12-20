@@ -3,13 +3,12 @@
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import type { Snippet } from 'svelte';
-  import { equipmentPath } from '../devices/equipment-panel';
-  import { deviceIconPaths } from '../../lib/icons/item-icons';
   import Icon from '../../lib/components/Icon.svelte';
   import IconButton from '../../lib/components/IconButton.svelte';
   import StatusDot from '../../lib/components/StatusDot.svelte';
   import { t } from '../../lib/i18n/index.svelte';
-  import { activityIconPaths } from '../../lib/icons/item-icons';
+  import { activityIconPaths, deviceIconPaths } from '../../lib/icons/item-icons';
+  import { fillPattern } from '../../lib/router/match';
   import { phosphorPaths } from '../../lib/icons/phosphor';
   import type { ActivityControl } from '../../lib/services/activity-control.svelte';
   import { appHubHttp } from '../../lib/services/app-hub';
@@ -39,11 +38,10 @@
     devicesLine: (activity: Activity) => string | undefined;
     /** Shown under the header: a start whose steps failed. */
     notice?: Snippet;
-    timer?: Snippet;
     /** Reads the activity's layout; the keys send with it too. */
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     sender?: CommandSender;
-    /** More keys beside the keypad, from 768 px (section 6.1). */
+    /** More keys beside the keypad, from 1100 px (section 6.1). */
     wide?: { readonly current: boolean };
     /** Editing the on-screen buttons is for admins: the Hub keeps the layouts (API.md 11.5). */
     canEdit?: boolean;
@@ -55,7 +53,6 @@
     inventory,
     devicesLine,
     notice,
-    timer,
     http = appHubHttp,
     sender = new CommandSender(http),
     wide = wideWindow(),
@@ -112,24 +109,21 @@
         <StatusDot tone="live" label={devicesLine(activity) ?? t('remote.running')} />
       </p>
     </div>
-    <div class="tools">
-      {@render timer?.()}
-      {#if canEdit}
-        <IconButton
-          aria-label={t('remote_edit.open')}
-          icon={editGlyph}
-          disabled={editing}
-          onclick={() => (editing = true)}
-        />
-      {/if}
+    {#if canEdit}
       <IconButton
-        class="power"
-        aria-label={t('terms.turn_off')}
-        icon={powerGlyph}
+        aria-label={t('remote_edit.open')}
+        icon={editGlyph}
         disabled={editing}
-        onclick={() => void control.powerOff()}
+        onclick={() => (editing = true)}
       />
-    </div>
+    {/if}
+    <IconButton
+      class="power"
+      aria-label={t('terms.turn_off')}
+      icon={powerGlyph}
+      disabled={editing}
+      onclick={() => void control.powerOff()}
+    />
   </header>
 
   {@render notice?.()}
@@ -163,7 +157,7 @@
     {#if visibleDevices.length}
       <div class="access" role="group" aria-label={t('nav.devices')}>
         {#each visibleDevices as item (item.id)}
-          <a href={'#' + equipmentPath(item)}>
+          <a href={'#' + fillPattern('/devices/:id', { id: item.id })}>
             <Icon paths={deviceIconPaths(item)} size={20} />{item.name}
           </a>
         {/each}
@@ -219,23 +213,12 @@
 
   .head {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: var(--space-2);
-  }
-
-  .tools {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    margin-inline-start: auto;
-    gap: var(--space-2);
-    max-width: 100%;
+    gap: var(--space-4);
   }
 
   .titles {
-    flex: 1 1 10rem;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -245,8 +228,7 @@
   .title {
     margin: 0;
     font-size: var(--size-remote-title);
-    font-weight: 650;
-    letter-spacing: -0.025em;
+    font-weight: 500;
   }
 
   .title:focus {
@@ -269,20 +251,7 @@
     cursor: pointer;
   }
 
-  @media (max-width: 399px) {
-    .title {
-      font-size: var(--size-sheet-title);
-    }
-    .switch {
-      gap: var(--space-1);
-    }
-    .tools {
-      gap: var(--space-1);
-    }
-  }
-
   .switch span {
-    min-width: 0;
     overflow-wrap: anywhere;
   }
 

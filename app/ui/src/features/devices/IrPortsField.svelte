@@ -106,6 +106,19 @@
     gap: var(--space-2);
   }
 
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .quick {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+
   .label {
     font-size: var(--size-label);
     color: var(--text-variant);
