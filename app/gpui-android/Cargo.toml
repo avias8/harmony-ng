@@ -13,7 +13,7 @@ ureq = { version = "3.6", default-features = false, features = ["json", "rustls-
 
 [package]
 name = "hng-quest"
-version = "0.64.0"
+version = "0.64.1"
 edition = "2024"
 publish = false
 
