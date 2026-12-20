@@ -1126,8 +1126,9 @@ def open_root_shell(host: str, private_key: pathlib.Path) -> int:
         *opts,
         f"root@{host}",
     ]
-    print("\n[*] Opening an interactive root shell on the Hub (root@...).")
-    print("[*] Type 'exit' first to return to your computer's terminal before running python tools/... (exiting does not reboot the Hub).")
+    print(f"\n[*] Opening an interactive root shell on the Hub (root@{host}).")
+    print("[*] Type 'exit' to get back to your computer's terminal before you run python tools/...")
+    print("[*] (Leaving the shell does not restart the Hub.)")
     return subprocess.call(ssh_cmd)
 
 

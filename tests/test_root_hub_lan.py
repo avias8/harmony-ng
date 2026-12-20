@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import inspect
+import io
 import json
 import pathlib
 import sys
@@ -126,8 +128,6 @@ class RootHubLanTest(unittest.TestCase):
                 self.assertIn("SESSION-ONLY", "\n".join(root_hub_lan.persistence_summary("10.0.0.10", [], True)))
 
     def test_open_root_shell_prints_exit_hint(self):
-        import contextlib
-        import io
         buf = io.StringIO()
         with mock.patch.object(root_hub_lan.subprocess, "call", return_value=0) as call_mock, \
              contextlib.redirect_stdout(buf):
@@ -135,9 +135,10 @@ class RootHubLanTest(unittest.TestCase):
         self.assertEqual(rc, 0)
         call_mock.assert_called_once()
         out = buf.getvalue()
+        self.assertIn("root@192.168.1.128", out)
         self.assertIn("exit", out)
         self.assertIn("computer's terminal", out)
-        self.assertIn("does not reboot", out)
+        self.assertIn("does not restart", out)
 
 
 if __name__ == "__main__":

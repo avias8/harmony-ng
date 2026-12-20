@@ -204,7 +204,7 @@ Root the Hub over the network with `tools/root_hub_lan.py` (in the release bundl
 > **Field notes from live Pro 2400 Ethernet installs:**
 > - **Front LED off during first Linux 6.18 boot:** Normal until Harmony-NG is deployed and starts up.
 > - **Temporary DHCP lease change:** On the first boot into bare Linux 6.18 (before Harmony-NG deploys), the Hub may pick up a different IPv4 address on Ethernet (e.g. `.128` → `.127`) and revert to its previous lease once Harmony-NG starts. Check your router's DHCP client list if the original IP does not answer; setting a router DHCP reservation keeps the address stable across reboots.
-> - **Keep powered until deploy completes:** `root_hub_lan.py` root access on a stock Pro 2400 is session-only until the Linux 6.18 system and Harmony-NG are deployed.
+> - **Root lasts until the next restart:** on a stock Pro 2400, `root_hub_lan.py` root access does not survive a restart. If the Pro restarts or loses power before Linux 6.18 and Harmony-NG are installed, run `root_hub_lan.py` again.
 
 #### Standard Hub over Wi-Fi (USB will not enumerate)
 
