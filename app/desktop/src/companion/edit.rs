@@ -367,7 +367,10 @@ mod tests {
             value: before,
         };
         invalid.value["controlPort"] = json!(128);
-        assert_eq!(invalid.validate(&latest), Err("IR emitter mask out of range."));
+        assert_eq!(
+            invalid.validate(&latest),
+            Err("IR emitter mask out of range.")
+        );
     }
     fn watch(targets: Value) -> Draft {
         Draft::activity(

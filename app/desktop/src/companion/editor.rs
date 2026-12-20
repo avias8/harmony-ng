@@ -519,7 +519,10 @@ impl Companion {
         {
             let outputs = self.hub.as_ref().map(|h| h.ir_outputs).unwrap_or(3);
             let all_mask: i64 = (1i64 << outputs) - 1;
-            let mut header = line().justify_between().items_center().child(caption("IR EMITTERS"));
+            let mut header = line()
+                .justify_between()
+                .items_center()
+                .child(caption("IR EMITTERS"));
             if outputs >= 7 {
                 header = header.child(
                     line()

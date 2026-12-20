@@ -286,7 +286,10 @@ describe('deviceRequest', () => {
       controlPort: 8,
     });
     expect(
-      deviceRequest(typed({ kind: 'Combined', transports: ['ir', 'tcp'], controlPort: 0x21 }), plugins),
+      deviceRequest(
+        typed({ kind: 'Combined', transports: ['ir', 'tcp'], controlPort: 0x21 }),
+        plugins,
+      ),
     ).toMatchObject({
       type: 'Combined',
       controlPort: 0x21,

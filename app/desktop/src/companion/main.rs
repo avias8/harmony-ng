@@ -1106,12 +1106,7 @@ impl Companion {
         cx.notify();
     }
 
-    fn pulse_ir(
-        &mut self,
-        port_mask: i64,
-        label: String,
-        cx: &mut Context<Self>,
-    ) {
+    fn pulse_ir(&mut self, port_mask: i64, label: String, cx: &mut Context<Self>) {
         if !self.may_operate() {
             return;
         }

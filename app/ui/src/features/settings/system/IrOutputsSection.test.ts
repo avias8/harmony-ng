@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { Device } from '../../../lib/services/types';
 import { mockHubHttp } from '../../../test/mock-hub-http';
 import IrOutputsSection from './IrOutputsSection.svelte';
@@ -14,8 +14,11 @@ const devices: Device[] = [
 describe('IrOutputsSection', () => {
   it('lists all 7 Pro 2400 outputs with matching device assignments and pulses one jack', async () => {
     const user = userEvent.setup();
-    const post = vi.fn().mockResolvedValue({ ok: true });
-    const http = { ...mockHubHttp(async () => ({})), post };
+    const http = mockHubHttp(
+      async () => ({}),
+      async () => ({ ok: true }),
+    );
+    const { post } = http;
 
     render(IrOutputsSection, {
       props: { http, outputs: 7, devices },
@@ -38,7 +41,10 @@ describe('IrOutputsSection', () => {
   });
 
   it('lists 3 outputs on a standard Hub', () => {
-    const http = mockHubHttp(async () => ({}));
+    const http = mockHubHttp(
+      async () => ({}),
+      async () => ({}),
+    );
     render(IrOutputsSection, { props: { http, outputs: 3, devices: [] } });
     expect(screen.getByText('Hub')).toBeInTheDocument();
     expect(screen.getByText('Blaster 2')).toBeInTheDocument();

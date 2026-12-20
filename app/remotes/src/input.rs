@@ -220,10 +220,7 @@ mod tests {
         assert!(Profile::parse(&m).is_none());
         m["remote_definition"]["default_bindings"] = json!({"up": ["DirectionUp", "Up"]});
         let p = Profile::parse(&m).unwrap();
-        assert_eq!(
-            p.default_command_for("up", &["Up"]),
-            Some("Up")
-        );
+        assert_eq!(p.default_command_for("up", &["Up"]), Some("Up"));
     }
 
     #[test]

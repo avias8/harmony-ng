@@ -31,8 +31,7 @@
 
   const irDevices = $derived(
     (devices ?? []).filter(
-      (device) =>
-        typeof device.controlPort === 'number' || deviceTransports(device).includes('ir'),
+      (device) => typeof device.controlPort === 'number' || deviceTransports(device).includes('ir'),
     ),
   );
 
@@ -46,8 +45,7 @@
         bit,
         mask,
         name,
-        subtitle:
-          assigned.length > 0 ? assigned.join(', ') : t('system.ir_output_unused'),
+        subtitle: assigned.length > 0 ? assigned.join(', ') : t('system.ir_output_unused'),
       };
     }),
   );

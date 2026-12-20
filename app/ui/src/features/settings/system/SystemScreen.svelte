@@ -117,12 +117,7 @@
   <ListRow title={t('system.ir_outputs')} value={formatNumber(irOutputs)} />
 </ListGroup>
 
-<IrOutputsSection
-  {http}
-  outputs={irOutputs}
-  {devices}
-  disabled={hub.connection !== 'connected'}
-/>
+<IrOutputsSection {http} outputs={irOutputs} {devices} disabled={hub.connection !== 'connected'} />
 
 <SectionLabel label={t('system.storage')} id="storage-label" />
 {#if diskFailed}<p class="error">{t('system.load_failed')}</p>{/if}

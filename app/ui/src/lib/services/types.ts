@@ -152,6 +152,19 @@ export interface BtStatus {
   host?: BtHost | null;
   pin?: BtPin;
   hosts: BtHost[];
+  /** The PlayStation 3's BD Remote as an input, once one is registered or searched for (6.2b). */
+  bd_remote?: BdRemote;
+}
+
+export interface BdRemote {
+  /** '' or all zeros: none registered. */
+  addr?: string;
+  /** Its link is up, which it is only around a key press. */
+  connected?: boolean;
+  /** A search for it is running. */
+  pairing?: boolean;
+  /** The Hub maps it apart, as `ps3:<key>` before the shared key (docs/API.md 6.2b). */
+  scoped_mapping?: boolean;
 }
 
 export interface BtStatusEvent extends BtStatus, HubEventEnvelope {
@@ -420,6 +433,68 @@ export interface DeviceStateEvent extends HubEventEnvelope {
 }
 
 /** The pushed messages this client routes (docs/API.md 10.8 to 10.13f). */
+/** A device the pairing session found on the network (docs/API.md 3.11). */
+export interface PairCandidate {
+  index: number;
+  plugin: string;
+  plugin_name?: string;
+  name: string;
+  model?: string;
+  host?: string;
+  port?: number;
+  /** The Hub device it is already added as, `null` when none. */
+  device_id?: string | null;
+  device_name?: string;
+}
+
+/** An activity the paired device can join, and the device it would replace there. */
+export interface PairActivity {
+  id: string;
+  name: string;
+  uses?: string[];
+  suggest?: 'replace' | 'add' | 'keep' | string;
+  replaces?: string | null;
+}
+
+export type PairStage =
+  | 'idle'
+  | 'discovering'
+  | 'choose'
+  | 'pairing'
+  | 'pin_required'
+  | 'confirm_on_device'
+  | 'listening'
+  | 'paired'
+  | 'applying'
+  | 'done'
+  | 'error';
+
+/** The state of the Hub's network device pairing session (docs/API.md 3.11). */
+export interface PairSession {
+  ok?: boolean;
+  stage: PairStage | string;
+  plugin?: string;
+  plugin_name?: string;
+  host?: string;
+  port?: number;
+  candidates?: PairCandidate[];
+  pin_length?: number;
+  message?: string;
+  device_id?: string;
+  device_name?: string;
+  activities?: PairActivity[];
+  result?: unknown;
+  error?: string | null;
+  /** Who started it: `web`, `app`, `remote:<slot>`. */
+  started_by?: string;
+  updated?: number;
+}
+
+/** docs/API.md 10.13g: the pairing session at each change. */
+export interface PairSessionEvent extends PairSession, HubEventEnvelope {
+  type: 'pair_session';
+}
+
 export interface HubEventMap {
   activity_state: ActivityStateEvent;
   activity_progress: ActivityProgressEvent;
@@ -433,6 +508,7 @@ export interface HubEventMap {
   ir_received: IrReceivedEvent;
   ir_capture: IrCaptureEvent;
   device_state: DeviceStateEvent;
+  pair_session: PairSessionEvent;
 }
 
 export const HUB_EVENT_NAMES = [
@@ -448,6 +524,7 @@ export const HUB_EVENT_NAMES = [
   'ir_received',
   'ir_capture',
   'device_state',
+  'pair_session',
 ] as const;
 
 export type HubEventName = keyof HubEventMap;
@@ -521,6 +598,7 @@ export interface HealthResponse {
 
 /** docs/API.md 1.2. Only the fields the UI reads are declared; the Hub also sends more. */
 export interface HubStatus {
+  mem_total_kb?: number;
   ok: boolean;
   hub_name: string;
   hub_id: string;
@@ -758,6 +836,8 @@ export interface Device {
   isPowerAlwaysOn?: boolean;
   hideOnRemote?: boolean;
   hideInDevicesTab?: boolean;
+  /** How the Hub selects an input of this device (docs/API.md 4.6a). */
+  inputSwitching?: InputSwitching | null;
   powerOnSequence?: ActivityStep[];
   powerOffSequence?: ActivityStep[];
   /** `commands` entries are objects on current firmware; the legacy client also accepts names. */
@@ -874,6 +954,19 @@ export interface Activity {
   startSequence: StoredSequence;
   stopSequence: StoredSequence;
   [key: string]: unknown;
+}
+
+/** A device's input switching profile (docs/API.md 4.6a). */
+export interface InputSwitching {
+  mode: 'direct' | 'fixed' | 'current' | 'cycle';
+  /** In menu order; for `direct`, the commands that select an input. */
+  inputs: string[];
+  open?: string;
+  next?: string;
+  previous?: string;
+  confirm?: string;
+  menuDelayMs?: number;
+  stepDelayMs: number;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */

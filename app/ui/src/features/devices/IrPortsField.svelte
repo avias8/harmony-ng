@@ -65,12 +65,7 @@
           {t('device_settings.port_all')}
         </Button>
         {#if !useDevice}
-          <Button
-            variant="text"
-            size="small"
-            disabled={value === 0}
-            onclick={() => onchange(0)}
-          >
+          <Button variant="text" size="small" disabled={value === 0} onclick={() => onchange(0)}>
             {t('device_settings.port_0')}
           </Button>
         {/if}
@@ -90,6 +85,7 @@
             variant="filter"
             label={name}
             selected={value !== 0 && (value & (1 << bit)) !== 0}
+            disabled={lastOne(bit)}
             onchange={(on) => toggle(bit, on)}
           />
         {/each}

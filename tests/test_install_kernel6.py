@@ -1371,7 +1371,7 @@ class UncutPart(unittest.TestCase):
                 (files / name).write_bytes(b"x")
             out = io.StringIO()
             with mock.patch.object(ik, "Hub", StubHub), mock.patch.object(ik.Installer, "update", update), \
-                    mock.patch.object(ik.Installer, "wait_back", lambda s: print("BACK")), \
+                    mock.patch.object(ik.Installer, "wait_back", lambda s, pre_serial="": print("BACK")), \
                     mock.patch.object(ik.Installer, "push_rescue_busybox", lambda s: print("RESCUE")), \
                     mock.patch.object(sys, "argv", ["install_kernel6.py", "10.0.0.1", "--files", str(files), "--yes",
                                                     "--no-deploy"]), \
