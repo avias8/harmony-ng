@@ -516,6 +516,7 @@ const nl: Catalog = {
     title: 'Op dit netwerk',
     start: 'Het netwerk doorzoeken',
     again: 'Opnieuw zoeken',
+    searching: 'Netwerk wordt doorzocht…',
     progress_label: 'Voortgang van het zoeken',
     progress: {
       one: '{checked} van {total} adressen gecontroleerd · {count} Hub gevonden',
@@ -943,6 +944,12 @@ const nl: Catalog = {
     numpad_hint: 'Een pagina van het activiteitsscherm: veeg op de afstandsbediening naar links.',
     numpad_on: 'Numeriek toetsenblok in deze activiteit',
     numpad_off_remote: 'Uit in de instellingen van de afstandsbediening, voor elke activiteit.',
+    start_page: 'Opent op',
+    start_page_hint:
+      'De pagina waarop de activiteit begint. Vegen houdt de volgorde (opdrachten, numeriek toetsenblok, favorieten); een pagina die uit of leeg is, opent de opdrachten.',
+    start_page_commands: 'Opdrachten',
+    start_page_numpad: 'Numeriek toetsenblok',
+    start_page_favorites: 'Favorieten',
     numpad_device: 'Cijfertoetsen gaan naar',
     numpad_device_hint:
       'Een hier toegewezen toets gaat voor; de andere sturen het gelijknamige commando van het apparaat.',
@@ -2848,7 +2855,6 @@ const nl: Catalog = {
     link_pairing: 'Koppelen',
     link_disconnected: 'Niet verbonden',
     ble_remote: 'Bluetooth-afstandsbediening',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Vernieuwen',
     disconnect_all: 'Alles loskoppelen',
     disconnected_all: 'Alle hosts losgekoppeld.',
@@ -3001,7 +3007,6 @@ const nl: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Een laag die op een van beide afstandsbedieningen of in een app wordt aangezet, staat voor beide aan, en elk houdt er zijn eigen toetsen in.',
-    picture: 'Toetsen van de Homatics B25',
     legend_mapped: 'Toegewezen',
     legend_inherited: 'Van ‘geen activiteit’',
     legend_unmapped: 'Niet toegewezen',
@@ -3052,9 +3057,9 @@ const nl: Catalog = {
     key_vod: 'VOD',
     key_series: 'Tv-series',
     key_pvr: 'PVR',
+    colours: 'Kleuren',
+    apps: 'Apps',
     other_keys: 'Andere toetsen',
-    other_keys_hint:
-      'Toetsen van andere afstandsbedieningen, zoals de BuzzTV BT-350 en de Homatics BIG.',
     action_device: '{command} op {device}',
     action_start: '{activity} starten',
     action_other: 'Andere actie ({action})',

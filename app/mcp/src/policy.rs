@@ -315,6 +315,11 @@ impl Hub {
         } else {
             Vec::new()
         };
+        let allowed_devices: Vec<&str> = if controls_enabled {
+            self.allowed_devices.iter().map(String::as_str).collect()
+        } else {
+            Vec::new()
+        };
         json!({
             "hub": alias,
             "token_configured": self.token_env.is_some(),
@@ -323,7 +328,7 @@ impl Hub {
             "allowed_activities": activities,
             "power_off": controls_enabled && self.can_power_off(),
             "commands": controls_enabled && (self.commands || self.daily_controls),
-            "allowed_devices": self.allowed_devices,
+            "allowed_devices": allowed_devices,
             "activity_keys": controls_enabled && self.can_activity_key(),
             "device_power": controls_enabled && (self.device_power || self.daily_controls),
             "sleep_timer": controls_enabled && self.can_sleep_timer(),

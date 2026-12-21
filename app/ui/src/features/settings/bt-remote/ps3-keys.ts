@@ -1,5 +1,5 @@
 import type { BdRemote } from '../../../lib/services/types';
-import type { B25Key } from './b25-keys';
+import type { BtKey } from './b25-keys';
 
 /**
  * The keys of the PlayStation 3's BD Remote that the Homatics B25 does not have, named as the Hub
@@ -43,12 +43,10 @@ const KEYS: readonly [id: string, printed: string][] = [
 /** The prefix of a key mapped for the PS3 remote alone, which the Hub reads before the shared key. */
 export const PS3_SCOPE = 'ps3:';
 
-/** As the B25's keys, so that its key sheet edits them; they have no place on its picture. */
-export const PS3_KEYS: readonly B25Key[] = KEYS.map(([id, text]) => ({
+/** As Bluetooth remote keys, so that the key sheet edits them. */
+export const PS3_KEYS: readonly BtKey[] = KEYS.map(([id, text]) => ({
   id,
   text,
-  shape: 'rect',
-  box: [0, 0, 0, 0],
 }));
 
 /**
@@ -56,7 +54,7 @@ export const PS3_KEYS: readonly B25Key[] = KEYS.map(([id, text]) => ({
  * mapper does, since such a Hub reads a `ps3:` binding first and an edit of the shared key would not
  * change what the remote does.
  */
-export function ps3Keys(scoped: boolean): readonly B25Key[] {
+export function ps3Keys(scoped: boolean): readonly BtKey[] {
   return scoped ? PS3_KEYS.map((key) => ({ ...key, id: PS3_SCOPE + key.id })) : PS3_KEYS;
 }
 

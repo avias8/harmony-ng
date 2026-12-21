@@ -520,6 +520,7 @@ const it: Catalog = {
     title: 'Su questa rete',
     start: 'Cerca nella rete',
     again: 'Cerca di nuovo',
+    searching: 'Ricerca nella rete…',
     progress_label: 'Avanzamento della ricerca',
     progress: {
       one: '{checked} indirizzi su {total} controllati · {count} Hub trovato',
@@ -940,6 +941,12 @@ const it: Catalog = {
     numpad_hint: "Una pagina dello schermo dell'attività: sul telecomando, scorri verso sinistra.",
     numpad_on: 'Tastierino numerico in questa attività',
     numpad_off_remote: 'Disattivato nelle impostazioni del telecomando, per ogni attività.',
+    start_page: 'Si apre su',
+    start_page_hint:
+      "La pagina da cui parte l'attività. Gli scorrimenti mantengono l'ordine (comandi, tastierino numerico, preferiti); una pagina disattivata o vuota apre i comandi.",
+    start_page_commands: 'Comandi',
+    start_page_numpad: 'Tastierino numerico',
+    start_page_favorites: 'Preferiti',
     numpad_device: 'I tasti numerici vanno a',
     numpad_device_hint:
       'Un tasto assegnato qui ha la precedenza; gli altri inviano il comando con lo stesso nome del dispositivo.',
@@ -2826,7 +2833,6 @@ const it: Catalog = {
     link_pairing: 'Associazione',
     link_disconnected: 'Non connesso',
     ble_remote: 'Telecomando Bluetooth',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Aggiorna',
     disconnect_all: 'Disconnetti tutti',
     disconnected_all: 'Tutti gli host disconnessi.',
@@ -2978,7 +2984,6 @@ const it: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Un livello attivato da uno dei due telecomandi, o da un’app, è attivo per entrambi, e ognuno vi mantiene i propri tasti.',
-    picture: 'Tasti dell’Homatics B25',
     legend_mapped: 'Assegnato',
     legend_inherited: 'Da «nessuna attività»',
     legend_unmapped: 'Non assegnato',
@@ -3029,8 +3034,9 @@ const it: Catalog = {
     key_vod: 'VOD',
     key_series: 'Serie TV',
     key_pvr: 'PVR',
+    colours: 'Colori',
+    apps: 'App',
     other_keys: 'Altri tasti',
-    other_keys_hint: "Tasti di altri telecomandi, come il BuzzTV BT-350 e l'Homatics BIG.",
     action_device: '{command} su {device}',
     action_start: 'Avvia {activity}',
     action_other: 'Altra azione ({action})',

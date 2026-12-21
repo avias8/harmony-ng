@@ -516,6 +516,7 @@ const nn: Catalog = {
     title: 'På dette nettverket',
     start: 'Søk i nettverket',
     again: 'Søk igjen',
+    searching: 'Søkjer i nettverket…',
     progress_label: 'Søkjeframdrift',
     progress: {
       one: '{checked} av {total} adresser sjekka · {count} hub funnen',
@@ -942,6 +943,12 @@ const nn: Catalog = {
     numpad_hint: 'Ei side av aktivitetsskjermen: sveip til venstre på henne på fjernkontrollen.',
     numpad_on: 'Taltastatur i denne aktiviteten',
     numpad_off_remote: 'Av i innstillingane for fjernkontrollen, for alle aktivitetar.',
+    start_page: 'Opnast på',
+    start_page_hint:
+      'Sida aktiviteten startar på. Sveipa held rekkjefølgja (kommandoar, taltastatur, favorittar); ei side som er av eller tom, opnar kommandoane.',
+    start_page_commands: 'Kommandoar',
+    start_page_numpad: 'Taltastatur',
+    start_page_favorites: 'Favorittar',
     numpad_device: 'Taltastane går til',
     numpad_device_hint:
       'Ein tast som er tilordna her, vinn; dei andre sender kommandoen til eininga med same namn.',
@@ -2814,7 +2821,6 @@ const nn: Catalog = {
     link_pairing: 'Parar',
     link_disconnected: 'Ikkje tilkopla',
     ble_remote: 'Bluetooth-fjernkontroll',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Oppdater',
     disconnect_all: 'Kople frå alle',
     disconnected_all: 'Alle vertar er kopla frå.',
@@ -2965,7 +2971,6 @@ const nn: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Eit lag som blir slått på frå ein av fjernkontrollane, eller frå ein app, er på for begge, og kvar held på sine eigne tastar i det.',
-    picture: 'Tastane på Homatics B25',
     legend_mapped: 'Tilordna',
     legend_inherited: 'Frå ingen aktivitet',
     legend_unmapped: 'Ikkje tilordna',
@@ -3016,8 +3021,9 @@ const nn: Catalog = {
     key_vod: 'VOD',
     key_series: 'TV-seriar',
     key_pvr: 'PVR',
+    colours: 'Fargar',
+    apps: 'Appar',
     other_keys: 'Andre tastar',
-    other_keys_hint: 'Tastar andre fjernkontrollar har, som BuzzTV BT-350 og Homatics BIG.',
     action_device: '{command} på {device}',
     action_start: 'Start {activity}',
     action_other: 'Anna handling ({action})',

@@ -515,6 +515,7 @@ const es: Catalog = {
     title: 'En esta red',
     start: 'Buscar en la red',
     again: 'Buscar de nuevo',
+    searching: 'Buscando en la red…',
     progress_label: 'Progreso de la búsqueda',
     progress: {
       one: '{checked} de {total} direcciones comprobadas · {count} Hub encontrado',
@@ -935,6 +936,12 @@ const es: Catalog = {
     numpad_hint: 'Una página de la pantalla de la actividad: en el mando, deslice a la izquierda.',
     numpad_on: 'Teclado numérico en esta actividad',
     numpad_off_remote: 'Desactivado en los ajustes del mando, para todas las actividades.',
+    start_page: 'Se abre en',
+    start_page_hint:
+      'La página en la que empieza la actividad. Los deslizamientos mantienen su orden (comandos, teclado numérico, favoritos); una página desactivada o vacía abre los comandos.',
+    start_page_commands: 'Comandos',
+    start_page_numpad: 'Teclado numérico',
+    start_page_favorites: 'Favoritos',
     numpad_device: 'Las teclas numéricas van a',
     numpad_device_hint:
       'Una tecla asignada aquí tiene prioridad; las demás envían el comando del mismo nombre del dispositivo.',
@@ -2824,7 +2831,6 @@ const es: Catalog = {
     link_pairing: 'Emparejando',
     link_disconnected: 'No conectado',
     ble_remote: 'Mando Bluetooth',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Actualizar',
     disconnect_all: 'Desconectar todos',
     disconnected_all: 'Todos los hosts desconectados.',
@@ -2978,7 +2984,6 @@ const es: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Una capa activada desde cualquiera de los mandos, o desde una app, está activa en los dos, y cada mando conserva en ella sus propias teclas.',
-    picture: 'Teclas del Homatics B25',
     legend_mapped: 'Asignada',
     legend_inherited: 'De «ninguna actividad»',
     legend_unmapped: 'Sin asignar',
@@ -3029,8 +3034,9 @@ const es: Catalog = {
     key_vod: 'VOD',
     key_series: 'Series de TV',
     key_pvr: 'PVR',
+    colours: 'Colores',
+    apps: 'Aplicaciones',
     other_keys: 'Otras teclas',
-    other_keys_hint: 'Teclas de otros mandos, como el BuzzTV BT-350 y el Homatics BIG.',
     action_device: '{command} en {device}',
     action_start: 'Iniciar {activity}',
     action_other: 'Otra acción ({action})',

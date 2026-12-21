@@ -561,7 +561,8 @@ plugin_action() {
 # plugin_runs ID: 0 when a process of plugin ID runs (hub_daemon gives each HARMONY_PLUGIN_ID)
 plugin_runs() {
   for _pe in /proc/[0-9]*/environ; do
-    tr '\000' '\n' < "$_pe" 2>/dev/null | grep -qx "HARMONY_PLUGIN_ID=$1" && return 0
+    [ -r "$_pe" ] || continue
+    tr '\000' '\n' 2>/dev/null < "$_pe" | grep -qx "HARMONY_PLUGIN_ID=$1" && return 0
   done
   return 1
 }

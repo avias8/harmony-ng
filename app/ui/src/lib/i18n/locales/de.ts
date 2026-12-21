@@ -523,6 +523,7 @@ const de: Catalog = {
     title: 'In diesem Netzwerk',
     start: 'Netzwerk durchsuchen',
     again: 'Erneut suchen',
+    searching: 'Netzwerk wird durchsucht…',
     progress_label: 'Fortschritt der Suche',
     progress: {
       one: '{checked} von {total} Adressen geprüft · {count} Hub gefunden',
@@ -953,6 +954,12 @@ const de: Catalog = {
     numpad_hint: 'Eine Seite des Aktivitätsbildschirms: auf der Fernbedienung nach links wischen.',
     numpad_on: 'Zahlenblock in dieser Aktivität',
     numpad_off_remote: 'In den Einstellungen der Fernbedienung für alle Aktivitäten aus.',
+    start_page: 'Öffnet mit',
+    start_page_hint:
+      'Die Seite, mit der die Aktivität beginnt. Die Wischgesten behalten ihre Reihenfolge (Befehle, Zahlenblock, Favoriten); eine ausgeschaltete oder leere Seite öffnet die Befehle.',
+    start_page_commands: 'Befehle',
+    start_page_numpad: 'Zahlenblock',
+    start_page_favorites: 'Favoriten',
     numpad_device: 'Zifferntasten gehen an',
     numpad_device_hint:
       'Eine hier belegte Taste hat Vorrang; die anderen senden den gleichnamigen Befehl des Geräts.',
@@ -2870,7 +2877,6 @@ const de: Catalog = {
     link_pairing: 'Kopplung',
     link_disconnected: 'Nicht verbunden',
     ble_remote: 'Bluetooth-Fernbedienung',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Aktualisieren',
     disconnect_all: 'Alle trennen',
     disconnected_all: 'Alle Hosts getrennt.',
@@ -3023,7 +3029,6 @@ const de: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Eine Ebene, die an einer der beiden Fernbedienungen oder in einer App eingeschaltet wird, ist für beide an, und jede behält darin ihre eigenen Tasten.',
-    picture: 'Tasten der Homatics B25',
     legend_mapped: 'Belegt',
     legend_inherited: 'Von „keine Aktivität“',
     legend_unmapped: 'Nicht belegt',
@@ -3074,8 +3079,9 @@ const de: Catalog = {
     key_vod: 'VOD',
     key_series: 'TV-Serien',
     key_pvr: 'PVR',
+    colours: 'Farben',
+    apps: 'Apps',
     other_keys: 'Weitere Tasten',
-    other_keys_hint: 'Tasten anderer Fernbedienungen, etwa der BuzzTV BT-350 und der Homatics BIG.',
     action_device: '{command} auf {device}',
     action_start: '{activity} starten',
     action_other: 'Andere Aktion ({action})',

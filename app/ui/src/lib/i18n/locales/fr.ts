@@ -521,6 +521,7 @@ const fr: Catalog = {
     title: 'Sur ce réseau',
     start: 'Rechercher sur le réseau',
     again: 'Rechercher de nouveau',
+    searching: 'Recherche sur le réseau…',
     progress_label: 'Progression de la recherche',
     progress: {
       one: '{checked} adresses sur {total} vérifiées · {count} Hub trouvé',
@@ -952,6 +953,12 @@ const fr: Catalog = {
     numpad_hint: "Une page de l'écran de l'activité : sur la télécommande, balayez vers la gauche.",
     numpad_on: 'Pavé numérique dans cette activité',
     numpad_off_remote: 'Désactivé dans les réglages de la télécommande, pour toutes les activités.',
+    start_page: "S'ouvre sur",
+    start_page_hint:
+      "La page sur laquelle l'activité commence. Les balayages gardent leur ordre (commandes, pavé numérique, favoris) ; une page désactivée ou vide ouvre les commandes.",
+    start_page_commands: 'Commandes',
+    start_page_numpad: 'Pavé numérique',
+    start_page_favorites: 'Favoris',
     numpad_device: 'Les touches numériques vont à',
     numpad_device_hint:
       "Une touche affectée ici l'emporte ; les autres envoient la commande du même nom de l'appareil.",
@@ -2851,7 +2858,6 @@ const fr: Catalog = {
     link_pairing: 'Appairage',
     link_disconnected: 'Non connecté',
     ble_remote: 'Télécommande Bluetooth',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Actualiser',
     disconnect_all: 'Tout déconnecter',
     disconnected_all: 'Tous les hôtes sont déconnectés.',
@@ -3005,7 +3011,6 @@ const fr: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Une couche activée depuis l’une ou l’autre télécommande, ou depuis une app, est active pour les deux, et chacune y garde ses propres touches.',
-    picture: 'Touches de la Homatics B25',
     legend_mapped: 'Affectée',
     legend_inherited: 'Héritée de « aucune activité »',
     legend_unmapped: 'Non affectée',
@@ -3056,8 +3061,9 @@ const fr: Catalog = {
     key_vod: 'VOD',
     key_series: 'Séries TV',
     key_pvr: 'PVR',
+    colours: 'Couleurs',
+    apps: 'Applications',
     other_keys: 'Autres touches',
-    other_keys_hint: "Touches d'autres télécommandes, comme la BuzzTV BT-350 et la Homatics BIG.",
     action_device: '{command} sur {device}',
     action_start: 'Lancer {activity}',
     action_other: 'Autre action ({action})',

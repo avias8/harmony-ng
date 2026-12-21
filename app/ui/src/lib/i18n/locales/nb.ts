@@ -514,6 +514,7 @@ const nb: Catalog = {
     title: 'På dette nettverket',
     start: 'Søk i nettverket',
     again: 'Søk igjen',
+    searching: 'Søker i nettverket…',
     progress_label: 'Søkefremdrift',
     progress: {
       one: '{checked} av {total} adresser sjekket · {count} hub funnet',
@@ -937,6 +938,12 @@ const nb: Catalog = {
     numpad_hint: 'En side av aktivitetsskjermen: sveip til venstre på den på fjernkontrollen.',
     numpad_on: 'Talltastatur i denne aktiviteten',
     numpad_off_remote: 'Av i innstillingene for fjernkontrollen, for alle aktiviteter.',
+    start_page: 'Åpnes på',
+    start_page_hint:
+      'Siden aktiviteten starter på. Sveipene beholder rekkefølgen (kommandoer, talltastatur, favoritter); en side som er av eller tom, åpner kommandoene.',
+    start_page_commands: 'Kommandoer',
+    start_page_numpad: 'Talltastatur',
+    start_page_favorites: 'Favoritter',
     numpad_device: 'Talltastene går til',
     numpad_device_hint:
       'En tast som er tilordnet her, vinner; de andre sender enhetens kommando med samme navn.',
@@ -2810,7 +2817,6 @@ const nb: Catalog = {
     link_pairing: 'Parer',
     link_disconnected: 'Ikke tilkoblet',
     ble_remote: 'Bluetooth-fjernkontroll',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Oppdater',
     disconnect_all: 'Koble fra alle',
     disconnected_all: 'Alle verter er koblet fra.',
@@ -2961,7 +2967,6 @@ const nb: Catalog = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'Et lag som slås på fra en av fjernkontrollene, eller fra en app, er på for begge, og hver beholder sine egne taster i det.',
-    picture: 'Tastene på Homatics B25',
     legend_mapped: 'Tilordnet',
     legend_inherited: 'Fra ingen aktivitet',
     legend_unmapped: 'Ikke tilordnet',
@@ -3012,8 +3017,9 @@ const nb: Catalog = {
     key_vod: 'VOD',
     key_series: 'TV-serier',
     key_pvr: 'PVR',
+    colours: 'Farger',
+    apps: 'Apper',
     other_keys: 'Andre taster',
-    other_keys_hint: 'Taster andre fjernkontroller har, som BuzzTV BT-350 og Homatics BIG.',
     action_device: '{command} på {device}',
     action_start: 'Start {activity}',
     action_other: 'Annen handling ({action})',

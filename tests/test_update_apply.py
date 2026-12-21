@@ -699,6 +699,29 @@ class UpdateApply(unittest.TestCase):
         self.assertEqual((self.data / "plugin-data/gone/kv").read_text(), "other keys\n")
         self.assertFalse((self.data / "ota_plugins_moved").exists())
 
+    def test_running_plugin_stops_for_ram_move_and_ignores_vanished_proc(self):
+        """A running plugin is stopped before moving to RAM and started after restore; a vanished
+        /proc/<pid>/environ entry produces no shell redirection error on stderr"""
+        prog = self.plugin_setup()
+        need = self.need_kb()
+        (self.root / "proc/10").mkdir(parents=True)
+        (self.root / "proc/10/environ").symlink_to(self.root / "proc/10/vanished")
+        (self.root / "proc/42").mkdir(parents=True)
+        (self.root / "proc/42/environ").write_bytes(b"PATH=/bin\0HARMONY_PLUGIN_ID=big\0")
+        text = self.script.read_text().replace("/proc/[0-9]*/environ", f"{self.root}/proc/[0-9]*/environ")
+        text = text.replace(
+            "plugin_action() {",
+            f'plugin_action() {{\n  echo "$1 $2" >> "{self.root}/tmp/plugin_actions"\n'
+            f'  [ "$2" = stop ] && rm -f "{self.root}/proc/42/environ"\n  return 0\n}}\n_orig_plugin_action() {{',
+            1,
+        )
+        self.script.write_text(text)
+        r = self.run_apply(data_budget=self.data_used() + (need - 200) * 1024, cache_budget=64 * 1024 * 1024)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stderr, "")
+        self.assertEqual((self.root / "tmp/plugin_actions").read_text().splitlines(), ["big stop", "big start"])
+        self.assertEqual((self.data / "plugins/big/bin/run").read_bytes(), prog)
+
     def test_full_data_refused_names_data(self):
         """/data without room for the new binaries: refused before anything is written, the
         message names /data"""

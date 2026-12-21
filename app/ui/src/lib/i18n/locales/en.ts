@@ -522,6 +522,7 @@ const en = {
     title: 'On this network',
     start: 'Search the network',
     again: 'Search again',
+    searching: 'Searching the network…',
     progress_label: 'Search progress',
     progress: {
       one: '{checked} of {total} addresses checked · {count} Hub found',
@@ -935,6 +936,12 @@ const en = {
     numpad_hint: "A page of the activity's screen: on the remote, swipe left on it.",
     numpad_on: 'Number pad in this activity',
     numpad_off_remote: "Off in the remote's settings, for every activity.",
+    start_page: 'Opens on',
+    start_page_hint:
+      'The page the activity starts on. Swipes keep their order (commands, number pad, favourites); a page that is off or empty opens the commands.',
+    start_page_commands: 'Commands',
+    start_page_numpad: 'Number pad',
+    start_page_favorites: 'Favourites',
     numpad_device: 'Number keys go to',
     numpad_device_hint:
       "A key bound here wins; the others send the device's command of the same name.",
@@ -2783,7 +2790,6 @@ const en = {
     link_pairing: 'Pairing',
     link_disconnected: 'Not connected',
     ble_remote: 'Bluetooth remote',
-    ble_remote_model: 'Homatics B25',
     refresh: 'Refresh',
     disconnect_all: 'Disconnect all',
     disconnected_all: 'Every host disconnected.',
@@ -2931,7 +2937,6 @@ const en = {
     api_ha: 'Home Assistant (configuration.yaml)',
     layers_from_hint:
       'A layer turned on from either remote, or from an app, is on for both, and each remote keeps its own keys in it.',
-    picture: 'Keys of the Homatics B25',
     legend_mapped: 'Mapped',
     legend_inherited: 'From no activity',
     legend_unmapped: 'Not mapped',
@@ -2982,8 +2987,9 @@ const en = {
     key_vod: 'VOD',
     key_series: 'TV series',
     key_pvr: 'PVR',
+    colours: 'Colours',
+    apps: 'Apps',
     other_keys: 'Other keys',
-    other_keys_hint: 'Keys other remotes have, such as the BuzzTV BT-350 and the Homatics BIG.',
     action_device: '{command} on {device}',
     action_start: 'Start {activity}',
     action_other: 'Other action ({action})',

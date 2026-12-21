@@ -10,7 +10,7 @@
   import { HubError } from '../../../lib/services/http';
   import type { BtRemoteStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
-  import { keyName, type B25Key } from './b25-keys';
+  import { keyName, type BtKey } from './b25-keys';
   import type { KeyState } from './b25-map';
   import { bdAddress, PAIR_LIMIT_MS, ps3Keys, SEARCH_MS } from './ps3-keys';
 
@@ -22,8 +22,8 @@
   interface Props {
     http: BtRemoteHttp;
     status: BtRemoteStatus | null;
-    describe: (key: B25Key) => { state: KeyState; action: string | null };
-    onpick: (key: B25Key) => void;
+    describe: (key: BtKey) => { state: KeyState; action: string | null };
+    onpick: (key: BtKey) => void;
     /** Reads the status again; the screen polls it too. */
     onrefresh: () => Promise<void>;
   }
@@ -96,8 +96,8 @@
     await onrefresh();
   }
 
-  /** As the B25's picture names its keys. */
-  function label(key: B25Key, state: KeyState, action: string | null): string {
+  /** As the Bluetooth remote grid names its keys. */
+  function label(key: BtKey, state: KeyState, action: string | null): string {
     const name = keyName(key);
     if (state === 'unmapped' || !action) return t('b25.key_unmapped', { key: name });
     return t(state === 'mapped' ? 'b25.key_mapped' : 'b25.key_inherited', { key: name, action });

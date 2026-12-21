@@ -168,8 +168,6 @@ pub enum Operation {
     PluginManage {
         action: String,
         id: Option<String>,
-        url: Option<String>,
-        sha256: Option<String>,
         dry_run: bool,
     },
     UpdateCheck {
@@ -1002,7 +1000,7 @@ fn sanitize_binding_map(v: &Value) -> Value {
             Value::Bool(b) => {
                 out.insert(ck, json!(b));
             }
-            Value::String(_) if ck == "numpadDevice" => {
+            Value::String(_) if matches!(ck.as_str(), "numpadDevice" | "startPage") => {
                 out.insert(ck, json!(text(val)));
             }
             Value::Object(_) => {
@@ -1342,7 +1340,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                                         "description": text_cap(&p["description"], 200),
                                         "compatible": p["compatible"].as_bool(),
                                         "incompatible_reason": text_cap(&p["incompatible_reason"], 128),
-                                        "url": text_cap(&p["url"], 256),
+                                        "url": text_cap(&p["download_url"], 256).or_else(|| text_cap(&p["url"], 256)),
                                         "sha256": text(&p["sha256"]).filter(|s| valid_sha256(s)),
                                     })
                                 })
@@ -2286,8 +2284,6 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
         Operation::PluginManage {
             action,
             id: plugin_id,
-            url,
-            sha256,
             dry_run,
         } => match action.as_str() {
             "start" | "stop" | "restart" | "enable" | "disable" => {
@@ -2311,24 +2307,61 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 }))
             }
             "install" => {
-                let install_url = url
-                    .filter(|u| u.starts_with("https://") && u.len() <= 512 && !u.contains(' '))
+                let pid = plugin_id
+                    .filter(|s| valid_device_id(s))
                     .ok_or_else(|| {
                         invalid_input(
-                            "Plugin install over MCP requires an https:// URL from a trusted catalog.",
+                            "Plugin install over MCP requires a plugin id from the Hub's signed marketplace catalog.",
                         )
                     })?;
-                let digest = sha256.filter(|h| valid_sha256(h)).ok_or_else(|| {
-                    invalid_input(
-                        "Plugin install over MCP requires a 64-character hex sha256 checksum.",
-                    )
-                })?;
+                let cat = api.get("/api/plugins/marketplace")?;
+                let matches: Vec<&Value> = rows(&cat, "marketplace")?
+                    .iter()
+                    .filter(|entry| entry["id"].as_str() == Some(pid.as_str()))
+                    .collect();
+                let entry = match matches.as_slice() {
+                    [] => {
+                        return Err(invalid_input(format!(
+                            "Plugin '{pid}' was not found in the Hub's signed marketplace catalog."
+                        )))
+                    }
+                    [only] => *only,
+                    _ => {
+                        return Err(invalid_input(format!(
+                        "Multiple marketplace entries matched '{pid}'; install it from the Hub UI."
+                    )))
+                    }
+                };
+                if entry["compatible"].as_bool() == Some(false) {
+                    return Err(invalid_input(format!(
+                        "Plugin '{pid}' is marked incompatible with this Hub."
+                    )));
+                }
+                let install_url = entry["download_url"]
+                    .as_str()
+                    .filter(|u| u.starts_with("https://") && u.len() <= 512 && !u.contains(' '))
+                    .ok_or_else(|| {
+                        invalid_input(format!(
+                            "Marketplace entry for '{pid}' has no valid https:// download_url."
+                        ))
+                    })?;
+                let digest = entry["sha256"]
+                    .as_str()
+                    .filter(|h| valid_sha256(h))
+                    .ok_or_else(|| {
+                        invalid_input(format!(
+                            "Marketplace entry for '{pid}' has no valid 64-character hex sha256 checksum."
+                        ))
+                    })?;
+                let version = text(&entry["version"]);
                 if dry_run {
                     return Ok(json!({
                         "dry_run": true,
                         "sent": false,
                         "action": "install",
-                        "url": install_url,
+                        "id": pid,
+                        "version": version,
+                        "download_url": install_url,
                         "sha256": digest,
                     }));
                 }
@@ -2339,6 +2372,8 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 Ok(json!({
                     "ok": resp["ok"].as_bool().unwrap_or(true),
                     "action": "install",
+                    "id": pid,
+                    "version": version,
                     "message": text(&resp["message"]),
                 }))
             }

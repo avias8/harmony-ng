@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { B25_KEYS } from './b25-keys';
+import { BT_KEYS } from './bt-layouts';
 import { bdAddress, PS3_KEYS, ps3Keys } from './ps3-keys';
 
 describe('PS3_KEYS', () => {
-  it('lists each key the B25 does not have, once', () => {
+  it('lists each key the B25 picture did not have, once', () => {
     const ids = PS3_KEYS.map((key) => key.id);
     expect(new Set(ids).size).toBe(ids.length);
-    const b25 = new Set(B25_KEYS.map((key) => key.id));
-    expect(ids.filter((id) => b25.has(id))).toEqual([]);
+    const bt = new Set(BT_KEYS.map((key) => key.id));
+    expect(ids.filter((id) => bt.has(id))).toEqual(['rewind', 'stop']);
     // The names docs/API.md 6.2b gives for the keys only the BD Remote has.
     for (const id of ['return', 'play', 'pause', 'stop', 'triangle', 'topmenu', 'popupmenu']) {
       expect(ids).toContain(id);

@@ -31,7 +31,7 @@ See [`hng-mcp.example.json`](hng-mcp.example.json) for a multi-Hub example showi
 hng-mcp [--config PATH] [--enable-controls] [--enable-admin] [--audit-log PATH]
         [--http [ADDR]] [--allow-lan] [--allowed-host NAME]... [--allowed-origin ORIGIN]...
 hng-mcp init [--output PATH] [--preset read-only|daily|admin] [--hub ALIAS=IP:UNIT_ID]...
-             [--token-env VAR] [--no-discover] [--http] [--force]
+             [--token-env VAR] [--no-discover] [--http] [--force] [--help]
 hng-mcp --discover
 hng-mcp --version
 ```
@@ -40,7 +40,7 @@ hng-mcp --version
 - `--enable-admin` — activates Tier 3 authoring & maintenance tools for Hubs with `"admin": true` (off by default).
 - `--audit-log PATH` — appends one JSON line per Tier 2 / Tier 3 call (timestamp, tier, tool, hub, `dry_run`, decision, outcome, error code, sanitized summary).
 - `--http [ADDR]` — serves MCP Streamable HTTP at `http://ADDR/mcp` (default `127.0.0.1:8790`).
-- `--allow-lan` — allows binding a private LAN address; requires `HNG_MCP_HTTP_TOKEN` (32+ printable ASCII chars).
+- `--allow-lan` — allows binding a private LAN address; requires `HNG_MCP_HTTP_TOKEN` (32+ printable ASCII chars). **Security warning:** combining `--http --allow-lan --enable-admin` exposes destructive deletes and remote-config writes to anyone on the LAN who has `HNG_MCP_HTTP_TOKEN`. Use loopback-only HTTP or stdio unless LAN access is strictly required.
 
 ## Tools (46 total across 3 tiers)
 
@@ -99,7 +99,7 @@ Every Tier 3 tool supports `dry_run: true`.
 | `harmony_save_command` | Add or update a device command. |
 | `harmony_delete_command` | Delete a device command. |
 | `harmony_save_remote_mapping` | Save a slot button/layer/screen mapping (< 256 KB) or copy between slots. |
-| `harmony_plugin_action` | `start`, `stop`, `restart`, `enable`, `disable`, `install` (HTTPS + 64-hex SHA-256 only), `uninstall`, or `pull`. |
+| `harmony_plugin_action` | `start`, `stop`, `restart`, `enable`, `disable`, `install` (by plugin `id` from `/api/plugins/marketplace` only), `uninstall`, or `pull`. |
 | `harmony_update_check` | Check the Hub's official channel for updates (never installs firmware or overrides repo URLs). |
 | `harmony_save_remote_config` | Read-merge-write touchscreen remote settings (omitted keys preserved) and/or direct buttons. |
 | `harmony_save_bt_remote_mapping` | Save B25 Bluetooth remote key mappings (`< 256 KB`; `bdaddr` changes rejected). |
@@ -167,6 +167,6 @@ Connect clients to `http://192.168.1.10:8790/mcp` with `Authorization: Bearer $H
 - **mDNS identity check:** Before sending any `HNG_MCP_TOKEN_*` bearer token, `hng-mcp` verifies the Hub's mDNS record matches the configured IP and `unit_id` (configurable with `confirm_by_mdns: false` only for multicast-blocked VLANs with DHCP reservations).
 - **Field-by-field sanitization:** Tokens, passwords, Wi-Fi SSIDs/PSKs, MAC/RF/BT addresses, HTTP auth credentials, raw IR/Pronto/BT hex codes, and pairing codes are never returned. Log lines are redacted for `Bearer`, `Authorization:`, `password=`, `token=`, `psk=`, and `secret=`.
 - **No device secrets via AI:** `harmony_save_device` rejects `httpPassword`, `httpToken`, `httpUser`, `password`, `token`, `psk`, `secret`, and `authorization`.
-- **Plugin supply-chain safety:** `harmony_plugin_action` with `install` requires an `https://` URL and a 64-hex `sha256` checksum (no `dev: true` raw installs or arbitrary base64 uploads).
+- **Plugin supply-chain safety:** `harmony_plugin_action` with `install` accepts only a plugin `id` and resolves `download_url` + `sha256` from the Hub's own signed `/api/plugins/marketplace` catalog (caller-supplied URLs, checksums, `dev: true` installs, and base64 uploads are rejected).
 - **Strict deny-by-default:** Tier 2 tools are hidden unless `--enable-controls` and matching per-Hub grants are present; Tier 3 tools are hidden unless `--enable-admin` and `hub.admin: true` are present.
 - **Bounded concurrency:** At most 3 Hub requests in flight server-wide; conflicting mutating calls for the same Hub return `busy` immediately instead of queuing.
