@@ -900,6 +900,24 @@ int remote_maps_drop_section(const char *section, const char *id) {
                     }
                 }
             }
+            /* Activity ids and device ids can both be reused. */
+            int bluetooth = strcmp(files[i], "bt_remote_map.json") == 0;
+            cJSON *keyboard = bluetooth ? cJSON_GetObjectItemCaseSensitive(map, "keyboard") : NULL;
+            cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+            if (cJSON_IsObject(targets)) {
+                for (cJSON *c = targets->child, *next; c; c = next) {
+                    next = c->next;
+                    const char *ref = strcmp(section, "activities") == 0 ? c->string : c->valuestring;
+                    if (ref && strcmp(ref, id) == 0) {
+                        cJSON_Delete(cJSON_DetachItemViaPointer(targets, c));
+                        removed++;
+                    }
+                }
+                if (!targets->child) {
+                    cJSON_DeleteItemFromObjectCaseSensitive(map, "keyboard");
+                    removed++;
+                }
+            }
             if (!removed) {
                 cJSON_Delete(map);
                 break;
@@ -938,7 +956,7 @@ int remote_maps_drop_section(const char *section, const char *id) {
                 printf("[-] Could not remove %s/%s from %s\n", section, id, files[i]);
             } else {
                 printf("[*] Removed %d %s section(s) from %s\n", removed, section, files[i]);
-                if (i == 2) hub_send_btstack_cmd("reload_map");
+                if (bluetooth) hub_send_btstack_cmd("reload_map");
             }
             break;
         }
@@ -1159,6 +1177,7 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
         free(pronto);
         if (rc == 0) {
             cJSON *suc = cJSON_CreateObject();
+            cJSON_AddBoolToObject(suc, "ok", 1);
             cJSON_AddBoolToObject(suc, "success", 1);
             send_cjson_resp(client_fd, 200, suc);
             cJSON_Delete(suc);
@@ -1338,7 +1357,18 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
             return 1;
         }
 
+        /* a code that is neither Pronto nor a Harmony code is the caller's error, not a failed
+         * send: 400, nothing goes out */
+        if (pronto_buf && !hw_ir_code_encodes(pronto_buf)) {
+            free(pronto_buf);
+            cJSON_Delete(raw_value);
+            send_json_error(client_fd, 400, "Code not understood by the IR encoder");
+            close(client_fd);
+            return 1;
+        }
+
         int rc = -1;
+        int by_code = pronto_buf != NULL; /* a code given as it is: no device or command to look up */
         const char *bt_result = NULL; /* "wait": acked, nacked, pending, unknown, untracked */
         bt_ack_result_t bt_res;
         memset(&bt_res, 0, sizeof(bt_res));
@@ -1513,11 +1543,15 @@ int http_api_devices_handle(int client_fd, const char *method, const char *clean
                 cJSON_AddItemToObject(resp, "reply", jrep);
             }
         } else if (rc != 0) {
-            /* the Home Assistant refusals were answered above (hw_send_result_http) */
+            /* the Home Assistant refusals were answered above (hw_send_result_http). An unknown
+             * device (-5) or command (-6) is the caller's error, not a failed send: 404 with the
+             * text of the WebSocket's send_command ack (hub_cmd.c) */
             http_code = rc == HW_ERR_QUEUE_FULL ? 503 :
-                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 : 500;
+                        (rc == HW_ERR_TRANSPORT_OFF || rc == HW_ERR_AMBIGUOUS_CMD) ? 409 :
+                        (!by_code && (rc == -5 || rc == -6)) ? 404 : 500;
             cJSON_AddStringToObject(resp, "error", rc == HW_ERR_QUEUE_FULL ? "send queue full" :
-                                                              rc == -6 ? "The device has no command of that name" :
+                                                              !by_code && rc == -5 ? "Device not found" :
+                                                              !by_code && rc == -6 ? "Command not found" :
                                                               rc == HW_ERR_TRANSPORT_OFF ? "The command's transport is not on the device's list" :
                                                               rc == HW_ERR_AMBIGUOUS_CMD ? "Multiple commands match that name; specify commandId or transport" :
                                                               "IR transmit failed");
