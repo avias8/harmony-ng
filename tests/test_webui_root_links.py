@@ -26,6 +26,8 @@ def root_targets(text):
 
 def files(ui, suffixes):
     base = ROOT / ui
+    if not base.is_dir():
+        return
     yield base / "index.html"
     for path in sorted((base / "src").rglob("*")):
         if path.suffix in suffixes and ".test." not in path.name and "/test/" not in path.as_posix():

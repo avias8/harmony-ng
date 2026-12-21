@@ -1,3 +1,4 @@
+import { isMatter, rfMatter } from '../../../../web-shared/map_guard.mjs';
 // Harmony remote key bindings: a drawing of the remote whose keys are hotspots, with the
 // remote's screen in it, and an editor for what each key does per activity and per device.
 // The Hub resolves a key press against remote_slotN_map.json (rf_keymap.c
@@ -320,7 +321,15 @@ export function createButtonEditor() {
   const ctxId = () => ctx.slice(2);
   const ctxName = () => (ctxKind() === 'd' ? deviceName(ctxId()) : ctxId() === '-1' ? t('no_activity', 'No activity') : activityName(ctxId()));
 
+  const matterLabel = b => ['Matter', b.device, b.action.command, b.label].filter(Boolean).join(' · ');
+  function matterFor(binding) {
+    return rfMatter(api, slot).find(({action}) => action.deviceId === String(binding?.deviceId)
+      && action.command === binding?.command && (!binding.commandId || action.commandId === String(binding.commandId)));
+  }
+
   function describe(b) {
+    const target = matterFor(b);
+    if (target) return matterLabel(target);
     switch (actionOf(b)) {
       case 'command': return `${deviceName(b.deviceId || b.targetDevice)} › ${b.command}`;
       case 'activity': return t('start_activity_name', 'Start {name}', { name: activityName(b.activityId || b.targetActivity || b.deviceId) });
@@ -827,7 +836,10 @@ export function createButtonEditor() {
     const isDevice = ctxKind() === 'd';
     const isDefaults = !isDevice && ctxId() === '-1';
     const own = isDevice ? map.devices?.[ctxId()]?.[selected] : map.activities?.[ctxId()]?.[selected];
-    const mode = own ? (isDevice ? 'command' : actionOf(own)) : (isDefaults ? 'none' : 'inherit');
+    const buttons = isDevice ? [] : rfMatter(api, slot);
+    const chosen = buttons.findIndex(b => b.action.deviceId === String(own?.deviceId) && b.action.command === own?.command
+      && (!own.commandId || b.action.commandId === String(own.commandId)));
+    const mode = chosen >= 0 ? 'matter:' + chosen : own ? (isDevice ? 'command' : actionOf(own)) : (isDefaults ? 'none' : 'inherit');
 
     const fallback = isDevice ? sameNameCommand(ctxId(), selected) : (isDefaults ? null : defaultBinding(map.activities || {}, selected));
     const modes = isDevice
@@ -835,6 +847,7 @@ export function createButtonEditor() {
       : [
         ...(isDefaults ? [] : [['inherit', fallback ? t('mode_use_default', 'Use the default ({binding})', { binding: describe(fallback) }) : t('mode_use_default_nothing', 'Use the default (nothing)')]]),
         ['command', t('mode_send_device_command', 'Send a device command')],
+        ...buttons.map((b, i) => ['matter:' + i, matterLabel(b)]),
         ['activity', t('mode_start_activity', 'Start an activity')],
         ['poweroff', t('turn_everything_off', 'Turn everything off')],
         ['help', t('map_action_help', 'Activity Help (Repair)')],
@@ -848,10 +861,14 @@ export function createButtonEditor() {
       onchange: () => {
         const m = modeSelect.value;
         if (m === 'inherit' || (m === 'none' && isDefaults)) setBinding(selected, null);
+        else if (m.startsWith('matter:')) {
+          const target = buttons[Number(m.slice(7))];
+          if (target && matterFor(target.action)) setBinding(selected, target.action);
+        }
         else if (m === 'command') {
           const s = isDevice
             ? { deviceId: ctxId(), command: sameNameCommand(ctxId(), selected) || sortedCommands(deviceById(ctxId()))[0] || '' }
-            : suggestCommand(selected, own);
+            : suggestCommand(selected, chosen < 0 ? own : null);
           setBinding(selected, { type: 'command', action: 'device_cmd', deviceId: s.deviceId, command: s.command });
         } else if (m === 'activity') {
           setBinding(selected, { type: 'activity_start', action: 'activity_start', activityId: String(activities()[0]?.id || '') });
@@ -1003,7 +1020,7 @@ export function createButtonEditor() {
       api.request('/api/devices').catch(() => null),
     ]);
     // The Hub's push and its device-browser matching read devices.json (/api/devices)
-    devices = devs?.devices || [];
+    devices = (devs?.devices || []).filter(d => !isMatter(d));
     // Only a reply from the Hub starts an empty map ({"ok":true,"mappings":[]} = no map yet);
     // after a failed read the editor shows nothing and must not save over the Hub's map
     if (!mapError && !(m && typeof m === 'object' && !Array.isArray(m))) mapError = t('unexpected_reply', 'unexpected reply');
