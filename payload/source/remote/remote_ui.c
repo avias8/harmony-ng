@@ -417,6 +417,22 @@ _Static_assert(sizeof(status_lost) == STATUS_W * STATUS_H + 1 &&
                sizeof(status_usb) == sizeof(status_lost) && sizeof(status_update) == sizeof(status_lost),
                "status masks must match the native icon slot");
 
+void format_clock(const struct tm *tm, char *out, size_t out_sz) {
+    if (g_clock_format == CLOCK_FORMAT_12H) {
+        int h = tm->tm_hour % 12;
+        snprintf(out, out_sz, "%d:%02d", h ? h : 12, tm->tm_min);
+    } else {
+        snprintf(out, out_sz, "%02d:%02d", tm->tm_hour, tm->tm_min);
+    }
+}
+
+void format_hour(int hour, char *out, size_t out_sz) {
+    if (g_clock_format == CLOCK_FORMAT_12H)
+        snprintf(out, out_sz, "%d %s", hour % 12 ? hour % 12 : 12, hour < 12 ? "AM" : "PM");
+    else
+        snprintf(out, out_sz, "%02d:00", hour);
+}
+
 static const char *link_badge(const link_quality_t *q) {
     return q->state == LINK_NO_HUB ? tr(STR_NO_HUB) : q->state == LINK_HUB_SILENT ? tr(STR_HUB_SILENT) : NULL;
 }
@@ -518,6 +534,7 @@ void stock_go_home(void) {
     ui_menu_close();
     g_current_view=VIEW_ACTIVITIES;
     home_scroll_cancel(); list_scroll_cancel(); list_scroll_to(0);
+    home_select_running();
 }
 
 bool ui_footer_visible(void) {
@@ -528,7 +545,20 @@ bool ui_footer_visible(void) {
 
 void render_stock_footer(void) {
     if (!ui_footer_visible()) return;
-    fb_fill_rect(0,STOCK_FOOTER_Y,240,28,g_theme.pal.header);
+    if (g_theme.footer_opacity >= 100) {
+        fb_fill_rect(0, STOCK_FOOTER_Y, FB_WIDTH, FB_HEIGHT - STOCK_FOOTER_Y, g_theme.pal.header);
+    } else {
+        /* The header colour over the wallpaper alone, never over content scrolled beneath */
+        const uint16_t c = g_theme.pal.header;
+        const int a = g_theme.footer_opacity * 256 / 100;
+        for (int i = STOCK_FOOTER_Y * FB_WIDTH; i < FB_WIDTH * FB_HEIGHT; i++) {
+            const uint16_t b = g_has_wallpaper ? g_bg_wallpaper[i] : g_theme.pal.bg;
+            const int r = (((c >> 11) & 31) * a + ((b >> 11) & 31) * (256 - a)) >> 8;
+            const int g = (((c >> 5) & 63) * a + ((b >> 5) & 63) * (256 - a)) >> 8;
+            const int bl = ((c & 31) * a + (b & 31) * (256 - a)) >> 8;
+            g_backbuffer[i] = (uint16_t)((r << 11) | (g << 5) | bl);
+        }
+    }
     if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
         fb_draw_rect(19,297,12,18,RGB_WHITE);
     if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
@@ -639,14 +669,7 @@ static void draw_header(ui_view_t page, bool sample) {
     time_t now = ui_wall_time();
     struct tm *tm_info = localtime(&now);
     char time_str[16] = "12:00";
-    if (tm_info) {
-        if (g_clock_12h) {
-            int h12 = tm_info->tm_hour % 12;
-            snprintf(time_str, sizeof(time_str), "%d:%02d", h12 ? h12 : 12, tm_info->tm_min);
-        } else {
-            strftime(time_str, sizeof(time_str), "%H:%M", tm_info);
-        }
-    }
+    if (tm_info) format_clock(tm_info, time_str, sizeof(time_str));
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
     if (footer) {
@@ -1228,6 +1251,7 @@ void render_adjacent_page(ui_view_t page) {
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_inline_notice = false;
     s_heading = (ui_heading_t){0};

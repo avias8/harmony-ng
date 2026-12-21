@@ -147,6 +147,10 @@ void execute_settings_action(int idx) {
                 g_numpad_enabled = !g_numpad_enabled;
                 save_settings_conf();
                 break;
+            case 5:
+                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -192,8 +196,8 @@ void execute_settings_action(int idx) {
                 g_settings_subview = SETTINGS_VIEW_THEME_SCHEDULE;
                 g_selected_sub_item = 0;
                 break;
-            case SETTINGS_DISPLAY_ROW_SIZE:
-                g_row_size = (g_row_size + 1) % ROW_SIZE_COUNT;
+            case SETTINGS_DISPLAY_SNAP_ROWS:  /* applies to Original's footer grid from the next scroll */
+                g_snap_rows = !g_snap_rows;
                 save_settings_conf();
                 break;
             default: break;
@@ -238,6 +242,13 @@ void execute_settings_action(int idx) {
             case SETTINGS_NIGHT_END:
                 g_night_end_hour = (g_night_end_hour + 1) % 24;
                 fb_set_blank(!g_screen_on);
+                break;
+            case SETTINGS_ICON_PRIORITY:
+                pthread_mutex_lock(&g_render_mutex);
+                g_prefer_theme_icons = !g_prefer_theme_icons;
+                if (g_has_hub_config) build_activity_list();
+                else load_activities();
+                pthread_mutex_unlock(&g_render_mutex);
                 break;
             default: return;
         }
@@ -339,11 +350,6 @@ void execute_settings_action(int idx) {
             case SETTINGS_SYSTEM_BLUETOOTH:
                 ui_btpair_open();
                 break;
-            case SETTINGS_SYSTEM_CLOCK:
-                g_clock_12h = !g_clock_12h;
-                save_settings_conf();
-                g_screen_dirty = true;
-                break;
             case SETTINGS_SYSTEM_DEBUG:
                 if (g_debug_logging) {
                     log_remote_debug("[*] Debug logging disabled from Settings\n");
@@ -356,6 +362,11 @@ void execute_settings_action(int idx) {
                     log_remote_debug("[*] Debug logging enabled from Settings\n");
                     show_notice("Debug Log: ENABLED", 2000);
                 }
+                break;
+            case SETTINGS_SYSTEM_CLOCK:   /* the status bar clock and the night hours on the Theme page */
+                g_clock_format = (g_clock_format + 1) % CLOCK_FORMAT_COUNT;
+                save_settings_conf();
+                g_screen_dirty = true;
                 break;
             case SETTINGS_SYSTEM_REBOOT:
                 g_settings_subview = SETTINGS_VIEW_REBOOT;

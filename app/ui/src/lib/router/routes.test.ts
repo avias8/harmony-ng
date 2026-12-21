@@ -44,6 +44,7 @@ describe('route table', () => {
       'settings-backup',
       'settings-bluetooth',
       'settings-hub',
+      'settings-icons',
       'settings-integrations',
       'settings-network',
       'settings-plugins',

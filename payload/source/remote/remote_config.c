@@ -83,40 +83,43 @@ static const char *added_keyword_stock_icon(uint8_t type) {
     return type > 17 && type <= RF_ACTIVITY_ICON_COUNT ? get_stock_icon_path(lookup_stock_icon_id(added[type - 18])) : NULL;
 }
 
-/* Per-activity files distributed by the Hub take precedence in every activity view. */
+static bool custom_item_icon(const char *kind, const char *id, char *out, size_t len) {
+    if (!id || !id[0] || strchr(id, '/') || strchr(id, '\\') ||
+        strcmp(id, ".") == 0 || strcmp(id, "..") == 0) return false;
+    char path[128];
+    int n = snprintf(path, sizeof(path), "/data/assets/custom/%s_%s.png", kind, id);
+    if (n <= 0 || (size_t)n >= sizeof(path) || !fs_readable(path)) {
+        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", id);
+        if (n <= 0 || (size_t)n >= sizeof(path) || !fs_readable(path)) return false;
+    }
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
+static bool custom_index_icon(uint16_t icon_id, char *out, size_t len) {
+    if (!(icon_id & 0x8000)) return false;
+    char path[128];
+    snprintf(path, sizeof(path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
+    if (!fs_readable(path)) return false;
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
 void resolve_activity_icon_for_id(const char *activity_id, uint16_t icon_id, const char *image_key,
                                   const char *name, char *out, size_t len) {
     if (!out || !len) return;
-    if (activity_id && activity_id[0] && !strchr(activity_id, '/') &&
-        !strchr(activity_id, '\\') && strcmp(activity_id, ".") && strcmp(activity_id, "..")) {
-        char path[128];
-        int n = snprintf(path, sizeof(path), "/data/assets/custom/activity_%s.png", activity_id);
-        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
-            snprintf(out, len, "%s", path);
-            return;
-        }
-        n = snprintf(path, sizeof(path), "/data/assets/custom/%s.png", activity_id);
-        if (n > 0 && (size_t)n < sizeof(path) && fs_readable(path)) {
-            snprintf(out, len, "%s", path);
-            return;
-        }
-    }
-    resolve_activity_icon(icon_id, image_key, name, out, len);
+    if (g_prefer_theme_icons && theme_item_icon("activities", activity_id, out, len)) return;
+    if (custom_item_icon("activity", activity_id, out, len) || custom_index_icon(icon_id, out, len)) return;
+    if (theme_item_icon("activities", activity_id, out, len)) return;
+    resolve_activity_icon(icon_id & 0x8000 ? 0 : icon_id, image_key, name, out, len);
 }
 
 void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *clean_name, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return;
     out_path[0] = '\0';
 
-    if (icon_id & 0x8000) {
-        char test_path[128];
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
-        if (fs_readable(test_path)) {
-            strncpy(out_path, test_path, max_len - 1);
-            out_path[max_len - 1] = '\0';
-            return;
-        }
-    } else if (icon_id > 0 && icon_id < 0x8000) {
+    if (custom_index_icon(icon_id, out_path, max_len)) return;
+    if (icon_id > 0 && icon_id < 0x8000) {
         /* Older Hubs also send a keyword's own stock image, alias or placeholder (e.g.
            default.png, dvd.png, switch.png, or a stock GUID) as an index; a theme draws its icon
            for the keyword instead, and only other stock images are drawn as they are. */
@@ -233,16 +236,20 @@ void resolve_activity_icon(uint16_t icon_id, const char *image_key, const char *
 bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev_name, const char *dev_id, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
-
-    if (icon_id & 0x8000) {
-        char test_path[128];
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%u.png", (unsigned int)icon_id);
-        if (fs_readable(test_path)) {
-            strncpy(out_path, test_path, max_len - 1);
-            out_path[max_len - 1] = '\0';
-            return true;
-        }
-    } else if (icon_id > 0 && icon_id < 0x8000) {
+    char themed[128];
+    size_t theme_len = max_len < sizeof(themed) ? max_len : sizeof(themed);
+    bool has_theme_icon = theme_item_icon("devices", dev_id, themed, theme_len);
+    if (g_prefer_theme_icons && has_theme_icon) {
+        snprintf(out_path, max_len, "%s", themed);
+        return true;
+    }
+    if (custom_index_icon(icon_id, out_path, max_len)) return true;
+    if (has_theme_icon) {
+        if (!custom_item_icon("device", dev_id, out_path, max_len))
+            snprintf(out_path, max_len, "%s", themed);
+        return true;
+    }
+    if (icon_id > 0 && icon_id < 0x8000) {
         /* As for activities, a theme draws its icon for the keyword in place of the keyword's
            own stock image */
         uint8_t type = icon_key && lookup_stock_icon_id(icon_key) == icon_id ? rf_activity_icon_match(icon_key) : 0;
@@ -269,12 +276,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
     }
 
     char test_path[128];
-    if (dev_id && dev_id[0]) {
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/device_%s.png", dev_id);
-        if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
-        snprintf(test_path, sizeof(test_path), "/data/assets/custom/%s.png", dev_id);
-        if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
-    }
+    if (custom_item_icon("device", dev_id, out_path, max_len)) return true;
     if (base[0]) {
         snprintf(test_path, sizeof(test_path), "/data/assets/custom/device_%s.png", base);
         if (fs_readable(test_path)) { strncpy(out_path, test_path, max_len - 1); return true; }
@@ -362,6 +364,39 @@ bool resolve_button_icon_id(uint16_t icon_id, char *out_path, size_t max_len) {
     return true;
 }
 
+/* Use the theme's transport symbols for exact command names. A label like
+ * "Input Media Player" must never acquire a play triangle by substring. */
+static bool control_icon(const char *label, char *out, size_t len) {
+    if (!g_theme.dir[0]) return false;
+    char key[16];
+    size_t n = 0;
+    for (; *label; label++) {
+        if (*label == ' ' || *label == '_') continue;
+        if (n == sizeof(key) - 1) return false;
+        key[n++] = *label;
+    }
+    key[n] = 0;
+    static const struct { const char *alias, *icon; } aliases[] = {
+        {"ff", "fastforward"}, {"fwd", "fastforward"}, {"rew", "rewind"},
+        {"prev", "previous"}, {"skipback", "previous"}, {"skipbackward", "previous"},
+        {"skiprev", "previous"}, {"skip-", "previous"},
+        {"skipforward", "next"}, {"skipfwd", "next"}, {"skip+", "next"},
+        {"vol+", "volumeup"}, {"volup", "volumeup"},
+        {"vol-", "volumedown"}, {"voldn", "volumedown"}, {"play/pause", "playpause"},
+        {"subtitle", "subtitles"}, {"cc", "subtitles"}, {"captions", "subtitles"},
+        {"appswitcher", "menu"}, {"apps", "menu"}
+    };
+    const char *stem = key;
+    for (size_t i = 0; i < sizeof(aliases)/sizeof(aliases[0]); i++)
+        if (!strcmp(key, aliases[i].alias)) { stem = aliases[i].icon; break; }
+    if (!stem[0] || strspn(stem, "abcdefghijklmnopqrstuvwxyz") != strlen(stem)) return false;
+    char path[128];
+    snprintf(path, sizeof(path), "%s/controls/%s.png", g_theme.dir, stem);
+    if (!fs_readable(path)) return false;
+    snprintf(out, len, "%s", path);
+    return true;
+}
+
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -399,28 +434,29 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         }
         if (is_num && low[0]) {
             snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/%s.png", low);
-            if (access(out_path, R_OK) == 0) return true;
+            if (fs_readable(out_path)) return true;
             out_path[0] = '\0';
         }
     }
 
+    if (control_icon(low, out_path, max_len)) return true;
     if (strstr(low, "power") || strstr(low, "pwr") || strstr(low, "standby")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/116.png");
     } else if (strstr(low, "playpause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/playpause.png");
-    } else if (strstr(low, "play")) {
+    } else if (strstr(low, "play") && !strstr(low, "player") && !strstr(low, "display")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/113.png");
     } else if (strstr(low, "pause")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (strstr(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
-    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip+")) {
+    } else if (strstr(low, "next") || strstr(low, "skipfwd") || strstr(low, "skip fwd") || strstr(low, "skip forward") || strstr(low, "skip+")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/144.png");
-    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip-")) {
+    } else if (strstr(low, "prev") || strstr(low, "skiprev") || strstr(low, "skip back") || strstr(low, "skip backward") || strstr(low, "skip-")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/143.png");
     } else if (strstr(low, "mute")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/91.png");
@@ -468,13 +504,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (strstr(low, "red")) {
+    } else if (rf_has_word(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (strstr(low, "green")) {
+    } else if (rf_has_word(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (strstr(low, "yellow")) {
+    } else if (rf_has_word(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (strstr(low, "blue")) {
+    } else if (rf_has_word(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;
@@ -521,17 +557,9 @@ void load_activities(void) {
                 strncpy(g_activities[g_activity_count].id, id, sizeof(g_activities[0].id) - 1);
                 strncpy(g_activities[g_activity_count].name, name, sizeof(g_activities[0].name) - 1);
 
-                char cpath[128];
-                snprintf(cpath, sizeof(cpath), "/data/assets/custom/activity_%s.png", id);
-                if (!fs_readable(cpath)) {
-                    snprintf(cpath, sizeof(cpath), "/data/assets/custom/%s.png", id);
-                }
-                if (fs_readable(cpath)) {
-                    copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
-                } else {
-                    const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
-                    resolve_activity_icon(0, img_key, name, g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path));
-                }
+                const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
+                resolve_activity_icon_for_id(id, 0, img_key, name, g_activities[g_activity_count].icon_path,
+                                             sizeof(g_activities[0].icon_path));
                 g_activity_count++;
             }
         }
@@ -605,21 +633,34 @@ void save_rf_config(void) {
         if (g_rf_devices[i].icon[0]) {
             cJSON_AddStringToObject(d, "icon", g_rf_devices[i].icon);
         }
+        if (g_rf_devices[i].pairable) cJSON_AddBoolToObject(d, "pairable", 1);
         if (g_rf_devices[i].icon_id > 0) {
             cJSON_AddNumberToObject(d, "icon_id", g_rf_devices[i].icon_id);
         }
         /* One pass over the table per device: it holds up to MAX_RF_DEV_CMDS names */
         const char *names[256] = {0};
+        uint8_t metas[256];
+        memset(metas, DL_GROUP_NONE, sizeof(metas));
+        bool metas_known = false;
         int max_idx = -1;
         for (int c = 0; c < g_rf_dev_cmd_count; c++) {
             if (g_rf_dev_cmds[c].dev_idx != i) continue;
             names[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].name;
+            metas[g_rf_dev_cmds[c].cmd_idx] = g_rf_dev_cmds[c].meta;
+            if (g_rf_dev_cmds[c].meta != DL_GROUP_NONE) metas_known = true;
             if (g_rf_dev_cmds[c].cmd_idx > max_idx) max_idx = g_rf_dev_cmds[c].cmd_idx;
         }
         if (max_idx >= 0) {
             cJSON *cmds = cJSON_AddArrayToObject(d, "commands");
             for (int k = 0; k <= max_idx; k++) {
                 cJSON_AddItemToArray(cmds, cJSON_CreateString(names[k] ? names[k] : ""));
+            }
+            /* RF_MSG_DEVICE_CMD_META: the layout and one byte per command, as the Hub sent them */
+            if (g_rf_dev_layout[i] != DL_KEEP_ORDER || metas_known) {
+                cJSON_AddNumberToObject(d, "layout", g_rf_dev_layout[i]);
+                cJSON_AddNumberToObject(d, "layout_tables", dl_table_id);
+                cJSON *jm = cJSON_AddArrayToObject(d, "meta");
+                for (int k = 0; k <= max_idx; k++) cJSON_AddItemToArray(jm, cJSON_CreateNumber(metas[k]));
             }
         }
         cJSON_AddItemToArray(devs, d);
@@ -769,6 +810,7 @@ void load_rf_config(void) {
     cJSON *devs = cJSON_GetObjectItem(root, "devices");
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
+    reset_rf_dev_layouts();
     if (devs && cJSON_IsArray(devs)) {
         cJSON *d = NULL;
         cJSON_ArrayForEach(d, devs) {
@@ -792,6 +834,7 @@ void load_rf_config(void) {
                 } else {
                     map_icon_type_to_str(0, g_rf_devices[g_rf_device_count].name, g_rf_devices[g_rf_device_count].icon, sizeof(g_rf_devices[0].icon));
                 }
+                g_rf_devices[g_rf_device_count].pairable = cJSON_IsTrue(cJSON_GetObjectItem(d, "pairable"));
                 cJSON *j_dev_icon_id = cJSON_GetObjectItem(d, "icon_id");
                 g_rf_devices[g_rf_device_count].icon_id = (j_dev_icon_id && cJSON_IsNumber(j_dev_icon_id)) ? (uint16_t)j_dev_icon_id->valueint : 0;
                 int k = 0;
@@ -800,6 +843,21 @@ void load_rf_config(void) {
                     if (k > 255) break;
                     if (cJSON_IsString(jc) && jc->valuestring[0]) store_rf_dev_cmd(g_rf_device_count, k, jc->valuestring);
                     k++;
+                }
+                cJSON *jlay = cJSON_GetObjectItem(d, "layout");
+                cJSON *jmeta = cJSON_GetObjectItem(d, "meta");
+                if (cJSON_IsNumber(jlay) && cJSON_IsArray(jmeta)) {
+                    uint8_t mb[256];
+                    int mn = 0;
+                    cJSON *jx = NULL;
+                    cJSON_ArrayForEach(jx, jmeta) {
+                        if (mn >= 256) break;
+                        mb[mn++] = cJSON_IsNumber(jx) ? (uint8_t)jx->valueint : DL_GROUP_NONE;
+                    }
+                    /* saved with the tables of the remote that saved it (an update may bring others) */
+                    cJSON *jtab = cJSON_GetObjectItem(d, "layout_tables");
+                    store_rf_dev_meta((uint8_t)g_rf_device_count, 0, mn, (uint8_t)jlay->valueint,
+                                      cJSON_IsNumber(jtab) ? (uint8_t)jtab->valueint : (uint8_t)~dl_table_id, mb);
                 }
                 g_rf_device_count++;
             }
@@ -933,21 +991,10 @@ void build_activity_list(void) {
     for (int i = 0; i < g_rf_activity_count && g_activity_count < MAX_ACTIVITIES; i++) {
         copy_str(g_activities[g_activity_count].id, sizeof(g_activities[0].id), g_rf_activities[i].id);
         strncpy(g_activities[g_activity_count].name, g_rf_activities[i].name, sizeof(g_activities[0].name) - 1);
-        char cpath[128];
-        const int idlen = (int)sizeof(g_rf_activities[0].id) - 1;
-        snprintf(cpath, sizeof(cpath), "/data/assets/custom/activity_%.*s.png", idlen, g_rf_activities[i].id);
-        if (!fs_readable(cpath)) {
-            snprintf(cpath, sizeof(cpath), "/data/assets/custom/%.*s.png", idlen, g_rf_activities[i].id);
-        }
-        if (fs_readable(cpath)) {
-            copy_str(g_activities[g_activity_count].icon_path, sizeof(g_activities[0].icon_path), cpath);
-        } else {
-            resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
-                                  g_rf_activities[i].icon,
-                                  g_rf_activities[i].name,
-                                  g_activities[g_activity_count].icon_path,
-                                  sizeof(g_activities[0].icon_path));
-        }
+        resolve_activity_icon_for_id(g_rf_activities[i].id, g_rf_activities[i].icon_id,
+                                     g_rf_activities[i].icon, g_rf_activities[i].name,
+                                     g_activities[g_activity_count].icon_path,
+                                     sizeof(g_activities[0].icon_path));
         g_activity_count++;
     }
     sort_activity_list();
@@ -1071,6 +1118,7 @@ static void apply_theme_visual(const char *name, bool scheduled) {
     /* Re-resolve icons from memory: a settings push can arrive mid-sync, and the file still
        holds the old config */
     if (g_has_hub_config) build_activity_list();
+    else load_activities();
     load_wallpaper_asset();
     pthread_mutex_unlock(&g_render_mutex);
     g_screen_dirty = true;
@@ -1116,6 +1164,8 @@ void load_settings_conf(void) {
     g_original_home_activities = true;
     g_home_key_activities = false;
     g_theme_auto = false;
+    g_prefer_theme_icons = false;
+    g_snap_rows = false;
     snprintf(g_theme_day, sizeof(g_theme_day), "light");
     snprintf(g_theme_night, sizeof(g_theme_night), "dark");
     FILE *f = fopen(SETTINGS_CONFIG_FILE, "r");
@@ -1145,6 +1195,7 @@ void load_settings_conf(void) {
             }
             else if (strcmp(key, "btn_backlight") == 0) g_btn_backlight_mode = (val >= 0 && val <= 2) ? val : 2;
             else if (strcmp(key, "battery_display") == 0) { if (val >= 0 && val < BATTERY_DISPLAY_COUNT) g_battery_display = val; }
+            else if (strcmp(key, "clock_format") == 0) { if (val >= 0 && val < CLOCK_FORMAT_COUNT) g_clock_format = val; }
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
             else if (strcmp(key, "night_start") == 0) g_night_start_hour = (val >= 0 && val <= 23) ? val : 22;
             else if (strcmp(key, "night_end") == 0) g_night_end_hour = (val >= 0 && val <= 23) ? val : 7;
@@ -1159,6 +1210,8 @@ void load_settings_conf(void) {
                 g_language = remote_lang_from_code(sval);
             }
             else if (strcmp(key, "theme_auto") == 0) g_theme_auto = (val == 1);
+            else if (strcmp(key, "prefer_theme_icons") == 0) g_prefer_theme_icons = strcmp(sval, "1") == 0;
+            else if (strcmp(key, "snap_rows") == 0) g_snap_rows = strcmp(sval, "1") == 0;
             else if (strcmp(key, "theme_day") == 0 && strlen(sval) < sizeof(g_theme_day) && !strchr(sval, '/')) {
                 snprintf(g_theme_day, sizeof(g_theme_day), "%s", sval);
             }
@@ -1235,6 +1288,7 @@ void save_settings_conf(void) {
         "deep_standby=%d\n"
         "btn_backlight=%d\n"
         "battery_display=%d\n"
+        "clock_format=%d\n"
         "clean_wake=%d\n"
         "night_start=%d\n"
         "night_end=%d\n"
@@ -1251,6 +1305,8 @@ void save_settings_conf(void) {
         "language=%s\n"
         "theme=%s\n"
         "theme_auto=%d\n"
+        "prefer_theme_icons=%d\n"
+        "snap_rows=%d\n"
         "theme_day=%s\n"
         "theme_night=%s\n"
         "layout=%s\n"
@@ -1271,6 +1327,7 @@ void save_settings_conf(void) {
         g_deep_standby_min,
         g_btn_backlight_mode,
         g_battery_display,
+        g_clock_format,
         g_clean_wake ? 1 : 0,
         g_night_start_hour,
         g_night_end_hour,
@@ -1286,6 +1343,8 @@ void save_settings_conf(void) {
         remote_lang_code(g_language),
         g_theme_manual,
         g_theme_auto ? 1 : 0,
+        g_prefer_theme_icons ? 1 : 0,
+        g_snap_rows ? 1 : 0,
         g_theme_day,
         g_theme_night,
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"

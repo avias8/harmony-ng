@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -132,6 +132,7 @@ use it to decide whether an install or update fits.
     /api/device-state`, the `device_state` event, the snapshot's `device_state`, MQTT
     `<base>/device_state`), `device_state_reports` (reports of the `ha` source accepted, 13.4: the
     `device_state` action, `POST /api/device-state`, MQTT `<base>/device_state/report`),
+    `input_switching` (an activity picks a device's input from its menu, 4.6a),
     `plugin_reply` (command reply datagrams over `HARMONY_HUB_SOCKET` and `"wait"` on
     `POST /api/ir-send`), `plugin_state` (plugin state datagrams over `HARMONY_HUB_SOCKET`, 13.4),
     `bt_ack` (replies for Bluetooth commands, 6.9: the `"wait"` option of `POST /api/ir-send` 5.1,
@@ -1280,15 +1281,18 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   from the last step. A timed hold (`hold_secs`) still streams. `true`, `1` or `"true"` sets it;
   `false` or any other value removes it; left out, the stored value is kept. Stored only when on.
 - `inputs` (every kind of device; design section 5 of `docs/ACTIVITY_FSM_DESIGN.md`): the
-  device's inputs, a name and the command that selects it, as
-  `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV", "command": "InputTv"}]`, or that
+  device's inputs in menu order, each a `name` and an optional `command` that selects it directly,
+  as `[{"name": "HDMI 2", "command": "InputHdmi2"}, {"name": "TV"}]`, or that
   list as JSON text (a form post, as the legacy web UI sends it). At most 32 entries. A `name` is 1
   to 63 bytes of UTF-8 text without control characters (U+0000 to U+001F, U+007F to U+009F; `<`
   and `>` are allowed, unlike in device and command names: they are text, and every client that
   shows a name escapes them), does not start or end with a space, and is unique
-  without case (ASCII letters, as command names). A `command` names a command of the device as the Hub matches command names (without
-  case) and is stored as that command's saved name. The list is checked against the device as it
-  is after the save, so it may name a command the same save adds. The `Connect` and
+  without case (ASCII letters, as command names). When `command` is given, it names a command of
+  the device as the Hub matches command names (without case) and is stored as that command's saved
+  name. An entry without `command` is reached through `inputSwitching` (4.6a); a save that leaves
+  an entry without `command` on a device with no `inputSwitching` profile is refused with `400`,
+  naming the entry. The list is checked against the device as it
+  is after the save, so it may name a command or `inputSwitching` profile the same save adds. The `Connect` and
   `Disconnect` commands the Hub adds to a Bluetooth device after the save do not count: an entry
   naming them is refused on the save that first makes the device a Bluetooth device, and taken on
   a later save. A list that breaks a rule is
@@ -1300,8 +1304,8 @@ it). The command fields are saved with `POST /api/command-save` (3.5) or a `comm
   keeps its entries: they follow it to its new name. They follow the command's `id`, not its old
   name: a save that swaps two names, or gives the old name to another command, leaves each entry
   on its own command; an entry whose command had no `id`, or whose `id` is gone, keeps its name. A command deleted later (`command-delete`, or
-  a `commands` list without it) takes its entries with it: the Hub leaves them out at that save
-  and logs one line each. The loader does the same with a stored list (a file edited by hand or
+  a `commands` list without it) leaves the entry without a `command` on a device with `inputSwitching`,
+  and removes it on a device without one, logging one line each. The loader does the same with a stored list (a file edited by hand or
   written by older firmware): an entry it cannot store is left out with one log line, the rest of
   the file loads. Firmware older than this field (no capability `device_inputs`) keeps only the
   device fields it knows: after a downgrade the lists are lost the next time it writes the
@@ -1468,7 +1472,8 @@ Adds or updates a single command for a device.
     held, HTTP/TCP/MQTT/Plugin/Macro and the commands the device's `inputs` name fire once unless overridden;
     a Home Assistant command follows its own class of 12.2, docs/INPUT_MODEL.md), `"repeatable"` (repeat while held),
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
-    removes any explicit override.
+    removes any explicit override. The class is for a key kept pressed: a hold with a time of its
+    own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
   - `macroSteps`: required when `transport` is `"macro"`. Array of up to 32 sequential steps
     referencing commands of the same device (including across any transport on a Combined device)
     or delays:
@@ -1484,6 +1489,9 @@ Adds or updates a single command for a device.
       without it.
     - Wait step: `{"type": "delay", "delay": 500}` (`delay` `1..120000` ms).
     - Macros cannot reference themselves or other macros (returns `400`).
+    - In an activity's sequences, a device's power sequence, its power command and Help, a macro's
+      steps go out in the macro's place, and the next step waits for them (4.3). Sent any other
+      way (a key, `POST /api/ir-send`, a command list) the macro runs on its own, as before.
   - `script`: a Bluetooth macro; it is stored as `BT:SCRIPT:<script>` with `"isMacro": true` and
     replaces `raw`. Sending the command runs it on the device's host, once per press, without
     waiting for its end (errors: 5.1, [Scripts](BLUETOOTH_HID_CODES.md#scripts)). `cancel_commands`
@@ -1849,6 +1857,22 @@ Switches to or starts the target activity sequence.
     "backgroundSteps": []
   }
   ```
+- **A device macro in a sequence** (a step whose command has `"transport": "macro"`, 3.2) goes out
+  as the macro's own steps, in its place: each command as a step for the macro's device, each wait
+  as a delay. Between two commands of the macro the gap is the device's `interKeyDelay` (the gap
+  the macro's commands get when sent alone); after the last one comes the gap of the step the
+  macro replaces. So the next step waits for the whole macro, and with one infrared transmitter
+  the commands of two devices never mix (a receiver's `InputTuner`, a wait, `InputFM`, then the
+  TV's input). The dry run lists the macro's steps as
+  `"<the step's description>: <command>"` and `"<the step's description>: Delay <n>ms"`, and
+  `switchedDurationMs` and `trueEndMs` count them; after the `Switched` step each of them is a
+  background step with its own `relativeOffsetMs`, and the steps after the macro move by its
+  length. A cancel (4.5) stops them as any other step. A command step of the macro with
+  `stopOnError` that cannot be sent counts in `failedSteps` and the rest of that macro is not sent
+  (logged); the sequence goes on with its next step. A plugin's `"ok": false` reply is not waited
+  for here. The rules that look at a step's name (devices both activities use, the power steps a
+  device-power job took over) look at the macro's own name; Help (4.11) leaves out a power toggle
+  inside a macro, as any other, and asks about it.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
@@ -2106,17 +2130,14 @@ Not to be confused with `POST /ir/device-power`: that older name is an alias of
   a host that is not connected is dropped. The answer is still `200` with `state` `started`: it
   comes before the key goes out, and the job's steps do not wait for `hub_btstack`'s reply (6.9),
   so the dropped key shows only in the log. In an activity it works as the activity's keys do.
-- **Limit: a power command that is a macro** (a command with `"transport": "macro"`, 3.2). The
-  step hands the macro to the macro runner, which sends its steps on its own, and the job goes on
-  at once, as an activity's power step does today:
-  - the rule above looks at the step's own name, not at the commands inside the macro: a macro
-    named `PowerOn` is left out when the state shows the device on, but a macro under another
-    name in a power sequence is sent whatever the state says, a toggle inside it included;
-  - `durationMs`, `sending` and the `409` rules cover the step and its gap only, not the macro's
-    commands and waits: they can go out after the job has ended, and between the steps of a later
-    job or activity switch;
-  - a cancel stops the macro only from the `cancel_activity` and `cancel_commands` actions
-    (WebSocket 10.6, MQTT 8.1), not from `POST /api/activity-cancel` (4.5).
+- **A power command that is a macro** (a command with `"transport": "macro"`, 3.2) goes out as
+  the macro's steps, as in an activity (4.3): they are the job's steps (named
+  `"Power on <device>: <command>"`), `durationMs`, `sending` and the `409` rules cover them, and
+  the warm-up comes after the last one. The rule above looks at the macro's own name, not at the
+  commands inside it: a macro named `PowerOn` is left out when the state shows the device on, but
+  a macro under another name in a power sequence is sent whatever the state says, a toggle inside
+  it included. When a command of a power macro cannot be sent, the job does not count its device
+  as powered.
 - WebSocket and MQTT: the `device_power` action (10.6d, 8.1).
 
 ### 4.5 Reset Interlock / Cancel Activity
@@ -2176,10 +2197,12 @@ Saves activity configuration with start and stop sequence steps.
   - A `Command` step with a `hold` presses its key, keeps it down (a hold every 300 ms, so a held
     infrared key keeps repeating) and releases it when the hold is up: the key is down at least
     for the hold, and a little longer when another send waits its device gap at that moment (an
-    infrared key ends at the latest 600 ms after the hold). Its `delay` runs from the release, and
-    the next step comes after it. Each device holds one key at a time: a step that
-    holds a key of a device releases the key that device still holds, while a step after
-    `Switched` (sent in the background) can hold a key of another device at the same time. A
+    infrared key ends at the latest 600 ms after the hold). It does so whatever the command's
+    `commandClass` (3.5), so a `PowerToggle` can be held too; a command that cannot be held (HTTP,
+    TCP, MQTT, a Bluetooth broadcast, a macro) is sent once (docs/INPUT_MODEL.md section 4). Its
+    `delay` runs from the release, and the next step comes after it. Each device holds one key at
+    a time: a step that holds a key of a device releases the key that device still holds, while
+    a step after `Switched` (sent in the background) can hold a key of another device at the same time. A
     cancel, or a new transition, releases every key that is still held. Infrared has one
     transmitter: a held infrared key ends when another infrared command goes out (a background
     step to another infrared device, for example), and it is not started again for the rest of its
@@ -2209,6 +2232,64 @@ Saves activity configuration with start and stop sequence steps.
   (flash full); the stored activities are kept.
 - **Response `413`**: `{"ok": false, "error": "..."}` when `activities.json` would grow to
   1,000,000 bytes or more (3.6); the stored activities are kept.
+
+### 4.6a Activity inputs
+
+For a device whose input is picked from its `inputs` list (3.2), either by an entry's own
+`command` or by walking an on-screen menu / cycling with `inputSwitching`. Check for
+`input_switching` in the Hub capabilities.
+`POST /api/device-save` stores the device's `inputs` (3.2) and optional `inputSwitching` menu
+profile, and `POST /api/activity-save` stores `inputTargets`, mapping participating device IDs to
+entry names in `inputs`. No web UI edits them yet.
+Remove any start steps that also switch that input. The Hub runs the selection after the
+foreground start steps and before the Switched marker. Allow time for the TV
+to wake in the power settings or, for an explicit PowerOn step, in the start sequence.
+
+The order of `inputs` (3.2) is the menu order. Include every selectable entry, even sources no
+activity uses, and skip hidden entries. An entry with a `command` is selected by sending that
+command once (and keeps its place in the menu order). An entry without a `command` is reached
+through `inputSwitching`:
+
+```json
+{
+  "id": "tv",
+  "inputs": [{"name": "TV"}, {"name": "HDMI 1", "command": "InputHdmi1"}, {"name": "HDMI 2"}, {"name": "HDMI 3"}],
+  "inputSwitching": {
+    "mode": "current",
+    "open": "Source", "next": "DirectionDown", "previous": "DirectionUp",
+    "confirm": "Select", "menuDelayMs": 600, "stepDelayMs": 250
+  }
+}
+```
+
+| Mode | Selection |
+| --- | --- |
+| `fixed` | Open the menu at the first item, press `next` as needed and optionally `confirm`. |
+| `current` | Open on the current input. Wrap with `next`, or use the optional `previous` when shorter. Optionally `confirm`. |
+| `cycle` | Each press of `next` advances one input, including the first press. No menu or confirmation command. |
+
+The example shows the default delays. Each accepts 100 to 5000 ms. Omit `inputSwitching` on
+other edits to preserve it. Send `null` to disable it (entries without a `command` must then be
+removed or given a `command`). On a normal `POST /api/activity-save`, include e.g.
+`"inputTargets": {"tv":"HDMI 2","receiver":"Game"}`. Up to eight targets are supported.
+Omitting the map preserves targets for retained devices. An empty object clears them.
+
+For `current` and `cycle`, if the device has a state source (section 13) that reports its current
+`input`, the Hub starts the walk from that reported input. Otherwise it uses its RAM estimate,
+so tell the Hub which input the TV shows before the first use when no state source reports it.
+The admin call `POST /api/input-position` takes
+`{"deviceId":"tv","input":"HDMI 1"}` and returns `{"ok":true,"input":"HDMI 1"}`.
+Omit `input` to read the estimate or send an empty string to forget it. A correction
+during a transition returns 409. Unknown devices or unlisted inputs return 400.
+
+The estimate lives in RAM and assumes the TV retains its source through standby.
+Only a completed command group advances it. A preview or simulated send never does.
+Use sync after a Hub restart, a change to the menu, a missed IR press, or a source
+change outside this feature (including CEC). The Hub cannot see the actual IR result.
+If the starting position is unknown, the Hub reports a failed step and continues the
+activity without guessing. A dry run shows the reason in `notSent`. After syncing,
+use activity Help to retry or switch activities. Check every pair of sources and a
+cold start before relying on a profile.
 
 ### 4.7 Delete Activity
 #### `POST /api/activity-delete`
@@ -3854,8 +3935,9 @@ They answer nothing on `cmd/response`; use `<base>/cmd` for acknowledged command
 `command`, `num_repeats` or `numRepeats` for `repeats`, `delay_secs` or `delaySecs` for `delay`,
 `delayMs` for `delay_ms`, `hold_secs` or `holdSecs` for `hold`, and `holdMs` for `hold_ms`.
 `action` is `press`, `hold` or `release` (a tap otherwise); `hold` without a hold time holds the
-key for 0.5 s. A `HomeAssistant` device (12.3) is found by `deviceId` only: a `device` name that
-matches one is refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
+key for 0.5 s, or taps it when the command fires once (`commandClass`, 3.5). A `HomeAssistant`
+device (12.3) is found by `deviceId` only: a `device` name that matches one is
+refused, `400` "address Home Assistant devices by id" on `<base>/cmd` (10.3);
 the topics without a reply send nothing. A command of a `HomeAssistant` device (12.1) is refused
 unless the Hub logs in to the broker with a user name and a password (`mqtt.json` `username` and
 `password`): `403` on `<base>/cmd`, a log line for the topics without a reply. So is Help's
@@ -4844,7 +4926,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},
@@ -5710,7 +5792,8 @@ on the main loop blocks at all:
   read again at each step), not `activity`, and a request whose Home Assistant step a direct
   command from there could not send (authentication off, MQTT without a broker login) is
   refused with `403` before anything is sent.
-- A macro (3.10) sends its steps later, from the main loop, with the way it was started: its
+- A macro (3.10) sent by itself (not as a step of a sequence, whose steps are the sequence's,
+  4.3) sends its steps later, from the main loop, with the way it was started: its
   route, broker login (read again at each step), `origin` and `slot`. So an `ha` step of a macro
   started from port 8088, or over MQTT without a broker login, is refused as the command itself
   would be (logged, nothing sent), and one started by a remote key goes out with origin `remote`

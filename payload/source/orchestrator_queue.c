@@ -8,6 +8,7 @@ _Static_assert(sizeof(((struct activity_step *)0)->value) == STEP_VALUE_MAX, "ac
 _Static_assert(sizeof(((orch_step_t *)0)->value) == STEP_VALUE_MAX, "orch_step_t value size");
 #include "cJSON.h"
 #include "hw_action.h"
+#include "hw_macro.h"
 #include "device_state.h"
 
 #include <stdio.h>
@@ -232,18 +233,35 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
                         orch_step_t *steps, size_t max, size_t *count, uint32_t *elapsed) {
     unsigned revision = 0;
     int from = -1;
-    const cJSON *p = dev ? config_input_profile(id, &revision, &from) : NULL;
-    if (dev && !p) return 0; /* Switching turned off, possibly from a different editor */
-    const char *mode = input_key(p, "mode");
-    int to = input_index(p, name);
+    const cJSON *inputs = NULL;
+    const cJSON *p = dev ? config_input_profile(id, &revision, &from, &inputs) : NULL;
+    if (dev && !inputs) return 0; /* No inputs list on this device */
+    int to = input_index(inputs, name);
     const char *reason = "check device input settings";
-    const char *keys[34];
+    /* open + at most DEVICE_INPUTS_MAX - 1 moves + confirm */
+    const char *keys[DEVICE_INPUTS_MAX + 2];
+    const int keys_max = (int)(sizeof(keys) / sizeof(keys[0]));
     int n = 0;
-    if (!mode || to < 0) goto unavailable;
-    const char *open = input_key(p, "open");
-    if (!strcmp(mode, "direct")) {
-        keys[n++] = name;
+    if (to < 0) goto unavailable;
+    const cJSON *entry = cJSON_GetArrayItem(inputs, to);
+    const char *direct_cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "command"));
+    const char *open = p ? input_key(p, "open") : NULL;
+    if (direct_cmd && direct_cmd[0]) {
+        keys[n++] = direct_cmd;
     } else {
+        const char *mode = p ? input_key(p, "mode") : NULL;
+        if (!mode) goto unavailable;
+        /* A reported input from a state source (plugin, Home Assistant) comes before the estimate. */
+        cJSON *ds = device_state_entries(id);
+        if (ds) {
+            const cJSON *item;
+            cJSON_ArrayForEach(item, ds) {
+                const char *rep = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(item, "input"));
+                int ri = rep && *rep ? input_index(inputs, rep) : -1;
+                if (ri >= 0) { from = ri; break; }
+            }
+            cJSON_Delete(ds);
+        }
         int fixed = !strcmp(mode, "fixed");
         if (fixed) from = 0;
         if (from < 0) {
@@ -252,7 +270,9 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         }
         if (!fixed && from == to) return 0;
         if (open) keys[n++] = open;
-        int size = cJSON_GetArraySize(cJSON_GetObjectItemCaseSensitive(p, "inputs"));
+        int size = cJSON_GetArraySize(inputs);
+        /* A hand-edited or restored ir_devices.json can skip the sanitizer's limit */
+        if (size <= 0 || size > DEVICE_INPUTS_MAX || from >= size) goto unavailable;
         int moves = (to - from + size) % size;
         const char *direction = input_key(p, "next");
         const char *back = input_key(p, "previous");
@@ -260,13 +280,14 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
             direction = back;
             moves = size - moves;
         }
-        while (moves-- > 0) keys[n++] = direction;
         const char *confirm = input_key(p, "confirm");
+        if (n + moves + (confirm ? 1 : 0) > keys_max) goto unavailable;
+        while (moves-- > 0) keys[n++] = direction;
         if (confirm) keys[n++] = confirm;
     }
     if (*count + n > max) return -1;
-    const cJSON *menu = cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs");
-    const cJSON *step = cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs");
+    const cJSON *menu = p ? cJSON_GetObjectItemCaseSensitive(p, "menuDelayMs") : NULL;
+    const cJSON *step = p ? cJSON_GetObjectItemCaseSensitive(p, "stepDelayMs") : NULL;
     for (int i = 0; i < n; i++) {
         int matches = 0;
         for (int j = 0; j < dev->command_count; j++)
@@ -284,7 +305,7 @@ static int append_input(const struct ir_device *dev, const char *id, const char 
         snprintf(s->device_id, sizeof(s->device_id), "%s", id);
         snprintf(s->command_name, sizeof(s->command_name), "%s", keys[i]);
         snprintf(s->description, sizeof(s->description), "Input %.32s on %.32s: %.48s", name, dev->name, keys[i]);
-        s->delay_ms = (!i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
+        s->delay_ms = (!direct_cmd && !i && open) ? (menu ? menu->valueint : 600) : (step ? step->valueint : 250);
         s->input_revision = revision;
         if (i == n-1) s->input_end = to+1;
         *elapsed += s->delay_ms;
@@ -363,6 +384,139 @@ static int warm_power_on_step(const struct ir_inventory *inv, const struct activ
     printf("[*] Orch: %s of device %s left out: a device-power job has just powered it on\n", st->command,
            st->device_id);
     return 1;
+}
+
+/* ---- Device macros in a sequence (docs/API.md 3.2, 4.3) ----------------------------------
+ * A step whose command is a device macro ("transport": "macro") is sent as the macro's own
+ * steps, in its place: its commands as device commands, its waits as delays. The macro runner
+ * (hw_macro.c) sent them on its own while the job went on, so with one infrared transmitter a
+ * macro's commands went out between the next steps' (an Onkyo's InputTuner, a wait, InputFM
+ * mixed with the TV's input), and a job ended before its macro. Inline, the next step waits for
+ * the macro's last command, a dry run lists the commands that go out, and a cancel stops them.
+ * Between two commands of the macro the gap is the device's interKeyDelay, as the runner's
+ * sends wait it; after the last one, the gap of the step the macro replaces. The steps of one
+ * macro share a group: they go out as the runner's (g_macro_step), and a stopOnError step that
+ * cannot be sent ends its macro (orchestrator.c). Macros sent by a key, the API or a command
+ * list still go to the runner. */
+
+static uint16_t s_macro_group;
+
+static uint16_t next_macro_group(void) {
+    if (++s_macro_group == 0) s_macro_group = 1;
+    return s_macro_group;
+}
+
+/* The device's interKeyDelay (100 ms without one) */
+static uint32_t macro_key_gap(const struct ir_inventory *inv, const char *dev_id) {
+    const struct ir_device *dev = inv_device(inv, dev_id);
+    int ikd = dev ? dev->inter_key_delay : 100;
+    return ikd > 0 ? (uint32_t)ikd : 1; /* 0 would be the default gap of 50 ms */
+}
+
+/* The steps that go out for in: the macro's steps when its command is a device macro (at most
+ * room of them, a warning when they do not all fit), else in itself. Returns the count written. */
+static size_t expand_step(const struct ir_inventory *inv, const orch_step_t *in, orch_step_t *out, size_t room) {
+    if (room == 0) return 0;
+    hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
+    int n = 0;
+    if (in->type == STEP_ACT_DEVICE_CMD && in->device_id[0] && (in->command_id[0] || in->command_name[0])) {
+        cJSON *cmd = hw_device_command_copy_ref(in->device_id, 0, in->command_id[0] ? in->command_id : NULL,
+                                                in->command_name[0] ? in->command_name : NULL,
+                                                in->transport[0] ? in->transport : NULL,
+                                                in->plugin[0] ? in->plugin : NULL);
+        n = hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);
+        cJSON_Delete(cmd);
+    }
+    if (n <= 0) {
+        out[0] = *in;
+        return 1;
+    }
+    if ((size_t)n > room) {
+        printf("[!] Orch: macro %s of device %s has %d steps, room for %zu: the rest are not sent\n",
+               in->command_name, in->device_id, n, room);
+        n = (int)room;
+    }
+    uint16_t group = next_macro_group();
+    uint32_t gap = macro_key_gap(inv, in->device_id);
+    for (int k = 0; k < n; k++) {
+        orch_step_t *o = &out[k];
+        memset(o, 0, sizeof(*o));
+        o->repair = in->repair;
+        o->power_cmd = in->power_cmd;
+        o->caller = in->caller;
+        o->macro_group = group;
+        if (ms[k].is_delay) {
+            o->type = STEP_ACT_DELAY;
+            o->delay_ms = ms[k].delay_ms;
+            snprintf(o->description, sizeof(o->description), "%.80s: Delay %ums", in->description, ms[k].delay_ms);
+            continue;
+        }
+        o->type = STEP_ACT_DEVICE_CMD;
+        snprintf(o->device_id, sizeof(o->device_id), "%s", in->device_id);
+        snprintf(o->command_id, sizeof(o->command_id), "%s", ms[k].command_id);
+        utf8_copy(o->command_name, sizeof(o->command_name), ms[k].command[0] ? ms[k].command : ms[k].command_id);
+        snprintf(o->transport, sizeof(o->transport), "%s", ms[k].transport);
+        snprintf(o->plugin, sizeof(o->plugin), "%s", ms[k].plugin);
+        o->hold_ms = ms[k].hold_ms;
+        o->delay_ms = gap;
+        o->macro_stop = (uint8_t)ms[k].stop_on_error;
+        snprintf(o->description, sizeof(o->description), "%.80s: %s", in->description, o->command_name);
+    }
+    /* after the macro, the gap of the step it replaces */
+    if (out[n - 1].type == STEP_ACT_DELAY) out[n - 1].delay_ms += in->delay_ms;
+    else out[n - 1].delay_ms = in->delay_ms;
+    return (size_t)n;
+}
+
+/* The main steps with their macros sent inline (expand_step), in place; at most max steps, the
+ * Switched markers always kept. Returns the new count. */
+static size_t expand_main_macros(const struct ir_inventory *inv, orch_step_t *steps, size_t count, size_t max) {
+    orch_step_t *out = (orch_step_t *)calloc(max ? max : 1, sizeof(orch_step_t));
+    if (!out) return count;
+    size_t markers = 0;
+    for (size_t i = 0; i < count; i++)
+        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) markers++;
+    size_t n = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (steps[i].type == STEP_ACT_SWITCHED || steps[i].type == STEP_ACT_STOP_SWITCHED) {
+            if (n < max) out[n++] = steps[i];
+            markers--;
+            continue;
+        }
+        size_t room = max > n + markers ? max - n - markers : 0;
+        n += expand_step(inv, &steps[i], out + n, room);
+    }
+    memcpy(steps, out, n * sizeof(orch_step_t));
+    free(out);
+    return n;
+}
+
+/* The background steps with their macros sent inline: each command of a macro gets its own
+ * offset, and the later steps of the same anchor move by what the macro adds. Returns the new
+ * count (at most max). */
+static size_t expand_bg_macros(const struct ir_inventory *inv, orch_bg_step_t *bg, size_t count, size_t max) {
+    orch_bg_step_t *out = (orch_bg_step_t *)calloc(max ? max : 1, sizeof(orch_bg_step_t));
+    orch_step_t ex[HW_MACRO_MAX_STEPS];
+    if (!out) return count;
+    uint32_t shift[5] = {0};
+    size_t n = 0;
+    for (size_t i = 0; i < count && n < max; i++) {
+        int a = bg[i].anchor_step == 1 ? 1 : 4;
+        size_t k = expand_step(inv, &bg[i].step, ex, max - n < HW_MACRO_MAX_STEPS ? max - n : HW_MACRO_MAX_STEPS);
+        uint32_t off = bg[i].relative_offset_ms + shift[a];
+        uint32_t was = bg[i].step.delay_ms + bg[i].step.hold_ms, now = 0;
+        for (size_t j = 0; j < k; j++) {
+            out[n] = bg[i];
+            out[n].step = ex[j];
+            out[n].relative_offset_ms = off + now;
+            now += ex[j].delay_ms + ex[j].hold_ms;
+            n++;
+        }
+        if (now > was) shift[a] += now - was;
+    }
+    memcpy(bg, out, n * sizeof(orch_bg_step_t));
+    free(out);
+    return n;
 }
 
 int orch_build_steps(const char *current_id, const char *target_id,
@@ -669,6 +823,16 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
+    /* the macros of the sequences go out inline; the Switched points move by their steps */
+    main_count = expand_main_macros(has_ir ? ir_inv : NULL, main_steps, main_count, max_with_marker);
+    if (bg_steps) bg_count = expand_bg_macros(has_ir ? ir_inv : NULL, bg_steps, bg_count, max_bg);
+    t_sim = 0;
+    for (size_t i = 0; i < main_count; i++) {
+        if (main_steps[i].type == STEP_ACT_STOP_SWITCHED) t_sw1 = t_sim;
+        if (main_steps[i].type == STEP_ACT_SWITCHED) t_sw4 = t_sim;
+        t_sim += main_steps[i].delay_ms + main_steps[i].hold_ms;
+    }
+
     if (has_ir) free_ir_inventory(ir_inv);
     free(act_inv);
     free(ir_inv);
@@ -780,6 +944,8 @@ int orch_build_device_power(const char *device_id, int on, orch_step_t *steps, s
             w++;
         }
         count = w;
+        /* a power command that is a macro: its steps go out inline, the warm-up after them */
+        count = expand_main_macros(ir_inv, steps, count, max_cmds);
         info->power_steps = count;
         /* a sequence left with delays only (or none at all) sends nothing */
         if (cmds == 0) {

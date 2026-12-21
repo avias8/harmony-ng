@@ -152,4 +152,5 @@ locales. The on-demand renderer and themes are measured separately.
 
 `.github/workflows/app-ui.yml` runs only when `app/ui/**` or the workflow itself changes:
 `npm ci`, format check, lint, translation check, type check, component tests, build, size
-budget, then the Playwright smoke test.
+budget, then the Playwright smoke test. A `ui-v*` tag runs the same checks, then publishes the built
+app as a release: [`docs/APP_RELEASES.md`](../../docs/APP_RELEASES.md).

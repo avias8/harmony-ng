@@ -71,6 +71,11 @@ void __wrap_ui_row(int x, int y, int w, int h, bool focus, bool press, bool rule
     record_target(x, y, w, h);
     __real_ui_row(x, y, w, h, focus, press, rule);
 }
+void __real_ui_glass(int x, int y, int w, int h, glass_surface_t style, uint16_t tint, bool focus, bool press);
+void __wrap_ui_glass(int x, int y, int w, int h, glass_surface_t style, uint16_t tint, bool focus, bool press) {
+    if (style == GLASS_ROW && x == 5 && w == FB_WIDTH - 10) record_target(8, y - 1, FB_WIDTH - 16, h + 2);
+    __real_ui_glass(x, y, w, h, style, tint, focus, press);
+}
 
 static int s_action = -2;
 static bool s_pass_actions;
@@ -206,7 +211,7 @@ static void check_settings_layout(void) {
     for (int page = SETTINGS_VIEW_CATEGORIES; page <= SETTINGS_VIEW_THEME_SCHEDULE; page++) {
         draw_page(page);
         int n = page == SETTINGS_VIEW_CATEGORIES ? 6 : get_settings_sub_count();
-        if (s_cards != n || n > 6) {
+        if (s_cards != n || n > 7) {
             printf("[-] %s: %d cards drawn for %d items\n", page_name(page), s_cards, n);
             tap_fail = 1;
             continue;
@@ -215,7 +220,8 @@ static void check_settings_layout(void) {
         for (int i = 0; i < n; i++) {
             int y = s_card[i].y, h = s_card[i].h;
             int min_gap = n == 2 ? 10 : 1;
-            if (h < 38 || y < bottom + (i ? min_gap : 0) || y + h > FB_HEIGHT - 5) {
+            int min_h = n > 6 ? 34 : 38;
+            if (h < min_h || y < bottom + (i ? min_gap : 0) || y + h > FB_HEIGHT - 5) {
                 printf("[-] %s: cramped row %d at y=%d, height %d, previous bottom %d\n",
                        page_name(page), i, y, h, bottom);
                 tap_fail = 1;

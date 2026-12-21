@@ -235,7 +235,7 @@ paths:
             description: First frame after the upgrade and the reply to get_snapshot
             example:
               type: snapshot
-              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
+              hub: {hub_id: "20140101120000-000001", hub_name: Living Room Hub, version: 2.2.0, api_version: 2, capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions], ir_outputs: 3, auth_enabled: false, uptime_sec: 34821, boot_time: 1762352379, legacy_enabled: false, mdns_enabled: false, ir_capture: false, updating: false, update_state: idle}
               activity_state: {type: activity_state, activity: "-1", state: 0, stateName: idle, busy: false, sending: false, queued: null, seq: 3, ts: 1762387100}
               bt_status: null
               rf_status: null
@@ -276,7 +276,7 @@ paths:
                 version: 2.2.0
                 commit: abc1234
                 api_version: 2
-                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions]
+                capabilities: [events, snapshot, ws_auth, ws_keepalive, ir_raw, ir_capture, mdns, legacy, mqtt_v2, rf_wake, update_state, sleep_timer, device_state, device_state_reports, input_switching, plugin_reply, plugin_state, bt_ack, device_inputs, device_power, activity_keys, favorites, ha_bridge, sleep_timer_actions]
                 legacy_enabled: false
                 mdns_enabled: true
                 ir_capture: false
@@ -1347,12 +1347,11 @@ paths:
                 model: {type: string}
                 controlPort: {type: integer}
                 inputSwitching:
-                  description: "Ordered input profile. Omit to keep it or send null to remove it. See API.md 4.6a."
+                  description: "Menu-walking profile for inputs entries without a command. Omit to keep it or send null to remove it. See API.md 4.6a."
                   type: [object, "null"]
-                  required: [mode, inputs]
+                  required: [mode, next]
                   properties:
-                    mode: {type: string, enum: [direct, fixed, current, cycle]}
-                    inputs: {type: array, items: {type: string}, minItems: 1, maxItems: 32, uniqueItems: true}
+                    mode: {type: string, enum: [fixed, current, cycle]}
                     open: {type: string}
                     next: {type: string}
                     previous: {type: string}
@@ -1514,7 +1513,7 @@ paths:
                 macroSteps:
                   type: array
                   maxItems: 32
-                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros)"
+                  description: "Required when transport is 'macro': sequence of same-device commands (including holds) and delays (cannot reference macros). In an activity's sequences, a power sequence, a power command and Help, its steps go out in the macro's place and the next step waits for them (API.md 4.3)"
                   items:
                     type: object
                     properties:
@@ -2305,7 +2304,8 @@ paths:
         off: the close of its Bluetooth link. When a measured device state (bt_link, probe, ha, plugin)
         already shows the result, its toggle, and on a power on its PowerOn, are left out with the Delay
         steps right after them, and no warm-up (a PowerOff is always sent); unknown or assumed sends
-        them. The activity does not change; no activity_progress frames.
+        them. A power command that is a device macro goes out as the macro's steps, which are the
+        job's steps. The activity does not change; no activity_progress frames.
         Refused (409) while an activity switch or Help runs or its steps are still being sent, and while
         another device's commands go out. The running job's own device asked the same way answers 200
         with state running and that job's jobId, and sends nothing. During a job's warm-up (after a power

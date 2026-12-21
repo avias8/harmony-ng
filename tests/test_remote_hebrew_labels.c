@@ -5,14 +5,23 @@
 #include "remote/remote_state.h"
 #include "remote/remote_ui.h"
 #include "remote/remote_fb.h"
-static int seen_he,seen_en,seen_arrow,seen_long,with_icon,icon_seen;
+static int seen_he,seen_en,seen_arrow,seen_long,with_icon,icon_seen,icon_x;
 void __wrap_fb_draw_text_aa(int x,int y,const char *text,uint16_t color,const font_aa_t *font) {
     (void)y;(void)color;
     int w=fb_text_width_aa(text,font);
-    if(!strcmp(text,"מצב סרט סאונד")){ assert(x+w==(with_icon?FB_WIDTH-48:FB_WIDTH-22));seen_he++; }
-    if(!strcmp(text,"Toggle Leds")){ assert(x==18);seen_en++; }
+    int card_w=FB_WIDTH-18;
+    if(!strcmp(text,"מצב סרט סאונד")){
+        if(with_icon){
+            int left=8+(card_w-24-w)/2;
+            assert(x==left && icon_x==left+w+6);
+        } else {
+            assert(x+w==FB_WIDTH-20);
+        }
+        seen_he++;
+    }
+    if(!strcmp(text,"Toggle Leds")){ assert(x==18+(FB_WIDTH-36-w)/2);seen_en++; }
     if(!strcmp(text,"<")){ assert(x==16);seen_arrow++; }
-    if(strstr(text,"...")){assert(x>=18 && x+w<=FB_WIDTH-22);seen_long++;}
+    if(strstr(text,"...")){assert(x>=18 && x+w<=FB_WIDTH-20);seen_long++;}
 }
 bool __wrap_resolve_button_icon(const char *key,const char *label,char *path,size_t size) {
     (void)key;
@@ -20,7 +29,7 @@ bool __wrap_resolve_button_icon(const char *key,const char *label,char *path,siz
     return false;
 }
 int __wrap_blit_png_file(int x,int y,int w,int h,const char *path){
-    (void)y;(void)w;(void)h;(void)path;assert(x==FB_WIDTH-42);icon_seen++;return 1;
+    (void)y;(void)w;(void)h;(void)path;icon_x=x;icon_seen++;return 1;
 }
 int main(void){
     g_fb_size=FB_SIZE;g_fb_mem=calloc(1,FB_SIZE);assert(g_fb_mem);

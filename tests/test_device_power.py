@@ -317,10 +317,10 @@ def main_checks():
             pipe.clear()
             st, r = power(hub, "3", "off")
             wait_quiet(hub)
-            keys = [(c["target"], c["command"]) for c in pipe.wait(1)]
-            check(keys[:1] == [(STREAMER, "CONSUMER 32")] and
+            keys = [(c["target"], c["command"]) for c in pipe.wait(2)]
+            check(keys[:2] == [(STREAMER, "CONSUMER_DOWN 32"), (STREAMER, "CONSUMER_UP")] and
                   "Orch: device 3 powered off, 0 step(s) not sent" in log_since(log_path, mark),
-                  "the held Sleep key went to the streamer's host, every step sent",
+                  "the Sleep key went down and up on the streamer's host, every step sent",
                   [keys, [ln for ln in log_since(log_path, mark).splitlines() if "not sent" in ln]])
             lines = log_since(log_path, mark).splitlines()
             sleep_i = next((i for i, ln in enumerate(lines) if "Orch step" in ln and "Power off Streamer: Sleep" in ln), -1)
@@ -863,17 +863,18 @@ def rules_checks():
             check(st == 200 and len(d2) == 127 and d2[-1] == "Power off Long: close the Bluetooth link",
                   "126 commands, then the close of the Bluetooth link", [len(d2), d2[-2:]])
 
-            print("[-] a power command that is a macro (docs/API.md 4.4b: known limits)")
+            print("[-] a power command that is a macro: its steps are the job's (docs/API.md 4.4b)")
             mark = log_len(log_path)
             st, r = power(hub, "25", "on")
-            check(st == 200 and descs(r) == ["Power on Mac"] and r.get("durationMs") == 300 and r.get("reason") is None,
-                  "the step sends the macro; its time is not counted", r)
-            check(wait_quiet(hub), "the job ends after the step's gap")
+            check(st == 200 and descs(r) == ["Power on Mac: PowerToggle", "Power on Mac: Delay 800ms", "Power on Mac: Input"] and
+                  r.get("durationMs") == 1200 and r.get("reason") is None,
+                  "the macro's toggle, wait and input are the job's steps, and its time is counted", r)
+            check(wait_quiet(hub), "the job ends after the macro's last step")
             t_end = time.time()
             n_end = log_since(log_path, mark).count("IR Keycode simulated")
             time.sleep(1.5)
             n_after = log_since(log_path, mark).count("IR Keycode simulated")
-            check(n_end <= 1 and n_after == 2, "the macro's toggle and input both go out, the input after the job ended",
+            check(n_end == 2 and n_after == 2, "the macro's toggle and input both go out before the job ends",
                   [n_end, n_after, time.time() - t_end])
 
             print("[-] /ir/device-power is a name of device-save, not of this route")

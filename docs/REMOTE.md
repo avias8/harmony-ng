@@ -19,6 +19,8 @@ These framebuffer captures show an earlier build. For the current layout, type s
 
 To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
 
+See [Remote themes](REMOTE_THEMES.md) for the built-in themes, Neon downloads, and icon priority.
+
 ## Serial Console & U-Boot (UART)
 Baud rate: `115200 8N1` on serial pad.
 
@@ -153,8 +155,8 @@ and from then on 300 s before the next one.
   `physical_nav`, `cap_buttons`, `haptic` (vibration length in ms, `0` off), `touch_sens`, `gyro`, `deep_standby` (`-1` at once,
   `0` never, or 15, 30, 60, 120, 240 minutes), `btn_backlight`, `clean_wake`, `night_start`, `night_end`,
   `timeout`, `brightness`, `no_screen`, `log_level`, `debug_logging`, `confirm_act`, `slot`,
-  `language`, `theme`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
-  `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
+  `language`, `theme`, `prefer_theme_icons`, `snap_rows`, `layout` (`theme`, `list`, `grid`, `carousel`), `order` (`yours`, `used`),
+  `clock_format` (`0` 24-hour, `1` 12-hour), `tz`), `remote_rf_config.json` (the config the Hub pushed), `remote_activity_usage.conf` (for
   the Most Used order), `debug_logging.conf` (exists while Debug Logging is on), `themes/<name>/`
   and `assets/custom/` (icons the Hub sent).
 - **Update package** (`remote_ui.ota.gz`, built by `build/compile_all.sh remote`): a gzipped tar
@@ -403,7 +405,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
   ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Home key
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
-  ├── 5. System        --> Hub pairing, Bluetooth pairing, debug log, restart, factory reset
+  ├── 5. System        --> Hub pairing, Bluetooth pairing, debug log, clock, restart, factory reset
   └── 6. Updates       --> Install from Hub, check for updates
 ```
 
@@ -433,6 +435,11 @@ Tap the page heading, swipe left to right or press Back to return to the categor
   - `NIGHT`: Keypad LEDs follow **Night starts** and **Night ends** under **Display → Theme**.
 - **`Text size`**: `[ NORMAL ]`, `[ LARGE ]` or `[ X-LARGE ]`, for the text of the whole UI. A theme with its own large fonts uses them; otherwise (Classic) the remote scales its font. Kept by the Hub as `fontSize` (`normal`, `large`, `xlarge`) of the remote settings. A Hub without this release leaves the remote's own Font Size and Number Pad as they are.
 - **`Home Layout`**: `[ THEME ]` (the theme's layout), `[ LIST ]`, `[ GRID ]` or `[ CAROUSEL ]` (one activity per page, dragged sideways — with two or more activities, sideways swipes page between activity cards rather than opening commands; tap a card to open or start it). Shows `[ LIST ]` while Physical Button Nav is on.
+- **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
+  - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
+  - `ON`: the blank switches off the backlight only. The wake is clean, but the display controller keeps running while the screen is off, until a deep standby suspends the remote. With Deep Standby `[ AT ONCE ]` on battery that is about 2 s; on the cradle or USB the remote does not run on its battery. On the Linux 6.18 system the panel loses its set-up in a deep standby and the kernel sets it up again at the resume; the panel driver (`harmony_ili9340`) turns its display on only after the panel has come out of sleep, so the wake after a deep standby is clean too (about 150 ms more for each resume).
+- **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Font Size gives them. Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`Snap to rows`**: `[ OFF ]` (default) or `[ ON ]`. With [Original](ORIGINAL_INTERFACE.md)'s footer and the Grid layout, a scroll comes to rest with three whole rows of tiles showing. Off, the grid scrolls freely like Original's list. Saved on the remote only.
 - **`Theme`**: opens the manual/day/night theme settings described below.
 - **`Clean Wake`**: `[ OFF ]` (default) or `[ ON ]`. Whether the panel stays powered while the screen is off; takes effect from the next blank.
   - `OFF`: the blank switches off the backlight and powers the panel down (`FB_BLANK_POWERDOWN`), the lowest draw while the screen is off ([REMOTE_BATTERY_OPTIMIZATION.md](REMOTE_BATTERY_OPTIMIZATION.md)). At the wake the kernel initialises the panel again; it shows white until it has settled and the first frame is scanned out, so the backlight stays dark through that and fades up after it (earlier builds lit it at once: a white flash at every wake).
@@ -443,7 +450,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 #### Day and night themes
 
 Display > Theme opens a subpage with Colour, Auto switch, Day theme, Night theme,
-Night starts and Night ends. Tap **Colour** to see the installed palettes. The
+Night starts, Night ends and Icon priority. Tap **Colour** to see the installed palettes. The
 check mark shows the saved choice. Tap a palette to use it now and turn off Auto
 switch, or go Back to leave everything unchanged. If more than eight themes are
 installed, swipe up or down to see another page.
@@ -463,6 +470,10 @@ end is exclusive, including windows across midnight. Equal hours mean no night p
 The remote uses its local clock and time zone. An awake screen switches in the existing main
 loop; a sleeping remote is not woken to switch and chooses the current theme when it wakes.
 An automatic switch does not write flash, change font size, or replace the manual preference.
+**Icon priority** defaults to **Synced** for activities and devices. Set it to **Theme** to
+prefer matching per-item theme artwork. The choice applies to every theme and is stored on
+the handset as `prefer_theme_icons`. See [Remote themes](REMOTE_THEMES.md#icon-priority).
+
 A missing/invalid theme leaves the current theme displayed (restart after reinstalling it).
 
 `theme_auto`, `theme_day` and `theme_night` are local keys in `/data/remote_settings.conf`.
@@ -501,8 +512,8 @@ settings does not restore the schedule. The schedule itself uses no extra RF fie
   - On a remote that is not paired, holding **`Exit`** and **`Menu`** for 3 s opens this page and starts the pairing, without the touchscreen.
   - `Remote RF: [ NO RADIO, error N ]`: the radio's device (`/dev/rfspi`) did not open in 3 s at the start of `remote_ui`, so the remote cannot pair; `N` is the Linux error number, also in the log.
 - **Bluetooth pairing** lets you choose a profile. For a keyboard or PS3 profile, swipe vertically or use the rocker to reach any device. Back returns to the profiles.
-- **`Clock`**: `[ 24-hour ]` (the default, `23:58`) or `[ 12-hour ]` (`11:58`, no AM/PM, as a phone's status bar), for the time in the status bar. Kept on the remote only, as `clock_12h` in its settings file.
 - **Debug log** enables verbose power and RF logging to `/tmp/power_debug.log`. The file lives in RAM until reboot. The Hub can set the option in a settings push. The remote omits it from its settings backup.
+- **`Clock`**: `24h` (default) or `12h`. With `12h` the status bar shows `9:30` or `11:59` (no leading zero and no AM/PM, so it fits the same slot as `00:00`), and Night starts / Night ends on the Theme page show `10 PM` / `7 AM`. A local key of the remote (`clock_format`, 0 or 1, in `/data/remote_settings.conf`): the Hub does not keep or push it, and the RF protocol is unchanged.
 - **Restart remote** opens a confirmation with Cancel selected.
 - **`Factory Reset`**: Two-stage safety confirmation -> runs `/data/factory_reset.sh` (the same script the host tools use): removes custom startup scripts, restores stock Logitech UI binaries, deletes the settings, the Hub's names stored on the remote, logs and SSH keys, and reboots. Without that script nothing is changed (the installers put it there).
   - *Hardware Factory Reset Alternative (No UI / SSH needed)*: Hold **`Menu`** (above `CH+`) and **`Off`** (top power button) simultaneously for ~20 seconds. The remote graphic with circular arrow will flash briefly first—**continue holding until the graphic stays permanently on the screen**. The remote then wipes user configurations and restores factory defaults.

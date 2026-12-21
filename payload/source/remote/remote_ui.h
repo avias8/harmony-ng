@@ -4,6 +4,9 @@
 #include "remote_state.h"
 #include "remote_link.h"
 
+#include <stddef.h>
+#include <time.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -16,6 +19,10 @@ extern "C" {
 #define ACT_GRID_COLS     2   /* the grid home layout: tiles per row */
 #define ACT_GRID_ROWS     3
 #define ACT_TILE_H        86
+/* Above Original's footer the grid's tiles are 4 px shorter, so three whole rows fill the space
+   between the header and the footer: 3 * 82 + 2 * 4 = 254 */
+#define ACT_FOOTER_TILE_H     82
+#define ACT_FOOTER_GRID_PITCH (ACT_FOOTER_TILE_H + ACT_CARD_GAP) /* one row and the gap below it */
 #define LIST_PAGE_SIZE    7   /* command and device rows per page */
 #define LIST_ROW_H        34
 #define LIST_ROW_GAP      5
@@ -97,6 +104,7 @@ bool stock_footer_tap(int x, int y);
 #define STOCK_ICON_SIZE 44
 #define STOCK_ICON_TOP ((STOCK_ROW_PITCH - STOCK_ICON_SIZE) / 2)
 #define STOCK_ROW_PITCH 72
+#define HOME_FOOTER_DOTS_H 12 /* the carousel's page dots, between its card and the footer */
 
 static inline bool footer_gesture_area(int x, int y) {
     return x >= FB_WIDTH / 3 && x < 2 * FB_WIDTH / 3 &&
@@ -107,6 +115,11 @@ static inline int ui_content_bottom(void) {
     return g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT;
 }
 void header_layout(header_layout_t *l);
+/* The status bar clock: "21:05" on the 24-hour clock, "9:05" on the 12-hour one. No AM/PM, so it
+ * never needs more than the "00:00" slot header_layout keeps for it. */
+void format_clock(const struct tm *tm, char *out, size_t out_sz);
+/* A whole hour for the Theme page: "22:00" on the 24-hour clock, "10 PM" on the 12-hour one */
+void format_hour(int hour, char *out, size_t out_sz);
 /* The active page gets a longer stroke within a fixed, centred track. */
 #define PAGE_DOT_SIZE  4
 #define PAGE_DOT_PITCH 10
@@ -143,6 +156,13 @@ bool home_layout_is_carousel(void);
 /* The home layout in use, after the user's choice and the theme's: HOME_LAYOUT_LIST, _GRID or _CAROUSEL */
 int home_layout(void);
 const char *home_layout_name(void);
+/* Footer navigation scrolls list rows and grid tiles continuously above the footer; the
+   carousel still pages sideways */
+bool home_scrolls_continuously(void);
+/* Activities in one row of the continuous home: two grid tiles, otherwise one */
+int home_row_items(void);
+/* The bottom of the home page's content, above the page dots and any footer */
+int home_page_bottom(void);
 /* Shows the running activity's page in the carousel */
 void home_select_running(void);
 int activity_page_size(void);
@@ -318,12 +338,13 @@ const char *settings_theme_choice(int idx);
 /* Keep the drawn order, actions and return focus in agreement. */
 enum {
     SETTINGS_DISPLAY_BRIGHTNESS, SETTINGS_DISPLAY_TIMEOUT, SETTINGS_DISPLAY_KEYS,
-    SETTINGS_DISPLAY_FONT, SETTINGS_DISPLAY_ROW_SIZE, SETTINGS_DISPLAY_LAYOUT, SETTINGS_DISPLAY_THEME,
-    SETTINGS_DISPLAY_COUNT
+    SETTINGS_DISPLAY_FONT, SETTINGS_DISPLAY_LAYOUT, SETTINGS_DISPLAY_THEME,
+    SETTINGS_DISPLAY_SNAP_ROWS, SETTINGS_DISPLAY_COUNT
 };
 enum {
     SETTINGS_COLOUR, SETTINGS_AUTO, SETTINGS_DAY, SETTINGS_NIGHT,
-    SETTINGS_NIGHT_START, SETTINGS_NIGHT_END, SETTINGS_THEME_COUNT
+    SETTINGS_NIGHT_START, SETTINGS_NIGHT_END, SETTINGS_ICON_PRIORITY,
+    SETTINGS_THEME_COUNT
 };
 enum {
     SETTINGS_POWER_TILT, SETTINGS_POWER_CLEAN_WAKE, SETTINGS_POWER_STANDBY,
@@ -331,7 +352,7 @@ enum {
     SETTINGS_POWER_COUNT
 };
 enum {
-    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_BLUETOOTH, SETTINGS_SYSTEM_CLOCK, SETTINGS_SYSTEM_DEBUG,
+    SETTINGS_SYSTEM_HUB, SETTINGS_SYSTEM_BLUETOOTH, SETTINGS_SYSTEM_DEBUG, SETTINGS_SYSTEM_CLOCK,
     SETTINGS_SYSTEM_REBOOT, SETTINGS_SYSTEM_RESET, SETTINGS_SYSTEM_COUNT
 };
 

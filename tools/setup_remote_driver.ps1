@@ -10,12 +10,17 @@
 
 .PARAMETER NonInteractive
     Skip waiting for keypress at exit.
+
+.PARAMETER AdapterGuid
+    Only give the network adapter with this InterfaceGuid a static IP: the driver and every other adapter are left
+    alone, and nothing is changed when the adapter has an address of its own (other than 169.254.x.x) by now.
 #>
 [CmdletBinding()]
 param(
     [switch]$NonInteractive,
     [string]$ResultFile,
-    [string]$LogFile
+    [string]$LogFile,
+    [ValidatePattern('^[0-9A-Fa-f-]{36}$')][string]$AdapterGuid
 )
 
 $ErrorActionPreference = "Stop"
@@ -88,6 +93,9 @@ if (-not $isAdmin) {
     if ($LogFile) {
         $argList += "-LogFile", "`"$LogFile`""
     }
+    if ($AdapterGuid) {
+        $argList += @("-AdapterGuid", $AdapterGuid)
+    }
     try {
         $proc = Start-Process powershell.exe -WorkingDirectory (Get-Location).Path -Verb RunAs -ArgumentList $argList -PassThru -Wait
         exit $proc.ExitCode
@@ -101,59 +109,67 @@ if (-not $isAdmin) {
     }
 }
 
-# 2. Locate WHQL-signed RNDIS Driver INF
-$scriptDir = $PSScriptRoot
-if (-not $scriptDir -and $MyInvocation.MyCommand.Path) {
-    $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-}
-if (-not $scriptDir) {
-    $scriptDir = (Get-Location).Path
-}
-
-$candidatePaths = @(
-    (Join-Path $scriptDir "..\drivers\windows\rndis\rndis.inf"),
-    (Join-Path $scriptDir "drivers\windows\rndis\rndis.inf"),
-    (Join-Path (Get-Location).Path "drivers\windows\rndis\rndis.inf"),
-    (Join-Path (Get-Location).Path "..\drivers\windows\rndis\rndis.inf")
+$hardwareIds = @(
+    "USB\VID_0525&PID_A4A2",
+    "USB\VID_050D&PID_010D",
+    "USB\VID_0502&PID_3210"
 )
+$gadgetFound = $false
 
-$infPath = $null
-foreach ($c in $candidatePaths) {
-    if (Test-Path -Path $c) {
-        $infPath = (Resolve-Path -Path $c).Path
-        break
+if (-not $AdapterGuid) {
+    # 2. Locate WHQL-signed RNDIS Driver INF
+    $scriptDir = $PSScriptRoot
+    if (-not $scriptDir -and $MyInvocation.MyCommand.Path) {
+        $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
     }
-}
-
-if (-not $infPath) {
-    Write-Error "[-] Could not find drivers\windows\rndis\rndis.inf. Please run from repository root or tools/."
-    exit 1
-}
-
-Write-Host "[*] Found RNDIS driver package: $infPath" -ForegroundColor Gray
-
-# 3. Add Driver Package to Windows DriverStore via pnputil
-Write-Host "[*] Staging and installing WHQL-signed RNDIS driver package..." -ForegroundColor Yellow
-$pnpOutput = & pnputil.exe /add-driver "$infPath" /install 2>&1
-$pnpExit = $LASTEXITCODE
-$pnpText = ($pnpOutput | ForEach-Object { "$_" }) -join "`n"
-Write-Host $pnpText -ForegroundColor Gray
-
-if ($pnpExit -eq 0 -or $pnpExit -eq 3010 -or $pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists") {
-    $script:ResultData.driver_added = "true"
-    if ($pnpExit -eq 3010 -or $pnpText -match "reboot") {
-        $script:ResultData.reboot_req = "true"
+    if (-not $scriptDir) {
+        $scriptDir = (Get-Location).Path
     }
-    Write-Host "[+] Driver package installed in DriverStore." -ForegroundColor Green
-} else {
-    throw "pnputil could not add the driver package (exit code $pnpExit). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
-}
 
-# Helper: Win32 UpdateDriverForPlugAndPlayDevicesW (same API Device Manager uses to force-bind an INF)
-function Invoke-ForceBindInf($hwId, $inf) {
-    try {
-        if (-not ("HngNewDev" -as [type])) {
-            Add-Type -TypeDefinition @"
+    $candidatePaths = @(
+        (Join-Path $scriptDir "..\drivers\windows\rndis\rndis.inf"),
+        (Join-Path $scriptDir "drivers\windows\rndis\rndis.inf"),
+        (Join-Path (Get-Location).Path "drivers\windows\rndis\rndis.inf"),
+        (Join-Path (Get-Location).Path "..\drivers\windows\rndis\rndis.inf")
+    )
+
+    $infPath = $null
+    foreach ($c in $candidatePaths) {
+        if (Test-Path -Path $c) {
+            $infPath = (Resolve-Path -Path $c).Path
+            break
+        }
+    }
+
+    if (-not $infPath) {
+        Write-Error "[-] Could not find drivers\windows\rndis\rndis.inf. Please run from repository root or tools/."
+        exit 1
+    }
+
+    Write-Host "[*] Found RNDIS driver package: $infPath" -ForegroundColor Gray
+
+    # 3. Add Driver Package to Windows DriverStore via pnputil
+    Write-Host "[*] Staging and installing WHQL-signed RNDIS driver package..." -ForegroundColor Yellow
+    $pnpOutput = & pnputil.exe /add-driver "$infPath" /install 2>&1
+    $pnpExit = $LASTEXITCODE
+    $pnpText = ($pnpOutput | ForEach-Object { "$_" }) -join "`n"
+    Write-Host $pnpText -ForegroundColor Gray
+
+    if ($pnpExit -eq 0 -or $pnpExit -eq 3010 -or $pnpText -match "Added successfully" -or $pnpText -match "Driver package added" -or $pnpText -match "already exists") {
+        $script:ResultData.driver_added = "true"
+        if ($pnpExit -eq 3010 -or $pnpText -match "reboot") {
+            $script:ResultData.reboot_req = "true"
+        }
+        Write-Host "[+] Driver package installed in DriverStore." -ForegroundColor Green
+    } else {
+        throw "pnputil could not add the driver package (exit code $pnpExit). If it reports a catalog hash mismatch, rndis.inf must have CRLF line endings exactly as signed in RNDIS.cat."
+    }
+
+    # Helper: Win32 UpdateDriverForPlugAndPlayDevicesW (same API Device Manager uses to force-bind an INF)
+    function Invoke-ForceBindInf($hwId, $inf) {
+        try {
+            if (-not ("HngNewDev" -as [type])) {
+                Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 public static class HngNewDev {
@@ -167,80 +183,74 @@ public static class HngNewDev {
     );
 }
 "@ -ErrorAction Stop
+            }
+            $reboot = $false
+            $ok = [HngNewDev]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero, $hwId, $inf, 1, [ref]$reboot)
+            if ($reboot) { $script:ResultData.reboot_req = "true" }
+            return $ok
+        } catch {
+            Write-Host "[!] Force-bind API unavailable for ${hwId}: $_" -ForegroundColor DarkGray
+            return $false
         }
-        $reboot = $false
-        $ok = [HngNewDev]::UpdateDriverForPlugAndPlayDevices([IntPtr]::Zero, $hwId, $inf, 1, [ref]$reboot)
-        if ($reboot) { $script:ResultData.reboot_req = "true" }
-        return $ok
-    } catch {
-        Write-Host "[!] Force-bind API unavailable for ${hwId}: $_" -ForegroundColor DarkGray
+    }
+
+    function Test-DeviceNeedsRebind($dev) {
+        if (-not $dev) { return $false }
+        if ($dev.Class -eq "Ports") { return $true }
+        if ($dev.Status -ne "OK") { return $true }
+        if ($null -ne $dev.Problem -and "$($dev.Problem)" -ne "CM_PROB_NONE" -and "$($dev.Problem)" -ne "0") { return $true }
         return $false
     }
-}
 
-function Test-DeviceNeedsRebind($dev) {
-    if (-not $dev) { return $false }
-    if ($dev.Class -eq "Ports") { return $true }
-    if ($dev.Status -ne "OK") { return $true }
-    if ($null -ne $dev.Problem -and "$($dev.Problem)" -ne "CM_PROB_NONE" -and "$($dev.Problem)" -ne "0") { return $true }
-    return $false
-}
+    # 4. Check for Connected Gadget & Force Re-binding
+    Write-Host "[*] Checking for connected USB Ethernet gadget..." -ForegroundColor Yellow
 
-# 4. Check for Connected Gadget & Force Re-binding
-$hardwareIds = @(
-    "USB\VID_0525&PID_A4A2",
-    "USB\VID_050D&PID_010D",
-    "USB\VID_0502&PID_3210"
-)
+    foreach ($hwId in $hardwareIds) {
+        $devices = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" }
+        if ($devices) {
+            $gadgetFound = $true
+            foreach ($dev in $devices) {
+                $script:ResultData.device = "$($dev.FriendlyName) [$($dev.Class)/$($dev.Status)]"
+                Write-Host "[+] Detected remote hardware: $($dev.FriendlyName) ($($dev.InstanceId))" -ForegroundColor Green
+                Write-Host "    Current Class: $($dev.Class) | Status: $($dev.Status) | Problem: $($dev.Problem)" -ForegroundColor Gray
 
-Write-Host "[*] Checking for connected USB Ethernet gadget..." -ForegroundColor Yellow
-$gadgetFound = $false
-
-foreach ($hwId in $hardwareIds) {
-    $devices = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" }
-    if ($devices) {
-        $gadgetFound = $true
-        foreach ($dev in $devices) {
-            $script:ResultData.device = "$($dev.FriendlyName) [$($dev.Class)/$($dev.Status)]"
-            Write-Host "[+] Detected remote hardware: $($dev.FriendlyName) ($($dev.InstanceId))" -ForegroundColor Green
-            Write-Host "    Current Class: $($dev.Class) | Status: $($dev.Status) | Problem: $($dev.Problem)" -ForegroundColor Gray
-
-            # If bound to Ports / COM serial or in Problem state, restart/remove/force-bind to RNDIS driver
-            if (Test-DeviceNeedsRebind $dev) {
-                Write-Host "[*] Device is bound to Serial or error state. Re-binding to RNDIS driver..." -ForegroundColor Yellow
-                & pnputil.exe /restart-device "$($dev.InstanceId)" 2>$null | Out-Null
-                Start-Sleep -Seconds 1
-
-                $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
-                if (Test-DeviceNeedsRebind $recheck) {
-                    Write-Host "[*] Forcing driver swap via device removal and PnP scan..." -ForegroundColor Yellow
-                    & pnputil.exe /remove-device "$($dev.InstanceId)" 2>$null | Out-Null
+                # If bound to Ports / COM serial or in Problem state, restart/remove/force-bind to RNDIS driver
+                if (Test-DeviceNeedsRebind $dev) {
+                    Write-Host "[*] Device is bound to Serial or error state. Re-binding to RNDIS driver..." -ForegroundColor Yellow
+                    & pnputil.exe /restart-device "$($dev.InstanceId)" 2>$null | Out-Null
                     Start-Sleep -Seconds 1
-                    & pnputil.exe /scan-devices 2>$null | Out-Null
-                    Start-Sleep -Seconds 2
-                }
 
-                $recheck2 = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
-                if (Test-DeviceNeedsRebind $recheck2) {
-                    Write-Host "[*] Requesting direct INF bind via UpdateDriverForPlugAndPlayDevices..." -ForegroundColor Yellow
-                    [void](Invoke-ForceBindInf $hwId $infPath)
-                    & pnputil.exe /scan-devices 2>$null | Out-Null
-                    Start-Sleep -Seconds 2
-                }
+                    $recheck = Get-PnpDevice -PresentOnly -InstanceId $dev.InstanceId -ErrorAction SilentlyContinue
+                    if (Test-DeviceNeedsRebind $recheck) {
+                        Write-Host "[*] Forcing driver swap via device removal and PnP scan..." -ForegroundColor Yellow
+                        & pnputil.exe /remove-device "$($dev.InstanceId)" 2>$null | Out-Null
+                        Start-Sleep -Seconds 1
+                        & pnputil.exe /scan-devices 2>$null | Out-Null
+                        Start-Sleep -Seconds 2
+                    }
 
-                $finalDev = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
-                if ($finalDev) {
-                    $script:ResultData.device = "$($finalDev.FriendlyName) [$($finalDev.Class)/$($finalDev.Status)]"
-                    Write-Host "    After rebind: Class=$($finalDev.Class) | Status=$($finalDev.Status)" -ForegroundColor Gray
+                    $recheck2 = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
+                    if (Test-DeviceNeedsRebind $recheck2) {
+                        Write-Host "[*] Requesting direct INF bind via UpdateDriverForPlugAndPlayDevices..." -ForegroundColor Yellow
+                        [void](Invoke-ForceBindInf $hwId $infPath)
+                        & pnputil.exe /scan-devices 2>$null | Out-Null
+                        Start-Sleep -Seconds 2
+                    }
+
+                    $finalDev = Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like "*$hwId*" } | Select-Object -First 1
+                    if ($finalDev) {
+                        $script:ResultData.device = "$($finalDev.FriendlyName) [$($finalDev.Class)/$($finalDev.Status)]"
+                        Write-Host "    After rebind: Class=$($finalDev.Class) | Status=$($finalDev.Status)" -ForegroundColor Gray
+                    }
                 }
             }
         }
     }
-}
 
-if (-not $gadgetFound) {
-    Write-Host "[i] No g_ether device currently plugged in or remote is still in USB HID mode." -ForegroundColor Gray
-    Write-Host "    Driver is installed in DriverStore and will bind automatically once remote enters Ethernet mode." -ForegroundColor Gray
+    if (-not $gadgetFound) {
+        Write-Host "[i] No g_ether device currently plugged in or remote is still in USB HID mode." -ForegroundColor Gray
+        Write-Host "    Driver is installed in DriverStore and will bind automatically once remote enters Ethernet mode." -ForegroundColor Gray
+    }
 }
 
 # 5. Locate RNDIS Network Adapter and Configure Static IP
@@ -258,7 +268,19 @@ function Test-OtherNetwork($ad) {
     return [bool]$other
 }
 
-for ($i = 0; $i -lt 24; $i++) {
+if ($AdapterGuid) {
+    $adapter = Get-NetAdapter | Where-Object { [string]$_.InterfaceGuid -eq "{$AdapterGuid}" -and $_.Status -eq "Up" } |
+        Select-Object -First 1
+    if (-not $adapter) { throw "The network adapter {$AdapterGuid} is not up." }
+    $ownIps = @(Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+        Where-Object { $_.IPAddress -notlike "169.254.*" })
+    if ($ownIps) {
+        Write-Host "[+] '$($adapter.Name)' already has the address $($ownIps[0].IPAddress): nothing changed." -ForegroundColor Green
+        exit 0
+    }
+}
+
+for ($i = 0; -not $adapter -and $i -lt 24; $i++) {
     $candidates = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object {
         $_.Status -eq "Up" -or $_.Status -eq "Disconnected"
     })
@@ -336,6 +358,9 @@ if ($adapter) {
         New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $hostIp -PrefixLength 24 -Confirm:$false | Out-Null
         Write-Host "[+] Configured $hostIp/24 on '$($adapter.Name)'." -ForegroundColor Green
     }
+
+    # install_remote.py waits for the remote itself
+    if ($AdapterGuid) { exit 0 }
 
     # 6. Test Connectivity to Remote
     Write-Host "[*] Probing connection to remote at 192.168.2.1..." -ForegroundColor Yellow

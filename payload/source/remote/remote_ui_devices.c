@@ -911,8 +911,10 @@ static void browser_layout(void) {
             cols = browser_group_cols(s_rows[i].group);
             continue;
         }
-        char lab[RF_NAME_SIZE + 8];
-        browser_label(g_rf_dev_cmds[s_rows[i].cmd].name, lab, sizeof(lab));
+        char command_label[23] = {0};
+        char lab[RF_NAME_SIZE + 16] = {0};
+        remote_command_display_copy(command_label, sizeof(command_label), g_rf_dev_cmds[s_rows[i].cmd].name);
+        browser_label(command_label, lab, sizeof(lab));
         int col_w = (full_w - (cols - 1) * BROWSER_COL_GAP) / cols;
         if (fb_text_width_aa(lab, &g_font_main) > col_w - 16) {
             FLUSH_LINE();
@@ -1174,8 +1176,12 @@ void render_device_browser_view(void) {
         bool is_held = screen_btn_is_held(0, idx, true, &hold_pulse);
         bool pressed = is_held || ui_pressed(r->x, y, r->w, card_h);
         const rf_dev_cmd_t *c = browser_cmd(idx);
-        char label[RF_NAME_SIZE + 8] = {0};
-        if (c) browser_label(c->name, label, sizeof(label));
+        char command_label[23] = {0};
+        char label[RF_NAME_SIZE + 16] = {0};
+        if (c) {
+            remote_command_display_copy(command_label, sizeof(command_label), c->name);
+            browser_label(command_label, label, sizeof(label));
+        }
         char dev_icon_path[128] = {0};
         ui_command_cell(r->x, y, r->w, card_h, is_sel || is_held, pressed);
         if (is_held) ui_draw_hold_feedback(r->x, y, r->w, card_h, hold_pulse);
@@ -1197,9 +1203,10 @@ void render_device_browser_view(void) {
         }
         int block = tw + icon_size + icon_gap;
         int bx = r->x + (r->w - block) / 2;
+        bool rtl = label_is_rtl(label);
         if (icon_size >= 14 && c && resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)) &&
-            blit_png_file(bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, RGB_WHITE, cf);
+            blit_png_file(rtl ? bx + tw + icon_gap : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, RGB_WHITE, cf);
         } else {
             ui_label(r->x + 6, y, r->w - 12, card_h, label, cf, RGB_WHITE, true);
         }

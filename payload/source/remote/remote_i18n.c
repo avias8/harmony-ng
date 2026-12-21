@@ -169,7 +169,7 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_NIGHT_END */
     { "Night ends", "Nacht endet", "Fin nuit", "Nacht eindigt", "Fin noche", "Fine notte", "סיום הלילה" },
     /* STR_DISPLAY_THEME */
-    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכת נושא" },
+    { "Themes", "Designs", "Themes", "Thema's", "Temas", "Temi", "ערכות נושא" },
     /* STR_HOME_LAYOUT */
     { "Home layout", "Startseite", "Accueil", "Startscherm", "Inicio", "Home", "פריסת הבית" },
     /* STR_CLEAN_WAKE */
@@ -184,6 +184,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Extra large", "SEHR GROSS", "TRES GRAND", "EXTRA GROOT", "MUY GRANDE", "MOLTO GRANDE", "גדול מאוד" },
     /* STR_ROW_SIZE */
     { "Row height", "Zeilenhoehe", "Hauteur lignes", "Rijhoogte", "Altura filas", "Altezza righe", "גובה שורות" },
+    /* STR_CLOCK_FORMAT */
+    { "Clock", "Uhrzeit", "Horloge", "Klok", "Reloj", "Orologio", "שעון" },
     /* STR_NUMPAD_ENABLE */
     { "Number pad", "Ziffernblock", "Pave numerique", "Numeriek blok", "Teclado num.", "Tastierino", "לוח מספרים" },
     /* STR_ACTIVITY_ORDER */
@@ -214,12 +216,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Percent", "Prozent", "Pourcent", "Procent", "Porcentaje", "Percentuale", "אחוזים" },
     /* STR_BATTERY_VOLTAGE */
     { "Battery Voltage", "Akkuspannung", "Tension batterie", "Batterijspanning", "Voltaje de bateria", "Tensione batteria", "מתח סוללה" },
-    /* STR_CLOCK_FORMAT */
-    { "Clock", "Uhrzeitformat", "Format horaire", "Tijdnotatie", "Formato de hora", "Formato ora", "תצוגת שעון" },
-    /* STR_CLOCK_12H */
-    { "12-hour", "12 Std.", "12 h", "12 uur", "12 h", "12 ore", "12 שעות" },
-    /* STR_CLOCK_24H */
-    { "24-hour", "24 Std.", "24 h", "24 uur", "24 h", "24 ore", "24 שעות" },
     /* STR_SUSPEND_RAM */
     { "Suspend", "Ruhezustand (RAM)", "Mettre en veille (RAM)", "Slaapstand (RAM)", "Suspender a RAM", "Sospendi in RAM", "כניסה לשינה" },
 
@@ -594,6 +590,12 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_SYNC_CONTENTS */
     { "%d activities   %d devices   %d keys", "%d Aktionen   %d Geraete   %d Tasten", "%d activites   %d appareils   %d touches", "%d activiteiten   %d apparaten   %d toetsen", "%d actividades   %d equipos   %d teclas", "%d attivita   %d dispositivi   %d tasti", "%d פעילויות   %d מכשירים   %d מקשים" },
 
+    /* STR_ICON_PRIORITY */
+    { "Icon priority", "Symbolvorrang", "Priorite icones", "Pictogramkeuze", "Prioridad iconos", "Priorita icone", "עדיפות סמלים" },
+    /* STR_ICON_SYNCED */
+    { "Synced", "Synchron", "Synchronisees", "Gesynct", "Sincronizados", "Sincronizzate", "מסונכרנים" },
+    /* STR_ICON_THEME */
+    { "Theme", "Design", "Theme", "Thema", "Tema", "Tema", "ערכה" },
     /* STR_OTA_CHECKING */
     { "Checking update", "Update pruefen", "Verification", "Update controleren", "Verificando", "Verifica in corso", "בדיקת העדכון" },
     /* STR_OTA_INSTALLING */
@@ -625,6 +627,8 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Add favorites on the Hub web page.", "Favoriten auf der Hub-Webseite hinzufuegen.", "Ajoutez des favoris sur le site du Hub.", "Voeg favorieten toe op de Hub-webpagina.", "Agrega favoritos en la web del Hub.", "Aggiungi preferiti sul sito del Hub.", "הוסיפו מועדפים באתר של הרכזת." },
     /* STR_GESTURE_CLOSE */
     { "Close", "Schliessen", "Fermer", "Sluiten", "Cerrar", "Chiudi", "סגירה" },
+    /* STR_SNAP_ROWS */
+    { "Snap to rows", "Zeilen einrasten", "Aligner sur lignes", "Uitlijnen op rijen", "Ajustar a filas", "Allinea alle righe", "הצמדה לשורות" },
 };
 
 /* Match the effective language: an English fallback must use English geometry too. */
