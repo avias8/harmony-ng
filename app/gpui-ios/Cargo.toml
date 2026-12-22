@@ -7,7 +7,7 @@ license = "MIT"
 description = "Experiment: the Harmony-NG remote in Rust and GPUI, for iOS and macOS"
 
 # GPUI comes from avias8/gpui, branch claude/project-thread-hwpbsl (fix/autofill-companion with
-# the iOS keyboard inset fix): upstream main (c1454b4b, Dec 16 2026) plus
+# the iOS keyboard inset and window size fixes): upstream main (c1454b4b, Dec 16 2026) plus
 # `TextContentType` (password AutoFill on iOS), not yet proposed upstream. Go back to
 # zed-industries/gpui once it is merged there.
 #
@@ -29,8 +29,8 @@ companion-only = []
 hng-input-editor = { path = "../input-editor" }
 anyhow = "1"
 async-channel = "2"
-gpui = { git = "https://github.com/avias8/gpui", rev = "f02f2710" }
-gpui_platform = { git = "https://github.com/avias8/gpui", rev = "f02f2710", default-features = false }
+gpui = { git = "https://github.com/avias8/gpui", rev = "9236815b" }
+gpui_platform = { git = "https://github.com/avias8/gpui", rev = "9236815b", default-features = false }
 libc = "0.2"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
@@ -44,7 +44,7 @@ ureq = { version = "3", default-features = false, features = ["json"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "f02f2710" }
+gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "9236815b" }
 # Haptics; the versions GPUI's iOS backend uses.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
