@@ -158,22 +158,27 @@ struct Backdrop: View {
             Image(decorative: room.place.rawValue + "-soft").resizable().scaledToFill()
                 .id(room.place).transition(.opacity)
             if sharp {
-                if room.changing {
-                    room.picture(room.before, scheme).resizable().scaledToFill()
-                        .transaction(value: room.before) { $0.animation = nil }
-                        .transition(.identity)
+                ZStack {
+                    if room.changing {
+                        room.picture(room.before, scheme).resizable().scaledToFill()
+                            .transaction(value: room.before) { $0.animation = nil }
+                            .transition(.identity)
+                    }
+                    room.picture(room.place, scheme).resizable().scaledToFill()
+                        .id(room.place)
+                        .transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.045)), removal: .opacity))
+                    // Darker where the words and the cards are.
+                    LinearGradient(stops: [.init(color: Look.scrim(0.70), location: 0), .init(color: Look.scrim(0.32), location: 0.36),
+                                           .init(color: Look.scrim(0), location: 0.62)], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(stops: [.init(color: Look.scrim(0.34), location: 0), .init(color: Look.scrim(0), location: 0.2),
+                                           .init(color: Look.scrim(0), location: 0.46), .init(color: Look.scrim(0.58), location: 0.74),
+                                           .init(color: Look.scrim(0.90), location: 1)], startPoint: .top, endPoint: .bottom)
                 }
-                room.picture(room.place, scheme).resizable().scaledToFill()
-                    .id(room.place)
-                    .transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.045)), removal: .opacity))
-                // Darker where the words and the cards are.
-                LinearGradient(stops: [.init(color: Look.scrim(0.70), location: 0), .init(color: Look.scrim(0.32), location: 0.36),
-                                       .init(color: Look.scrim(0), location: 0.62)], startPoint: .leading, endPoint: .trailing)
-                LinearGradient(stops: [.init(color: Look.scrim(0.34), location: 0), .init(color: Look.scrim(0), location: 0.2),
-                                       .init(color: Look.scrim(0), location: 0.46), .init(color: Look.scrim(0.58), location: 0.74),
-                                       .init(color: Look.scrim(0.90), location: 1)], startPoint: .top, endPoint: .bottom)
+                .transition(.opacity)
+                // A layer that is leaving goes to the back unless it says where it is, and the soft picture would cover it.
+                .zIndex(1)
             }
-            Look.scrim(dim)
+            Look.scrim(dim).zIndex(2)
         }
         .animation(.easeInOut(duration: 0.5), value: room.place)
         .animation(.easeInOut(duration: 0.45), value: sharp)

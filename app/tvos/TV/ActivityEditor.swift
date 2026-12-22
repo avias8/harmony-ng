@@ -354,10 +354,10 @@ struct ActivityEditor: View {
             Spacer(minLength: 0)
             Text(looking.title).font(.system(size: 84, weight: .bold)).tracking(-2).contentTransition(.opacity)
                 .animation(.easeOut(duration: 0.18), value: looking)
-            Text(looking != place ? "Press to show it for \(title) on this Apple TV."
+            Text(looking != place ? "Press to use this picture, just on this Apple TV."
                  : chosen == nil ? "Picked to go with the name. Choose another, just for this Apple TV."
                                : "Your choice, on this Apple TV. Press it again to go back to the automatic one.")
-                .font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet).padding(.top, 8)
+                .font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet).lineLimit(2, reservesSpace: true).padding(.top, 8)
                 .frame(maxWidth: 700, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             ScrollView(.horizontal) {
                 HStack(spacing: 34) {
