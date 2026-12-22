@@ -642,7 +642,9 @@ impl HngApp {
         } else {
             self.activities.len()
         };
-        let mut list = if devices {
+        let mut list = if devices && roomy {
+            div().grid().grid_cols(2).gap_3()
+        } else if devices {
             card()
         } else {
             // Extra activities flow into new rows in the page's vertical scroller.
@@ -700,7 +702,14 @@ impl HngApp {
             };
             let name = title.clone();
             let item = if devices {
-                row(("item", i), i > 0)
+                row(("item", i), i > 0 && !roomy)
+                    .when(roomy, |d| {
+                        d.min_w_0()
+                            .rounded(px(20.))
+                            .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
+                    })
                     .children(android_node(&title, AndroidRole::Button))
                     .child(ui::icon_tile(icon, on))
                     .child(row_text(title, detail))
