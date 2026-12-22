@@ -6,7 +6,7 @@ use crate::{
     model::{number, text},
     ui::{
         button, caption, card, command_words, control, icon_button, icon_label_button, line, page_bar,
-        segment, segments, small, stack, step_row, switch, warning, Style,
+        segment, segments, small, stack, step_row, switch, notice, warning, Style,
     },
 };
 use hng_desktop::inputs;
@@ -103,6 +103,19 @@ impl Editor {
         }
         Ok(draft)
     }
+    /// Whether leaving would lose something.
+    pub(super) fn changed(&self, cx: &App) -> bool {
+        if self.unconfirmed {
+            return false;
+        }
+        if self.draft.original.is_some() {
+            return !self.unchanged(cx);
+        }
+        !self.name.read(cx).text().trim().is_empty()
+            || ["deviceIds", START, STOP]
+                .iter()
+                .any(|k| self.draft.value[k].as_array().is_some_and(|v| !v.is_empty()))
+    }
     fn unchanged(&self, cx: &App) -> bool {
         self.prepared(cx)
             .is_ok_and(|d| d.original.as_ref() == Some(&d.value))
@@ -150,6 +163,7 @@ impl Companion {
                 let editor = Editor::new(draft, hub.unit.clone(), cx);
                 window.focus(&editor.name.read(cx).focus_handle(cx), cx);
                 self.editor = Some(editor);
+                self.leaving = false;
                 self.sidebar = false;
                 self.problem = None;
                 self.feedback = None;
@@ -171,7 +185,7 @@ impl Companion {
             cx.notify();
         }
     }
-    fn save(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         if self.pending.is_some()
             || !self.online
             || !self.hub.as_ref().is_some_and(|h| h.admin && !h.state.busy)
@@ -272,12 +286,7 @@ impl Companion {
             },
             self.pending.is_none(),
             cx,
-            |this, w, cx| {
-                this.editor = None;
-                this.problem = None;
-                w.focus(&this.pad, cx);
-                cx.notify();
-            },
+            |this, w, cx| this.leave(w, cx),
         );
         let header = page_bar(back, heading, text(&editor.draft.value, "name").to_owned())
             .child(button(
@@ -373,25 +382,25 @@ impl Companion {
         stack()
             .size_full()
             .child(header)
-            .when_some(self.problem.as_ref(), |v, p| v.child(warning(p)))
+            .children(self.leaving_card(cx))
+            .when_some(self.problem.as_ref(), |v, p| v.child(notice(p)))
             .when(editor.unconfirmed, |v| {
-                v.child(warning(&Error::SaveUnconfirmed.message()))
+                v.child(notice(&Error::SaveUnconfirmed.message()))
             })
             .when(
                 self.need_sync && !editor.unconfirmed && self.problem.is_none(),
                 |v| {
-                    v.child(warning(
+                    v.child(notice(
                         "The Hub changed. Saving will check for conflicting edits.",
                     ))
                 },
             )
             .child(
-                div()
-                    .id("edit-scroll")
-                    .overflow_y_scroll()
-                    .flex_1()
-                    .min_h_0()
-                    .child(line().justify_center().child(layout)),
+                scroll::area(
+                    "edit-scroll",
+                    div().flex_1().min_h_0(),
+                    line().justify_center().child(layout),
+                ),
             )
             .into_any_element()
     }
@@ -865,11 +874,7 @@ impl Companion {
                     ));
                 }
                 add = add.child(editor.search.clone()).child(
-                    div()
-                        .id("add-scroll")
-                        .max_h(px(240.))
-                        .overflow_y_scroll()
-                        .child(commands),
+                    scroll::area("add-scroll", div().max_h(px(240.)), commands),
                 );
             }
             body = body.child(add.child(wait));

@@ -146,7 +146,7 @@ impl Companion {
         });
         self.fetch_plugins(false, cx);
     }
-    fn fetch_plugins(&mut self, apply: bool, cx: &mut Context<Self>) {
+    pub fn fetch_plugins(&mut self, apply: bool, cx: &mut Context<Self>) {
         let Some(page) = self.plugins.as_mut() else {
             return;
         };
@@ -240,13 +240,7 @@ impl Companion {
             "Back",
             !page.busy,
             cx,
-            |this, _, cx| {
-                this.plugins = None;
-                if !this.demo() {
-                    this.refresh(cx)
-                }
-                cx.notify()
-            },
+            |this, _, cx| this.close_plugins(cx),
         );
         let usage = page
             .catalog
@@ -419,17 +413,19 @@ impl Companion {
             .size_full()
             .child(bar)
             .child(
-                div()
-                    .id("plugins-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(body.mx_auto()),
+                scroll::area(
+                    "plugins-scroll",
+                    div().flex_1().min_h_0(),
+                    body.mx_auto(),
+                ),
             )
             .into_any_element()
     }
 }
 impl Plugins {
+    pub fn idle(&self) -> bool {
+        !self.busy
+    }
     fn guide(&self, cx: &mut Context<Companion>) -> Div {
         let mut guide = card().child(title("Pair your first home"));
         if let Some(start) = self.started {

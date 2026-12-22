@@ -202,12 +202,7 @@ impl Panel {
                 ));
             }
             return root.child(
-                div()
-                    .id("key-list")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(keys_view),
+                crate::scroll::area("key-list", div().flex_1().min_h_0(), keys_view),
             );
         }
         // The drawing's units are larger than a photo's. Show it as tall as the PS3 photo.
@@ -580,24 +575,20 @@ impl Panel {
                             .child(left),
                     )
                     .child(
-                        div()
-                            .id("plugin-actions")
-                            .min_w_0()
-                            .min_h_0()
-                            .flex_1()
-                            .overflow_y_scroll()
-                            .child(info),
+                        crate::scroll::area(
+                            "plugin-actions",
+                            div().min_w_0().min_h_0().flex_1(),
+                            info,
+                        ),
                     ),
             )
         } else {
             root.child(
-                div()
-                    .id("plugin-small")
-                    .min_h_0()
-                    .flex_1()
-                    .overflow_y_scroll()
-                    .when(!compact, |v| v.child(left))
-                    .child(info),
+                crate::scroll::area(
+                    "plugin-small",
+                    div().min_h_0().flex_1(),
+                    div().when(!compact, |v| v.child(left)).child(info),
+                ),
             )
         }
     }

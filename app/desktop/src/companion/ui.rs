@@ -249,7 +249,10 @@ pub fn icon_button(
         cx,
         action,
     )
-    .tooltip(hint(label))
+    .tooltip(hint(match crate::leave::key_name(label) {
+        Some(key) => format!("{label}  ({key})"),
+        None => label.into(),
+    }))
     .into_any_element()
 }
 pub fn warning(message: &str) -> Div {
@@ -273,6 +276,14 @@ pub fn warning(message: &str) -> Div {
                 .child(glyph("alert", theme::hex(theme::warning()), 15.)),
         )
         .child(div().flex_1().min_w_0().child(message.to_owned()))
+}
+/// A [`warning`] under the bar of a screen.
+pub fn notice(message: &str) -> Div {
+    div()
+        .flex_none()
+        .px(px(16.))
+        .pt(px(12.))
+        .child(warning(message))
 }
 /// The bar of a screen that covers the main window: the way back, what it is, and its actions.
 pub fn page_bar(back: AnyElement, name: impl Into<SharedString>, about: impl Into<SharedString>) -> Div {
@@ -677,11 +688,9 @@ impl Companion {
             .child(small(
                 "For a stock Logitech Hub, use Harmony-NG Setup first.",
             ));
-        div()
-            .size_full()
-            .id("connect-scroll")
-            .overflow_y_scroll()
-            .child(
+        scroll::area(
+            "connect-scroll",
+            div().size_full(),
                 line()
                     .w_full()
                     .min_h_full()
@@ -709,14 +718,14 @@ impl Companion {
                                     .child(content),
                             ),
                     ),
-            )
-            .into_any_element()
+        )
+        .into_any_element()
     }
 
     fn compact(&self) -> bool {
         self.width < 760.
     }
-    fn split(&self) -> bool {
+    pub fn split(&self) -> bool {
         self.width >= 1000.
     }
     /// The space beside the sidebar.
@@ -798,7 +807,10 @@ impl Companion {
                     .rounded(px(8.))
                     .when(can_leave, |v| v.hover(|s| s.bg(theme::key_raised())))
                     .child(glyph(icon, MUTED, 16.))
-                    .child(label),
+                    .child(div().flex_1().child(label))
+                    .children(
+                        crate::leave::key_name(label).map(|key| small(key).text_size(px(12.))),
+                    ),
                 id,
                 label,
                 can_leave,
@@ -1077,12 +1089,7 @@ impl Companion {
             })
             .bg(theme::nav())
             .child(
-                div()
-                    .id("nav-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(items),
+                scroll::area("nav-scroll", div().flex_1().min_h_0(), items),
             )
             .into_any_element()
     }
@@ -1111,17 +1118,17 @@ impl Companion {
                 v.child(div().flex_none().px(px(16.)).pt(px(12.)).child(warning(p)))
             })
             .child(
-                div()
-                    .id("view-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                scroll::area(
+                    format!("view-{key}"),
+                    div().flex_1().min_h_0(),
                     // A new page fades in, so that the eye notices the change.
-                    .child(div().w_full().child(body).with_animation(
+                    div().w_full().child(body).with_animation(
                         ElementId::Name(key.into()),
-                        Animation::new(Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
+                        Animation::new(Duration::from_millis(160))
+                            .with_easing(gpui::ease_out_quint()),
                         |page, t| page.opacity(0.25 + 0.75 * t),
-                    )),
+                    ),
+                ),
             );
         stack()
             .relative()
@@ -1809,12 +1816,13 @@ impl Companion {
                 "Click a command to send it at once."
             }))
             .child(
-                div()
-                    .id("command-scroll")
-                    .mx(px(-8.))
-                    .max_h(px((self.height - above).max(225.)))
-                    .overflow_y_scroll()
-                    .child(list),
+                scroll::area(
+                    "command-scroll",
+                    div()
+                        .mx(px(-8.))
+                        .max_h(px((self.height - above).max(225.))),
+                    list,
+                ),
             )
             .into_any_element()
     }
