@@ -2365,7 +2365,7 @@ dependencies = [
 
 [[package]]
 name = "hng-android-platform"
-version = "0.61.0"
+version = "0.64.1"
 dependencies = [
  "async-channel",
  "gpui",
@@ -2381,7 +2381,7 @@ dependencies = [
 
 [[package]]
 name = "hng-companion"
-version = "0.61.0"
+version = "0.64.1"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "hng-desktop"
-version = "0.61.0"
+version = "0.64.1"
 dependencies = [
  "chrono",
  "gpui",
@@ -2454,7 +2454,7 @@ dependencies = [
 
 [[package]]
 name = "hng-handset"
-version = "0.61.0"
+version = "0.64.1"
 dependencies = [
  "hng-core",
  "serde_json",
@@ -2527,7 +2527,7 @@ dependencies = [
 
 [[package]]
 name = "hng-setup"
-version = "0.61.0"
+version = "0.64.1"
 dependencies = [
  "chrono",
  "gpui",

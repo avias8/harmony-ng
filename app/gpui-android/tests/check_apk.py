@@ -88,8 +88,11 @@ def verify(path, desktop=False):
         check(len(libs) == 1 and re.fullmatch(r"lib/(arm64-v8a|x86_64)/libhng_quest\.so", libs[0]), "Unexpected libraries")
         abi = libs[0].split("/")[1]
         allowed = {"AndroidManifest.xml", "classes.dex", "resources.arsc", "assets/hub.zip",
-                   "assets/hub-pins.json", "res/drawable-nodpi-v4/launcher.png", libs[0]}
-        check({n for n in names if not n.startswith("META-INF/")} == allowed, "Unexpected application contents")
+                   "assets/hub-pins.json", libs[0]}
+        resources = {n for n in names if re.fullmatch(r"res/(drawable|mipmap)[a-z0-9-]*/[$a-z0-9_]+\.xml", n)}
+        check("res/mipmap-anydpi-v26/launcher.xml" in resources, "Missing launcher icon")
+        check({n for n in names if not n.startswith("META-INF/")} == allowed | resources,
+              "Unexpected application contents")
         check(not any("probe" in n.lower() for n in names) and b"Lproof/Probe;" not in z.read("classes.dex"),
               "Instrumented APK")
         archive = z.read("assets/hub.zip")

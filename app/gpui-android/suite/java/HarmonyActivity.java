@@ -6,9 +6,17 @@ import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.graphics.Insets;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.net.Uri;
 import java.io.File;
@@ -35,6 +43,44 @@ public final class HarmonyActivity extends NativeActivity {
     private native void navigateBack();
     native void controlAction(long revision, int index, int action);
     private ControlLayer controls;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        drawBehindBars();
+    }
+
+    // GPUI fills the window and reads its safe area from where NativeActivity's own
+    // view sits in it. Keep that view clear of the bars, the cutout and the keyboard.
+    @SuppressWarnings("deprecation")
+    private void drawBehindBars() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        View panel = ((ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
+            }
+            ViewGroup.MarginLayoutParams place = (ViewGroup.MarginLayoutParams) panel.getLayoutParams();
+            if (place.leftMargin != left || place.topMargin != top
+                    || place.rightMargin != right || place.bottomMargin != bottom) {
+                place.setMargins(left, top, right, bottom);
+                panel.setLayoutParams(place);
+            }
+            return insets;
+        });
+    }
+
     boolean hasEditor() { return editor != null || document != 0; }
 
     public void controls(long revision, String json) {
@@ -297,10 +343,15 @@ public final class HarmonyActivity extends NativeActivity {
         }
     }
 
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void edit(long request, String mode, String label, byte[] data) {
         boolean secret = "password".equals(mode);
-        EditText field = new EditText(this);
-        field.setHint(label);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.Harmony_Editor);
+        android.content.Context themed = builder.getContext();
+        EditText field = new EditText(themed);
         field.setSingleLine(true);
         field.setSaveEnabled(false);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -310,12 +361,32 @@ public final class HarmonyActivity extends NativeActivity {
             EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setText(new String(data, StandardCharsets.UTF_8));
         field.setSelection(field.length());
-        int margin = (int) (20 * getResources().getDisplayMetrics().density);
-        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
-        box.setPadding(margin, 0, margin, 0);
-        box.addView(field);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle(label)
+        field.setTextSize(17);
+        field.setBackgroundResource(R.drawable.editor_field);
+        field.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView title = new TextView(themed);
+        title.setText(label);
+        title.setTextColor(getColor(R.color.text));
+        title.setTextSize(20);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        title.setAccessibilityHeading(true);
+        title.setLabelFor(View.generateViewId());
+        field.setId(title.getLabelFor());
+        LinearLayout heading = new LinearLayout(themed);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (secret) heading.addView(reveal(field), new LinearLayout.LayoutParams(-2, dp(48)));
+
+        LinearLayout box = new LinearLayout(themed);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        box.addView(heading, new LinearLayout.LayoutParams(-1, dp(48)));
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
+        under.topMargin = dp(8);
+        box.addView(field, under);
+
+        AlertDialog dialog = builder
             .setView(box)
             .setPositiveButton("Done", (d, which) -> {
                 byte[] value = field.getText().toString().getBytes(StandardCharsets.UTF_8);
@@ -334,10 +405,39 @@ public final class HarmonyActivity extends NativeActivity {
             return true;
         });
         if (secret) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.getWindow().setGravity(Gravity.BOTTOM);
         field.requestFocus();
         dialog.show();
+        // A sheet across a phone. On a wide screen it stays a readable width.
+        int width = getWindow().getDecorView().getWidth();
+        dialog.getWindow().setLayout(width > dp(640) ? dp(560) : -1, -2);
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+            Button button = dialog.getButton(which);
+            button.setAllCaps(false);
+            button.setTextSize(16);
+            button.setMinHeight(dp(48));
+        }
         editor = dialog;
+    }
+
+    private Button reveal(EditText field) {
+        Button show = new Button(field.getContext(), null, android.R.attr.borderlessButtonStyle);
+        show.setAllCaps(false);
+        show.setText("Show");
+        show.setTextColor(getColor(R.color.accent));
+        show.setContentDescription("Show password");
+        show.setOnClickListener(view -> {
+            boolean hidden = field.getTransformationMethod() != null;
+            int at = field.getSelectionEnd();
+            field.setTransformationMethod(hidden ? null
+                : android.text.method.PasswordTransformationMethod.getInstance());
+            field.setSelection(Math.max(at, 0));
+            show.setText(hidden ? "Hide" : "Show");
+            show.setContentDescription(hidden ? "Hide password" : "Show password");
+        });
+        return show;
     }
 
     @Override protected void onDestroy() {

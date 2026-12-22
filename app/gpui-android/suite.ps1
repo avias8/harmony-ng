@@ -197,26 +197,9 @@ try {
     if ($Release) { $flags += '--release' }
     Invoke-Tool cargo $flags
     Test-HngNativeLibrary "$dest/lib/$Abi/libhng_quest.so"
-    $resources = "$dest/res/drawable-nodpi"
-    New-Item -ItemType Directory -Force -Path $resources | Out-Null
-    Copy-Item -LiteralPath '../shell/icons/128x128@2x.png' -Destination "$resources/launcher.png"
-    Invoke-Tool "$tools/aapt2.exe" @('compile','--dir',"$dest/res",'-o',"$dest/resources.zip")
+    Invoke-Tool "$tools/aapt2.exe" @('compile','--dir','suite/res','-o',"$dest/resources.zip")
 
     function New-Package([string]$Source, [string]$Output, [string]$Name, [bool]$App) {
-        $classes = Join-Path $Output "classes-$([guid]::NewGuid())"
-        New-Item -ItemType Directory -Path $classes -Force | Out-Null
-        try {
-            $sources = @(Get-ChildItem "$Source/java" -Filter '*.java' -Recurse | ForEach-Object FullName)
-            Invoke-Tool javac (@('-encoding','UTF-8','--release','11','-cp',$platform,'-d',$classes) + $sources)
-            Invoke-Tool jar @('cf',"$Output/classes.jar",'-C',$classes,'.')
-            Invoke-Tool java @('-cp',"$tools/lib/d8.jar",'com.android.tools.r8.D8','--min-api','29','--lib',$platform,'--output',$Output,"$Output/classes.jar")
-        } finally {
-            $resolved = (Resolve-Path -LiteralPath $classes).Path
-            $parent = (Resolve-Path -LiteralPath $Output).Path
-            if ((Split-Path -Parent $resolved) -eq $parent -and (Split-Path -Leaf $resolved) -like 'classes-*') {
-                Remove-Item -LiteralPath $resolved -Force -Recurse
-            }
-        }
         $manifest = "$Source/AndroidManifest.xml"
         if ($CompanionOnly) {
             $xml = (Get-Content -LiteralPath $manifest -Raw).Replace($package, $companionPackage)
@@ -235,9 +218,29 @@ try {
         $link = @('link','-I',$platform,'--manifest',$manifest,'-o',"$Output/raw.apk")
         if ($App) {
             if (!$CompanionOnly) { $link += @('-A',$assets) }
-            $link += "$dest/resources.zip"
+            # The Companion package renames the app, not its Java classes.
+            $generated = "$Output/generated"
+            New-Item -ItemType Directory -Force -Path $generated | Out-Null
+            $link += @('--java',$generated,'--custom-package',$package,'--auto-add-overlay',"$dest/resources.zip")
         }
         Invoke-Tool "$tools/aapt2.exe" $link
+        $classes = Join-Path $Output "classes-$([guid]::NewGuid())"
+        New-Item -ItemType Directory -Path $classes -Force | Out-Null
+        try {
+            $sources = @(Get-ChildItem "$Source/java" -Filter '*.java' -Recurse | ForEach-Object FullName)
+            if ($App) {
+                $sources += @(Get-ChildItem "$Output/generated" -Filter '*.java' -Recurse | ForEach-Object FullName)
+            }
+            Invoke-Tool javac (@('-encoding','UTF-8','--release','11','-cp',$platform,'-d',$classes) + $sources)
+            Invoke-Tool jar @('cf',"$Output/classes.jar",'-C',$classes,'.')
+            Invoke-Tool java @('-cp',"$tools/lib/d8.jar",'com.android.tools.r8.D8','--min-api','29','--lib',$platform,'--output',$Output,"$Output/classes.jar")
+        } finally {
+            $resolved = (Resolve-Path -LiteralPath $classes).Path
+            $parent = (Resolve-Path -LiteralPath $Output).Path
+            if ((Split-Path -Parent $resolved) -eq $parent -and (Split-Path -Leaf $resolved) -like 'classes-*') {
+                Remove-Item -LiteralPath $resolved -Force -Recurse
+            }
+        }
         Invoke-Tool jar @('uf',"$Output/raw.apk",'-C',$Output,'classes.dex')
         if ($App) {
             Invoke-Tool jar @('uf',"$Output/raw.apk",'-C',$Output,"lib/$Abi/libhng_quest.so")
