@@ -68,6 +68,12 @@ pub(super) struct Editor {
     error: Option<String>,
 }
 
+impl Editor {
+    pub(super) fn is_saving(&self) -> bool {
+        self.saving
+    }
+}
+
 #[derive(Clone, PartialEq)]
 enum Change {
     Activity { id: String, order: Option<u8> },

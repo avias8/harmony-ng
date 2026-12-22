@@ -406,7 +406,9 @@ impl HngApp {
                             .text_color(dot)
                             .child(ui::dot(dot))
                             .child(state)
-                            .child(ui::subtitle(ram)),
+                            .when(ram != "RAM unknown", |d| {
+                                d.child(div().text_color(theme::muted()).child(ram))
+                            }),
                     )
                     .child(
                         div()
@@ -536,15 +538,24 @@ impl HngApp {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .gap_3()
-                    .py_8()
+                    .gap_2()
                     .px_5()
-                    .rounded(px(22.))
-                    .bg(theme::card())
+                    .pt(px(88.))
+                    .pb_8()
                     .text_center()
-                    .child(ui::hub_photo(136.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child(title))
-                    .child(ui::subtitle(detail)),
+                    .child(if self.searching {
+                        ui::hub_art_searching(136.)
+                    } else {
+                        ui::hub_art(136.)
+                    })
+                    .child(
+                        div()
+                            .pt(px(76.))
+                            .text_size(px(size::SHEET_TITLE))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title),
+                    )
+                    .child(ui::subtitle(detail).max_w(px(300.))),
             );
         }
         let mut side = None;
@@ -882,20 +893,17 @@ impl HngApp {
                     .gap_1()
                     .child(ui::screen_title(self.hub_name.clone()))
                     .child(ui::subtitle(match &version {
-                        Some(v) => format!("{} · Harmony-NG {v}", store::shown_address(&origin)),
+                        Some(v) => format!("Harmony-NG {v}"),
                         None => store::shown_address(&origin),
                     })),
             )
             .child(ui::hub_art(80.));
 
         let mut facts: Vec<(&str, String)> = vec![("Address", store::shown_address(&origin))];
-        if let Some(v) = &version {
-            facts.push(("Harmony-NG", v.clone()));
-        }
         if let Some(channel) = h.update.as_ref().and_then(|u| u.channel.clone()) {
             facts.push(("Updates", channel_name(&channel)));
         }
-        if let Some(status) = &h.status {
+        if let Some(status) = h.status.as_ref().filter(|s| s.ram != "RAM unknown") {
             facts.push(("Hardware", status.ram.to_owned()));
         }
         if let Some(space) = h.status.as_ref().and_then(space) {
@@ -919,18 +927,13 @@ impl HngApp {
                 facts.push(("Session limit", format!("{seconds} s from sign-in")));
             }
         }
-        let mut actions = div()
-            .flex()
-            .flex_col()
-            .rounded(px(20.))
-            .bg(theme::card())
-            .overflow_hidden()
+        let mut actions = super::card()
             .child(
                 action(
                     0,
                     "remote",
                     "Remotes",
-                    "The remotes it knows, live. Unpair, pair a PS3 remote.",
+                    "Pair, test and unpair handsets",
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_remotes(cx))),
             )
@@ -940,7 +943,7 @@ impl HngApp {
                     "home",
                     "Matter",
                     if matches!(h.matter, Some(MatterOnHub::Installed)) {
-                        "Add your Hub to Apple Home or Google Home"
+                        "Add it to Apple Home or Google Home"
                     } else {
                         "Connect your smart home"
                     },
@@ -958,7 +961,7 @@ impl HngApp {
                     5,
                     "download",
                     hng_plugins::text::MORE_PLUGINS,
-                    "Browse the plugin library and choose what to install",
+                    "Choose what to add to your Hub",
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_plugin_library(cx))),
             )
@@ -991,19 +994,21 @@ impl HngApp {
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.allow_covers(!on, cx)),
             ));
         }
+        let mut leaving = super::card();
         if self.login.is_some() {
-            actions = actions.child(
+            leaving = leaving.child(
                 action(
                     3,
                     "account",
                     "Sign out",
-                    "Sign out here and ask the Hub to end this access",
+                    "End this device's access to the Hub",
                 )
+                .border_t_0()
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.sign_out(cx))),
             );
         }
         let forgetting = h.confirming("forget");
-        actions = actions.child(
+        leaving = leaving.child(
             action(
                 4,
                 "trash",
@@ -1012,8 +1017,9 @@ impl HngApp {
                 } else {
                     "Forget this Hub"
                 },
-                "Remove it and its saved sign-in from this device. The Hub keeps its setup.",
+                "Remove it here. The Hub keeps its setup.",
             )
+            .when(self.login.is_none(), |d| d.border_t_0())
             .when(forgetting, |d| d.text_color(theme::error()))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.forget_this_hub(cx))),
         );
@@ -1025,11 +1031,15 @@ impl HngApp {
             .child(header)
             .child(self.update_card(cx))
             .when_some(self.matter_card(cx), |d, card| d.child(card))
-            .child(details(facts))
             .child(actions)
+            .child(ui::section_label("About this Hub"))
+            .child(details(facts))
+            .child(leaving)
             .when(self.problems.len() > 0, |d| d.child(self.problems_row(cx)))
             .child(help_links(cx))
-            .child(ui::subtitle("Harmony-NG © 2026 iranl and contributors").text_center())
+            .child(ui::subtitle("Harmony-NG © 2026 iranl and contributors")
+                .text_center()
+                .text_size(px(size::CAPTION)))
             .into_any_element()
     }
 
@@ -1049,7 +1059,7 @@ impl HngApp {
             .flex_col()
             .gap_3()
             .p_4()
-            .rounded(px(24.))
+            .rounded(px(20.))
             .bg(theme::card())
             .border_1()
             .border_color(theme::border())
@@ -1086,7 +1096,7 @@ impl HngApp {
             .flex_col()
             .gap_3()
             .p_4()
-            .rounded(px(24.))
+            .rounded(px(20.))
             .bg(theme::card())
             .border_1()
             .border_color(theme::border());
@@ -1144,6 +1154,9 @@ impl HngApp {
         let current = u.current_version.clone().unwrap_or_else(|| "?".into());
         let busy = h.busy.is_some();
         let mut card = card;
+        // The check is in the card's one row already.
+        #[allow(unused_mut)]
+        let mut quiet = false;
 
         if let Some(to) = &h.updated_to {
             card = card
@@ -1275,13 +1288,29 @@ impl HngApp {
                 ))
                 .when_some(u.message.clone(), |d, m| d.child(ui::subtitle(m)));
         } else {
-            card = card
-                .child(title(
-                    "check",
-                    theme::live(),
-                    format!("Harmony-NG {current} is up to date"),
-                ))
-                .when_some(u.message.clone(), |d, m| d.child(ui::subtitle(m)));
+            let checking = h.busy == Some(UpdateBusy::Checking);
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(ui::icon("check", 22., theme::live()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Up to date"),
+                    )
+                    .child(
+                        check_button(if checking { "Checking…" } else { "Check" }, busy)
+                            .h(px(38.))
+                            .px_4()
+                            .text_size(px(size::BODY)),
+                    ),
+            )
+            .when_some(u.message.clone(), |d, m| d.child(ui::subtitle(m)));
+            quiet = true;
         }
         if let Some(next) = u.next_major() {
             card = card.child(ui::subtitle(format!(
@@ -1292,7 +1321,7 @@ impl HngApp {
         if let Some(p) = &h.update_problem {
             card = card.child(status_line(theme::error(), p.clone()));
         }
-        if !u.installable() {
+        if !quiet && !u.installable() {
             card = card.child(check_button(
                 if h.busy == Some(UpdateBusy::Checking) {
                     "Checking…"
@@ -1328,7 +1357,7 @@ fn action(
         .children(android_node(&title, AndroidRole::Button))
         .child(ui::icon_tile(icon, false))
         .child(row_text(title, detail))
-        .child(ui::icon("chevron-right", 20., theme::muted()))
+        .child(ui::icon("chevron-right", 18., theme::outline()))
 }
 
 /// Label and value pairs in a card.
@@ -1338,6 +1367,8 @@ fn details(facts: Vec<(&str, String)>) -> Div {
         .flex_col()
         .rounded(px(20.))
         .bg(theme::card())
+        .border_1()
+        .border_color(theme::border())
         .px_4()
         .py_1();
     for (i, (label, value)) in facts.into_iter().enumerate() {

@@ -53,7 +53,7 @@ gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "55c6fa23" }
 # Haptics; the versions GPUI's iOS backend uses.
 objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSDate", "NSDateFormatter", "NSLocale", "NSFormatter"] }
-objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIApplication", "UIDevice", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIScreen", "UIView"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIAccessibility", "UIApplication", "UIDevice", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIScreen", "UIView"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 hng-apple-passwords = { path = "../apple-passwords" }

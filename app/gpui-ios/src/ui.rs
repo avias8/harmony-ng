@@ -332,6 +332,44 @@ fn hub_art_with(width: f32, sweep: Option<Duration>) -> Div {
     art.child(hub_photo(width))
 }
 
+/// An icon on its colour with rings spreading from it: something is on its way.
+pub fn pulse(icon_name: &'static str, side: f32, tint: u32, accent: u32) -> Div {
+    let mut art = div().relative().flex_none().size(px(side));
+    for i in 0..2usize {
+        art = art.child(
+            div()
+                .absolute()
+                .rounded_full()
+                .bg(gpui::rgb(accent))
+                .with_animation(
+                    ("pulse", i),
+                    Animation::new(Duration::from_millis(2400)).repeat(),
+                    move |el, t| {
+                        let t = (t + i as f32 / 2.) % 1.;
+                        let grow = side * 0.38 * t;
+                        el.left(px(-grow))
+                            .top(px(-grow))
+                            .size(px(side + 2. * grow))
+                            .opacity(0.2 * (1. - t))
+                    },
+                ),
+        );
+    }
+    art.child(
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(gpui::rgb(tint))
+            .border_1()
+            .border_color(Hsla::from(gpui::rgb(accent)).opacity(0.35))
+            .child(icon(icon_name, side * 0.42, gpui::rgb(accent).into())),
+    )
+}
+
 pub fn hub_panel(tint: u32) -> Div {
     use gpui::{linear_color_stop, linear_gradient, rgb};
     div()

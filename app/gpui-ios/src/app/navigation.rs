@@ -10,7 +10,7 @@ use gpui::{
     Styled, div, prelude::*, px,
 };
 
-use super::HngApp;
+use super::{HngApp, Screen, card};
 use crate::haptics;
 use crate::hub::{Device, KeyAction, activity_devices, sorted_activities};
 use crate::keypad::Binding;
@@ -48,6 +48,39 @@ pub(super) fn device_icon(device: &Device) -> &'static str {
 }
 
 impl HngApp {
+    /// Whether a swipe from the left edge has somewhere to go.
+    pub(super) fn can_swipe_back(&self) -> bool {
+        match self.screen {
+            Screen::Remote if self.home_open => {
+                self.home.editor.as_ref().is_some_and(|editor| !editor.is_saving())
+            }
+            Screen::Hubs => self.hubs.manual,
+            Screen::Loading => false,
+            _ => true,
+        }
+    }
+
+    pub(super) fn swipe_back(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        window.dismiss_virtual_keyboard();
+        match self.screen {
+            Screen::Remote if self.home_open => {
+                self.home.editor = None;
+                cx.notify();
+            }
+            Screen::Remote if self.tab == Tab::Devices && self.device_page.is_some() => {
+                self.open_device_page(None, cx)
+            }
+            Screen::Remote => self.open_home(cx),
+            Screen::Hubs => {
+                self.hubs.manual = false;
+                self.connect_error = None;
+                cx.notify();
+            }
+            Screen::SignIn => self.choose_another_hub(cx),
+            _ => self.hubs_back(cx),
+        }
+    }
+
     // ---- The tabs ---------------------------------------------------------------------------
 
     pub(super) fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -269,12 +302,7 @@ impl HngApp {
                     .collect()
             })
             .unwrap_or_default();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .rounded(px(20.))
-            .bg(theme::card())
-            .overflow_hidden();
+        let mut list = card();
         let devices: Vec<Device> = self
             .devices
             .iter()
@@ -346,11 +374,6 @@ impl HngApp {
                         "Each device's own remote, whatever activity is on.",
                     )),
             )
-            .child(
-                ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx)),
-                ),
-            )
             .map(|d| {
                 if devices.is_empty() {
                     d.child(ui::empty(
@@ -362,6 +385,16 @@ impl HngApp {
                     d.child(list)
                 }
             })
+            .child(
+                card().child(
+                    super::row("device-plugins", false)
+                        .children(crate::platform_actions::control("Device plugins", crate::platform_actions::Control::Button))
+                        .child(ui::icon_tile("download", false))
+                        .child(super::row_text("Device plugins", "Apple TV and other network devices"))
+                        .child(ui::icon("chevron-right", 18., theme::outline()))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx))),
+                ),
+            )
             .into_any_element()
     }
 

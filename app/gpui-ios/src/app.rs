@@ -201,6 +201,9 @@ pub struct HngApp {
     held: Option<Held>,
     last_sent: Option<SharedString>,
     sheet: Option<Sheet>,
+    /// How far the open sheet is pulled down, and where the finger on it or the edge started.
+    sheet_pull: f32,
+    pull_from: crate::press::Start,
     snack: Option<Snack>,
     link: Link,
     mode: Mode,
@@ -386,6 +389,8 @@ impl HngApp {
             held: None,
             last_sent: None,
             sheet: None,
+            sheet_pull: 0.,
+            pull_from: Default::default(),
             snack: None,
             link: Link::Connecting,
             mode: Mode::Buttons,
@@ -414,7 +419,12 @@ impl HngApp {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |this, cx| this.now_playing_tick(cx)).is_err() {
+                let tick = this.update(cx, |this, cx| {
+                    #[cfg(target_os = "ios")]
+                    cx.set_reduce_motion(crate::haptics::reduce_motion());
+                    this.now_playing_tick(cx)
+                });
+                if tick.is_err() {
                     return;
                 }
             }
@@ -1390,7 +1400,8 @@ impl HngApp {
                             .text_color(theme::on_accent_container())
                             .font_weight(FontWeight::MEDIUM)
                     } else {
-                        d.border_1()
+                        d.bg(theme::card())
+                            .border_1()
                             .border_color(theme::border())
                             .text_color(theme::muted())
                     }
@@ -1824,6 +1835,7 @@ impl HngApp {
 
     fn open_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
         self.sheet = Some(sheet);
+        self.sheet_pull = 0.;
         cx.notify();
     }
 
@@ -1843,7 +1855,7 @@ impl HngApp {
                         ))
                         .into_any_element()
                 }
-                None => ui::subtitle("Loading…").into_any_element(),
+                None => div().flex().justify_center().pt_12().child(ui::subtitle("Loading…")).into_any_element(),
             };
         }
         let busy = matches!(self.current.state, 1 | 3) || self.pending.is_some();
@@ -1923,15 +1935,12 @@ impl HngApp {
                 .and_then(|id| self.activity_name(id))
                 .unwrap_or_else(|| "Switching".into())
         };
-        let icon = if stopping {
-            "power"
-        } else {
-            target
-                .as_deref()
-                .and_then(|id| self.activities.iter().find(|a| a.id == id))
-                .map(ui::activity_icon)
-                .unwrap_or("tv")
-        };
+        let icon = target
+            .as_deref()
+            .filter(|_| !stopping)
+            .and_then(|id| self.activities.iter().find(|a| a.id == id))
+            .map(ui::activity_icon);
+        let (tint, accent) = icon.map_or((0x3a1a26, 0xfda4af), theme::activity_colours);
         let total = self.steps.iter().map(|s| s.total).max().unwrap_or(0);
         let done = self.steps.iter().map(|s| s.step).max().unwrap_or(0);
         let fraction = if total > 0 {
@@ -1955,90 +1964,90 @@ impl HngApp {
         let mut steps = card();
         for (i, s) in self.steps.iter().enumerate() {
             let last = i + 1 == self.steps.len();
-            let (glyph, color): (&'static str, Hsla) = if s.error.is_some() {
-                ("alert", theme::error())
-            } else if last && done < total {
-                ("more", theme::accent())
+            let current = last && done < total && s.error.is_none();
+            let mark = if s.error.is_some() {
+                ui::icon("alert", 18., theme::error()).into_any_element()
+            } else if current {
+                div().size(px(18.)).flex().items_center().justify_center()
+                    .child(ui::dot(gpui::rgb(accent).into())).into_any_element()
             } else {
-                ("check", theme::live())
+                ui::icon("check", 18., theme::live()).into_any_element()
             };
-            steps =
-                steps.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_4()
-                        .py_3()
-                        .when(i > 0, |d| d.border_t_1().border_color(theme::border()))
-                        .child(ui::icon(glyph, 20., color))
-                        .child(div().flex_1().text_size(px(size::BODY)).child(
-                            if s.desc.is_empty() {
-                                format!("Step {}", s.step)
-                            } else {
-                                s.desc.clone()
-                            },
-                        ))
-                        .when(s.error.is_some(), |d| {
-                            d.child(
-                                div()
-                                    .text_size(px(size::CAPTION))
-                                    .text_color(theme::error())
-                                    .child("Not sent"),
-                            )
-                        }),
-                );
-        }
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_5()
-            .child(
+            steps = steps.child(
                 div()
                     .flex()
                     .items_center()
                     .gap_3()
-                    .child(ui::icon_tile(icon, true))
+                    .px_4()
+                    .py_3()
+                    .when(i > 0, |d| d.border_t_1().border_color(theme::border()))
+                    .child(mark)
                     .child(
                         div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_size(px(size::REMOTE_TITLE))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .child(name),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_2()
-                                    .child(ui::dot(theme::warning()))
-                                    .child(ui::subtitle(if stopping {
-                                        "Turning off…"
-                                    } else {
-                                        "Starting…"
-                                    })),
-                            ),
-                    ),
-            )
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(size::BODY))
+                            .text_color(if current { theme::text() } else { theme::muted() })
+                            .child(if s.desc.is_empty() {
+                                format!("Step {}", s.step)
+                            } else {
+                                s.desc.clone()
+                            }),
+                    )
+                    .when(s.error.is_some(), |d| {
+                        d.child(
+                            div()
+                                .text_size(px(size::CAPTION))
+                                .text_color(theme::error())
+                                .child("Not sent"),
+                        )
+                    }),
+            );
+        }
+
+        let before = if total > 0 { done.saturating_sub(1) as f32 / total as f32 } else { 0. };
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_5()
+            .pt_8()
+            .child(ui::pulse(icon.unwrap_or("power"), 96., tint, accent))
             .child(
                 div()
-                    .h(px(6.))
                     .w_full()
-                    .rounded_full()
-                    .bg(theme::key())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_1()
+                    .pt_4()
                     .child(
                         div()
-                            .h_full()
-                            .rounded_full()
-                            .bg(theme::accent())
-                            .w(gpui::relative(fraction.max(0.04))),
-                    ),
+                            .max_w_full()
+                            .truncate()
+                            .text_size(px(size::SCREEN_TITLE))
+                            .line_height(px(36.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(name),
+                    )
+                    .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" })),
             )
-            .when(!self.steps.is_empty(), |d| d.child(steps))
+            .child(
+                div().h(px(6.)).w(px(220.)).rounded_full().bg(theme::key()).child(
+                    div()
+                        .h_full()
+                        .rounded_full()
+                        .bg(gpui::rgb(accent))
+                        .with_animation(
+                            ("progress", done as usize),
+                            Animation::new(Duration::from_millis(450)).with_easing(ease_out_quint()),
+                            move |el, t| {
+                                el.w(gpui::relative((before + (fraction - before) * t).max(0.04)))
+                            },
+                        ),
+                ),
+            )
+            .when(!self.steps.is_empty(), |d| d.child(steps.w_full().mt_2()))
             .when_some(queued, |d, q| d.child(ui::subtitle(q)))
             .into_any_element()
     }
@@ -2076,7 +2085,7 @@ impl HngApp {
                         if unknown {
                             theme::warning()
                         } else {
-                            theme::text()
+                            theme::muted()
                         },
                     ));
                 }
@@ -2275,6 +2284,16 @@ impl HngApp {
                 ));
             self.wire(el, home, |d| d.bg(theme::outline()), cx)
         };
+        let flat_key = |key: Key, icon: &'static str, cx: &mut Context<Self>| {
+            let el = div()
+                .size(px(side))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .child(ui::icon(icon, 22., theme::text()));
+            self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+        };
         let utility = div().w(px(dpad)).flex().justify_center().child(
             div()
                 .flex()
@@ -2285,12 +2304,12 @@ impl HngApp {
                 .bg(theme::key_face())
                 .border_1()
                 .border_color(theme::border())
-                .child(self.round_key(Key::Back, "back", side, cx))
+                .child(flat_key(Key::Back, "back", cx))
                 .child(home_key)
                 .child(if self.keymap.binding(Key::Exit).is_some() {
-                    self.round_key(Key::Exit, "close", side, cx)
+                    flat_key(Key::Exit, "close", cx)
                 } else {
-                    self.round_key(Key::Play, "play", side, cx)
+                    flat_key(Key::Play, "play", cx)
                 }),
         );
 
@@ -2800,7 +2819,9 @@ impl HngApp {
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(theme::key())
+            .bg(theme::key_face())
+            .border_1()
+            .border_color(theme::border())
             .child(ui::icon(icon, 22., theme::text()));
         self.wire(el, key, |d| d.bg(theme::key_raised()), cx)
     }
@@ -2851,6 +2872,10 @@ impl HngApp {
                     self.wire(el, key, |d| d.bg(theme::outline()), cx)
                 }
                 Middle::Label(label) => div()
+                    .h(px(w - 12.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
                     .text_size(px(size::OVERLINE))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme::muted())
@@ -3112,12 +3137,16 @@ impl HngApp {
     /// does not scroll sideways by touch.)
     fn quick_strip(&self, width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let setup = self.keymap.setup();
+        // Even tiles, three to a row, or two when that leaves none alone.
+        let count = setup.favorites.len() + setup.buttons.len();
+        let columns = if width >= 700. { 4 } else if count == 4 || count < 3 { 2 } else { 3 };
+        let tile = ((width - 32. - 8. * (columns as f32 - 1.)) / columns as f32).floor();
         let mut row = div().flex().flex_wrap().gap_2();
         let mut any = false;
         for (prefix, buttons) in [("qfav", &setup.favorites), ("qbtn", &setup.buttons)] {
             for (i, b) in buttons.iter().enumerate() {
                 if let Some(button) = self.setup_button(prefix, i, b, Some(44.), width, cx) {
-                    row = row.child(button);
+                    row = row.child(button.w(px(tile)).px_2());
                     any = true;
                 }
             }
@@ -3173,19 +3202,17 @@ impl HngApp {
                 .items_center()
                 .justify_center()
                 .rounded(px(14.))
-                .bg(if asking {
-                    theme::accent_container()
-                } else {
-                    theme::card()
-                })
+                .bg(if asking { theme::accent_face() } else { theme::key_face() })
+                .border_1()
+                .border_color(theme::border())
                 .text_size(px(size::SUBTITLE))
                 .text_center()
                 .active(|s| s.bg(theme::key_raised()))
-                .child(if asking {
+                .child(div().max_w_full().truncate().child(if asking {
                     SharedString::from("Tap again")
                 } else {
                     SharedString::from(label.clone())
-                })
+                }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     haptics::tap();
                     // "confirm": a second tap within 4 s sends it, as on the remote.
@@ -3375,7 +3402,9 @@ impl HngApp {
                 .items_center()
                 .justify_center()
                 .rounded(px(14.))
-                .bg(theme::card())
+                .bg(theme::key_face())
+                .border_1()
+                .border_color(theme::border())
                 .active(|s| s.bg(theme::key_raised())),
             key,
             binding: self.keymap.binding(key),
@@ -3438,6 +3467,29 @@ impl HngApp {
             #[cfg(target_os = "android")]
             Sheet::AndroidHelp | Sheet::Privacy => self.about_android(sheet, cx),
         };
+        let (moved, ended) = (cx.entity().downgrade(), cx.entity().downgrade());
+        let grabber = crate::press::pull(
+            div().h(px(30.)).w_full().flex().justify_center().pt_2().child(
+                div().w(px(36.)).h(px(5.)).rounded_full().bg(theme::outline()),
+            ),
+            self.pull_from.clone(),
+            move |by, _, cx| {
+                moved.update(cx, |this, cx| {
+                    this.sheet_pull = f32::from(by.y).max(0.);
+                    cx.notify();
+                }).ok();
+            },
+            move |by, _, cx| {
+                ended.update(cx, |this, cx| {
+                    this.sheet_pull = 0.;
+                    if f32::from(by.y) > 80. {
+                        this.sheet = None;
+                    }
+                    cx.notify();
+                }).ok();
+            },
+        );
+        let pull = self.sheet_pull;
         let panel = div()
             .id("sheet")
             .occlude()
@@ -3447,7 +3499,7 @@ impl HngApp {
                     // On an iPad a card in the middle, as its own form sheets are.
                     d.relative().w(px(width)).rounded(px(28.)).border_1().overflow_hidden()
                 } else {
-                    d.bottom_0().left_0().right_0().rounded_t(px(28.))
+                    d.bottom(px(-pull)).left_0().right_0().rounded_t(px(28.))
                 }
             })
             .max_h(gpui::relative(0.85))
@@ -3457,13 +3509,7 @@ impl HngApp {
             .border_t_1()
             .border_color(theme::border())
             .child(
-                div().flex().justify_center().pt_2().pb_1().child(
-                    div()
-                        .w(px(36.))
-                        .h(px(4.))
-                        .rounded_full()
-                        .bg(theme::outline()),
-                ),
+                grabber,
             )
             .child(
                 div()
@@ -3728,6 +3774,15 @@ impl Render for HngApp {
             Screen::Plugins => self.plugins.scroll_id(),
             _ => "login",
         };
+        let page_id = SharedString::from(match self.screen {
+            Screen::Remote if !home => format!(
+                "page-{:?}-{:?}-{}",
+                self.tab,
+                self.device_page,
+                matches!(self.current.state, 1 | 3) || self.pending.is_some()
+            ),
+            _ => format!("page-{scroll_id}"),
+        });
         let body = match self.screen {
             Screen::Loading => div()
                 .flex()
@@ -3735,7 +3790,7 @@ impl Render for HngApp {
                 .items_center()
                 .gap_4()
                 .pt_12()
-                .child(ui::hub_photo(128.))
+                .child(div().py_12().child(ui::hub_art_searching(128.)))
                 .child(ui::screen_title(self.hub_name.clone()))
                 .child(ui::subtitle("Connecting…"))
                 .into_any_element(),
@@ -3767,6 +3822,20 @@ impl Render for HngApp {
         } else {
             None
         };
+        // A swipe in from the left edge goes back, as it does everywhere on the phone.
+        let edge = (sidebar == 0. && self.sheet.is_none() && !now && self.can_swipe_back()).then(|| {
+            let end = cx.entity().downgrade();
+            crate::press::pull(
+                div().absolute().left_0().top(top + px(52.)).bottom(safe_bottom + px(60.)).w(px(14.)),
+                self.pull_from.clone(),
+                |_, _, _| {},
+                move |by, window, cx| {
+                    if by.x > px(60.) && by.x > by.y.abs() {
+                        end.update(cx, |this, cx| this.swipe_back(window, cx)).ok();
+                    }
+                },
+            )
+        });
         let snack_bottom = if tabs_shown {
             safe_bottom + px(68.)
         } else {
@@ -3915,9 +3984,16 @@ impl Render for HngApp {
                         } else {
                             bottom + px(16.)
                         })
-                        .child(body),
+                        .child(body)
+                        // A page rises into place; Reduce Motion shows it at once.
+                        .with_animation(
+                            page_id,
+                            Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
+                            |el, t| el.relative().top(px(10. * (1. - t))).opacity(t),
+                        ),
                 ),
             )
+            .children(edge)
             .children(dock)
             // Edge to edge, also where the column above is narrower.
             .children(tab_bar.map(|bar| bar.mx(-px(side_margin)).px(px(side_margin))))
