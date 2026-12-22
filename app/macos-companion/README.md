@@ -18,7 +18,7 @@ From this directory, with recent Xcode command line tools and Python 3 installed
 
 For an unsigned local build covering Apple silicon and Intel, run `./build.sh --arch universal --unsigned`. Both Rust targets (`aarch64-apple-darwin` and `x86_64-apple-darwin`) must be installed. Use `--arch arm64` or `--arch x86_64` for one slice. Unsigned output goes to `build/unsigned/`.
 
-To explore without hardware, run `python3 Tests/fixture.py` in a separate terminal. Then run `open -n "build/Harmony-NG Companion.app" --args -fixture`. This mode restricts connection to 127.0.0.1 on port 18189 and skips discovery, saved addresses and Keychain. The fixture cycles through the Companion home buttons. Changes live in memory until the fixture stops.
+To explore without hardware, run `python3 Tests/fixture.py` in a separate terminal. Then run `open -n "build/Harmony-NG Companion.app" --args -fixture`. This mode restricts connection to 127.0.0.1 on port 18189 and skips discovery, saved addresses and Keychain. The fixture cycles through the Companion home buttons. Changes live in memory until the fixture stops. Set `HNG_FIXTURE_INPUTS` to `inside` for the input format of released 4.1.9, `none` for a Hub without input switching, or `list-mismatch` or `inside-mismatch` for stored inputs that don’t match the Hub.
 
 ## Menu bar
 
@@ -51,6 +51,7 @@ After an address change, select the Hub's factory Bonjour hostname or its unique
 - Command-1 shows the live remote, Command-2 opens the pinnable remote, Command-3 shows handsets, Command-R refreshes and Command-K switches Hubs. Click a remote key or focus the pad to enable arrows, Return, Delete, Space, P, H, M, minus and equals for navigation, selection, back, play, pause, home, mute and volume.
 - The remote prefers the first paired handset with a screen and otherwise the first paired slot. Hover over keys to check destinations. Operators and Hubs without an accessible map use command matching. The compact window follows the running activity.
 - Administrators can edit or use Command-N to create an activity. Drafts are in memory. Save to Hub (Command-S) reads the latest configuration before writing. A conflicting edit keeps the draft open. Discard and refresh before rebuilding it. This check cannot prevent changes between the read and write. After an ambiguous network failure, refresh and check the Hub before retrying a creation.
+- Device settings has an Inputs section. Name the inputs, choose a command for each or set up the source menu, and tell the Hub which input is showing. Activity settings then offers an input for each device. Inputs are read-only when the Hub’s firmware doesn’t support them, when they’re stored in another firmware’s format, and for Home Assistant devices.
 - Handsets shows RF and Bluetooth status where supported. PS3 pairing requires compatible Hub firmware and a separate confirmation. Configuration writes do not push handset firmware or sync hardware.
 
 Harmony-NG by iranl and contributors. MIT license in the repository and app bundle. Credits to Ripthulhu for the foundational Harmony Hub research. See the [project acknowledgements](../../README.md#license--legal-information).

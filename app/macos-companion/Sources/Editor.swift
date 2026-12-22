@@ -22,6 +22,12 @@ struct Editor: View {
     return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
       && (equipment != nil || !plan.deviceIDs.isEmpty)
   }
+  var inputProblem: String? {
+    switch draft {
+    case .activity(let a): a?.settings?.inputTargets == plan.inputTargets ? nil : plan.targetProblem()
+    case .device(let d): equipment?.inputProblem(editing: d, s.hub?.inputShape)
+    }
+  }
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       Text(
@@ -30,7 +36,15 @@ struct Editor: View {
       ).interfaceFont(.title, .bold)
       Text("Local draft • Editing steps won’t run them.").foregroundStyle(.secondary)
       if let d = Binding($equipment) {
-        deviceForm(d)
+        Picker("Section", selection: $tab) {
+          Text("Details").tag(0)
+          Text("Inputs").tag(1)
+        }.pickerStyle(.segmented).labelsHidden()
+        if tab == 1, case .device(let original) = draft {
+          InputsEditor(device: original, settings: d)
+        } else {
+          deviceForm(d)
+        }
       } else {
         Picker("Section", selection: $tab) {
           Text("Details").tag(0)
@@ -57,6 +71,7 @@ struct Editor: View {
                           plan.deviceIDs.append(d.id)
                         } else {
                           plan.deviceIDs.removeAll { $0 == d.id }
+                          plan.inputTargets[d.id] = nil
                         }
                       })
                   ).disabled(required)
@@ -66,6 +81,7 @@ struct Editor: View {
                 }
               }
             }
+            ActivityInputs(plan: $plan)
           }.formStyle(.grouped)
         } else {
           Steps(
@@ -78,18 +94,23 @@ struct Editor: View {
       if s.message != nil || !s.online { Banner() }
       HStack {
         Text(
-          !valid ? "Enter a name and include a device." : dirty ? "Unsaved changes" : "No changes"
+          !valid
+            ? "Enter a name and include a device."
+            : inputProblem ?? (dirty ? "Unsaved changes" : "No changes")
         ).foregroundStyle(.secondary)
         Spacer()
         Button(dirty ? "Discard" : "Cancel") { if dirty { discard = true } else { s.closeDraft() } }
           .keyboardShortcut(.cancelAction)
         Button("Save to Hub") { Task { await save() } }.buttonStyle(.borderedProminent)
           .keyboardShortcut("s").disabled(
-            !dirty || !valid || !s.online || !s.admin || timingError != nil)
+            !dirty || !valid || inputProblem != nil || !s.online || !s.admin || timingError != nil)
       }.disabled(s.busy)
     }.disabled(s.busy).padding(24).interfaceSheet(width: 674, height: 570)
       .onAppear {
         s.message = nil
+        #if DEBUG
+          tab = Shots.editorTab
+        #endif
         switch draft {
         case .device(let d): equipment = d.settings
         case .activity(let a):
@@ -109,7 +130,9 @@ struct Editor: View {
       let snapshot = plan
       await s.save { try await $0.saveActivity(snapshot, original: a) }
     case .device(let d):
-      if let equipment { await s.save { try await $0.saveDevice(equipment, original: d) } }
+      if let edited = equipment?.trimmingInputs(s.hub?.inputShape) {
+        await s.save { try await $0.saveDevice(edited, original: d) }
+      }
     }
   }
   func deviceForm(_ d: Binding<DeviceSettings>) -> some View {
