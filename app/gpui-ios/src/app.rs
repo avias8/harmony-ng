@@ -3471,8 +3471,8 @@ impl HngApp {
             .flex_col()
             .gap_3()
             .child(sheet_title("Something not right?"));
-        let done = |cx: &mut Context<Self>| {
-            ui::button("help-done", "Done", Tone::Filled).on_click(cx.listener(
+        let done = |tone: Tone, cx: &mut Context<Self>| {
+            ui::button("help-done", "Done", tone).on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
                     this.sheet = None;
                     this.help = None;
@@ -3486,7 +3486,7 @@ impl HngApp {
             )),
             Some(Help::Failed(e)) => {
                 let e = e.clone();
-                body.child(self.error_row(e, cx)).child(done(cx))
+                body.child(self.error_row(e, cx)).child(done(Tone::Filled, cx))
             }
             Some(Help::Ask { devices, answered }) => {
                 let mut body = body.child(ui::subtitle(if devices.is_empty() {
@@ -3550,7 +3550,9 @@ impl HngApp {
                     };
                     body = body.child(row);
                 }
-                body.child(done(cx))
+                // The questions stand out until each has its answer.
+                let open = devices.iter().any(|d| !answered.contains_key(&d.id));
+                body.child(done(if open { Tone::Tonal } else { Tone::Filled }, cx))
             }
         }
     }
