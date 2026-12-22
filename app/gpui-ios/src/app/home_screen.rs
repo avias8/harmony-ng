@@ -149,6 +149,23 @@ impl HngApp {
         cx.notify();
     }
 
+    /// Two tiles a row on a phone, three where each still keeps a phone's tile width.
+    fn tile_columns(&self) -> u16 {
+        #[cfg(target_os = "android")]
+        {
+            let pane = if self.dual_pane() {
+                super::tablet::hub_width(self.viewport)
+            } else if self.wide_panel() {
+                return 2;
+            } else {
+                self.viewport.0
+            };
+            if pane >= 580. { 3 } else { 2 }
+        }
+        #[cfg(not(target_os = "android"))]
+        { 2 }
+    }
+
     fn close_home(&mut self, cx: &mut Context<Self>) {
         self.home_open = false;
         self.home.editing_activities = false;
@@ -457,7 +474,8 @@ impl HngApp {
                 None => ("Standby", "Everything’s off".into()),
             },
         };
-        let mut controls = div().flex().items_center().gap_2().child(
+        let dual = self.dual_pane();
+        let mut controls = div().flex().items_center().gap_2().when(!dual, |d| d.child(
             div()
                 .id("remote")
                 .children(android_node("Remote", AndroidRole::Button))
@@ -481,22 +499,30 @@ impl HngApp {
                 })
                 .active(|d| d.opacity(0.75))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_home(cx))),
-        );
+        ));
         if running.is_some() && target.is_none() {
             controls = controls
                 .child(
                     ui::round_button("fix", "fix", theme::key(), theme::text())
                         .size(px(44.))
+                        .when(dual, |d| {
+                            d.w_auto()
+                                .gap_2()
+                                .px_4()
+                                .text_size(px(size::BODY))
+                                .child("Fix a problem")
+                        })
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                             this.close_home(cx);
                             this.start_help(cx);
                         })),
                 )
-                .child(
+                // Beside the remote, its own power key is already on screen.
+                .when(!dual, |d| d.child(
                     ui::round_button("off", "power", theme::power(), theme::on_power())
                         .size(px(44.))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
-                );
+                ));
         }
         let wide = self.wide_panel();
         let header = if wide {
@@ -585,7 +611,7 @@ impl HngApp {
             // Extra activities flow into new rows in the page's vertical scroller.
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(self.tile_columns())
                 .gap_3()
                 .when(compact, |d| d.gap_2p5())
         };

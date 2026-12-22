@@ -44,6 +44,9 @@ mod android_equipment;
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/tablet.rs"]
+mod tablet;
 mod navigation;
 mod plugin_screen;
 mod remotes_screen;
@@ -233,8 +236,23 @@ impl HngApp {
     fn wide_panel(&self) -> bool {
         #[cfg(target_os = "android")]
         {
+            // Portrait tablets keep one column. Two would leave the keys at the top,
+            // far from both thumbs.
             let (w, h) = self.viewport;
-            w >= 600. && (h <= 520. || w >= 760.)
+            w >= 600. && (h <= 520. || w >= 760. && w > h) && !self.dual_pane()
+        }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
+    /// A tablet or an unfolded phone has room for the Hub and its remote together,
+    /// so choosing an activity never hides the keys.
+    pub(super) fn dual_pane(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            let (w, h) = self.viewport;
+            self.screen == Screen::Remote
+                && (w >= 820. && h >= 600. && w > h || tablet::stacked(self.viewport))
         }
         #[cfg(not(target_os = "android"))]
         { false }
@@ -1659,7 +1677,7 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.screen != Screen::Remote || self.sheet.is_some() || self.home_open || held {
+        if self.screen != Screen::Remote || self.sheet.is_some() || (self.home_open && !self.dual_pane()) || held {
             return;
         }
         #[cfg(target_os = "android")]
@@ -3373,8 +3391,9 @@ impl HngApp {
         if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading) {
             return self.welcome_bar(cx);
         }
-        let on_home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
-        let on_remote = self.screen == Screen::Remote && !self.home_open;
+        let home_shown = self.home_open || self.dual_pane();
+        let on_home = self.screen == Screen::Remote && home_shown && self.home.editor.is_none();
+        let on_remote = self.screen == Screen::Remote && !home_shown;
         let back = self.has_back();
         let (dot, title): (Option<Hsla>, SharedString) = match self.screen {
             Screen::Remote => (
@@ -3539,12 +3558,19 @@ impl Render for HngApp {
         #[cfg(target_os = "android")]
         let width = {
             let available = width - f32::from(insets.safe_area.left + insets.safe_area.right);
-            let usable = available.clamp(260., 1080.);
-            self.viewport = (usable, f32::from(window.viewport_size().height - top - bottom));
-            usable
+            self.viewport = (available, f32::from(window.viewport_size().height - top - bottom));
+            if self.wide_panel() || self.dual_pane() {
+                available.clamp(260., 1080.)
+            } else if self.screen == Screen::Remote && !self.home_open {
+                // A phone's remote stays phone sized, with every key in reach.
+                available.clamp(260., 480.)
+            } else {
+                available.clamp(260., 640.)
+            }
         };
 
-        let home = self.screen == Screen::Remote && self.home_open;
+        let dual = self.dual_pane();
+        let home = self.screen == Screen::Remote && self.home_open && !dual;
         let remote = self.screen == Screen::Remote && !home;
         // The remote takes the keyboard whenever no text field is being typed in.
         if remote && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
@@ -3552,7 +3578,7 @@ impl Render for HngApp {
         }
         // A long list must not leave the next page or editor scrolled off screen.
         let scroll_id = match self.screen {
-            Screen::Remote if home => self.home.scroll_id(),
+            Screen::Remote if home || dual => self.home.scroll_id(),
             Screen::Remote => "remote",
             Screen::Hubs if self.hubs.manual => "manual",
             Screen::Hubs => "hubs",
@@ -3577,6 +3603,7 @@ impl Render for HngApp {
                 self.sign_in_view(f32::from(window.viewport_size().height - top - bottom), cx)
             }
             Screen::Remote if home => self.home_view(cx),
+            Screen::Remote if dual => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
             Screen::Remotes => self.remotes_view(width, cx),
@@ -3588,18 +3615,18 @@ impl Render for HngApp {
         let show_sheet = remote;
         let sheet = self
             .sheet
-            .filter(|_| show_sheet)
+            .filter(|_| show_sheet && !dual)
             .map(|s| self.sheet_view(s, width, safe_bottom, cx));
         // The tabs sit under the remote, out of the way while the keyboard is up.
         let tabs_shown = remote && insets.ime.bottom <= safe_bottom;
-        let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
+        let tab_bar = (tabs_shown && !dual).then(|| self.tab_bar(safe_bottom, cx));
         // A receiver's volume stays in reach, under the scrolling sections.
-        let dock = if tabs_shown && self.sheet.is_none() && !self.wide_panel() {
+        let dock = if tabs_shown && !dual && self.sheet.is_none() && !self.wide_panel() {
             self.receiver_dock(cx)
         } else {
             None
         };
-        let snack_bottom = if tabs_shown {
+        let snack_bottom = if tabs_shown && !dual {
             safe_bottom + px(68.)
         } else {
             safe_bottom + px(16.)
@@ -3646,6 +3673,10 @@ impl Render for HngApp {
                 )
         });
 
+        #[cfg(target_os = "android")]
+        if dual {
+            return self.dual_view(scroll_id, body, snack, insets, cx);
+        }
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {

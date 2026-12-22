@@ -1,0 +1,200 @@
+//! A tablet or an unfolded phone: the Hub and its remote on one screen. They sit side by
+//! side in landscape. A tall tablet puts the remote below, within reach of both thumbs.
+use super::{HngApp, Mode, Tab, theme, ui};
+use gpui::{
+    AnyElement, Context, KeyDownEvent, KeyUpEvent, Div, WindowInsets, div,
+    prelude::*, px,
+};
+
+/// The remote keeps a phone's proportions. The Hub takes what is left.
+pub(super) fn remote_width(available: f32) -> f32 {
+    (available * 0.36).clamp(380., 460.)
+}
+
+/// A portrait tablet, tall enough for the activities above a whole remote.
+pub(super) fn stacked((w, h): (f32, f32)) -> bool {
+    w >= 600. && h >= 1000. && h > w
+}
+
+/// The room the Hub's own pane gets.
+pub(super) fn hub_width(viewport: (f32, f32)) -> f32 {
+    if stacked(viewport) { viewport.0 } else { viewport.0 - remote_width(viewport.0) }
+}
+
+impl HngApp {
+    pub(super) fn dual_view(
+        &mut self,
+        scroll_id: &'static str,
+        hub: AnyElement,
+        snack: Option<impl IntoElement>,
+        insets: WindowInsets,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let safe = insets.safe_area;
+        let bottom = safe.bottom.max(insets.ime.bottom);
+        let typing = insets.ime.bottom > safe.bottom;
+        let stacked = stacked(self.viewport);
+        let remote_w = if stacked { 480. } else { remote_width(self.viewport.0) };
+        // Short on a small tablet, so nothing needs scrolling to reach.
+        let gap = if self.compact_remote() { 6. } else { 16. };
+
+        let remote = match self.tab {
+            Tab::Activity if self.loaded && self.resting() => self.resting_view(),
+            _ => self.tab_view(remote_w, cx),
+        };
+        let remote_id = match (self.tab, self.mode) {
+            (Tab::Favorites, _) => "pane-favorites",
+            (Tab::Devices, _) => "pane-devices",
+            (_, Mode::Buttons) => "pane-remote",
+            _ => "pane-mode",
+        };
+        let dock = (!typing && self.sheet.is_none())
+            .then(|| self.receiver_dock(cx))
+            .flatten();
+        let tabs = (!typing).then(|| self.tab_bar(safe.bottom, cx));
+        let sheet = self
+            .sheet
+            .map(|sheet| {
+                let width = if stacked { self.viewport.0 } else { remote_w };
+                self.sheet_view(sheet, width, safe.bottom, cx)
+            });
+
+        div()
+            .track_focus(&self.focus)
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.hardware_key(&e.keystroke, true, e.is_held, cx);
+                }
+            }))
+            .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
+                if this.focus.is_focused(window) {
+                    this.hardware_key(&e.keystroke, false, false, cx);
+                }
+            }))
+            .size_full()
+            .flex()
+            .when(stacked, |d| d.flex_col())
+            .bg(theme::canvas())
+            .text_color(theme::text())
+            .text_size(px(theme::size::ROW))
+            .child(
+                div()
+                    .id("hub-pane")
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .when(!stacked, |d| d.h_full())
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .pt(safe.top + px(8.))
+                    .pl(safe.left + px(8.))
+                    .pr_2()
+                    .child(self.top_bar(cx).w_full().max_w(px(860.)))
+                    .children(self.banner().map(|b| div().w_full().max_w(px(860.)).child(b)))
+                    .child(
+                        div()
+                            .id(scroll_id)
+                            .w_full()
+                            .flex_1()
+                            .overflow_y_scroll()
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(px(860.))
+                                    .px_4()
+                                    .pt_2()
+                                    .pb(if stacked { px(16.) } else { bottom + px(16.) })
+                                    .child(hub),
+                            ),
+                    )
+                    .children(snack),
+            )
+            .child(
+                div()
+                    .id("remote-pane")
+                    .relative()
+                    .flex_none()
+                    .map(|d| {
+                        if stacked {
+                            let height = (self.viewport.1 * 0.5).clamp(650., 760.);
+                            d.w_full()
+                                .h(px(height) + safe.bottom)
+                                .border_t_1()
+                                .rounded_t(px(28.))
+                        } else {
+                            d.w(px(remote_w) + safe.right)
+                                .pr(safe.right)
+                                .h_full()
+                                .border_l_1()
+                                .pt(safe.top + px(8.))
+                        }
+                    })
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .bg(theme::nav())
+                    .border_color(theme::border())
+                    .child(
+                        div().id(remote_id).flex_1().overflow_y_scroll().child(
+                            div()
+                                .min_h_full()
+                                .when(stacked, |d| d.w(px(remote_w)).mx_auto().pt_2())
+                                .flex()
+                                .flex_col()
+                                .px_4()
+                                .pt_2()
+                                .pb(if typing { bottom + px(16.) } else { px(gap) })
+                                .child(remote),
+                        ),
+                    )
+                    .children(dock)
+                    .children(tabs)
+                    .when(sheet.is_some(), |d| {
+                        d.children(crate::platform_actions::modal_start())
+                    })
+                    .children(sheet),
+            )
+    }
+
+    /// Nothing is on and nothing is starting.
+    fn resting(&self) -> bool {
+        self.pending.is_none()
+            && !matches!(self.current.state, 1 | 3)
+            && self.running_activity().is_none()
+    }
+
+    /// The activities are already on the left, so the remote only says where to start.
+    fn resting_view(&self) -> AnyElement {
+        div()
+            .flex_1()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .child(
+                div()
+                    .size(px(88.))
+                    .mb_3()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(theme::key())
+                    .child(ui::icon("remote", 38., theme::muted())),
+            )
+            .child(
+                div()
+                    .text_size(px(theme::size::SHEET_TITLE))
+                    .font_weight(gpui::FontWeight::MEDIUM)
+                    .child("Everything’s off"),
+            )
+            .child(ui::subtitle("Choose an activity to bring up its remote."))
+            .into_any_element()
+    }
+}
