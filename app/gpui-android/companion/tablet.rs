@@ -1,11 +1,13 @@
 //! A tablet or an unfolded phone: the Hub and its remote on one screen. They sit side by
 //! side in landscape. A tall tablet puts the remote below, within reach of both thumbs.
-use super::{HngApp, Mode, Tab, home_screen::Change, theme, ui};
-use crate::platform_actions::{Control, control};
+use super::{HngApp, Mode, Tab, activity_cards::panel, home_screen::Change, theme, ui};
+use crate::{
+    assets,
+    platform_actions::{Control, control},
+};
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, KeyDownEvent, KeyUpEvent,
-    SharedString, WindowInsets, div,
-    linear_color_stop, linear_gradient, prelude::*, px, relative,
+    AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, ObjectFit,
+    SharedString, WindowInsets, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 
 /// The remote keeps a phone's proportions. The Hub takes what is left.
@@ -189,8 +191,8 @@ impl HngApp {
             )
     }
 
-    /// The activities beside the remote, to change over without opening the carousel: glass like
-    /// its cards.
+    /// The activities beside the remote, to change over without opening the carousel: small
+    /// posters of its scenes.
     pub(super) fn activity_tiles(&self, editing: bool, cx: &mut Context<Self>) -> Div {
         let running = self.running_activity();
         let going = self.target.as_ref().or(self.pending.as_ref());
@@ -199,7 +201,8 @@ impl HngApp {
             .grid()
             .grid_cols(if hub_width(self.viewport) >= 700. { 3 } else { 2 })
             .gap_3();
-        for a in &self.activities {
+        for (a, scene) in self.activities.iter().zip(self.scenes()) {
+            let panel = panel(scene);
             let on = going.is_none() && running.is_some_and(|r| r.id == a.id);
             let starting = going == Some(&a.id);
             let line = if on {
@@ -218,20 +221,33 @@ impl HngApp {
                     .children(control(&a.name, if on { Control::Selected } else { Control::Button }))
                     .relative()
                     .min_w_0()
-                    .h(px(148.))
+                    .h(px(188.))
                     .p_4()
                     .flex()
                     .flex_col()
                     .rounded(px(24.))
-                    .bg(linear_gradient(
-                        160.,
-                        linear_color_stop(white(if lit { 0.24 } else { 0.13 }), 0.),
-                        linear_color_stop(white(if lit { 0.1 } else { 0.04 }), 1.),
-                    ))
-                    .border_1()
-                    .border_color(white(if lit { 0.6 } else { 0.14 }))
                     .active(|s| s.opacity(0.7))
-                    .child(super::activity_cards::artwork(ui::activity_art(a), 68.).ml(px(-6.)).mt(px(-6.)))
+                    .child(
+                        img(assets::scene(scene, "-square"))
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .rounded(px(24.))
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(24.))
+                            .border_1()
+                            .border_color(white(if lit { 0.75 } else { 0.16 }))
+                            .bg(linear_gradient(
+                                180.,
+                                linear_color_stop(panel.opacity(0.), 0.36),
+                                linear_color_stop(panel.opacity(0.96), 0.8),
+                            )),
+                    )
                     .child(div().flex_1())
                     .child(
                         div()
@@ -246,18 +262,24 @@ impl HngApp {
                             .items_center()
                             .gap_1p5()
                             .text_size(px(theme::size::SUBTITLE))
-                            .text_color(white(0.68))
+                            .text_color(white(0.76))
                             .when(on, |d| d.child(ui::dot(theme::live())))
                             .when(starting, |d| d.child(ui::dot(theme::warning())))
                             .child(div().min_w_0().truncate().child(line)),
                     )
                     .when(editing, |d| {
                         d.child(
-                            div().absolute().top(px(16.)).right(px(16.)).child(ui::icon(
-                                "sliders",
-                                20.,
-                                theme::accent(),
-                            )),
+                            div()
+                                .absolute()
+                                .top(px(12.))
+                                .right(px(12.))
+                                .size(px(36.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(panel.opacity(0.8))
+                                .child(ui::icon("sliders", 20., gpui::white())),
                         )
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

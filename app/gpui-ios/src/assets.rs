@@ -17,20 +17,17 @@ macro_rules! product {
     };
 }
 
-macro_rules! activity {
+macro_rules! scene {
     ($name:literal) => {
         (
-            concat!("activities/", $name, ".webp"),
-            include_bytes!(concat!("../assets/activities/", $name, ".webp")),
+            concat!("scenes/", $name, ".webp"),
+            include_bytes!(concat!("../assets/scenes/", $name, ".webp")),
         )
     };
 }
 
-/// White light that fades out before its edges, to go behind an activity's artwork.
-pub const ACTIVITY_LIGHT: &str = "activities/light.webp";
-
-/// A pane of frosted glass, 0.7 times as wide as high, with round corners and light on its edges.
-pub const GLASS: &str = "activities/glass.webp";
+/// The lit edge of a card, 0.7 times as wide as high (scripts/scenes/finish.py).
+pub const CARD_EDGE: &str = "scenes/edge.webp";
 
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
@@ -45,27 +42,34 @@ macro_rules! icons {
             product!("harmony-companion.png"),
             product!("harmony-smart-control.png"),
             product!("ps3-bd.png"),
-            activity!("tv"),
-            activity!("stream"),
-            activity!("movie"),
-            activity!("film"),
-            activity!("game"),
-            activity!("music"),
-            activity!("vinyl"),
-            activity!("speaker"),
-            activity!("soundbar"),
-            activity!("projector"),
-            activity!("disc"),
-            activity!("satellite"),
-            activity!("pc"),
-            activity!("bulb"),
-            activity!("night"),
-            activity!("fire"),
-            activity!("sunrise"),
-            activity!("fan"),
-            activity!("power"),
-            activity!("light"),
-            activity!("glass"),
+            scene!("edge"),
+            scene!("cinema"),
+            scene!("cinema-square"),
+            scene!("cinema-tile"),
+            scene!("living"),
+            scene!("living-square"),
+            scene!("living-tile"),
+            scene!("evening"),
+            scene!("evening-square"),
+            scene!("evening-tile"),
+            scene!("game"),
+            scene!("game-square"),
+            scene!("game-tile"),
+            scene!("desk"),
+            scene!("desk-square"),
+            scene!("desk-tile"),
+            scene!("record"),
+            scene!("record-square"),
+            scene!("record-tile"),
+            scene!("speaker"),
+            scene!("speaker-square"),
+            scene!("speaker-tile"),
+            scene!("lamp"),
+            scene!("lamp-square"),
+            scene!("lamp-tile"),
+            scene!("morning"),
+            scene!("morning-square"),
+            scene!("morning-tile"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
         ];
     };
@@ -157,12 +161,13 @@ pub fn icon(name: &'static str) -> SharedString {
     SharedString::new_static(found.unwrap_or("icons/alert.svg"))
 }
 
-/// An activity's icon (`ui::activity_art`, scripts/activity_art.py).
-pub fn activity(art: &str) -> SharedString {
+/// A scene of an activity (`activity_cards`, scripts/scenes): "" for its card, "-square" for the page while it starts and "-tile" for a small tile.
+pub fn scene(name: &str, part: &str) -> SharedString {
     let found = ASSETS.iter().map(|(p, _)| *p).find(|p| {
-        p.strip_prefix("activities/").and_then(|p| p.strip_suffix(".webp")) == Some(art)
+        p.strip_prefix("scenes/").and_then(|p| p.strip_suffix(".webp")).and_then(|p| p.strip_prefix(name))
+            == Some(part)
     });
-    SharedString::new_static(found.unwrap_or("activities/tv.webp"))
+    SharedString::new_static(found.unwrap_or("scenes/living.webp"))
 }
 
 #[cfg(test)]
@@ -179,14 +184,6 @@ mod tests {
                 .iter()
                 .any(|path| path == super::HUB_PHOTO)
         );
-    }
-
-    #[test]
-    fn activities_have_artwork() {
-        for (art, _) in crate::ui::ACTIVITY_ARTS {
-            assert_eq!(super::activity(art), format!("activities/{art}.webp"));
-        }
-        assert_eq!(super::activity("nope"), "activities/tv.webp");
     }
 
     #[test]

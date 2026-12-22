@@ -251,11 +251,10 @@ pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
 
-/// Words that name an activity's icon, and the icon (assets/activities), first match first. The
-/// words and their order are the Hub's (`rf_activity_icon_match`), so that an activity has the same
-/// icon here as in the web app and on the remotes. A word after `=` counts only as a whole word.
-/// Brands get the icon of what they are, not their logo.
-pub(crate) const ACTIVITY_ARTS: &[(&str, &[&str])] = &[
+/// Words that name an activity's kind, and the kind, first match first. The
+/// words and their order are the Hub's (`rf_activity_icon_match`), so that an activity is taken
+/// for the same thing here as in the web app and on the remotes. A word after `=` counts only as a whole word.
+pub(crate) const ACTIVITY_KINDS: &[(&str, &[&str])] = &[
     ("soundbar", &["soundbar", "sound bar"]),
     ("vinyl", &["hifi", "hi-fi", "vinyl", "turntable", "record player"]),
     ("music", &["music", "audio", "radio", "spotify"]),
@@ -288,23 +287,23 @@ fn whole_word(text: &str, word: &str) -> bool {
     })
 }
 
-fn art_for(text: &str) -> Option<&'static str> {
+pub fn kind_for(text: &str) -> Option<&'static str> {
     let text = text.rsplit('/').next()?.to_lowercase();
     // "Switch OLED" is the console, "HDMI Switch" is not.
     let console = text.starts_with("switch") && whole_word(&text[..text.len().min(7)], "switch");
-    ACTIVITY_ARTS
+    ACTIVITY_KINDS
         .iter()
-        .find(|(art, words)| {
+        .find(|(kind, words)| {
             words.iter().any(|w| match w.strip_prefix('=') {
                 Some(w) => whole_word(&text, w),
                 None => text.contains(w),
-            }) || (console && *art == "game" && words.contains(&"nintendo"))
+            }) || (console && *kind == "game" && words.contains(&"nintendo"))
         })
-        .map(|(art, _)| *art)
+        .map(|(kind, _)| *kind)
 }
 
 /// The Logitech images older web apps stored as an activity's icon (`rf_activity_icon_type`).
-fn stock_art(icon: &str) -> Option<&'static str> {
+fn stock_kind(icon: &str) -> Option<&'static str> {
     let guid = icon.rsplit('/').next()?.get(..8)?.to_lowercase();
     Some(match guid.as_str() {
         "3bf99e7b" => "tv",
@@ -317,14 +316,14 @@ fn stock_art(icon: &str) -> Option<&'static str> {
     })
 }
 
-/// Which icon of assets/activities an activity gets: from its own icon, else from its name,
+/// What kind of activity it is: from its own icon, else from its name,
 /// else from its type.
-pub fn activity_art(activity: &Activity) -> &'static str {
+pub fn activity_kind(activity: &Activity) -> &'static str {
     let icon = activity.icon.as_deref().unwrap_or_default();
-    stock_art(icon)
-        .or_else(|| art_for(icon))
-        .or_else(|| art_for(&activity.name))
-        .or_else(|| art_for(activity.kind.as_deref()?))
+    stock_kind(icon)
+        .or_else(|| kind_for(icon))
+        .or_else(|| kind_for(&activity.name))
+        .or_else(|| kind_for(activity.kind.as_deref()?))
         .unwrap_or("tv")
 }
 
@@ -485,7 +484,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn activities_have_the_hubs_icons() {
+    fn activities_have_the_hubs_kinds() {
         for (icon, name, art) in [
             ("", "Watch TV", "tv"),
             ("", "Watch Apple TV", "stream"),
@@ -506,9 +505,9 @@ mod tests {
                 serde_json::json!({ "id": "1", "name": name, "icon": icon }),
             )
             .unwrap();
-            assert_eq!(activity_art(&a), art, "{icon} {name}");
+            assert_eq!(activity_kind(&a), art, "{icon} {name}");
         }
         let kind = serde_json::json!({ "id": "1", "name": "Relax", "type": "ListenToMusic" });
-        assert_eq!(activity_art(&serde_json::from_value(kind).unwrap()), "music");
+        assert_eq!(activity_kind(&serde_json::from_value(kind).unwrap()), "music");
     }
 }

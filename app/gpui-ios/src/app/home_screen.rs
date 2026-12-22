@@ -26,6 +26,7 @@ pub(super) struct Home {
     pub(super) carousel: super::carousel::Carousel,
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) use crate::theme::activity_colours;
 
 impl Home {
