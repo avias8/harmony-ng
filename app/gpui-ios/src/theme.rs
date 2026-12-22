@@ -88,17 +88,6 @@ pub fn outline() -> Hsla {
 pub fn warning() -> Hsla {
     rgb(0xfbbf24).into()
 }
-pub fn inverse() -> Hsla {
-    rgb(0xe2e8f0).into()
-}
-pub fn on_inverse() -> Hsla {
-    rgb(0x0f172a).into()
-}
-/// Actions on the inverse surface (the snackbar's Copy): the accent dark enough to read on it.
-pub fn accent_on_inverse() -> Hsla {
-    gpui::rgb(0x0369a1).into()
-}
-
 pub fn scrim() -> Hsla {
     rgba(0x000000a0).into()
 }

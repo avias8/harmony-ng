@@ -1198,7 +1198,7 @@ impl HngApp {
                     },
                 ))
                 .child(ui::subtitle(
-                    "Keep the Hub plugged in. The phone can be closed: the Hub carries on.",
+                    "Keep the Hub plugged in. You can close the app: the Hub carries on.",
                 ));
             return card;
         } else if u.state() == "failed" {

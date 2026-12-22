@@ -701,12 +701,7 @@ impl HngApp {
         let split = width >= 740.;
         let mut sections = div().flex().gap_4().when(!split, |d| d.flex_col());
         for installed in [true, false] {
-            let mut group = div()
-                .flex()
-                .flex_col()
-                .rounded(px(20.))
-                .bg(theme::card())
-                .overflow_hidden();
+            let mut group = super::card();
             let mut n = 0;
             for (i, entry) in p
                 .entries
@@ -718,7 +713,7 @@ impl HngApp {
                     continue;
                 }
                 if n > 0 {
-                    group = group.child(div().ml(px(70.)).h(px(1.)).bg(theme::border()));
+                    group = group.child(div().ml(px(68.)).h(px(1.)).bg(theme::border()));
                 }
                 group = group.child(plugin_row(
                     i,
@@ -736,14 +731,7 @@ impl HngApp {
                     .flex_col()
                     .gap_3()
                     .when(split, |d| d.flex_1().min_w_0())
-                    .child(
-                        div()
-                            .pt_2()
-                            .px_1()
-                            .text_size(px(18.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(if installed { "Installed" } else { "Discover" }),
-                    )
+                    .child(ui::section_label(if installed { "Installed" } else { "Discover" }))
                     .child(group);
                 sections = sections.child(section);
             }
@@ -755,7 +743,7 @@ impl HngApp {
         let p = &self.plugins;
         let busy = p.busy.is_some();
         let mut body = heading(
-            "Turn on the Hub's sign-in",
+            "Turn on sign-in",
             format!(
                 "The Hub at {} has no admin account yet. Keep the password somewhere safe.",
                 self.hub_name
@@ -866,6 +854,8 @@ fn card() -> Div {
         .p_4()
         .rounded(px(20.))
         .bg(theme::card())
+        .border_1()
+        .border_color(theme::border())
 }
 
 fn row_title(text: impl Into<SharedString>) -> Div {
@@ -926,8 +916,8 @@ fn tile(entry: &Entry) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(13.))
-        .size(px(44.))
+        .rounded(px(12.))
+        .size(px(40.))
         .bg(color.opacity(0.13))
         .child(ui::icon(icon, 24., color))
 }
@@ -997,17 +987,22 @@ fn plugin_row(
                             .text_size(px(16.))
                             .child(entry.name().to_owned()),
                     )
-                    .child(div().text_size(px(13.)).text_color(tint).child(label)),
+                    // The arrow stays with the line, so that the name has the row's width.
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .text_size(px(13.))
+                            .text_color(tint)
+                            .child(div().min_w_0().child(label))
+                            .child(ui::icon(
+                                if expanded { "chevron-up" } else { "chevron-down" },
+                                14.,
+                                theme::muted(),
+                            )),
+                    ),
             )
-            .child(ui::icon(
-                if expanded {
-                    "chevron-up"
-                } else {
-                    "chevron-down"
-                },
-                16.,
-                theme::muted(),
-            ))
             .active(|v| v.opacity(0.7))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 if this.plugins.busy.is_none() {

@@ -45,6 +45,10 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   The transport row is one pill like the Home group: Play a raised circle in the middle, Pause
   to its left, More muted at the end. Under the D-pad, Home leads, a large circle, with Back and Exit (Play when no device has Exit)
   against it as one group; Mute sits in the middle of the volume rocker.
+  The room above the keys names what the last key sent for five seconds, and otherwise what plays.
+  An iPhone SE gets smaller keys, so that the whole remote fits.
+- **Gestures of the phone**: a sheet closes when its handle is pulled down, and a swipe from the
+  left edge goes back. Motion follows Reduce Motion.
 - **Mac keyboard**: while the remote has focus (any mode but Keyboard), the arrows, Return (OK),
   Escape or Delete (Back), Space (Play), P (Pause), [ and ] (Rewind, Fast Forward), H (Home),
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
@@ -66,8 +70,8 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
 - **Hub overview** opens after sign-in. Tap an activity to start it, a device to control it,
   or Remotes to manage paired handsets. Activities scroll vertically in two columns.
   Seven or more activities use shorter tiles.
-  Admins tap Edit, then an activity to change its name or display order. In smaller
-  collections and the device list, tap the sliders to edit an item. Changes save directly to the Hub. Full
+  Admins tap Edit, then an activity to change its name or display order. The device
+  list has the same Edit button. Changes save directly to the Hub. Full
   setup opens the Hub web UI for creation and sequence editing. The top-right menu contains
   updates, plugins, sign-out and diagnostics. Tap the Hub name to switch Hubs.
 - **Remotes** shows the Hub’s paired handsets. Press a physical key to light it up
@@ -123,7 +127,8 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   up, without waiting for an answer, so a swipe's keys never queue behind each other's round
   trips; refusals come back as `ack` events naming the key. While it is down, keys go as
   requests (`POST /api/ir-send`) on the sender thread, as before.
-- **Touchpad and Keyboard** (mode tabs under the header, docs/UI_DESIGN.md 7.3). Touchpad
+- **Touchpad and Keyboard** (icons in a phone's top bar, tabs under the header on an iPad,
+  docs/UI_DESIGN.md 7.3). Touchpad
   (`src/touchpad.rs`): every 64 points of swipe is one arrow along the axis the drag settled on (wobble across it is ignored), only a short fast flick coasts (at most 3 more; touching again stops it), a short
   touch is OK; it sends the activity's own arrow and OK keys, so it works with any device that
   has them, infrared or Bluetooth. Keyboard (when the activity has a device with a Bluetooth
@@ -145,7 +150,8 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   report goes to the clipboard to paste into an issue. Tokens and passwords never appear in it. Holding VOL, CH or an arrow repeats it on
   the Hub (press, hold every 250 ms, release), and a key fires on lift, not if the finger slides
   off. The Hub is followed over its WebSocket (`src/live.rs`), with polling only while that is down
-  and a "Reconnecting" banner after 2 s. Failed keys show a snackbar. Icons are the app's own SVGs.
+  and "Reconnecting" after 2 s: in place on a phone's remote, so that no key moves, and as a
+  banner elsewhere. Failed keys show a note under the top bar, clear of the keys. Icons are the app's own SVGs.
 
 ## Build and run
 
