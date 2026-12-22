@@ -123,7 +123,7 @@ struct Handsets: View {
             LazyVGrid(
               columns: Array(
                 repeating: GridItem(
-                  .flexible(minimum: layout.card, maximum: layout.card * 1.7), spacing: HandsetLayout.spacing),
+                  .flexible(minimum: layout.card, maximum: layout.card * 2.4), spacing: HandsetLayout.spacing),
                 count: layout.columns),
               alignment: .leading,
               spacing: HandsetLayout.spacing

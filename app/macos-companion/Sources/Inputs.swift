@@ -295,16 +295,19 @@ struct InputsEditor: View {
               ).labelsHidden().frame(width: 200 * scale.text, alignment: .trailing)
             }
           }
-          Group {
-            Button("Move \(rows[i].name) up", systemImage: "arrow.up") { move(i, i - 1, shape) }
-              .disabled(i == 0)
-            Button("Move \(rows[i].name) down", systemImage: "arrow.down") { move(i, i + 1, shape) }
+          Menu {
+            Button("Move Up", systemImage: "arrow.up") { move(i, i - 1, shape) }.disabled(i == 0)
+            Button("Move Down", systemImage: "arrow.down") { move(i, i + 1, shape) }
               .disabled(i == rows.count - 1)
-            Button("Remove \(rows[i].name)", systemImage: "minus.circle") {
+            Divider()
+            Button("Remove", systemImage: "trash", role: .destructive) {
               typing = nil
               edit(shape) { $0.remove(at: i) }
             }
-          }.labelStyle(.iconOnly).buttonStyle(.borderless)
+          } label: {
+            Label("Change \(rows[i].name.isEmpty ? "input \(i + 1)" : rows[i].name)", systemImage: "ellipsis")
+              .labelStyle(.iconOnly)
+          }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
         }
       }
       ForEach(settings.lostInputs(device, shape, s.activities), id: \.self) { Note($0) }
