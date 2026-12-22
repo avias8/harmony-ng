@@ -44,6 +44,7 @@ mod android_equipment;
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
+mod activity_cards;
 mod navigation;
 #[cfg(not(target_os = "android"))]
 mod ipad;
@@ -251,6 +252,9 @@ pub struct HngApp {
     snack_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The overview's widest on an iPad.
+const HOME_WIDTH: f32 = 1080.;
 
 impl HngApp {
     /// Keep the regular phone layout in portrait. On a short landscape panel,
@@ -1944,7 +1948,7 @@ impl HngApp {
         } else if self.running_activity().is_some() {
             self.running_view(width, cx)
         } else {
-            self.off_view(cx)
+            self.off_view(width, cx)
         }
     }
 
@@ -1955,7 +1959,7 @@ impl HngApp {
             .collect();
         let id = a.id.clone();
         row(("activity", i), i > 0)
-            .child(ui::activity_tile(ui::activity_icon(a), 44.))
+            .child(activity_cards::small(ui::activity_art(a), 52.))
             .child(row_text(
                 a.name.clone(),
                 if devices.is_empty() {
@@ -1968,37 +1972,6 @@ impl HngApp {
             .on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.start_activity(id.clone(), cx)),
             )
-    }
-
-    /// 7.1: nothing running.
-    fn off_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = card();
-        for (i, a) in self.activities.clone().iter().enumerate() {
-            list = list.child(self.activity_card(a, i, cx));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(ui::screen_title("Everything’s off"))
-                    .when(!self.activities.is_empty(), |d| {
-                        d.child(ui::subtitle("What do you want to do?"))
-                    }),
-            )
-            .when(!self.activities.is_empty(), |d| d.child(list))
-            .when(self.activities.is_empty(), |d| {
-                d.child(ui::empty(
-                    "tv",
-                    "No activities yet",
-                    "Make your first one on the Hub's web page.",
-                ))
-            })
-            .into_any_element()
     }
 
     /// 7.2: starting or stopping, with the steps as the Hub runs them.
@@ -2015,11 +1988,12 @@ impl HngApp {
                 .and_then(|id| self.activity_name(id))
                 .unwrap_or_else(|| "Switching".into())
         };
-        let icon = target
+        let starting = target
             .as_deref()
             .filter(|_| !stopping)
-            .and_then(|id| self.activities.iter().find(|a| a.id == id))
-            .map(ui::activity_icon);
+            .and_then(|id| self.activities.iter().find(|a| a.id == id));
+        let art = starting.map(ui::activity_art);
+        let icon = starting.map(ui::activity_icon);
         let (tint, accent) = icon.map_or((0x3a1a26, 0xfda4af), theme::activity_colours);
         let total = self.steps.iter().map(|s| s.total).max().unwrap_or(0);
         let done = self.steps.iter().map(|s| s.step).max().unwrap_or(0);
@@ -2095,7 +2069,10 @@ impl HngApp {
             .gap_5()
             .pt_8()
             .when(lowered > 0., |d| d.w_full().max_w(px(520.)).mx_auto().pt(px(lowered)))
-            .child(ui::pulse(icon.unwrap_or("power"), 96., tint, accent))
+            .child(match art {
+                Some(art) => activity_cards::starting(art),
+                None => ui::pulse("power", 96., tint, accent),
+            })
             .child(
                 div()
                     .w_full()
@@ -3972,7 +3949,10 @@ impl Render for HngApp {
             let remote_page = self.screen == Screen::Remote && usable >= 720.;
             // Settings read better in one column at any size.
             let one = !self.wide_panel() || sidebar > 0. && self.screen != Screen::Remote;
-            if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
+            let home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
+            if cfg!(target_os = "ios") && one && home && crate::wall::is_ipad() {
+                usable.min(HOME_WIDTH)
+            } else if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
         };
 
         #[cfg(not(target_os = "android"))]
@@ -4181,12 +4161,19 @@ impl Render for HngApp {
         } else {
             0.
         };
+        // The remote's page with nothing on offers the same cards, and shows one starting.
+        let choosing = remote
+            && self.tab == Tab::Activity
+            && self.loaded
+            && (self.switching() || self.running_activity().is_none());
         // The page takes a little of the running activity's colour.
         #[cfg(not(target_os = "android"))]
         let first = matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading);
-        let glow = ((!first || sidebar > 0.) && !now).then(|| self.page_glow());
+        let glow = ((!first || sidebar > 0.) && !now).then(|| {
+            if home || choosing { self.home_light() } else { self.page_glow() }
+        });
         #[cfg(target_os = "android")]
-        let (side, glow) = (None::<Div>, None::<Div>);
+        let (side, glow) = (None::<Div>, (home || choosing).then(|| self.home_light()));
 
         #[cfg(not(target_os = "android"))]
         let now_playing = now.then(|| self.now_playing_view(window, cx));

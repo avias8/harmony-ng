@@ -19,8 +19,8 @@ final class PhoneTests: XCTestCase {
         shot("01 hubs")
         openHub()
         shot("02 overview")
-        tap(180, 321); shot("03 devices")
-        tap(290, 321); pause(1); shot("04 remotes")
+        tap(180, 370); shot("03 devices")
+        tap(290, 370); pause(1); shot("04 remotes")
         tap(40, 88); pause(1)
         tap(370, 88); pause(1); shot("05 hub page")
         tap(40, 88); pause(1)
@@ -86,7 +86,7 @@ final class PhoneTests: XCTestCase {
 
     func openHub() { tap(200, 290); pause(3) }
 
-    func toRemote() { tap(100, 235); pause(2) }
+    func toRemote() { tap(100, 292); pause(2) }
 
     func place(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))

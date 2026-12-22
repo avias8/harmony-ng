@@ -263,6 +263,23 @@ pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
 
+/// Which of the artworks in assets/activities an activity gets, from its icon and its words.
+pub fn activity_art(activity: &Activity) -> &'static str {
+    let words = format!("{} {}", activity.icon.as_deref().unwrap_or_default(), activity.name)
+        .to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|w| words.contains(w));
+    match activity_icon(activity) {
+        "music" if has(&["vinyl", "record", "turntable", "phono", "cd"]) => "vinyl",
+        "music" => "speaker",
+        "tv" if has(&[
+            "apple", "netflix", "roku", "shield", "fire", "chromecast", "google", "stream", "plex",
+            "kodi", "youtube", "disney", "hulu", "prime",
+        ]) => "stream",
+        "tv" => "tv",
+        art => art,
+    }
+}
+
 /// The outline icon for an activity: its own icon name when it has one this set draws, else a
 /// guess from its name, else a TV.
 pub fn activity_icon(activity: &Activity) -> &'static str {

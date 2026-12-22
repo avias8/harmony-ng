@@ -17,6 +17,18 @@ macro_rules! product {
     };
 }
 
+macro_rules! activity {
+    ($name:literal) => {
+        (
+            concat!("activities/", $name, ".webp"),
+            include_bytes!(concat!("../assets/activities/", $name, ".webp")),
+        )
+    };
+}
+
+/// White light that fades out before its edges, to go behind an activity's artwork.
+pub const ACTIVITY_LIGHT: &str = "activities/light.webp";
+
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ASSETS: &[(&str, &[u8])] = &[
@@ -30,6 +42,13 @@ macro_rules! icons {
             product!("harmony-companion.png"),
             product!("harmony-smart-control.png"),
             product!("ps3-bd.png"),
+            activity!("tv"),
+            activity!("stream"),
+            activity!("movie"),
+            activity!("game"),
+            activity!("vinyl"),
+            activity!("speaker"),
+            activity!("light"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
         ];
     };
@@ -119,6 +138,14 @@ pub fn icon(name: &'static str) -> SharedString {
             == Some(name)
     });
     SharedString::new_static(found.unwrap_or("icons/alert.svg"))
+}
+
+/// An activity's artwork (`ui::activity_art`, scripts/activity_art.py).
+pub fn activity(art: &str) -> SharedString {
+    let found = ASSETS.iter().map(|(p, _)| *p).find(|p| {
+        p.strip_prefix("activities/").and_then(|p| p.strip_suffix(".webp")) == Some(art)
+    });
+    SharedString::new_static(found.unwrap_or("activities/tv.webp"))
 }
 
 #[cfg(test)]
