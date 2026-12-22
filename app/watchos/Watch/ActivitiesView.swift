@@ -9,7 +9,6 @@ enum Destination: Hashable {
 struct ActivitiesView: View {
     let name: String
     @Environment(WatchSession.self) private var model
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var path: [Destination] = []
 
     var body: some View {
@@ -149,7 +148,7 @@ struct ActivitiesView: View {
             Task { await model.choose(activity) }
         } label: {
             HStack(spacing: 9) {
-                ActivityIcon(look: look, size: playing ? 38 : 32)
+                ActivityIcon(look: look, size: playing ? 34 : 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(activity.name).font(playing ? .headline : .body.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
@@ -163,13 +162,8 @@ struct ActivitiesView: View {
                         .foregroundStyle(model.ready ? Color.connected : .secondary)
                     }
                 }
-                if playing && typeSize < .xxLarge {
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.bold())
-                        .foregroundStyle(.white.opacity(0.7))
-                }
             }
-            .padding(.vertical, playing ? 8 : 3)
+            .padding(.vertical, playing ? 6 : 3)
         }
         .listRowBackground(ActivityBackground(accent: playing ? look.color : nil))
         .accessibilityLabel(playing ? "Open \(activity.name) remote" : "Start \(activity.name)")
@@ -368,7 +362,7 @@ private struct HandsetList: View {
         List {
             if model.offline { RetryConnection() }
             if !model.handsets.isEmpty {
-                Section("Radio · RF") {
+                Section("Harmony remotes") {
                     ForEach(model.handsets) { handset in
                         HandsetRow(handset: handset)
                     }
@@ -383,14 +377,14 @@ private struct HandsetList: View {
                 let labels = model.bluetoothLayout.matterLabels(activityID: model.running?.id,
                     devices: model.devices, ps3Only: bt.scopedMapping && !bt.hasHandset)
                 if !labels.isEmpty {
-                    Section("Bluetooth · Matter") {
+                    Section("Bluetooth Matter buttons") {
                         ForEach(labels, id: \.self) { Text($0) }
                     }
                 }
             }
             let labels = model.mapping.matterLabels(activityID: model.running?.id, devices: model.devices)
             if !labels.isEmpty {
-                Section("Primary RF · Matter") {
+                Section("Matter buttons") {
                     ForEach(labels, id: \.self) { Text($0) }
                 }
             }

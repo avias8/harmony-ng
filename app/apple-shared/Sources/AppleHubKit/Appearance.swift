@@ -33,7 +33,7 @@ public enum ActivityLook: String, CaseIterable, Sendable {
         case .music: Color(red: 1, green: 0.50, blue: 0.64)
         case .game: Color(red: 0.38, green: 0.92, blue: 0.70)
         case .movie: Color(red: 0.76, green: 0.60, blue: 1)
-        case .appleTV: Color(red: 0.84, green: 0.89, blue: 0.96)
+        case .appleTV: Color(red: 0.56, green: 0.69, blue: 1)
         case .streaming: Color(red: 1, green: 0.66, blue: 0.42)
         case .tv: Color(red: 0.28, green: 0.79, blue: 1)
         }

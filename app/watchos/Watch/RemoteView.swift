@@ -101,7 +101,7 @@ struct RemoteView: View {
                 Label {
                     Text("Crown volume")
                 } icon: {
-                    Image(systemName: "digitalcrown.horizontal.arrow.clockwise.fill").foregroundStyle(accent)
+                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(accent)
                 }
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.78))
@@ -217,10 +217,11 @@ struct RemoteView: View {
 
     private func media(_ rows: [[Playback]]) -> some View {
         GeometryReader { proxy in
-            // Give the transport row the most room. It is the reason to open this page.
+            // Give the transport row the most room, once every other row has a full touch target.
             let gap: CGFloat = 4
             let space = proxy.size.height - gap * CGFloat(rows.count - 1)
-            let first = min(76, space * (rows.count > 2 ? 0.40 : rows.count == 2 ? 0.55 : 1))
+            let share = space / CGFloat(rows.count)
+            let first = min(76, max(share, min(share * 1.2, space - 36 * CGFloat(rows.count - 1))))
             let other = rows.count > 1 ? min(56, (space - first) / CGFloat(rows.count - 1)) : 0
             VStack(spacing: gap) {
                 ForEach(Array(rows.enumerated()), id: \.element) { index, row in
