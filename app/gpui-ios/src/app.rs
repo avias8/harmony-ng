@@ -3613,7 +3613,11 @@ impl Render for HngApp {
                 f32::from(window.viewport_size().width - insets.safe_area.left - insets.safe_area.right),
                 f32::from(window.viewport_size().height - top - safe_bottom),
             );
-            self.now_playing_shown()
+            let shown = self.now_playing_shown();
+            // A sheet or an activity on its way hides it too. Not while drawing, since the status
+            // bar changes the layout.
+            cx.defer(move |_| crate::wall::whole_screen(shown));
+            shown
         };
         #[cfg(target_os = "android")]
         let now = false;

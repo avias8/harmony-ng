@@ -252,11 +252,16 @@ impl HngApp {
         cx.notify();
     }
 
+    fn hide_now_playing(&mut self) {
+        self.now.open = false;
+        // At once: what shows next lays itself out below the status bar.
+        wall::whole_screen(false);
+    }
+
     fn close_now_playing(&mut self, home: bool, cx: &mut Context<Self>) {
         haptics::tap();
-        self.now.open = false;
+        self.hide_now_playing();
         self.home_open = home;
-        wall::whole_screen(false);
         cx.notify();
     }
 
@@ -265,7 +270,7 @@ impl HngApp {
         if started {
             self.open_now_playing(cx);
         } else if self.current.running_id().is_none() && self.now.open {
-            self.now.open = false;
+            self.hide_now_playing();
             self.home_open = true;
         }
     }
@@ -274,7 +279,6 @@ impl HngApp {
     pub(super) fn now_playing_tick(&mut self, cx: &mut Context<Self>) {
         let shown = self.now_playing_shown();
         wall::keep_awake(shown);
-        wall::whole_screen(shown);
         if shown {
             self.find_cover(cx);
             cx.notify();
@@ -377,6 +381,9 @@ impl HngApp {
             window.request_animation_frame();
         }
         let rest = ease_in_out(self.now.rest);
+        // The keys are gone before the cover and text move into their place.
+        let faded = (rest / 0.4).min(1.);
+        let grown = ((rest - 0.4) / 0.6).max(0.);
 
         let backdrop = match &art {
             Some(art) => Some(art.backdrop.clone()),
@@ -413,24 +420,15 @@ impl HngApp {
         let (dx, dy) = drift(minute);
 
         let inner = w - pad * 2.;
-        let keys = if inner >= ONE_ROW { KEYS.0 } else { KEYS.1 } * (1. - rest);
+        let keys = if inner >= ONE_ROW { KEYS.0 } else { KEYS.1 } * (1. - grown);
         let middle = match &media {
             Some(media) => {
-                self.media_view(media, art.as_deref(), icon, (inner, h), keys, rest, cx)
+                self.media_view(media, art.as_deref(), icon, (inner, h), keys, (faded, grown), cx)
             }
-            None => self.idle_view(icon, &activity.name, (inner, h), rest),
+            None => self.idle_view(icon, &activity.name, (inner, h), faded),
         };
         let veil = veil(wall::brightness(), rest);
-        // In a window, iPadOS draws its buttons over the top left corner.
-        #[cfg(target_os = "ios")]
-        let clear = {
-            let inset = f32::from(gpui_platform_ios::ios::window_controls_inset());
-            if inset > 0. { (inset + 16. - pad).max(0.) } else { 0. }
-        };
-        #[cfg(not(target_os = "ios"))]
-        let clear = 0.;
         let header = div()
-            .pl(px(clear))
             .flex()
             .items_center()
             .justify_between()
@@ -503,7 +501,7 @@ impl HngApp {
                                     .bottom_0()
                                     .left_0()
                                     .right_0()
-                                    .opacity(1. - rest)
+                                    .opacity(1. - faded)
                                     .child(self.chrome(inner, cx)),
                             ),
                     ),
@@ -532,7 +530,7 @@ impl HngApp {
         icon: &'static str,
         (w, h): (f32, f32),
         keys: f32,
-        rest: f32,
+        (faded, grown): (f32, f32),
         cx: &mut Context<Self>,
     ) -> Div {
         let wide = w > h;
@@ -540,10 +538,10 @@ impl HngApp {
         let asking = art.is_none()
             && self.now.allowed.is_none()
             && !artwork::queries(media).is_empty();
-        let question = if asking { QUESTION * (1. - rest) } else { 0. };
+        let question = if asking { QUESTION * (1. - grown) } else { 0. };
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
-            (w * (0.45 + 0.03 * rest), (h - 150. - keys).max(180.))
+            (w * (0.45 + 0.03 * grown), (h - 150. - keys).max(180.))
         } else {
             (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question))
         };
@@ -565,7 +563,7 @@ impl HngApp {
                 frame
                     .shadow(vec![
                         // Its own light on the wall behind it.
-                        gpui::BoxShadow::new(px(0.), px(0.), accent.opacity(0.2 + 0.16 * rest))
+                        gpui::BoxShadow::new(px(0.), px(0.), accent.opacity(0.2 + 0.16 * grown))
                             .blur_radius(px(150.)),
                         gpui::BoxShadow::new(px(0.), px(24.), gpui::hsla(0., 0., 0., 0.5))
                             .blur_radius(px(60.)),
@@ -660,7 +658,7 @@ impl HngApp {
                     div()
                         .h(px(question))
                         .overflow_hidden()
-                        .opacity(1. - rest)
+                        .opacity(1. - faded)
                         .child(self.ask_for_covers(wide, cx)),
                 )
             });
@@ -737,7 +735,7 @@ impl HngApp {
     }
 
     /// Nothing reports what plays: the time, as large as fits, and what is on.
-    fn idle_view(&self, icon: &'static str, name: &str, (w, h): (f32, f32), rest: f32) -> Div {
+    fn idle_view(&self, icon: &'static str, name: &str, (w, h): (f32, f32), faded: f32) -> Div {
         let devices = self
             .running_activity()
             .map(|a| activity_devices(a, &self.devices))
@@ -746,7 +744,7 @@ impl HngApp {
         let time = wall::time();
         let (before, digits, after) = wall::time_parts(&time);
         let half = !(before.is_empty() && after.is_empty());
-        let size = (w * if half { 0.36 } else { 0.4 }).min(h * 0.42);
+        let size = (w * if half { 0.36 } else { 0.38 }).min(h * 0.42);
         let small = |text: &str| {
             div()
                 .flex_none()
@@ -803,7 +801,7 @@ impl HngApp {
                 div()
                     .pt_2()
                     .max_w(px(w * 0.8))
-                    .opacity(1. - rest)
+                    .opacity(1. - faded)
                     .text_size(px(18.))
                     .text_color(faint(0xa0))
                     .truncate()
@@ -854,7 +852,7 @@ impl HngApp {
             .child(glass_button("now-off", "power", "Turn off").on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| {
                     haptics::tap();
-                    this.now.open = false;
+                    this.hide_now_playing();
                     this.home_open = true;
                     this.power_off(cx)
                 },
