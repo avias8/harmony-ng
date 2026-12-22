@@ -155,6 +155,9 @@ pub fn tone(tone: Tone) -> Rgba {
     }
 }
 
+/// A push button. On a phone it is a pill.
+pub const RADIUS_BUTTON: f32 = if cfg!(target_os = "android") { 999. } else { 11. };
+
 /// Radii (section 5).
 pub const RADIUS_FIELD: f32 = 8.0;
 pub const RADIUS_SMALL_CARD: f32 = 14.0;

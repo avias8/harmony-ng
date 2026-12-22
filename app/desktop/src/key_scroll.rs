@@ -1,44 +1,39 @@
 //! Reveal newly tabbed controls in the wizard's scrollable column. The footer
 //! remains fixed and manually scrolling away from the current focus is allowed.
-use gpui::{div, prelude::*, px, App, Div, ElementId, Pixels, ScrollHandle, Stateful, Window};
-use std::cell::Cell;
+use gpui::{div, prelude::*, px, App, Div, ElementId, ScrollHandle, Stateful, Window};
+use hng_desktop::scroll;
+use std::{cell::Cell, rc::Rc};
 
 #[derive(IntoElement)]
 pub(super) struct StepBody(pub Div);
 
 impl RenderOnce for StepBody {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let state = window.use_state(cx, |_, _| ScrollHandle::new());
-        let scroll = state.read(cx).clone();
-        let handle = scroll.clone();
-        self.0
-            .on_children_prepainted(move |_, window, _| {
-                let Some(button) = window.take_autoscroll() else {
-                    return;
-                };
-                let view = handle.bounds();
-                let delta = reveal(view.top(), view.bottom(), button.top(), button.bottom());
-                if delta != px(0.) {
-                    let mut offset = handle.offset();
-                    offset.y += delta;
-                    handle.set_offset(offset);
-                    window.on_next_frame(|window, _| window.refresh());
-                }
+        let state = window.use_state(cx, |_, _| (ScrollHandle::new(), Rc::new(Cell::new(None))));
+        let (scroll, held) = state.read(cx).clone();
+        div()
+            .relative()
+            .flex_1()
+            // a flex item is never narrower than its content unless told so:
+            // without this the text does not wrap and the card overflows
+            .min_w(px(0.))
+            .max_w(px(520.))
+            // a step taller than the window scrolls, the footer stays in view
+            .max_h_full()
+            .flex()
+            .flex_col()
+            .child(
+                scroll::follow(self.0, &scroll)
+                    .id("step-content")
+                    .w_full()
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .track_scroll(&scroll),
+            )
+            .when(!cfg!(target_os = "android"), |v| {
+                // Beside the cards, not over them.
+                v.child(scroll::bar(scroll, held).right(px(-16.)))
             })
-            .id("step-content")
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
-    }
-}
-
-fn reveal(top: Pixels, bottom: Pixels, start: Pixels, end: Pixels) -> Pixels {
-    let margin = px(8.);
-    if start < top + margin {
-        top + margin - start
-    } else if end > bottom - margin {
-        bottom - margin - end
-    } else {
-        px(0.)
     }
 }
 
@@ -62,18 +57,5 @@ impl RenderOnce for Action {
                 })
             })
             .child(self.1.track_focus(focus))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn bring_only_clipped_actions_into_view() {
-        let shift = |y, end| reveal(px(100.), px(438.), px(y), px(end));
-        assert_eq!(shift(108., 430.), px(0.));
-        assert_eq!(shift(131., 174.), px(0.));
-        assert_eq!(shift(585., 625.), px(-195.));
-        assert_eq!(shift(66., 109.), px(42.));
     }
 }

@@ -2952,7 +2952,7 @@ pub(crate) fn row_button(
         .when(cfg!(target_os = "android"), |v| v.min_h(px(48.)).flex().items_center().justify_center())
         .px(px(if id.0 == "home-app" { 10.0 } else { 18.0 }))
         .py(px(8.0))
-        .rounded_full()
+        .rounded(px(theme::RADIUS_BUTTON))
         .text_size(px(14.0))
         .font_weight(FontWeight::MEDIUM)
         .child(label);

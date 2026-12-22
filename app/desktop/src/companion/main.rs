@@ -154,6 +154,8 @@ struct Companion {
     confirmed: Arc<Confirmed>,
     searching: bool,
     login: Option<Origin>,
+    /// Whether the sign-in form was on screen, to take the keys to it once when it appears.
+    asking: bool,
     preview_only: bool,
     client: Option<Client>,
     session: u64,
@@ -310,6 +312,7 @@ impl Companion {
             confirmed: Arc::default(),
             searching: false,
             login: None,
+            asking: false,
             preview_only,
             client: None,
             session: 0,
@@ -353,6 +356,7 @@ impl Companion {
         // Not the remote: there the next key would go to the Hub.
         cx.on_focus_lost(window, |this, window, cx| window.focus(&this.root, cx))
             .detach();
+        window.focus(&app.root, cx);
         if preview_only {
             app.open_demo(window, cx);
         } else if let Some(address) = address {
@@ -619,6 +623,8 @@ impl Companion {
                                 s.profiles.clear()
                             }
                         }
+                        // Back to the password, which was cleared.
+                        this.asking &= !signing;
                         this.problem = Some(if signing && e == Error::Login {
                             "Check your Hub username and password.".into()
                         } else {
@@ -1302,6 +1308,11 @@ impl Render for Companion {
         let room = window_frame::content_size(window);
         self.width = room.width.into();
         self.height = room.height.into();
+        let asking = self.hub.is_none() && self.login.is_some();
+        if asking && !self.asking {
+            self.form.focus(window, cx);
+        }
+        self.asking = asking;
         let title = if self.preview_only {
             "Harmony-NG Companion Preview"
         } else {

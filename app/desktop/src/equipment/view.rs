@@ -4,6 +4,7 @@ mod map_view;
 #[path = "switching_view.rs"]
 mod switching_view;
 use super::switching::Exit;
+use crate::scroll::Control;
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
     icons::{device_icon, glyph, icon_tone, MUTED},
@@ -155,7 +156,7 @@ impl Panel {
         style: Style,
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
-    ) -> gpui::Stateful<Div> {
+    ) -> Control {
         let role = match (self.busy.is_some(), style) {
             (true, _) => AndroidRole::Disabled,
             (_, Style::Selected) => AndroidRole::Selected,
@@ -173,8 +174,7 @@ impl Panel {
             Style::Delete => theme::mix(bg, theme::error(), 0.16),
             Style::Plain => theme::key_raised(),
         };
-        line()
-            .id(ElementId::Name(key.into()))
+        Control::new(ElementId::Name(key.into()), line())
             .role(Role::Button)
             .aria_label(accessible.clone())
             .children(android_node(&accessible, role))
@@ -191,8 +191,7 @@ impl Panel {
             .border_1()
             .border_color(bg)
             .when(self.busy.is_none(), |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme::text()))
                     .active(|s| s.opacity(0.72))
@@ -233,8 +232,7 @@ impl Panel {
         } else {
             AndroidRole::Disabled
         };
-        line()
-            .id(ElementId::Name(key.into()))
+        Control::new(ElementId::Name(key.into()), line())
             .role(Role::Button)
             .aria_label(label)
             .children(android_node(label, role))
@@ -245,8 +243,7 @@ impl Panel {
             .border_1()
             .border_color(gpui::transparent_black())
             .when(idle, |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme::primary()))
                     .hover(|s| s.bg(theme::key_raised()))
@@ -1220,28 +1217,30 @@ impl Panel {
         let mut frame = col()
             .flex_1()
             .min_h_0()
-            .px_4()
-            .pt_4()
-            .gap_3()
+            .gap_0()
             .when(!self.wide && !self.link.demo, |v| {
-                v.child(note(self.hub.clone()).truncate())
+                v.child(note(self.hub.clone()).truncate().px_4().pt_4())
             });
-        if let Some(msg) = self.busy {
-            frame = frame.child(note(msg).text_color(theme::primary()))
-        } else if let Some(msg) = &self.problem {
-            frame = frame.child(note(msg.clone()).text_color(theme::error()))
-        } else if let Some(msg) = &self.notice {
-            frame = frame.child(note(msg.clone()).text_color(theme::live()))
-        }
+        let word = match (self.busy, &self.problem, &self.notice) {
+            (Some(msg), ..) => Some(note(msg).text_color(theme::primary())),
+            (_, Some(msg), _) => Some(note(msg.clone()).text_color(theme::error())),
+            (_, _, Some(msg)) => Some(note(msg.clone()).text_color(theme::live())),
+            _ => None,
+        };
+        // The gutter scrolls along, so that the bar stays beside the cards.
+        frame = frame.children(word.map(|word| div().flex_none().px_4().pt_4().child(word)));
         let frame = frame.child(
             crate::scroll::area(
                 id,
                 div().min_h_0().flex_1(),
-                content.mx_auto().max_w(px(1024.)).w_full().pb_6(),
+                div()
+                    .px_4()
+                    .pt_4()
+                    .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
             ),
         )
         .children(match &self.screen {
-            Screen::Switching(e) => self.switching_bar(e, cx).map(|bar| div().pb_4().child(bar)),
+            Screen::Switching(e) => self.switching_bar(e, cx).map(|bar| div().flex_none().px_4().pt_3().pb_4().child(bar)),
             _ => None,
         });
         col()
