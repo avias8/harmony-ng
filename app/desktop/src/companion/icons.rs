@@ -43,17 +43,17 @@ pub fn icon_tone(icon: &str) -> theme::Tone {
 
 pub fn activity_icon(title: &str) -> &'static str {
     let title = title.to_lowercase();
-    if ["music", "listen", "spotify", "radio", "audio"]
+    if ["music", "listen", "spotify", "radio", "audio", "vinyl", "karaoke", "podcast"]
         .iter()
         .any(|s| title.contains(s))
     {
         "music"
-    } else if ["game", "playstation", "xbox", "switch", "console"]
+    } else if ["game", "playstation", "ps4", "ps5", "xbox", "nintendo", "switch", "console"]
         .iter()
         .any(|s| title.contains(s))
     {
         "games"
-    } else if ["movie", "film", "cinema", "netflix", "theater"]
+    } else if ["movie", "film", "cinema", "netflix", "theater", "theatre", "blu-ray", "dvd"]
         .iter()
         .any(|s| title.contains(s))
     {

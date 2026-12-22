@@ -993,7 +993,11 @@ impl Companion {
             .child(icon_button(
                 "drawer",
                 if self.sidebar { "close" } else { "Menu" },
-                "Browse Hub",
+                if self.sidebar {
+                    "Close the list"
+                } else {
+                    "Browse Hub"
+                },
                 true,
                 cx,
                 |this, _, cx| {
@@ -1257,7 +1261,12 @@ impl Companion {
     }
     fn home(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
         let empty = hub.activities.is_empty();
-        let (head, about) = if empty && hub.devices.is_empty() {
+        let (head, about) = if empty && !hub.admin {
+            (
+                "Nothing here yet",
+                "An administrator of this Hub can add devices and activities.",
+            )
+        } else if empty && hub.devices.is_empty() {
             (
                 "Add your first device",
                 "Then create an activity, such as Watch TV, that turns on what you need.",
@@ -1272,29 +1281,8 @@ impl Companion {
         } else {
             ("Activities", "What do you want to do?")
         };
-        let mut body = stack().gap(px(22.)).w_full().max_w(px(1080.)).child(
-            stack()
-                .gap(px(3.))
-                .child(heading(head))
-                .child(small(about).text_size(px(15.)).line_height(px(22.))),
-        );
-        let room = self.content_width() - 2. * self.gutter();
-        let columns = if room < 520. {
-            1
-        } else if room < 960. || hub.activities.len() == 4 {
-            2
-        } else {
-            3
-        };
-        let mut cards = div().grid().grid_cols(columns).gap(px(14.));
-        for (i, a) in hub.activities.iter().enumerate() {
-            cards = cards.child(self.activity_card(hub, i, a, cx));
-        }
-        if !empty {
-            body = body.child(cards);
-        }
-        if hub.admin {
-            body = body.child(line().child(if hub.devices.is_empty() {
+        let start = hub.admin.then(|| {
+            if hub.devices.is_empty() {
                 icon_label_button(
                     "first-device",
                     Some("plus"),
@@ -1314,13 +1302,77 @@ impl Companion {
                     cx,
                     |this, w, cx| this.open_editor(true, w, cx),
                 )
-            }));
+            }
+        });
+        if empty {
+            let icons = if hub.devices.is_empty() {
+                ["audio", "tv", "games"]
+            } else {
+                ["music", "movie", "tv"]
+            };
+            return self.empty_page(icons, head, about, start);
         }
+        let mut body = stack().gap(px(22.)).w_full().max_w(px(1080.)).child(
+            stack()
+                .gap(px(3.))
+                .child(heading(head))
+                .child(small(about).text_size(px(15.)).line_height(px(22.))),
+        );
+        let room = self.content_width() - 2. * self.gutter();
+        let columns = if room < 520. {
+            1
+        } else if room < 960. || hub.activities.len() == 4 {
+            2
+        } else {
+            3
+        };
+        let mut cards = div().grid().grid_cols(columns).gap(px(14.));
+        for (i, a) in hub.activities.iter().enumerate() {
+            cards = cards.child(self.activity_card(hub, i, a, cx));
+        }
+        body = body.child(cards).children(start.map(|b| line().child(b)));
         line()
             .justify_center()
             .px(px(self.gutter()))
             .py(px(self.gutter() + 4.))
             .child(body)
+            .into_any_element()
+    }
+    /// A page with nothing on it yet: what belongs here, and the button that starts it.
+    fn empty_page(
+        &self,
+        icons: [&'static str; 3],
+        head: &'static str,
+        about: &'static str,
+        start: Option<AnyElement>,
+    ) -> AnyElement {
+        stack()
+            .min_h(px((self.height - 100.).max(320.)))
+            .items_center()
+            .justify_center()
+            .gap(px(22.))
+            .p(px(self.gutter()))
+            .child(
+                line()
+                    .gap(px(10.))
+                    .child(icon_tile(icons[0], 48.))
+                    .child(icon_tile(icons[1], 72.))
+                    .child(icon_tile(icons[2], 48.)),
+            )
+            .child(
+                stack()
+                    .items_center()
+                    .gap(px(6.))
+                    .max_w(px(420.))
+                    .child(heading(head))
+                    .child(
+                        small(about)
+                            .text_size(px(15.))
+                            .line_height(px(22.))
+                            .text_center(),
+                    ),
+            )
+            .children(start)
             .into_any_element()
     }
     fn gutter(&self) -> f32 {
@@ -2102,9 +2154,30 @@ impl Companion {
             tiles = tiles.child(tile);
         }
         let none = hub.remotes.list().is_empty();
-        let about = if none {
-            "No remotes reported. Pair one here, or check it in Harmony-NG Setup."
-        } else if self.demo() {
+        let add = hub.admin.then(|| {
+            icon_label_button(
+                "add-remotes",
+                Some("plus"),
+                if none {
+                    "Add a remote"
+                } else {
+                    "Add or manage"
+                },
+                Style::Accent,
+                self.may_operate(),
+                cx,
+                |this, _, cx| this.open_equipment(Area::Remotes, cx),
+            )
+        });
+        if none {
+            return self.empty_page(
+                ["tv", "remote", "audio"],
+                "No remotes yet",
+                "Remotes paired with this Hub show up here, with the buttons you press on them.",
+                add,
+            );
+        }
+        let about = if self.demo() {
             "Simulate a key to see live feedback."
         } else if !self.live {
             "Live key feedback needs the Hub’s event connection."
@@ -2126,17 +2199,7 @@ impl Companion {
                             .child(heading("Remotes"))
                             .child(small(about).text_size(px(15.)).line_height(px(22.))),
                     )
-                    .when(hub.admin, |v| {
-                        v.child(icon_label_button(
-                            "add-remotes",
-                            Some("plus"),
-                            "Add or manage",
-                            Style::Accent,
-                            self.may_operate(),
-                            cx,
-                            |this, _, cx| this.open_equipment(Area::Remotes, cx),
-                        ))
-                    }),
+                    .children(add),
             )
             .child(tiles);
         line()
