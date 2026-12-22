@@ -33,6 +33,7 @@ cp "target/$target/$profile/hng-gpui" "$app/hng-gpui"
 cp ios/Info.plist "$app/Info.plist"
 cp ios/PrivacyInfo.xcprivacy "$app/"
 cp ../../LICENSE "$app/LICENSE.txt"
+cp assets/activities/LICENSE-Phosphor.txt "$app/LICENSE-Phosphor.txt"
 
 # The development installer doesn't use Xcode's Info.plist build phase.
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$app/Info.plist"

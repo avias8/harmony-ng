@@ -100,8 +100,7 @@ impl HngApp {
             row += 1;
         }
         for (i, a) in self.activities.iter().enumerate() {
-            let icon = ui::activity_icon(a);
-            let (tint, accent) = activity_colours(icon);
+            let accent = activity_colours(ui::activity_icon(a)).1;
             let on = running.as_deref() == Some(a.id.as_str());
             if on && page && self.tab == Tab::Activity {
                 open_row = row;
@@ -111,7 +110,7 @@ impl HngApp {
             let id = a.id.clone();
             list = list.child(
                 side_item(("side-activity", i), &a.name, page && self.tab == Tab::Activity && on)
-                    .child(side_icon(icon, tint, accent))
+                    .child(super::activity_cards::small(ui::activity_art(a), 32.))
                     .child(div().flex_1().min_w_0().truncate().child(a.name.clone()))
                     .when(on, |d| d.child(ui::dot(theme::live())))
                     .when(starting, |d| {

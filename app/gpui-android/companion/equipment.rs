@@ -115,11 +115,18 @@ impl HngApp {
             Screen::Loading => return,
             Screen::HubPage | Screen::Remotes | Screen::Plugins => self.hubs_back(cx),
             Screen::Remote if self.home.editor.is_some() => self.dismiss_mobile_editor(cx),
-            Screen::Remote if self.home_open && !self.dual_pane() => self.show_hubs(cx),
+            // Opened over the remote on a tablet: back to it, while something is on.
+            Screen::Remote
+                if self.carousel_shown() && self.dual_pane() && self.running_activity().is_some() =>
+            {
+                self.home_open = false
+            }
+            Screen::Remote if self.carousel_shown() || self.home_open && !self.dual_pane() => {
+                self.show_hubs(cx)
+            }
             Screen::Remote if self.device_page.is_some() => self.open_device_page(None, cx),
             Screen::Remote if self.mode != Mode::Buttons => self.mode = Mode::Buttons,
             Screen::Remote if self.tab != Tab::Activity => self.tab = Tab::Activity,
-            Screen::Remote if self.dual_pane() => self.show_hubs(cx),
             Screen::Remote => self.open_home(cx),
         }
         cx.notify();

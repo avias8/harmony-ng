@@ -17,6 +17,21 @@ macro_rules! product {
     };
 }
 
+macro_rules! activity {
+    ($name:literal) => {
+        (
+            concat!("activities/", $name, ".webp"),
+            include_bytes!(concat!("../assets/activities/", $name, ".webp")),
+        )
+    };
+}
+
+/// White light that fades out before its edges, to go behind an activity's artwork.
+pub const ACTIVITY_LIGHT: &str = "activities/light.webp";
+
+/// A pane of frosted glass, 0.7 times as wide as high, with round corners and light on its edges.
+pub const GLASS: &str = "activities/glass.webp";
+
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ASSETS: &[(&str, &[u8])] = &[
@@ -30,6 +45,27 @@ macro_rules! icons {
             product!("harmony-companion.png"),
             product!("harmony-smart-control.png"),
             product!("ps3-bd.png"),
+            activity!("tv"),
+            activity!("stream"),
+            activity!("movie"),
+            activity!("film"),
+            activity!("game"),
+            activity!("music"),
+            activity!("vinyl"),
+            activity!("speaker"),
+            activity!("soundbar"),
+            activity!("projector"),
+            activity!("disc"),
+            activity!("satellite"),
+            activity!("pc"),
+            activity!("bulb"),
+            activity!("night"),
+            activity!("fire"),
+            activity!("sunrise"),
+            activity!("fan"),
+            activity!("power"),
+            activity!("light"),
+            activity!("glass"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
         ];
     };
@@ -121,6 +157,14 @@ pub fn icon(name: &'static str) -> SharedString {
     SharedString::new_static(found.unwrap_or("icons/alert.svg"))
 }
 
+/// An activity's icon (`ui::activity_art`, scripts/activity_art.py).
+pub fn activity(art: &str) -> SharedString {
+    let found = ASSETS.iter().map(|(p, _)| *p).find(|p| {
+        p.strip_prefix("activities/").and_then(|p| p.strip_suffix(".webp")) == Some(art)
+    });
+    SharedString::new_static(found.unwrap_or("activities/tv.webp"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -135,6 +179,14 @@ mod tests {
                 .iter()
                 .any(|path| path == super::HUB_PHOTO)
         );
+    }
+
+    #[test]
+    fn activities_have_artwork() {
+        for (art, _) in crate::ui::ACTIVITY_ARTS {
+            assert_eq!(super::activity(art), format!("activities/{art}.webp"));
+        }
+        assert_eq!(super::activity("nope"), "activities/tv.webp");
     }
 
     #[test]

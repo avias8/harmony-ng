@@ -44,6 +44,9 @@ pub struct Activity {
     /// The icon picked in the activity editor (a name such as `tv` or `music`), if any.
     #[serde(default, rename = "icon")]
     pub icon: Option<String>,
+    /// Logitech's kind of activity, such as `WatchTV`, if any.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
     #[serde(default, rename = "deviceIds", deserialize_with = "ids")]
     pub device_ids: Vec<String>,
 }

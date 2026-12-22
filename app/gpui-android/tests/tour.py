@@ -160,6 +160,12 @@ def sign_in(device):
 def phone(device):
     sign_in(device)
     device.shot("home")
+    # The activities: a small tile brings its card to the middle, and a swipe the one before it.
+    device.press("Show Movie night")
+    device.find("Movie night")
+    device.shot("carousel")
+    device.shell("input swipe 300 1200 800 1200 250")
+    device.find("Apple TV")
     device.press("Devices")
     device.shot("home-devices")
     device.press("Remotes", 2)
@@ -169,7 +175,7 @@ def phone(device):
     device.press("Hub details")
     device.shot("hub")
     device.back()
-    device.press("Remote")
+    device.press("Apple TV")
     device.find("OK")
     device.shot("remote")
     device.press("More commands")
@@ -255,7 +261,13 @@ def wide(device):
     device.find("Activities")
     device.shot("home")
     if device.layout == "phone-wide":
-        device.press("Remote")
+        device.press("Apple TV")
+    else:
+        # The activities open over the remote, and Back returns to it.
+        device.press("Home")
+        device.find("Show Movie night")
+        device.shot("carousel")
+        device.back()
     device.find("OK")
     if device.layout == "phone-wide":
         device.shot("remote")
@@ -272,7 +284,7 @@ def comfort(device):
     device.press("Living Room", 2)
     device.find("Activities")
     device.shot("large-home")
-    device.press("Remote")
+    device.press("Apple TV")
     device.find("OK")
     device.shot("large-remote")
     device.press("More commands", .3)
