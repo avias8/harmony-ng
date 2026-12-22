@@ -33,6 +33,40 @@ struct RowCard: ViewModifier {
 }
 
 #if os(macOS)
+  struct LibraryTile: View {
+    @Environment(\.interfaceScale) private var scale
+    let symbol: String
+    let tint: Color
+    var size: CGFloat = 26
+    /// The GPUI app builds this file for macOS 12.
+    private var fill: AnyShapeStyle {
+      if #available(macOS 13, *) { return AnyShapeStyle(tint.gradient) }
+      return AnyShapeStyle(tint)
+    }
+    var body: some View {
+      let side = size * scale.text
+      Image(systemName: symbol).font(.system(size: side * 0.48, weight: .medium)).foregroundStyle(.white)
+        .frame(width: side, height: side)
+        .background(fill, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
+        .accessibilityHidden(true)
+    }
+  }
+  /// The top of a sheet, like the ones of the editors.
+  struct LibraryHeader: View {
+    let title: String
+    var info = ""
+    let symbol: String
+    var body: some View {
+      HStack(spacing: 12) {
+        LibraryTile(symbol: symbol, tint: .gray, size: 36)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(title).interfaceFont(.title3, .semibold).accessibilityAddTraits(.isHeader)
+          if !info.isEmpty { Text(info).interfaceFont(.callout).foregroundStyle(.secondary) }
+        }
+        Spacer(minLength: 0)
+      }
+    }
+  }
   struct LibraryRow: View {
     @Environment(\.interfaceScale) private var scale
     let title: String
@@ -40,18 +74,9 @@ struct RowCard: ViewModifier {
     let symbol: String
     let tint: Color
     var opens = true
-    /// The GPUI app builds this file for macOS 12.
-    private var fill: AnyShapeStyle {
-      if #available(macOS 13, *) { return AnyShapeStyle(tint.gradient) }
-      return AnyShapeStyle(tint)
-    }
     var body: some View {
       HStack(spacing: 12) {
-        let side = 26 * scale.text
-        Image(systemName: symbol).font(.system(size: side * 0.48, weight: .medium)).foregroundStyle(.white)
-          .frame(width: side, height: side)
-          .background(fill, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
-          .accessibilityHidden(true)
+        LibraryTile(symbol: symbol, tint: tint)
         VStack(alignment: .leading, spacing: 1) {
           Text(title)
           if !info.isEmpty { Text(info).interfaceFont(.callout).foregroundStyle(.secondary) }

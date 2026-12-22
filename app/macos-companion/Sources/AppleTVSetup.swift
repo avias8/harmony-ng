@@ -206,7 +206,7 @@ struct AppleTVSetup: View {
   var body: some View {
     @Bindable var setup = setup
     VStack(spacing: 0) {
-      PluginSheetHeader(symbol: "appletv", title: "Set up Apple TV", subtitle: hubName, busy: setup.busy)
+      PluginSheetHeader(symbol: "appletv", title: "Set Up Apple TV", subtitle: hubName, busy: setup.busy)
       Form {
         if let error = setup.error { Section { PluginNote(text: error) } }
         switch setup.stage {

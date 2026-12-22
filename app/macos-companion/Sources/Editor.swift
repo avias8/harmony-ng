@@ -47,6 +47,8 @@ struct Editor: View {
         }
         sections
       }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 20)
+        .padding(.bottom, 12)
+      Divider()
       if let d = Binding($equipment) {
         if tab == 1, case .device(let original) = draft {
           InputsEditor(device: original, settings: d)
@@ -91,7 +93,7 @@ struct Editor: View {
           ).id(tab).onDisappear { timingError = nil }
         }
       }
-      if s.message != nil || !s.online { Banner().padding(.horizontal, 20).padding(.bottom, 12) }
+      if s.message != nil || !s.online { Banner(edited: dirty).padding(.horizontal, 20).padding(.vertical, 10) }
       Divider()
       HStack {
         Text(

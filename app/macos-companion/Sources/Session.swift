@@ -1,4 +1,5 @@
 import AppleHubKit
+import DeviceLibrary
 #if HNG_INPUT
 import HNGInput
 #endif

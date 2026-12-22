@@ -11,10 +11,12 @@ public struct InputMapper: View {
   #if os(macOS)
     // The Mac app follows the system’s appearance and accent.
     private let mint = Color.green
+    private let ring = Color(nsColor: .windowBackgroundColor)
     private let blue = Color.accentColor
     private let summary = Color.secondary
   #else
     private let mint = Color(red: 0.32, green: 0.92, blue: 0.72)
+    private let ring = Color.clear
     private let blue = Color(red: 0.35, green: 0.81, blue: 1)
     private var summary: Color { mint }
   #endif
@@ -34,14 +36,9 @@ public struct InputMapper: View {
   public var body: some View {
     VStack(spacing: 0) {
       #if os(macOS)
-      HStack {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(review ? "Review Changes" : "Map Buttons").interfaceFont(.title2, .semibold)
-            .accessibilityAddTraits(.isHeader)
-          Text(session.page?.name ?? " ").interfaceFont(.callout).foregroundStyle(.secondary)
-        }
-        Spacer()
-      }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
+      LibraryHeader(
+        title: review ? "Review Changes" : "Map Buttons", info: session.page?.name ?? " ", symbol: "av.remote.fill"
+      ).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14)
       #else
       HStack {
         Button(session.saved ? "Done" : "Close", action: exit).keyboardShortcut(.cancelAction)
@@ -218,7 +215,14 @@ public struct InputMapper: View {
       Text(p.name).interfaceFont(.headline)
       #endif
       HStack {
+        #if os(macOS)
+        HStack(spacing: 6) {
+          Circle().fill(mint).frame(width: 7, height: 7).accessibilityHidden(true)
+          Text("Assigned").foregroundStyle(.secondary)
+        }.interfaceFont(.callout)
+        #else
         Label("Assigned", systemImage: "circle.fill").foregroundColor(mint).interfaceFont(.caption)
+        #endif
         Spacer()
         Button {
           zoom.toggle()
@@ -255,6 +259,7 @@ public struct InputMapper: View {
                 .overlay(alignment: .topTrailing) {
                   if k.bound || k.summary.hasPrefix("Inherited") {
                     Circle().fill(k.bound ? mint : mint.opacity(0.6)).frame(width: 7, height: 7)
+                      .background(Circle().fill(ring).padding(-1.5))
                       .shadow(radius: 2)
                   }
                 }.contentShape(Rectangle())

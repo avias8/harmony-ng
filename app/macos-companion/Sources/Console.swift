@@ -187,15 +187,7 @@ struct Console: View {
   // MARK: Device
 
   @ViewBuilder private func commands(_ device: Device) -> some View {
-    // The remote beside the list already has these.
-    let extra = device.catalog.filter { c in
-      // Two commands can share a name, one over infrared and one over the network.
-      guard device.catalog.filter({ $0.name == c.name }).count == 1 else { return true }
-      let play = s.map.deviceCommand(for: "Play", device: device) == nil ? ["PlayPause"] : []
-      return !(Pad.keys + play).contains {
-        s.map.deviceCommand(for: $0, device: device) == Command(deviceID: device.id, name: c.name)
-      }
-    }
+    let extra = Pad.others(device, s.map)
     let short = filter.isEmpty && !allCommands && !extra.isEmpty && extra.count < device.catalog.count
     let shown = short ? extra : device.catalog.filter {
       filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
@@ -399,6 +391,16 @@ extension SequenceStep {
   }
 }
 struct Pad: View {
+  /// The commands of a device that no key of its remote sends.
+  static func others(_ device: Device, _ map: RemoteMapping) -> [DeviceCommand] {
+    let play = map.deviceCommand(for: "Play", device: device) == nil ? ["PlayPause"] : []
+    let sent = (keys + play).compactMap { map.deviceCommand(for: $0, device: device) }
+      .filter { $0.deviceID == device.id }.map(\.name)
+    return device.catalog.filter { c in
+      // Two commands can share a name, one over infrared and one over the network.
+      !sent.contains(c.name) || device.catalog.filter { $0.name == c.name }.count > 1
+    }
+  }
   static let keys = [
     "Back", "Home", "Menu", "Guide", "Info", "VolumeUp", "VolumeDown", "VolumeMute", "ChannelUp", "ChannelDown", "Exit",
     "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select", "Rewind", "Pause", "Play",

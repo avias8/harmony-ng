@@ -133,6 +133,11 @@ public struct MatterGuide: View {
     }
   }
 
+  private var hint: String {
+    var hint = "Enter the 11-digit code from Harmony-NG Setup › Matter."
+    if #available(macOS 14.6, *) { hint += " Paste the text that starts with MT: to get a QR code." }
+    return hint + " It stays on this Mac."
+  }
   private func show() {
     guard !text.isEmpty else { return }
     code = HomeCode.decode(text)
@@ -141,8 +146,8 @@ public struct MatterGuide: View {
   }
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text("Pair a Home").interfaceFont(.title2, .semibold).accessibilityAddTraits(.isHeader)
-        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
+      LibraryHeader(title: "Pair a Home", info: "Apple Home and Google Home", symbol: "house.fill")
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14)
       ScrollView {
         VStack(alignment: .leading, spacing: 15) {
           Picker("Home app", selection: $home) {
@@ -151,7 +156,7 @@ public struct MatterGuide: View {
           }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Home app")
           VStack(alignment: .leading, spacing: 10) {
             Text("Your pairing code").interfaceFont(.headline)
-            Text("Copy the code from Harmony-NG Setup › Matter: its 11 digits, or the text that starts with MT: on macOS 14.6 or later. It becomes a QR code here and stays on this Mac.")
+            Text(hint)
               .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let code {
               HStack(spacing: 18) {

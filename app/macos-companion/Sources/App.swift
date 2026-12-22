@@ -207,7 +207,7 @@ struct Root: View {
               }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) {
-              if !s.online || (s.message != nil && !s.succeeded) { Banner().padding(.horizontal, 16).padding(.top, 8) }
+              if !s.online || (s.message != nil && !s.succeeded) { Banner().padding(.horizontal, 28).padding(.vertical, 8) }
             }
             .overlay(alignment: .bottom) { if s.succeeded, s.online { Toast(text: s.message ?? "") } }
             .animation(.easeOut(duration: 0.2), value: s.succeeded)
@@ -368,19 +368,35 @@ private struct DraftSheet: View {
 }
 struct Banner: View {
   @Environment(Session.self) var s
+  /// Whether reloading would throw changes away.
+  var edited = false
+  private var changed: Bool {
+    s.online && !s.login && s.draft != nil && s.draft?.id != "a" && s.message?.contains("changed on the Hub") == true
+  }
+  private var text: String {
+    if s.login { return s.message ?? "" }
+    if !s.online {
+      let known = s.message == nil || s.message == HubError.unavailable
+      return (known ? "Can’t reach the Hub." : s.message ?? "") + " Retrying…"
+    }
+    if changed {
+      return "This changed on the Hub while it was open here." + (edited ? " Reloading discards your changes." : "")
+    }
+    return s.message ?? ""
+  }
   var body: some View {
     HStack(spacing: 10) {
       Image(
         systemName: s.login ? "key.fill" : !s.online ? "wifi.slash" : "exclamationmark.triangle.fill")
         .foregroundStyle(.orange).accessibilityHidden(true)
-      Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
+      Text(text)
         .modifier(HubNotice()).lineLimit(3)
       Spacer()
       if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
       } else if !s.login {
-        if let draft = s.draft, draft.id != "a", s.message?.contains("changed on the Hub") == true {
-          Button("Discard and Reload") { Task { await s.reloadDraft() } }.disabled(s.busy)
+        if changed {
+          Button(edited ? "Discard and Reload" : "Reload") { Task { await s.reloadDraft() } }.disabled(s.busy)
         }
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)
           .buttonStyle(.borderless)

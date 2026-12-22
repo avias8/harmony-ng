@@ -31,25 +31,6 @@ func deviceIcon(_ device: Device) -> String {
   deviceSymbol("\(device.name) \(device.type)")
 }
 
-/// Hub command names in words: "InputHDMI1" reads "Input HDMI 1". For display only.
-func words(_ name: String) -> String {
-  guard !name.contains(where: { $0 == " " || $0 == "_" }) else {
-    return name.replacingOccurrences(of: "_", with: " ")
-  }
-  let letters = Array(name)
-  var out = ""
-  for (i, c) in letters.enumerated() {
-    if i > 0 {
-      let before = letters[i - 1]
-      let next = i + 1 < letters.count ? letters[i + 1] : nil
-      let word = c.isUppercase && (before.isLowercase || (before.isUppercase && next?.isLowercase == true))
-      let number = c.isNumber && before.isLetter
-      if word || number { out.append(" ") }
-    }
-    out.append(c)
-  }
-  return out.hasPrefix("Direction ") ? String(out.dropFirst(10)) : out
-}
 extension DeviceCommand {
   var displayName: String { label.flatMap { $0.isEmpty ? nil : $0 } ?? words(name) }
 }

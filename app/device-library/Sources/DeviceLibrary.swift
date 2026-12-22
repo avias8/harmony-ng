@@ -13,6 +13,23 @@ private enum Page: String {
   case review = "Review changes"
   case done = "Saved to Hub"
   case stopped = "Check your Hub"
+
+  var title: String {
+    #if os(macOS)
+      switch self {
+      case .start: return "Device Library"
+      case .brands: return "Find a Brand"
+      case .models: return "Choose a Model"
+      case .existing: return "Your Devices"
+      case .commands: return "Review Commands"
+      case .update: return "Find New Buttons"
+      case .review: return "Review Changes"
+      case .stopped: return "Check Your Hub"
+      default: break
+      }
+    #endif
+    return rawValue
+  }
 }
 
 public struct DeviceLibraryView: View {
@@ -164,9 +181,8 @@ public struct DeviceLibraryView: View {
           Button("Back", systemImage: "chevron.left", action: back).labelStyle(.iconOnly)
             .disabled(!busy.isEmpty).keyboardShortcut("[")
         }
-        Text(page.rawValue).interfaceFont(.title2, .semibold).accessibilityAddTraits(.isHeader)
-        Spacer()
-      }.frame(minHeight: 28).padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
+        LibraryHeader(title: page.title, symbol: "books.vertical.fill")
+      }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14)
       ScrollView {
         VStack(alignment: .leading, spacing: 14) { content }
           .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 20)
@@ -669,7 +685,7 @@ public struct DeviceLibraryView: View {
           } label: {
             HStack {
               mark(selected.contains(signal.name))
-              Text(signal.name).interfaceFont(.callout).fixedSize(horizontal: false, vertical: true)
+              Text(word(words(signal.name), signal.name)).interfaceFont(.callout).fixedSize(horizontal: false, vertical: true)
               Spacer(minLength: 0)
             }.padding(.horizontal, 10).padding(.vertical, Self.pressPadding).frame(minHeight: Self.press)
               .background(card, in: RoundedRectangle(cornerRadius: Self.corner))

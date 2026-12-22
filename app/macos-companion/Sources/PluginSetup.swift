@@ -433,7 +433,7 @@ import SwiftUI
       HStack(spacing: 12) {
         Tile(symbol: symbol, tint: .gray, size: 36)
         VStack(alignment: .leading, spacing: 2) {
-          Text(title).interfaceFont(.title2, .semibold)
+          Text(title).interfaceFont(.title3, .semibold).accessibilityAddTraits(.isHeader)
           Text(subtitle).interfaceFont(.callout).foregroundStyle(.secondary)
         }
         Spacer()
@@ -533,7 +533,7 @@ import SwiftUI
     var body: some View {
       VStack(spacing: 0) {
         PluginSheetHeader(
-          symbol: "puzzlepiece.extension.fill", title: "Set up \(title)", subtitle: hubName,
+          symbol: "puzzlepiece.extension.fill", title: "Set Up \(title)", subtitle: hubName,
           busy: setup.busy && setup.stage != .waiting)
         Form {
           if let error = setup.error { Section { PluginNote(text: error) } }
@@ -573,7 +573,7 @@ import SwiftUI
         }.formStyle(.grouped).scrollContentBackground(.hidden)
         Divider()
         buttons.padding(16)
-      }.interfaceSheet(width: 500, height: 480)
+      }.interfaceSheet(width: 500, height: [.waiting, .code, .done].contains(setup.stage) ? 300 : 480)
         .interactiveDismissDisabled(setup.busy)
         .onDisappear { pairing?.cancel() }
         .task { if setup.stage == .loading { await setup.load() } }

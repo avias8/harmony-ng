@@ -518,3 +518,17 @@ private struct StepHost: View {
   try await Task.sleep(for: .milliseconds(60))
   #expect(field.stringValue == "120" && box.steps.map(\.delay) == [120_000, 700])
 }
+@MainActor @Test func devicePageLeavesOutWhatTheRemoteHas() async throws {
+  let (server, p) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let s = Session(ephemeral: true, fixturePort: p)
+  defer { s.leave() }
+  s.login = true
+  await s.connect("http://127.0.0.1:\(p)", user: "alex", password: "demo")
+  func others(_ name: String) throws -> [String] {
+    Pad.others(try #require(s.devices.first { $0.name == name }), s.map).map(\.name)
+  }
+  #expect(try others("Living Room TV") == ["PowerOn", "PowerOff", "InputHDMI1", "Source", "InputHDMI2"])
+  // Its commands go through a plugin.
+  #expect(try others("Shield") == ["PowerToggle"])
+}

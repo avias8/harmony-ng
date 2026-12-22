@@ -4,7 +4,7 @@
   import DeviceLibrary
 
   enum Shelf: String, Identifiable {
-    case devices = "Device plugins"
+    case devices = "Device Plugins"
     case inputs = "Input plugins"
     var id: String { rawValue }
   }
@@ -216,7 +216,7 @@
               .accessibilityLabel(row.id == "harmony-matter" ? "Pair a home" : "Set up \(row.name)")
           }
           ForEach(row.actions.filter { $0.title != "Remove" }, id: \.title) { plan in
-            Button(plan.title) { pending = Confirm(row: row, plan: plan) }
+            Button(plan.title.capitalized) { pending = Confirm(row: row, plan: plan) }
           }
           Image(systemName: "chevron.down").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
             .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
@@ -232,7 +232,7 @@
             if row.controls?.isEmpty == false || remove != nil {
               HStack {
                 ForEach(row.controls ?? [], id: \.title) { plan in
-                  Button(plan.title) { pending = Confirm(row: row, plan: plan) }
+                  Button(plan.title.capitalized) { pending = Confirm(row: row, plan: plan) }
                 }
                 Spacer()
                 if let remove {

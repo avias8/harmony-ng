@@ -24,6 +24,25 @@ func word(_ mac: String, _ phone: String) -> String {
     return phone
   #endif
 }
+/// Hub command names in words: "InputHDMI1" reads "Input HDMI 1". For display only.
+public func words(_ name: String) -> String {
+  guard !name.contains(where: { $0 == " " || $0 == "_" }) else {
+    return name.replacingOccurrences(of: "_", with: " ")
+  }
+  let letters = Array(name)
+  var out = ""
+  for (i, c) in letters.enumerated() {
+    if i > 0 {
+      let before = letters[i - 1]
+      let next = i + 1 < letters.count ? letters[i + 1] : nil
+      let word = c.isUppercase && (before.isLowercase || (before.isUppercase && next?.isLowercase == true))
+      let number = c.isNumber && before.isLetter
+      if word || number { out.append(" ") }
+    }
+    out.append(c)
+  }
+  return out.hasPrefix("Direction ") ? String(out.dropFirst(10)) : out
+}
 /// What a device looks like, judged by its name and type.
 public func deviceSymbol(_ text: String) -> String {
   let text = text.lowercased()
