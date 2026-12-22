@@ -13,7 +13,10 @@ struct CompactRemote: View {
                 ContentUnavailableView {
                     Label("No Hub connected", systemImage: "dot.radiowaves.left.and.right")
                 } actions: {
-                    if !hub.mainWindowOpen { Button("Choose a Hub") { openWindow(id: "main") } }
+                    if !hub.mainWindowOpen {
+                        Button("Choose a Hub") { openWindow(id: "main") }
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                    }
                 }
             } else {
                 RemotePad(compact: true)
@@ -49,8 +52,17 @@ struct RemotePad: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if hub.device == nil && hub.running == nil {
-            ContentUnavailableView("Everything’s off", systemImage: "moon.zzz.fill",
-                description: Text("Start an activity or select a device to open its remote."))
+            ContentUnavailableView {
+                Label("Everything’s off", systemImage: "moon.zzz.fill")
+            } description: {
+                Text("Start an activity or select a device to open its remote.")
+            } actions: {
+                // Activities are in the full window, so a remote left on its own needs a way there.
+                if compact && !hub.mainWindowOpen {
+                    Button("Open Harmony-NG") { openWindow(id: "main") }
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                }
+            }
         } else {
             // Scroll only if large text needs more height than the window has.
             ViewThatFits(in: .vertical) {
@@ -161,6 +173,7 @@ struct RemotePad: View {
             if compact && !hub.mainWindowOpen {
                 Button("Open Harmony-NG", systemImage: "macwindow") { openWindow(id: "main") }
                     .labelStyle(.iconOnly).buttonBorderShape(.circle)
+                    .dynamicTypeSize(...DynamicTypeSize.xxLarge) // Leave the room for the name.
                     .help("Open the full window")
             }
             if hub.device != nil {
