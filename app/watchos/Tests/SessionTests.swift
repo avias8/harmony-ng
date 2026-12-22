@@ -9,6 +9,41 @@ import XCTest
     private lazy var vault = HubKeychain(service: suite)
     private let origin = "http://127.0.0.1:18290"
 
+    /// Whether the fixture has answered in this process.
+    private static var answered = false
+
+    /// A simulator that just started can lose its first request, so wait for the fixture once.
+    override func setUp() async throws {
+        try await Self.waitForFixture(origin)
+    }
+
+    private static func waitForFixture(_ origin: String) async throws {
+        guard !answered else { return }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 3
+        config.timeoutIntervalForResource = 3
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let url = try XCTUnwrap(URL(string: origin + "/api/status"))
+        let end = ContinuousClock.now + .seconds(60)
+        var last: Error?
+        repeat {
+            do {
+                // Any reply will do: signed out, the fixture refuses this one.
+                _ = try await session.data(from: url)
+                answered = true
+                return
+            } catch { last = error }
+            try await Task.sleep(for: .milliseconds(500))
+        } while ContinuousClock.now < end
+        throw FixtureError(origin: origin, reason: last?.localizedDescription ?? "no reply")
+    }
+
+    private struct FixtureError: LocalizedError {
+        let origin, reason: String
+        var errorDescription: String? { "The fixture at \(origin) did not answer within 60 seconds: \(reason)" }
+    }
+
     override func tearDown() async throws {
         try await MainActor.run {
             defaults.removePersistentDomain(forName: suite)
