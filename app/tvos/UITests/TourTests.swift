@@ -44,12 +44,18 @@ final class TourTests: XCTestCase {
         keep("home")
         press(.up)
         keep("home-buttons")
+        press(.right)
+        press(.select)
+        keep("home-power-off")
+        press(.menu)
         press(.down)
+        let running = app.buttons["Apple TV"]
+        for _ in 0..<4 where !running.hasFocus { press(.left) }
         for at in 1...3 {
             press(.right)
             keep("home-activity-\(at)")
         }
-        press(.left, 3)
+        for _ in 0..<4 where !running.hasFocus { press(.left) }
         press(.select)
         XCTAssertTrue(app.buttons["VolumeUp"].waitForExistence(timeout: 5))
         keep("remote")

@@ -160,9 +160,11 @@ final class ConfigurationTests: XCTestCase {
         remote.press(.up)
         XCTAssertTrue(open.wait(for: \.hasFocus, toEqual: true, timeout: 4))
         remote.press(.right)
+        XCTAssertTrue(app.buttons["Power off"].firstMatch.wait(for: \.hasFocus, toEqual: true, timeout: 4))
         remote.press(.select)
         // Asks first. Back leaves the activity on.
-        XCTAssertTrue(app.staticTexts["Turn everything off?"].waitForExistence(timeout: 4))
+        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'turns off its devices'")).firstMatch
+        XCTAssertTrue(question.waitForExistence(timeout: 4))
         remote.press(.menu)
         XCTAssertTrue(open.waitForExistence(timeout: 4))
     }
