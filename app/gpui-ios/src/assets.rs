@@ -29,6 +29,9 @@ macro_rules! activity {
 /// White light that fades out before its edges, to go behind an activity's artwork.
 pub const ACTIVITY_LIGHT: &str = "activities/light.webp";
 
+/// A pane of frosted glass, 0.7 times as wide as high, with round corners and light on its edges.
+pub const GLASS: &str = "activities/glass.webp";
+
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ASSETS: &[(&str, &[u8])] = &[
@@ -49,6 +52,7 @@ macro_rules! icons {
             activity!("vinyl"),
             activity!("speaker"),
             activity!("light"),
+            activity!("glass"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
         ];
     };

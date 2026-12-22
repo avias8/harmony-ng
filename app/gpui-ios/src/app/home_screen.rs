@@ -23,9 +23,7 @@ pub(super) struct Home {
     editing_activities: bool,
     pub(super) editor: Option<Editor>,
     pub remotes_from_home: bool,
-    /// The light behind the page, and its colour.
-    #[cfg(not(target_os = "android"))]
-    pub(super) light: Option<(u32, std::sync::Arc<gpui::RenderImage>)>,
+    pub(super) carousel: super::carousel::Carousel,
 }
 
 pub(super) use crate::theme::activity_colours;
@@ -39,6 +37,10 @@ impl Home {
         }
         self.editor = None;
         true
+    }
+
+    pub(super) fn devices_shown(&self) -> bool {
+        self.devices
     }
 
     pub(super) fn scroll_id(&self) -> &'static str {
@@ -170,7 +172,7 @@ impl HngApp {
         cx.notify();
     }
 
-    /// A card tapped: starts it, unless it is on already, and shows its remote.
+    /// The card picked in the carousel: starts it, unless it is on already, and shows its remote.
     pub(super) fn activity_chosen(&mut self, id: &str, cx: &mut Context<Self>) {
         let on = self.running_activity().is_some_and(|r| r.id == id);
         if !on && self.pending.is_none() {
@@ -450,20 +452,24 @@ impl HngApp {
         )
     }
 
-    pub(super) fn home_view(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(editor) = &self.home.editor {
-            return self.editor_view(editor, cx).into_any_element();
-        }
-        let devices = self.home.devices;
-        let editable = self.login.as_ref().is_none_or(|l| l.role == "admin");
-        let editing = editable && self.home.editing_activities;
-        let mut body = div().flex().flex_col().gap_3();
-        let large = self.home_room().0 >= 560.;
-        let mut sections = ui::segments();
+    pub(super) fn can_edit(&self) -> bool {
+        self.login.as_ref().is_none_or(|l| l.role == "admin")
+    }
+
+    /// Activities, Devices or Remotes.
+    pub(super) fn home_segments(&self, cx: &mut Context<Self>) -> Div {
+        let glass = gpui::white();
+        let mut sections = ui::segments()
+            .rounded_full()
+            .bg(glass.opacity(0.08))
+            .border_color(glass.opacity(0.14));
         for (i, title) in ["Activities", "Devices", "Remotes"].into_iter().enumerate() {
-            let selected = i == usize::from(devices);
+            let selected = i == usize::from(self.home.devices);
             sections = sections.child(
                 ui::segment(("section", i), title, selected)
+                    .rounded_full()
+                    .text_color(glass.opacity(if selected { 1. } else { 0.66 }))
+                    .when(selected, |d| d.bg(glass.opacity(0.2)))
                     .child(title)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         haptics::tap();
@@ -478,6 +484,19 @@ impl HngApp {
                     })),
             );
         }
+        sections
+    }
+
+    pub(super) fn home_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(editor) = &self.home.editor {
+            return self.editor_view(editor, cx).into_any_element();
+        }
+        let devices = self.home.devices;
+        let editable = self.can_edit();
+        let editing = editable && self.home.editing_activities;
+        let mut body = div().flex().flex_col().gap_3();
+        let large = crate::wall::is_ipad();
+        let mut sections = self.home_segments(cx);
 
         if editable && if devices { !self.devices.is_empty() } else { !self.activities.is_empty() } {
             sections = div()
@@ -529,91 +548,7 @@ impl HngApp {
                 })
                 .into_any_element();
         }
-        let running = self.running_activity();
-        let target = self.target.as_ref().or(self.pending.as_ref());
-        let shown = target
-            .and_then(|id| self.activities.iter().find(|a| &a.id == id))
-            .or(running.filter(|_| target.is_none()));
-        let (caption, title) = match target {
-            Some(id) if id == "-1" => ("Turning off…".to_owned(), "One moment".into()),
-            Some(_) => ("Starting…".into(), shown.map_or("Activity".into(), |a| a.name.clone())),
-            None => match running {
-                Some(a) => ("On now".into(), a.name.clone()),
-                None => ("Everything’s off".into(), if devices {
-                    "Your devices"
-                } else if self.activities.is_empty() {
-                    "Nothing to start yet"
-                } else {
-                    "Choose an activity"
-                }.to_owned()),
-            },
-        };
-        #[cfg(not(target_os = "android"))]
-        let caption = match self.playing_line().filter(|_| running.is_some() && target.is_none()) {
-            Some(playing) => format!("{caption} · {playing}"),
-            None => caption,
-        };
-        // Nothing for a remote to work.
-        let idle = running.is_none()
-            && target.is_none()
-            && (crate::wall::is_ipad() || (self.activities.is_empty() && self.devices.is_empty()));
-        let glass = gpui::white().opacity(0.16);
-        let mut controls = div().flex().flex_none().items_center().gap_2().when(!idle, |d| {
-            d.child(if shown.is_some() {
-                div()
-                    .id("remote")
-                    .children(android_node("Remote", AndroidRole::Button))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
-                    .h(px(46.))
-                    .px_5()
-                    .rounded_full()
-                    .bg(gpui::white())
-                    .text_color(gpui::rgb(0x10131c))
-                    .text_size(px(size::ROW))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(ui::icon("remote", 20., gpui::rgb(0x10131c).into()))
-                    .child("Remote")
-                    .active(|d| d.opacity(0.75))
-            } else {
-                ui::round_button("remote", "remote", glass, gpui::white()).size(px(46.))
-            }
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_home(cx))))
-        });
-        if running.is_some() && target.is_none() {
-            controls = controls
-                .child(
-                    ui::round_button("fix", "fix", glass, gpui::white())
-                        .size(px(46.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.close_home(cx);
-                            this.start_help(cx);
-                        })),
-                )
-                .child(
-                    ui::round_button("off", "power", glass, gpui::white())
-                        .size(px(46.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
-                );
-        }
-        // Beside the sidebar the overview has one column, with more cards to a row.
         let roomy = self.roomy();
-        let wide = self.wide_panel() && !roomy;
-        let (width, height) = self.home_room();
-        let top_width = if wide { ((self.viewport.0 - 32.) * 0.4).min(360.) } else { width };
-        let (top, top_height) =
-            self.home_top(caption.into(), title.into(), shown, target.is_some(), controls, top_width);
-        let mut side = None;
-        if wide {
-            side = Some(body.w(px(top_width)).flex_none().child(top));
-            body = div().flex().flex_col().gap_3().flex_1().min_w_0();
-        } else {
-            body = body.child(top);
-        }
-        // What the cards have, with the link under them in sight too.
-        let height = height - if wide { 0. } else { top_height + 12. } - 50. - 12. - 60.;
         body = body.child(sections);
         // Preserve the complete inventory for existing activity bindings.
         let visible: Vec<_> = self
@@ -622,7 +557,7 @@ impl HngApp {
             .filter(|d| !d.hide_in_devices_tab)
             .collect();
         let count = if devices { visible.len() } else { self.activities.len() };
-        let list = if devices {
+        let list = {
             let mut list = if roomy { div().grid().grid_cols(2).gap_3() } else { card() };
             for (i, d) in visible.into_iter().enumerate() {
                 let name = d.name.clone();
@@ -660,10 +595,6 @@ impl HngApp {
                 );
             }
             list
-        } else {
-            // What the panel above shows is not said twice, but every one can be edited.
-            let above = shown.filter(|_| !editing).map(|a| a.id.as_str());
-            self.activity_cards(above, (width, height), editing, cx)
         };
         if count == 0 {
             body = body.child(if devices {
@@ -683,10 +614,7 @@ impl HngApp {
                 })));
             d.child(self.home_links(devices, cx))
         });
-        match side {
-            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
-            None => body.into_any_element(),
-        }
+        body.into_any_element()
     }
 }
 

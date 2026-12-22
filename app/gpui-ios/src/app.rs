@@ -45,6 +45,7 @@ mod android_equipment;
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
 mod activity_cards;
+mod carousel;
 mod navigation;
 #[cfg(not(target_os = "android"))]
 mod ipad;
@@ -1942,7 +1943,7 @@ impl HngApp {
         } else if self.running_activity().is_some() {
             self.running_view(width, cx)
         } else {
-            self.off_view(width, cx)
+            self.off_view()
         }
     }
 
@@ -1966,6 +1967,12 @@ impl HngApp {
             .on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.start_activity(id.clone(), cx)),
             )
+    }
+
+    /// 7.1: nothing running. The carousel takes the place of this page (`carousel.rs`) unless
+    /// there is nothing to pick.
+    fn off_view(&self) -> AnyElement {
+        ui::empty("tv", "Everything’s off", "Pick an activity to start.").into_any_element()
     }
 
     /// 7.2: starting or stopping, with the steps as the Hub runs them.
@@ -2084,7 +2091,12 @@ impl HngApp {
                             .font_weight(FontWeight::BOLD)
                             .child(name),
                     )
-                    .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" })),
+                    .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" }))
+                    .with_animation(
+                        "starting-name",
+                        Animation::new(Duration::from_millis(420)).with_easing(ease_out_quint()),
+                        |el, t| el.relative().top(px(14. * (1. - t))).opacity(t),
+                    ),
             )
             // Without steps from the Hub there is nothing to measure, and the rings say enough.
             .when(total > 0, |d| d.child(
@@ -3824,7 +3836,7 @@ impl HngApp {
             })
             .when(on_home, |d| {
                 d.child(div().flex_1()).child(
-                    ui::round_button("settings", "more", theme::key(), theme::text())
+                    ui::round_button("settings", "more", gpui::white().opacity(0.12), theme::text())
                         .size(px(44.))
                         .when(self.hubs.update_ready().is_some(), |d| {
                             d.border_1().border_color(theme::accent())
@@ -3963,9 +3975,8 @@ impl Render for HngApp {
         };
         #[cfg(target_os = "android")]
         let now = false;
-        // With nothing on, an iPad has room for the overview in place of a list of activities.
-        if crate::wall::is_ipad()
-            && self.screen == Screen::Remote
+        // With nothing on there is nothing for a remote to work, so an activity is picked.
+        if self.screen == Screen::Remote
             && self.tab == Tab::Activity
             && self.loaded
             && self.pending.is_none()
@@ -3976,6 +3987,7 @@ impl Render for HngApp {
         }
         let home = self.screen == Screen::Remote && self.home_open && !now;
         let remote = self.screen == Screen::Remote && !home && !now;
+        let carousel = home && self.carousel_shown();
         // The remote takes the keyboard whenever no text field is being typed in.
         if (remote || now) && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
@@ -4003,6 +4015,7 @@ impl Render for HngApp {
         if self.page_scroll.0 != page_id {
             self.page_scroll = (page_id.clone(), ScrollHandle::new());
         }
+        let steady = remote && self.tab == Tab::Activity && self.switching();
         let page_scroll = self.page_scroll.1.clone();
         let body = match self.screen {
             Screen::Loading => div()
@@ -4020,6 +4033,7 @@ impl Render for HngApp {
                 self.sign_in_view(f32::from(window.viewport_size().height - top - bottom), cx)
             }
             Screen::Remote if now => div().into_any_element(),
+            Screen::Remote if carousel => div().into_any_element(),
             Screen::Remote if home => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
@@ -4132,7 +4146,7 @@ impl Render for HngApp {
             top_bar
         };
         #[cfg(not(target_os = "android"))]
-        let side = (sidebar > 0. && !now).then(|| {
+        let side = (sidebar > 0. && !now && !carousel).then(|| {
             self.sidebar(top, safe_bottom, cx)
                 .absolute()
                 .top_0()
@@ -4173,6 +4187,7 @@ impl Render for HngApp {
         let now_playing = now.then(|| self.now_playing_view(window, cx));
         #[cfg(target_os = "android")]
         let now_playing = None::<Div>;
+        let carousel = carousel.then(|| self.carousel_view(window, &insets, cx));
 
         div()
             .track_focus(&self.focus)
@@ -4236,7 +4251,10 @@ impl Render for HngApp {
                         .with_animation(
                             page_id,
                             Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
-                            |el, t| el.relative().top(px(10. * (1. - t))).opacity(t),
+                            move |el, t| {
+                                // The carousel left the artwork standing where this page has it.
+                                if steady { el } else { el.relative().top(px(10. * (1. - t))).opacity(t) }
+                            },
                         ),
                 ),
             )
@@ -4247,6 +4265,7 @@ impl Render for HngApp {
             .when(sheet.is_some(), |d| d.children(crate::platform_actions::modal_start()))
             .children(sheet)
             .children(now_playing)
+            .children(carousel)
             .children(snack)
     }
 }

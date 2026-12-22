@@ -298,6 +298,35 @@ pub fn glow(tint: u32) -> Option<Arc<RenderImage>> {
     render(&picture).ok()
 }
 
+/// Three soft lights on near black, for the carousel of activities.
+pub fn lights(colours: [u32; 3]) -> Option<Arc<RenderImage>> {
+    const SIZE: (u32, u32) = (240, 320);
+    let picture = RgbImage::from_fn(SIZE.0, SIZE.1, |x, y| {
+        let (u, v) = (x as f32 / SIZE.0 as f32, y as f32 / SIZE.1 as f32);
+        let light = |cx: f32, cy: f32, r: f32| {
+            let d = ((u - cx).powi(2) + (v - cy).powi(2) * 1.5) / (r * r);
+            (-d * 2.4).exp()
+        };
+        let amounts = [
+            0.74 * light(0.2, 0.2, 0.58),
+            0.62 * light(0.86, 0.5, 0.5),
+            0.5 * light(0.3, 0.95, 0.56),
+        ];
+        image::Rgb([16u32, 8, 0].map(|shift| {
+            let base = ((0x05070fu32 >> shift) & 0xff) as f32;
+            let lit: f32 = colours
+                .iter()
+                .zip(amounts)
+                .map(|(c, amount)| ((c >> shift) & 0xff) as f32 * amount)
+                .sum();
+            // Lights add up without burning out.
+            let c = 255. * (1. - (-(base + lit) / 255.).exp()) * 1.08;
+            (c + grain(x, y)).clamp(0., 255.) as u8
+        }))
+    });
+    render(&picture).ok()
+}
+
 /// Up to one step of noise, so the dark slopes do not show bands.
 fn grain(x: u32, y: u32) -> f32 {
     let n = x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77);
