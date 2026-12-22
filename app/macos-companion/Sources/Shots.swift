@@ -314,6 +314,15 @@
             await wait()
             if let panel = NSApp.windows.first(where: { $0.title == "Compact Remote" }) {
               save(panel, "compact-" + tone)
+              s.liveTask?.cancel()
+              s.current = ActivityStates.off
+              await wait()
+              save(panel, "compact-idle-" + tone)
+              s.current = running
+              s.online = false
+              await wait()
+              save(panel, "compact-offline-" + tone)
+              s.online = true
               panel.orderOut(nil)
             }
           }
