@@ -1,0 +1,60 @@
+name: iPad app in the simulator
+
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.github/workflows/app-ios-ui.yml'
+      - 'app/gpui-ios/**'
+      - 'app/macos-companion/Tests/fixture.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-ui-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    name: ${{ matrix.device }}
+    runs-on: macos-26
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ['iPad Pro 11-inch']
+    defaults:
+      run:
+        working-directory: app/gpui-ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/gpui-ios
+          cache-on-failure: true
+
+      - name: Prepare the tools
+        run: |
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          command -v xcodegen || brew install --quiet xcodegen
+          rustup show
+
+      - name: Build the app and run the UI tests
+        run: scripts/ui-test.sh "${{ matrix.device }}" "$RUNNER_TEMP/ui"
+
+      - name: Save the pictures and results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-${{ matrix.device }}
+          path: |
+            ${{ runner.temp }}/ui/pictures
+            ${{ runner.temp }}/ui/*.log
+          retention-days: 7

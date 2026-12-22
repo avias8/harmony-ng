@@ -65,7 +65,7 @@ impl HngApp {
         }
     }
 
-    pub(super) fn sidebar(&self, top: gpui::Pixels, bottom: gpui::Pixels, cx: &mut Context<Self>) -> Div {
+    pub(super) fn sidebar(&mut self, top: gpui::Pixels, bottom: gpui::Pixels, cx: &mut Context<Self>) -> Div {
         let remote = self.screen == Screen::Remote;
         let page = remote && !self.home_open;
         let running = self.current.running_id().map(str::to_owned);
@@ -74,6 +74,9 @@ impl HngApp {
             .then(|| self.device_page.clone())
             .flatten();
 
+        // The open row's place among the list's children.
+        let mut row = 2;
+        let mut open_row = 0;
         let mut list = div().flex().flex_col().px_3().pb_4().gap_0p5();
         list = list
             .child(
@@ -94,11 +97,16 @@ impl HngApp {
 
         if !self.activities.is_empty() {
             list = list.child(side_label("Activities"));
+            row += 1;
         }
         for (i, a) in self.activities.iter().enumerate() {
             let icon = ui::activity_icon(a);
             let (tint, accent) = activity_colours(icon);
             let on = running.as_deref() == Some(a.id.as_str());
+            if on && page && self.tab == Tab::Activity {
+                open_row = row;
+            }
+            row += 1;
             let starting = going.as_deref() == Some(a.id.as_str()) && !on;
             let id = a.id.clone();
             list = list.child(
@@ -134,10 +142,15 @@ impl HngApp {
             .collect();
         if !devices.is_empty() {
             list = list.child(side_label("Devices"));
+            row += 1;
         }
         for (i, d) in devices.into_iter().enumerate() {
             let id = d.id.clone();
             let on = open_device.as_deref() == Some(d.id.as_str());
+            if on {
+                open_row = row;
+            }
+            row += 1;
             list = list.child(
                 side_item(("side-device", i), &d.name, on)
                     .child(side_icon(device_icon(d), 0x1c2739, 0x9fb0c8))
@@ -148,6 +161,11 @@ impl HngApp {
             );
         }
 
+        if self.side_scroll.0 != open_row {
+            self.side_scroll.0 = open_row;
+            self.side_scroll.1.scroll_to_item(open_row);
+        }
+        let side_scroll = self.side_scroll.1.clone();
         div()
             .flex()
             .flex_col()
@@ -156,7 +174,13 @@ impl HngApp {
             .border_color(rgba(0xffffff0d))
             .pt(top)
             .child(self.side_header(cx))
-            .child(div().id("sidebar").flex_1().min_h_0().overflow_y_scroll().child(list))
+            .child(
+                list.id("sidebar")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&side_scroll),
+            )
             .child(
                 div()
                     .flex_none()
@@ -287,7 +311,7 @@ impl HngApp {
             .items_center()
             .justify_between()
             .gap_4()
-            .when(device_row.is_none(), |d| d.child(div().flex_none().children(title)))
+            .when(device_row.is_none(), |d| d.child(div().flex_1().min_w_0().children(title)))
             .when_some(device_row, |d, devices| {
                 d.child(div().flex_1().min_w_0().child(self.device_row(&devices, cx)))
             })

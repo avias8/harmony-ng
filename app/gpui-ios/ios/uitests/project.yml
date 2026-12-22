@@ -1,0 +1,25 @@
+# UI tests of the app that scripts/build-ios.sh installed on a simulator, against the simulated Hub
+# (app/macos-companion/Tests/fixture.py). scripts/ui-test.sh runs them.
+name: UITests
+options:
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [PadTests.swift]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.harmony.hubcontrol.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        USES_XCTRUNNER: YES
+schemes:
+  UITests:
+    build:
+      targets:
+        UITests: [test]
+    test:
+      targets: [UITests]

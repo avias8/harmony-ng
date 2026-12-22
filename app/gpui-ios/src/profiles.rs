@@ -761,6 +761,28 @@ impl Panel {
     }
 }
 
+/// What a device of [`Kind::Other`] is, from its type, for its icon and name alone.
+pub enum Other {
+    Light,
+    Shade,
+    Audio,
+    Unknown,
+}
+
+pub fn other(d: &Device) -> Other {
+    let kind = d.kind.to_lowercase();
+    let is = |words: &[&str]| words.iter().any(|w| kind.contains(w));
+    if is(&["light", "lamp"]) {
+        Other::Light
+    } else if is(&["blind", "shade", "curtain"]) {
+        Other::Shade
+    } else if is(&["audio", "speaker", "subwoofer"]) {
+        Other::Audio
+    } else {
+        Other::Unknown
+    }
+}
+
 /// What a device is, in a word or two, for the head of its remote.
 pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
     let text = format!("{} {}", d.kind, d.name).to_lowercase();
@@ -772,7 +794,12 @@ pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
         Kind::Display => "TV",
         Kind::Tuner => "Cable box",
         Kind::Game => "Console",
-        Kind::Other => "Device",
+        Kind::Other => match other(d) {
+            Other::Light => "Light",
+            Other::Shade => "Shades",
+            Other::Audio => "Audio",
+            Other::Unknown => "Device",
+        },
     }
 }
 

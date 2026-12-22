@@ -41,6 +41,8 @@ icons!(
     "gesture",
     "keyboard",
     "star",
+    "light",
+    "shade",
     "touchpad",
     "lock",
     "unlock",
