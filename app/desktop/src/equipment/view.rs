@@ -91,7 +91,8 @@ fn lead() -> gpui::Background {
     )
 }
 /// Android's other pages are a little lighter at the top. The desktop apps have a plain page.
-fn page() -> gpui::Background {
+/// Android's window goes on behind the system bars, so there the app draws this around the panel.
+pub fn page() -> gpui::Background {
     if !cfg!(target_os = "android") {
         return theme::canvas().into();
     }
@@ -1430,7 +1431,7 @@ impl Panel {
             .size_full()
             .min_h_0()
             .gap_0()
-            .bg(page())
+            .when(!cfg!(target_os = "android"), |d| d.bg(page()))
             .text_color(theme::text())
             .child(top)
             .child(frame)

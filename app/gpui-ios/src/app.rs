@@ -464,6 +464,27 @@ impl HngApp {
             snack_timer: None,
             _subscriptions: subscriptions,
         };
+        #[cfg(target_os = "android")]
+        cx.spawn(async move |this, cx| {
+            for second in 0_u64.. {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let tick = this.update(cx, |this, cx| {
+                    let said = this.last_sent.is_some()
+                        && this.sent_at.elapsed() >= Duration::from_secs(5);
+                    if said {
+                        this.last_sent = None;
+                    }
+                    // The bar of what plays moves on.
+                    if said || second % 5 == 0 && this.playing_card_shown() {
+                        cx.notify();
+                    }
+                });
+                if tick.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         // Not among `tasks`, which end with the Hub: a list of Hubs left open rests too.
         #[cfg(not(target_os = "android"))]
         cx.spawn(async move |this, cx| {
@@ -2565,6 +2586,13 @@ impl HngApp {
                                 return d.child(div().flex_1().flex().items_center().child(
                                     self.now_card(width - 32., room, cx)));
                             }
+                            #[cfg(target_os = "android")]
+                            if let Some(card) = self.playing_card() {
+                                return d.child(div().flex_1().min_h_0().flex().flex_col()
+                                    .overflow_hidden()
+                                    .child(div().flex_1().min_h_0().flex().items_center().child(card))
+                                    .child(self.sent_line().justify_center()));
+                            }
                             d.child(self.sent_room())
                         })
                         .child(transport)
@@ -2604,6 +2632,9 @@ impl HngApp {
         // A device's own page has no other line for it.
         let lost = self.tab == Tab::Devices && self.hub_lost();
         let playing = (self.tab == Tab::Activity).then(|| self.playing_line()).flatten();
+        // The card above says it.
+        #[cfg(target_os = "android")]
+        let playing = playing.filter(|_| !self.playing_card_shown());
         let line = div()
             .h(px(20.))
             .max_w_full()
@@ -3909,7 +3940,7 @@ impl Render for HngApp {
         let insets = window.insets();
         #[cfg(target_os = "android")]
         if let Some(panel) = self.equipment.clone() {
-            return div().size_full().pt(insets.safe_area.top)
+            return div().size_full().bg(hng_desktop::equipment::page()).pt(insets.safe_area.top)
                 .pb(insets.safe_area.bottom.max(insets.ime.bottom))
                 .child(panel);
         }

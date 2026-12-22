@@ -1,8 +1,12 @@
 //! What the running activity plays, for every layout that names it.
 
 use gpui::{AppContext, Context, SharedString};
+#[cfg(target_os = "android")]
+use gpui::{Div, FontWeight, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgba};
 
 use super::HngApp;
+#[cfg(target_os = "android")]
+use super::{Screen, Tab, size, theme, ui};
 use crate::hub::{NowPlaying, Playback};
 
 impl HngApp {
@@ -43,5 +47,47 @@ impl HngApp {
         let media = self.media().filter(|m| m.state == Playback::Playing)?;
         let (title, second, _) = media.lines();
         Some(if second.is_empty() { title } else { format!("{title} · {second}") }.into())
+    }
+
+    /// A tall phone has room above its keys for a card of what plays.
+    #[cfg(target_os = "android")]
+    pub(super) fn playing_card_shown(&self) -> bool {
+        self.screen == Screen::Remote
+            && (!self.home_open || self.dual_pane())
+            && self.tab == Tab::Activity
+            && self.device_page.is_none()
+            && self.keymap.setup().favorites.is_empty()
+            && self.keymap.setup().buttons.is_empty()
+            && super::tablet::remote_height(self.viewport, self.dual_pane()) >= 800.
+            && self.media().is_some()
+    }
+
+    #[cfg(target_os = "android")]
+    pub(super) fn playing_card(&self) -> Option<Div> {
+        let media = self.media().filter(|_| self.playing_card_shown())?;
+        let icon = ui::activity_icon(self.running_activity()?);
+        let (tint, accent) = theme::activity_colours(icon);
+        let (title, second, third) = media.lines();
+        let paused = (media.state == Playback::Paused).then(|| "Paused".to_owned());
+        let detail = paused.into_iter().chain([second, third, media.app.clone()])
+            .filter(|s| !s.is_empty()).take(2).collect::<Vec<_>>().join("  ·  ");
+        Some(div().w_full().p_4().rounded(px(24.)).border_1().border_color(rgba(0xffffff14))
+            .bg(linear_gradient(120., linear_color_stop(gpui::rgb(tint), 0.),
+                linear_color_stop(theme::card(), 1.)))
+            .flex().flex_col().gap_3()
+            .child(div().flex().items_center().gap_3()
+                .child(div().size(px(44.)).flex_none().rounded(px(14.)).bg(rgba(0xffffff14))
+                    .flex().items_center().justify_center()
+                    .child(ui::icon(icon, 24., gpui::rgb(accent).into())))
+                .child(div().flex_1().min_w_0().flex().flex_col()
+                    .child(div().truncate().text_size(px(size::ROW))
+                        .font_weight(FontWeight::SEMIBOLD).child(title))
+                    .when(!detail.is_empty(), |d| d.child(div().truncate()
+                        .text_size(px(size::SUBTITLE)).text_color(theme::muted()).child(detail)))))
+            .when(media.duration > 0., |d| {
+                let at = (media.position() / media.duration).clamp(0., 1.) as f32;
+                d.child(div().w_full().h(px(4.)).rounded_full().bg(rgba(0xffffff24))
+                    .child(div().h_full().w(relative(at)).rounded_full().bg(gpui::rgb(accent))))
+            }))
     }
 }
