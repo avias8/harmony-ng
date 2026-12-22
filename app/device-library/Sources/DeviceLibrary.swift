@@ -68,12 +68,13 @@ public struct DeviceLibraryView: View {
     private let green = Color.green
     private let card = Color.primary.opacity(0.045)
   #else
-    private var accent: Color { Color(red: 0.34, green: 0.86, blue: 0.93) }
+    // The iPhone app’s colors, from gpui-ios/src/theme.rs.
+    private var accent: Color { Color(red: 0x38 / 255, green: 0xBD / 255, blue: 0xF8 / 255) }
     private var plain: Color { accent }
-    private let gold = Color(red: 1, green: 0.77, blue: 0.36)
+    private let gold = Color(red: 0xFB / 255, green: 0xBF / 255, blue: 0x24 / 255)
     private let green = Color.mint
-    private let ink = Color(red: 0.042, green: 0.073, blue: 0.13)
-    private let card = Color.white.opacity(0.065)
+    private let ink = Color(red: 0x08 / 255, green: 0x0B / 255, blue: 0x12 / 255)
+    private let card = Color(red: 0x14 / 255, green: 0x1B / 255, blue: 0x28 / 255)
   #endif
 
   public var body: some View {
@@ -430,7 +431,7 @@ public struct DeviceLibraryView: View {
         }
         .accessibilityLabel("Clear search")
       }
-    }.modifier(Box(card: card, radius: 14))
+    }.modifier(Box(card: card, radius: 20))
     if let readyWare {
       primary("Search remotes", action: searchFinder)
         .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
@@ -571,7 +572,7 @@ public struct DeviceLibraryView: View {
             Text(plan.target.map { "\($0.name) · #\($0.id)" } ?? "New device")
             Spacer()
             Image(systemName: "chevron.up.chevron.down")
-          }.modifier(Box(card: card, radius: 14)).foregroundColor(accent)
+          }.modifier(Box(card: card, radius: 20)).foregroundColor(accent)
         }
       }
       if plan.target == nil {
@@ -671,7 +672,7 @@ public struct DeviceLibraryView: View {
             }
             Spacer()
             if locked { Image(systemName: "lock.fill") } else { mark(member(scene) != changed) }
-          }.modifier(Box(card: card, radius: 16)).contentShape(Rectangle())
+          }.modifier(Box(card: card, radius: 20)).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(locked)
       }
     }
@@ -801,7 +802,7 @@ public struct DeviceLibraryView: View {
           Spacer(minLength: 1)
           Image(systemName: "chevron.right").foregroundColor(.secondary)
         }.multilineTextAlignment(.leading).padding(14).background(
-          card, in: RoundedRectangle(cornerRadius: 18))
+          card, in: RoundedRectangle(cornerRadius: 20))
       }
     }
     private func primary(_ text: String, action: @escaping () -> Void) -> some View {
@@ -835,7 +836,7 @@ public struct DeviceLibraryView: View {
           Image(systemName: "xmark.circle.fill")
         }.accessibilityLabel("Clear search")
       }
-    }.modifier(Box(card: card, radius: 14))
+    }.modifier(Box(card: card, radius: 20))
   }
   private func field(_ title: String, _ binding: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: 5) {
