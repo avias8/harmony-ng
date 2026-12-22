@@ -351,7 +351,9 @@ struct HubSettings: View {
             }
             if model.hub?.isAdmin == true {
                 NavigationLink {
-                    PluginStatusView { try await model.readPlugins() }.id(model.origin)
+                    PluginStatusView { try await model.readPlugins() }
+                        .id(model.origin)
+                        .watchTitle("Plugins")
                 } label: {
                     Label("Plugin status", systemImage: "puzzlepiece.extension")
                 }
