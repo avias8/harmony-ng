@@ -146,6 +146,12 @@ pub fn icon_label_button(
     action: impl Fn(&mut Companion, &mut Window, &mut Context<Companion>) + 'static,
 ) -> AnyElement {
     let label = label.into();
+    // Dark words on a faded bright fill can't be read.
+    let style = if enabled || style != Style::Accent {
+        style
+    } else {
+        Style::Normal
+    };
     let (bg, fg, hover) = match style {
         Style::Normal => (theme::key(), theme::text(), theme::key_raised()),
         Style::Selected => (

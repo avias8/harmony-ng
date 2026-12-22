@@ -477,20 +477,6 @@ impl Plugins {
                 )),
         );
         if self.reveal {
-                "Hide code"
-            } else {
-                "Show code"
-            },
-            Style::Normal,
-            true,
-            cx,
-            |this, _, cx| {
-                let p = this.plugins.as_mut().unwrap();
-                p.reveal = !p.reveal;
-                cx.notify()
-            },
-        ));
-        if self.reveal {
             let raw = self.code.read(cx).text().trim();
             if let Some(manual) = matter::manual_code(raw) {
                 guide = guide.child(title(manual))

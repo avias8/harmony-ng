@@ -6,11 +6,11 @@ mod switching_view;
 use super::switching::Exit;
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
-    icons::{device_icon, glyph, BLUE, LIGHT},
+    icons::{device_icon, glyph, icon_tone, MUTED},
     remote_art, theme,
 };
 use gpui::{
-    div, linear_color_stop, linear_gradient, px, rgb, AnyElement, Div, ElementId, FontWeight, Role,
+    div, linear_color_stop, linear_gradient, px, AnyElement, Div, ElementId, FontWeight, Role,
     SharedString,
 };
 fn line() -> Div {
@@ -53,31 +53,61 @@ fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
     div()
         .children(android_node(&s, AndroidRole::Text))
         .flex_none()
-        .rounded(px(7.))
-        .px_2()
-        .py_1()
-        .text_size(px(11.))
+        .rounded_full()
+        .px(px(9.))
+        .py(px(3.))
+        .text_size(px(12.))
+        .line_height(px(17.))
         .font_weight(FontWeight::MEDIUM)
         .bg(if ready {
-            theme::running()
+            theme::live_container()
         } else {
-            theme::primary_container()
+            theme::key()
         })
         .text_color(if ready {
             theme::live()
         } else {
-            theme::on_primary_container()
+            theme::text_variant()
         })
         .child(s)
 }
 fn icon(name: &'static str) -> Div {
+    let tint = theme::tone(icon_tone(name));
     line()
         .flex_none()
         .justify_center()
         .size(px(42.))
         .rounded(px(12.))
-        .bg(theme::key())
-        .child(glyph(name, BLUE, 23.))
+        .bg(theme::alpha(tint, 0.14))
+        .child(glyph(name, theme::hex(tint), 22.))
+}
+/// The backdrop of the card that leads a screen.
+fn lead() -> gpui::Background {
+    let tint = theme::tone(theme::Tone::Sky);
+    linear_gradient(
+        122.,
+        linear_color_stop(theme::mix(theme::card(), tint, 0.2), 0.),
+        linear_color_stop(theme::mix(theme::card(), tint, 0.03), 1.),
+    )
+}
+/// The words of a button that shows only an icon.
+struct Tip(SharedString);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .font_family(crate::ui_font::family(cx))
+            .max_w(px(330.))
+            .rounded(px(8.))
+            .px(px(10.))
+            .py(px(6.))
+            .shadow_lg()
+            .bg(theme::key_raised())
+            .border_1()
+            .border_color(theme::border_subtle())
+            .text_color(theme::text())
+            .text_size(px(12.))
+            .child(self.0.clone())
+    }
 }
 #[derive(Clone, Copy)]
 enum Style {
@@ -122,7 +152,13 @@ impl Panel {
             Style::Main => (theme::primary(), theme::on_primary()),
             Style::Selected => (theme::primary_container(), theme::on_primary_container()),
             Style::Delete => (theme::power_container(), theme::error()),
-            Style::Plain => (theme::key_raised(), theme::text()),
+            Style::Plain => (theme::key(), theme::text()),
+        };
+        let hover = match style {
+            Style::Main => theme::primary_hover(),
+            Style::Selected => theme::mix(bg, theme::primary(), 0.16),
+            Style::Delete => theme::mix(bg, theme::error(), 0.16),
+            Style::Plain => theme::key_raised(),
         };
         line()
             .id(ElementId::Name(key.into()))
@@ -145,8 +181,9 @@ impl Panel {
                 v.focusable()
                     .tab_stop(true)
                     .cursor_pointer()
-                    .focus(|s| s.border_color(rgb(LIGHT)))
-                    .hover(|s| s.border_color(theme::primary()).opacity(0.87))
+                    .focus_visible(|s| s.border_color(theme::text()))
+                    .active(|s| s.opacity(0.72))
+                    .hover(|s| s.bg(hover).border_color(hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.busy.is_none() {
                             act(this, cx)
@@ -155,6 +192,58 @@ impl Panel {
             })
             .when(self.busy.is_some(), |v| v.opacity(0.5))
             .child(label)
+            .into_any_element()
+    }
+    /// The bar at the top of every screen here. A narrow one wraps instead.
+    fn bar(&self) -> Div {
+        if self.wide {
+            line()
+                .h(px(64.))
+                .px(px(14.))
+                .flex_none()
+                .bg(theme::nav())
+                .border_b_1()
+                .border_color(theme::divider())
+        } else {
+            row().px_4().pt_4()
+        }
+    }
+    fn icon_button(
+        &self,
+        key: &'static str,
+        art: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let idle = self.busy.is_none();
+        let role = if idle {
+            AndroidRole::Button
+        } else {
+            AndroidRole::Disabled
+        };
+        line()
+            .id(ElementId::Name(key.into()))
+            .role(Role::Button)
+            .aria_label(label)
+            .children(android_node(label, role))
+            .flex_none()
+            .justify_center()
+            .size(px(if cfg!(target_os = "android") { 48. } else { 36. }))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(idle, |v| {
+                v.focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .focus_visible(|s| s.border_color(theme::primary()))
+                    .hover(|s| s.bg(theme::key_raised()))
+                    .on_click(cx.listener(move |this, _, _, cx| act(this, cx)))
+            })
+            .when(!idle, |v| v.opacity(0.5))
+            .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
+            .child(glyph(art, MUTED, 17.))
             .into_any_element()
     }
     fn overview(&self, cx: &mut Context<Self>) -> Div {
@@ -166,16 +255,11 @@ impl Panel {
             .p_5()
             .rounded(px(19.))
             .border_1()
-            .border_color(rgb(0x285371))
-            .bg(linear_gradient(
-                122.,
-                linear_color_stop(rgb(0x153957), 0.),
-                linear_color_stop(rgb(0x102035), 1.),
-            ));
+            .border_color(theme::alpha(theme::tone(theme::Tone::Sky), 0.22))
+            .bg(lead());
         if devices {
-            let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin.").text_color(rgb(0xc0d6ea)));
-            intro = intro.child(
-                row()
+            let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin."));
+            let mut ways = row()
                     .child(self.button(
                         "add-ir",
                         "Find infrared device",
@@ -187,11 +271,10 @@ impl Panel {
                         self.button("network", "Network plugins", Style::Plain, cx, |s, cx| {
                             s.go(Screen::Plugins, cx)
                         }),
-                    ),
-            );
+                    );
             #[cfg(target_os = "macos")]
             if !self.link.demo {
-                intro = intro.child(self.button(
+                ways = ways.child(self.button(
                     "apple-library",
                     "Device Library · READYWARE JSON",
                     Style::Plain,
@@ -201,7 +284,7 @@ impl Panel {
             }
             #[cfg(any(target_os = "linux", target_os = "android"))]
             {
-                intro = intro.child(self.button(
+                ways = ways.child(self.button(
                     "readyware",
                     "Import READYWARE JSON",
                     Style::Plain,
@@ -209,17 +292,18 @@ impl Panel {
                     |s, cx| s.import_readyware(cx),
                 ));
             }
+            intro = intro.child(ways.pt_2());
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
                     line()
                         .gap_2()
                         .child(icon("audio"))
-                        .child(glyph("tv", BLUE, 84.))
+                        .child(icon("tv").size(px(64.)).rounded(px(18.)))
                         .child(icon("games")),
                 )
             });
         } else {
-            let intro=col().flex_1().child(title("Pair a remote")).child(note("Harmony handsets pair directly. Other inputs, like the PS3 Blu-ray remote, use a remote plugin.").text_color(rgb(0xc0d6ea)))
+            let intro=col().flex_1().child(title("Pair a remote")).child(note("Harmony handsets pair directly. Other inputs, like the PS3 Blu-ray remote, use a remote plugin."))
         .child(row().child(self.button("rf","Pair Harmony",Style::Main,cx,|s,cx|s.confirm(Action::Pair(false),cx)))
         .child(self.button("input","Remote plugins",Style::Plain,cx,|s,cx|s.go(Screen::Plugins,cx))));
             hero = hero.child(intro).when(self.wide, |v| {
@@ -1028,9 +1112,15 @@ impl Panel {
         )
     }
     pub(super) fn view(&self, cx: &mut Context<Self>) -> Div {
-        let mut top = row().flex_none();
+        let overview = matches!(self.screen, Screen::Overview);
+        let mut areas = line()
+            .flex_none()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(12.))
+            .bg(theme::key());
         for (a, label) in [(Area::Devices, "Devices"), (Area::Remotes, "Remotes")] {
-            top = top.child(self.button(
+            areas = areas.child(self.button(
                 label,
                 label,
                 if self.area == a {
@@ -1042,6 +1132,28 @@ impl Panel {
                 move |s, cx| s.leave(Exit::Area(a), cx),
             ))
         }
+        let mut top = self.bar();
+        if !overview {
+            top = top.child(self.icon_button(
+                "back",
+                "DirectionLeft",
+                "Back",
+                cx,
+                |s, cx| match &s.screen {
+                    Screen::Models(..) => s.browse(None, cx),
+                    Screen::Review(..) => {
+                        if let Some((b, rows)) = s.model_list.take() {
+                            s.go(Screen::Models(b, rows), cx)
+                        } else {
+                            s.go(Screen::Overview, cx)
+                        }
+                    }
+                    Screen::Switching(_) => s.leave(Exit::Back, cx),
+                    _ => s.go(Screen::Overview, cx),
+                },
+            ))
+        }
+        top = top.child(areas);
         if self.link.demo {
             let label = if self.wide {
                 "Preview · Simulated Hub"
@@ -1053,29 +1165,11 @@ impl Panel {
             top = top.child(note(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
-        if matches!(self.screen, Screen::Overview) {
-            top = top.child(
-                self.button("refresh", "Refresh", Style::Plain, cx, |s, cx| {
-                    s.notice = None;
-                    s.reload(cx)
-                }),
-            )
-        } else {
-            top =
-                top.child(
-                    self.button("back", "Back", Style::Plain, cx, |s, cx| match &s.screen {
-                        Screen::Models(..) => s.browse(None, cx),
-                        Screen::Review(..) => {
-                            if let Some((b, rows)) = s.model_list.take() {
-                                s.go(Screen::Models(b, rows), cx)
-                            } else {
-                                s.go(Screen::Overview, cx)
-                            }
-                        }
-                        Screen::Switching(_) => s.leave(Exit::Back, cx),
-                        _ => s.go(Screen::Overview, cx),
-                    }),
-                )
+        if overview {
+            top = top.child(self.icon_button("refresh", "refresh", "Refresh", cx, |s, cx| {
+                s.notice = None;
+                s.reload(cx)
+            }))
         }
         top = top.child(self.button("done", "Done", Style::Plain, cx, |s, cx| {
             s.leave(Exit::Close, cx)
@@ -1099,13 +1193,11 @@ impl Panel {
             Screen::Confirm(action) => ("confirm-action", self.confirmation(action, cx)),
         };
         let mut frame = col()
-            .size_full()
+            .flex_1()
             .min_h_0()
-            .bg(theme::canvas())
-            .text_color(theme::text())
-            .p_4()
+            .px_4()
+            .pt_4()
             .gap_3()
-            .child(top)
             .when(!self.wide && !self.link.demo, |v| {
                 v.child(note(self.hub.clone()).truncate())
             });
@@ -1116,7 +1208,7 @@ impl Panel {
         } else if let Some(msg) = &self.notice {
             frame = frame.child(note(msg.clone()).text_color(theme::live()))
         }
-        frame.child(
+        let frame = frame.child(
             div()
                 .id(id)
                 .min_h_0()
@@ -1125,9 +1217,17 @@ impl Panel {
                 .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
         )
         .children(match &self.screen {
-            Screen::Switching(e) => self.switching_bar(e, cx),
+            Screen::Switching(e) => self.switching_bar(e, cx).map(|bar| div().pb_4().child(bar)),
             _ => None,
-        })
+        });
+        col()
+            .size_full()
+            .min_h_0()
+            .gap_0()
+            .bg(theme::canvas())
+            .text_color(theme::text())
+            .child(top)
+            .child(frame)
     }
 }
 fn can_map(remote: &Remote) -> bool {

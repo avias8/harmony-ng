@@ -56,14 +56,14 @@ fn mix(a: Rgba, b: Rgba, t: f32) -> Rgba {
 /// A key's colour at rest, and its colour lit.
 fn tone_colours(tone: Tone) -> (Rgba, Rgba) {
     match tone {
-        Tone::Plain => (rgb(0x2b3a54), theme::primary()),
-        Tone::Accent => (rgb(0x1d4e73), theme::primary()),
+        Tone::Plain => (rgb(0x2b3a54), dark::primary()),
+        Tone::Accent => (rgb(0x1d4e73), dark::primary()),
         Tone::Power => (rgb(0x5b1b2a), rgb(0xfb7185)),
         Tone::Red => (rgb(0x7f2433), rgb(0xf87171)),
         Tone::Green => (rgb(0x1f5b3f), rgb(0x4ade80)),
         Tone::Yellow => (rgb(0x6b5718), rgb(0xfacc15)),
         Tone::Blue => (rgb(0x1e3f7a), rgb(0x60a5fa)),
-        Tone::App => (rgb(0x202b3f), theme::primary()),
+        Tone::App => (rgb(0x202b3f), dark::primary()),
     }
 }
 
@@ -108,7 +108,7 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
                     .text_size(px(size))
                     .line_height(px(size + 1.0))
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(alpha(theme::text_variant(), 0.8))
+                    .text_color(alpha(dark::text_variant(), 0.8))
                     .when(size >= 5.0, |v| v.child(d.caption)),
             );
         }
@@ -123,7 +123,7 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
             .flex()
             .justify_center()
             .text_size(px((4.2 * s).clamp(6.0, 9.0)))
-            .text_color(theme::text_variant())
+            .text_color(dark::text_variant())
             .child(d.caption)
     });
     div().child(shape).children(caption)
@@ -151,7 +151,7 @@ fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
             linear_color_stop(mix(bright, rgb(0xffffff), 0.25), 0.0),
             linear_color_stop(bright, 1.0),
         ))
-        .text_color(theme::on_primary())
+        .text_color(dark::on_primary())
         .shadow(glow(bright, 0.9, 14.0, 2.0))
     } else {
         view.bg(linear_gradient(
@@ -159,7 +159,7 @@ fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
             linear_color_stop(mix(rest, rgb(0xffffff), 0.07), 0.0),
             linear_color_stop(rest, 1.0),
         ))
-        .text_color(alpha(theme::text(), 0.72))
+        .text_color(alpha(dark::text(), 0.72))
         .border_t_1()
         .border_color(alpha(rgb(0xffffff), 0.06))
     };
@@ -170,7 +170,7 @@ fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
 fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
     let glass = mix(
         rgb(0x070b13),
-        theme::primary_container(),
+        dark::primary_container(),
         0.15 + 0.55 * heard,
     );
     let row = |w: f32, a: f32| {
@@ -178,7 +178,7 @@ fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
             .h(px(6.0 * s))
             .w(px(w * s))
             .rounded(px(3.0 * s))
-            .bg(alpha(theme::primary(), a + 0.35 * heard))
+            .bg(alpha(dark::primary(), a + 0.35 * heard))
     };
     placed(rect, s)
         .rounded(px(7.0 * s))
@@ -189,7 +189,7 @@ fn screen_view(rect: Rect, s: f32, heard: f32) -> impl IntoElement {
         ))
         .border_1()
         .border_color(alpha(rgb(0x000000), 0.6))
-        .shadow(glow(theme::primary(), 0.35 * heard, 18.0, 0.0))
+        .shadow(glow(dark::primary(), 0.35 * heard, 18.0, 0.0))
         .flex()
         .flex_col()
         .gap(px(6.0 * s))
@@ -211,7 +211,7 @@ pub fn remote_drawing(
 ) -> Div {
     let s = height / design.height;
     let (w, h) = (design.width * s, height);
-    let rim = mix(rgb(0x3b4c6b), theme::primary(), heard);
+    let rim = mix(rgb(0x3b4c6b), dark::primary(), heard);
     let body = div()
         .absolute()
         .left(px(0.0))
@@ -227,7 +227,7 @@ pub fn remote_drawing(
         .border_1()
         .border_color(alpha(rim, 0.35 + 0.65 * heard))
         .shadow(if heard > 0.0 {
-            glow(theme::primary(), 0.55 * heard, 36.0, 3.0)
+            glow(dark::primary(), 0.55 * heard, 36.0, 3.0)
         } else {
             vec![BoxShadow {
                 color: alpha(rgb(0x000000), 0.45),
@@ -291,6 +291,26 @@ pub fn key_words(name: &str) -> String {
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => out,
+    }
+}
+
+/// A handset is a dark object in the light theme too, so it keeps the dark colours.
+mod dark {
+    use gpui::{rgb, Rgba};
+    pub fn on_primary() -> Rgba {
+        rgb(0x04263a)
+    }
+    pub fn primary() -> Rgba {
+        rgb(0x38bdf8)
+    }
+    pub fn primary_container() -> Rgba {
+        rgb(0x0c4a6e)
+    }
+    pub fn text() -> Rgba {
+        rgb(0xf1f5f9)
+    }
+    pub fn text_variant() -> Rgba {
+        rgb(0x9ca3af)
     }
 }
 
