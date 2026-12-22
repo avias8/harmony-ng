@@ -569,12 +569,15 @@ impl HngApp {
         } else {
             "Search again"
         };
+        // With no Hub to tap, searching is the way on.
+        let none = saved.is_empty() && self.found.is_empty();
+        let search_tone = if none && !self.searching { Tone::Filled } else { Tone::Tonal };
         body = body.child(
             div()
                 .flex()
                 .gap_2()
                 .child(
-                    ui::button("search", status, Tone::Tonal)
+                    ui::button("search", status, search_tone)
                         .flex_1()
                         .px_2()
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {

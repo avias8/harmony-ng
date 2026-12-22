@@ -21,17 +21,8 @@ impl HngApp {
             .px_4()
             .when(back, |d| {
                 d.child(
-                    div()
-                        .id("other-hub")
-                        .children(crate::platform_actions::control("Hubs", crate::platform_actions::Control::Button))
-                        .flex()
-                        .items_center()
-                        .h(px(44.))
-                        .text_color(theme::accent())
-                        .gap_1()
-                        .child(ui::icon("chevron-left", 18., theme::accent()))
-                        .child("Hubs")
-                        .active(|s| s.opacity(0.65))
+                    ui::round_button("other-hub", "chevron-left", theme::key(), theme::text())
+                        .size(px(40.))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             window.dismiss_virtual_keyboard();
                             if this.screen == Screen::Hubs {
