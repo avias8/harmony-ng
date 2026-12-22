@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		DA30C96C4A77057581470CBD /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = 0033AE96863D4E20FF19F830 /* LICENSE */; };
 		C0DE5EED00000000000000A1 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED00000000000000A2 /* Theme.swift */; };
+		C0DE5EED00000000000000C1 /* PluginPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED00000000000000C2 /* PluginPage.swift */; };
 		C0DE5EED00000000000000B1 /* Control.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0DE5EED00000000000000B2 /* Control.swift */; };
 		2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AEADA7BC2AE1A427DA85DD5 /* Session.swift */; };
 		47ADA9BC88B76AE42612D176 /* AppleHubKit in Frameworks */ = {isa = PBXBuildFile; productRef = FE0E7726DCEEDFC5F59609E0 /* AppleHubKit */; };
@@ -46,6 +47,7 @@
 		0033AE96863D4E20FF19F830 /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		05ADA4DB52AC6AC21CA484B4 /* Dashboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Dashboard.swift; sourceTree = "<group>"; };
 		C0DE5EED00000000000000A2 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		C0DE5EED00000000000000C2 /* PluginPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginPage.swift; sourceTree = "<group>"; };
 		C0DE5EED00000000000000B2 /* Control.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Control.swift; sourceTree = "<group>"; };
 		0AEADA7BC2AE1A427DA85DD5 /* Session.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Session.swift; sourceTree = "<group>"; };
 		38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -106,6 +108,7 @@
 				DF4A5E57029B5C87CEE4E2A7 /* Info.plist */,
 				38E44AF93D15FD00B35BE5C8 /* PrivacyInfo.xcprivacy */,
 				C0DE5EED00000000000000A2 /* Theme.swift */,
+				C0DE5EED00000000000000C2 /* PluginPage.swift */,
 				C0DE5EED00000000000000B2 /* Control.swift */,
 				0AEADA7BC2AE1A427DA85DD5 /* Session.swift */,
 				3AEACE6EF08FF222BDED4FAE /* SettingsPane.swift */,
@@ -281,6 +284,7 @@
 				F99DB7654A41C4A9D45781A8 /* Handsets.swift in Sources */,
 				482F1329DE59C43F3BDFBB38 /* HubAccess.swift in Sources */,
 				C0DE5EED00000000000000A1 /* Theme.swift in Sources */,
+				C0DE5EED00000000000000C1 /* PluginPage.swift in Sources */,
 				C0DE5EED00000000000000B1 /* Control.swift in Sources */,
 				2A7A757DBE525F261E2E72E8 /* Session.swift in Sources */,
 				E903EE40C0FDC18B2FE7A7DC /* SettingsPane.swift in Sources */,

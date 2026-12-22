@@ -253,7 +253,7 @@ private struct HubPage: View {
         }
         .padding(.top, 14)
         .fullScreenCover(isPresented: $plugins) {
-            PluginStatusView { try await model.readPlugins() }.id(model.hub?.identity)
+            PluginPage().id(model.hub?.identity)
         }
     }
 
