@@ -1,5 +1,6 @@
 import AppleHubKit
 import SwiftUI
+import WatchKit
 
 enum Destination: Hashable {
     case devices, handsets, settings, remote(RemoteTarget), commands(RemoteTarget), sleep(String)
@@ -13,44 +14,42 @@ struct ActivitiesView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if model.offline {
-                    RetryConnection()
-                } else if !model.ready {
-                    ActivityProgress()
-                } else if model.current?.state == 0 && !model.activities.isEmpty {
-                    Label("No activity running", systemImage: "power")
-                        .font(.footnote).foregroundStyle(.secondary)
+            ScrollViewReader { proxy in
+                List {
+                    status
+                    if model.transition == nil, let running = model.running {
+                        row(running, playing: true)
+                    }
+                    if model.activities.isEmpty {
+                        Text("No activities yet. Set up an activity on your Hub or control a device directly.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    ForEach(model.activities.filter { $0.id != model.running?.id }) { item in
+                        row(item, playing: false)
+                    }
+                    if model.current?.state == 2 { PowerOffButton() }
+                    Section {
+                        HStack(spacing: 6) {
+                            shortcut("Devices", "hifispeaker.2.fill", .devices)
+                            shortcut("Remotes", "av.remote.fill", .handsets, alert: lowBattery)
+                        }
+                        .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
-                }
-                if let running = model.running {
-                    row(running, playing: true)
-                }
-                if model.activities.isEmpty {
-                    Text("No activities yet. Set up an activity on your Hub or control a device directly.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                ForEach(model.activities.filter { $0.id != model.running?.id }) { item in
-                    row(item, playing: false)
-                }
-                if model.current?.state == 2 { PowerOffButton() }
-                Section {
-                    NavigationLink(value: Destination.devices) {
-                        Label("Devices", systemImage: "hifispeaker.2.fill")
+                        NavigationLink(value: Destination.settings) {
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(name)
+                                    ConnectionLabel()
+                                }
+                            } icon: { Image(systemName: "gearshape.fill").foregroundStyle(.secondary) }
+                        }
+                        .accessibilityLabel("Hub settings, \(name)")
+                        .accessibilityIdentifier("hub-settings")
                     }
-                    NavigationLink(value: Destination.handsets) {
-                        Label("Remotes", systemImage: "av.remote")
-                    }
-                    NavigationLink(value: Destination.settings) {
-                        Label {
-                            VStack(alignment: .leading) {
-                                Text(name)
-                                ConnectionLabel()
-                            }
-                        } icon: { Image(systemName: "gearshape.fill") }
-                    }
-                    .accessibilityLabel("Hub settings, \(name)")
-                    .accessibilityIdentifier("hub-settings")
+                }
+                // A choice further down the list still shows its progress at the top.
+                .onChange(of: model.transition) { _, change in
+                    if change != nil { withAnimation { proxy.scrollTo("transition", anchor: .top) } }
                 }
             }
             .watchTitle("Activities")
@@ -78,8 +77,52 @@ struct ActivitiesView: View {
             }
         }
         .onChange(of: model.openActivity, initial: true) { _, _ in syncRemote() }
-        .onChange(of: model.current) { _, _ in syncRemote() }
+        .onChange(of: model.current) { old, new in
+            syncRemote()
+            if old?.state == 1, new?.state == 2 { WKInterfaceDevice.current().play(.success) }
+            if old?.state == 3, new?.state == 0 { WKInterfaceDevice.current().play(.stop) }
+        }
         .onChange(of: path) { _, _ in model.stopKeys() }
+    }
+
+    @ViewBuilder private var status: some View {
+        if model.offline {
+            RetryConnection()
+        } else if let change = model.transition {
+            TransitionCard(change: change)
+                .id("transition")
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+        } else if !model.ready {
+            ActivityProgress()
+        } else if model.current?.state == 0 && !model.activities.isEmpty {
+            Label("Everything’s off", systemImage: "moon.zzz.fill")
+                .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+        }
+    }
+
+    private var lowBattery: Bool {
+        model.handsets.contains { (0...20).contains($0.battery ?? 100) }
+    }
+
+    private func shortcut(_ title: String, _ symbol: String, _ destination: Destination,
+                          alert: Bool = false) -> some View {
+        Button { path.append(destination) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(Color.sky)
+                    .overlay(alignment: .topTrailing) {
+                        if alert { Circle().fill(.orange).frame(width: 8, height: 8).offset(x: 6, y: -2) }
+                    }
+                Text(title).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7)
+            }
+            .frame(maxWidth: .infinity, minHeight: 58)
+            .background(.white.opacity(0.115), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(title)
+        .accessibilityValue(alert ? "Low battery" : "")
     }
 
     private func syncRemote() {
@@ -101,25 +144,19 @@ struct ActivitiesView: View {
     }
 
     private func row(_ activity: Activity, playing: Bool) -> some View {
-        let icon = activity.iconStyle
+        let look = activity.look
         return Button {
             Task { await model.choose(activity) }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: icon.symbol)
-                    .font(.body.weight(.semibold))
-                    .imageScale(playing ? .large : .medium)
-                    .dynamicTypeSize(...DynamicTypeSize.large)
-                    .foregroundStyle(playing ? .white : icon.color)
-                    .frame(width: 30, height: 30)
-                    .background(playing ? .white.opacity(0.14) : icon.color.opacity(0.14), in: Circle())
+            HStack(spacing: 9) {
+                ActivityIcon(look: look, size: playing ? 38 : 32)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(activity.name).font(playing ? .headline : .body.weight(.medium))
                         .fixedSize(horizontal: false, vertical: true)
                     if playing {
                         HStack(spacing: 4) {
-                            Image(systemName: model.ready ? "play.fill" : "clock")
-                                .imageScale(.small)
+                            Circle().fill(model.ready ? Color.connected : .secondary)
+                                .frame(width: 6, height: 6)
                             Text(model.ready ? "Active" : "Last active")
                         }
                         .font(.caption2.weight(.semibold))
@@ -128,30 +165,108 @@ struct ActivitiesView: View {
                 }
                 if playing && typeSize < .xxLarge {
                     Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.white)
+                    Image(systemName: "chevron.right").font(.caption.bold())
+                        .foregroundStyle(.white.opacity(0.7))
                 }
             }
-            .padding(.vertical, playing ? 6 : 2)
+            .padding(.vertical, playing ? 8 : 3)
         }
-        .listRowBackground(
-            LinearGradient(colors: playing ? [.ocean.opacity(0.90), .ocean.opacity(0.38)] : [.white.opacity(0.115)],
-                           startPoint: .leading, endPoint: .trailing)
-                .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-        )
+        .listRowBackground(ActivityBackground(accent: playing ? look.color : nil))
         .accessibilityLabel(playing ? "Open \(activity.name) remote" : "Start \(activity.name)")
         .accessibilityValue(playing ? (model.ready ? "Active" : "Last active") : "")
         .disabled(!model.ready)
     }
 }
 
-private extension Activity {
-    var iconStyle: (symbol: String, color: Color) {
-        let value = (icon + " " + name).lowercased()
-        if value.contains("apple") { return ("appletv.fill", .white) }
-        if value.contains("movie") || value.contains("cinema") || value.contains("blu") { return ("film.fill", .purple) }
-        if value.contains("game") || value.contains("xbox") || value.contains("playstation") { return ("gamecontroller.fill", .mint) }
-        if value.contains("music") || value.contains("listen") || value.contains("radio") { return ("music.note", .pink) }
-        return ("tv.fill", .sky)
+/// A filled disc reads faster at arm's length than a tinted outline.
+struct ActivityIcon: View {
+    let look: ActivityLook
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: look.symbol)
+            .font(.system(size: size * 0.46, weight: .semibold))
+            .foregroundStyle(.black.opacity(0.85))
+            .frame(width: size, height: size)
+            .background(look.color.gradient, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ActivityBackground: View {
+    let accent: Color?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        if let accent {
+            shape.fill(LinearGradient(colors: [accent.opacity(0.42), accent.opacity(0.14)],
+                                      startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(shape.strokeBorder(accent.opacity(0.35)))
+        } else {
+            shape.fill(.white.opacity(0.115))
+        }
+    }
+}
+
+struct PressableStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .brightness(configuration.isPressed ? 0.14 : 0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
+    }
+}
+
+/// What the room is doing while devices switch, with the ring in the activity's color.
+struct TransitionCard: View {
+    let change: Transition
+    var fills = false
+
+    var body: some View {
+        let activity: Activity? = if case .starting(let item) = change { item } else { nil }
+        let stopping = change == .stopping
+        VStack(spacing: 8) {
+            ZStack {
+                SpinningRing(color: stopping ? .white.opacity(0.7) : activity?.look.color ?? .sky)
+                    .frame(width: 58, height: 58)
+                if let activity { ActivityIcon(look: activity.look, size: 44) }
+                else {
+                    Image(systemName: stopping ? "power" : "play.fill").font(.title3.weight(.semibold))
+                        .frame(width: 44, height: 44).background(.white.opacity(0.15), in: Circle())
+                }
+            }
+            VStack(spacing: 0) {
+                Text(stopping ? "Powering off" : "Starting").font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                if !stopping { Text(activity?.name ?? "Activity").font(.headline).lineLimit(2) }
+            }
+            .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(stopping ? "Powering off" : "Starting \(activity?.name ?? "activity")")
+    }
+}
+
+private struct SpinningRing: View {
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var turning = false
+
+    var body: some View {
+        Circle().stroke(color.opacity(0.2), lineWidth: 4)
+            .overlay {
+                Circle().trim(from: 0, to: 0.28)
+                    .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(turning ? 270 : -90))
+            }
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { turning = true }
+            }
     }
 }
 
@@ -163,10 +278,17 @@ private struct DeviceList: View {
             if devices.isEmpty { Text("No visible devices").foregroundStyle(.secondary) }
             ForEach(devices) { device in
                 NavigationLink(value: Destination.remote(.device(device.id))) {
-                    VStack(alignment: .leading) {
-                        Text(device.name)
-                        if !device.type.isEmpty {
-                            Text(device.type).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 9) {
+                        Image(systemName: device.symbol)
+                            .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.sky)
+                            .frame(width: 32, height: 32)
+                            .background(Color.sky.opacity(0.16), in: Circle())
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(device.name).font(.body.weight(.medium))
+                            if !device.type.isEmpty {
+                                Text(device.type).font(.caption2).foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }

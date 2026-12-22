@@ -18,7 +18,12 @@ struct HubPicker: View {
                             Task { await model.connect(origin) }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.sky)
+                                        .frame(width: 32, height: 32)
+                                        .background(Color.sky.opacity(0.16), in: Circle())
+                                        .accessibilityHidden(true)
                                     Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
                                     Spacer(minLength: 0)
                                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sky)

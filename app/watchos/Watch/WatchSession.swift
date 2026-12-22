@@ -6,6 +6,10 @@ enum RemoteTarget: Hashable {
     case activity(String), device(String)
 }
 
+enum Transition: Equatable {
+    case starting(Activity?), stopping
+}
+
 enum SleepTimerState: Equatable {
     case loading, off, running(until: Date), unsupported, failed
 }
@@ -30,6 +34,8 @@ final class WatchSession {
     private(set) var mapping = RemoteMapping()
     private(set) var active = true
     private(set) var checking = false
+    /// Set as soon as a choice is made, before the Hub reports the change.
+    private(set) var requested: Transition?
     var message: String?
     var openActivity: String?
 
@@ -46,6 +52,15 @@ final class WatchSession {
     var running: Activity? {
         guard current?.state == 2 else { return nil }
         return activities.first { $0.id == current?.id }
+    }
+
+    var transition: Transition? {
+        guard hub != nil, !offline else { return nil }
+        switch current?.state {
+        case 1: return .starting(activities.first { $0.id == current?.id })
+        case 3: return .stopping
+        default: return requested
+        }
     }
 
     var ready: Bool {
@@ -223,8 +238,9 @@ final class WatchSession {
         } else if current?.state != 2 { return }
         accessGeneration += 1
         busy = true
+        requested = activity.map { .starting($0) } ?? .stopping
         invalidate()
-        defer { busy = false }
+        defer { busy = false; requested = nil }
         do {
             if let activity { try await api.start(activityID: activity.id) }
             else { try await api.powerOff() }

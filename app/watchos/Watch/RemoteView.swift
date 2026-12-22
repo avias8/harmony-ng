@@ -8,7 +8,18 @@ struct RemoteView: View {
     @State private var page = 0
     @State private var crown = 0
     @State private var adjustment: String?
+    @State private var pressed: Direction?
+    @AppStorage("crownHintsShown") private var hints = 0
     @FocusState private var focused: Bool
+    @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var look: ActivityLook? {
+        guard case .activity = target else { return nil }
+        return model.running?.look
+    }
+
+    private var accent: Color { look?.color ?? .sky }
 
     private var title: String {
         switch target {
@@ -30,6 +41,10 @@ struct RemoteView: View {
         Group {
             if model.offline {
                 RetryConnection()
+            } else if let change = model.transition {
+                TransitionCard(change: change, fills: true)
+            } else if dimmed {
+                glance
             } else if !model.ready && model.active {
                 ActivityProgress()
             } else {
@@ -53,7 +68,10 @@ struct RemoteView: View {
                 .task(id: crown) {
                     guard adjustment != nil else { return }
                     try? await Task.sleep(for: .milliseconds(750))
-                    if !Task.isCancelled { adjustment = nil }
+                    guard !Task.isCancelled else { return }
+                    adjustment = nil
+                    // The caption has done its job once the Crown has been used a few times.
+                    if hints < 3 { hints += 1 }
                 }
                 .onAppear {
                     if page == 0 && !hasPad { page = rows.isEmpty ? 2 : 1 }
@@ -65,10 +83,11 @@ struct RemoteView: View {
                     focused = crownEnabled
                 }
                 .onChange(of: crownEnabled) { _, enabled in focused = enabled }
-                .onDisappear { adjustment = nil }
+                .onDisappear { adjustment = nil; pressed = nil }
+                .overlay(alignment: .bottom) { volumeFeedback }
             }
         }
-        .watchTitle(title)
+        .watchTitle(title, accent: look == nil ? .ocean : accent)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { model.stopKeys() }
     }
@@ -78,22 +97,14 @@ struct RemoteView: View {
     private func controls(@ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 4) {
             content()
-            if crownEnabled {
-                Group {
-                    if let adjustment {
-                        let up = adjustment == "VolumeUp"
-                        Label(up ? "Volume up" : "Volume down",
-                              systemImage: up ? "speaker.plus.fill" : "speaker.minus.fill")
-                    } else {
-                        Label {
-                            Text("Crown volume")
-                        } icon: {
-                            Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.sky)
-                        }
-                    }
+            if crownEnabled && hints < 3 {
+                Label {
+                    Text("Crown volume")
+                } icon: {
+                    Image(systemName: "digitalcrown.horizontal.arrow.clockwise.fill").foregroundStyle(accent)
                 }
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(adjustment == nil ? Color.white.opacity(0.78) : .sky)
+                .foregroundStyle(.white.opacity(0.78))
                 .lineLimit(1).minimumScaleFactor(0.75)
                 .accessibilityHint("Turn the Digital Crown to change volume.")
                 .accessibilityIdentifier("crown-volume")
@@ -104,10 +115,48 @@ struct RemoteView: View {
         .padding(.bottom, -12)
     }
 
+    // The Hub reports no level, so confirm the direction and never imply an amount.
+    @ViewBuilder private var volumeFeedback: some View {
+        if let adjustment {
+            let up = adjustment == "VolumeUp"
+            Label(up ? "Volume up" : "Volume down", systemImage: up ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
+                .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? 0 : crown)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.black)
+                .lineLimit(1)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(accent, in: Capsule())
+                .shadow(color: .black.opacity(0.6), radius: 6)
+                .offset(y: 8)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+        }
+    }
+
+    /// Always On shows what the room is doing instead of a wall of dim keys.
+    private var glance: some View {
+        VStack(spacing: 8) {
+            if let look { ActivityIcon(look: look, size: 56).opacity(0.8) }
+            else { Image(systemName: "av.remote.fill").font(.largeTitle).foregroundStyle(Color.sky) }
+            Text(title).font(.headline).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private enum Direction { case up, down, left, right
+        var edge: UnitPoint {
+            switch self { case .up: .top; case .down: .bottom; case .left: .leading; case .right: .trailing }
+        }
+        var tilt: (x: CGFloat, y: CGFloat) {
+            switch self { case .up: (1, 0); case .down: (-1, 0); case .left: (0, -1); case .right: (0, 1) }
+        }
+    }
+
     private var pad: some View {
         GeometryReader { proxy in
             let size = proxy.size
-            let diameter = min(size.height, size.width * 0.64)
+            let diameter = min(size.height, size.width * 0.66)
             let rowHeight = size.height / 3
             let inset = (size.height - diameter) / 4
 
@@ -117,60 +166,92 @@ struct RemoteView: View {
                 HStack(spacing: 0) {
                     key("Back", "arrow.uturn.backward", "Remote back", .shortcut)
                         .frame(width: rowHeight)
-                    key("DirectionUp", "chevron.up", "Up", .direction, symbolOffset: inset)
+                    arrow("DirectionUp", "chevron.up", "Up", .up, offset: inset)
                     key("Home", "house.fill", "Home", .shortcut)
                         .frame(width: rowHeight)
                 }
                 HStack(spacing: 0) {
-                    key("DirectionLeft", "chevron.left", "Left", .direction)
+                    arrow("DirectionLeft", "chevron.left", "Left", .left)
                     key("Select", "", "OK", .select).frame(width: rowHeight)
-                    key("DirectionRight", "chevron.right", "Right", .direction)
+                        .doubleTap(page == 0)
+                    arrow("DirectionRight", "chevron.right", "Right", .right)
                 }
                 .frame(width: max(diameter, rowHeight + 64))
                 HStack(spacing: 0) {
                     key("Menu", "line.3.horizontal", "Menu", .shortcut)
                         .frame(width: rowHeight)
-                    key("DirectionDown", "chevron.down", "Down", .direction, symbolOffset: -inset)
+                    arrow("DirectionDown", "chevron.down", "Down", .down, offset: -inset)
                     key("VolumeMute", "speaker.slash.fill", "Mute", .shortcut)
                         .frame(width: rowHeight)
                 }
             }
             .frame(width: size.width, height: size.height)
-            .background {
-                Color.clear
-                    .frame(width: diameter, height: diameter)
-                    .remoteSurface(Circle(), tint: .ocean.opacity(0.64))
-            }
+            .background { ring(diameter) }
         }
     }
 
+    // The whole ring leans and lights toward the pressed edge, like a real rocker.
+    private func ring(_ diameter: CGFloat) -> some View {
+        let tilt = pressed?.tilt ?? (0, 0)
+        return Color.clear
+            .remoteSurface(Circle(), tint: accent.opacity(0.26))
+            .overlay {
+                if let pressed {
+                    Circle().fill(RadialGradient(colors: [accent.opacity(0.75), .clear], center: pressed.edge,
+                                                 startRadius: 0, endRadius: diameter * 0.46))
+                }
+            }
+            .frame(width: diameter, height: diameter)
+            .rotation3DEffect(.degrees(pressed == nil || reduceMotion ? 0 : 9), axis: (tilt.x, tilt.y, 0))
+            .animation(.snappy(duration: 0.18), value: pressed)
+    }
+
+    private func arrow(_ name: String, _ symbol: String, _ label: String,
+                       _ direction: Direction, offset: CGFloat = 0) -> some View {
+        key(name, symbol, label, .direction, symbolOffset: offset) { down in
+            if down { pressed = direction }
+            else if pressed == direction { pressed = nil }
+        }
+        .buttonRepeatBehavior(.enabled)
+    }
+
     private func media(_ rows: [[Playback]]) -> some View {
-        ForEach(rows, id: \.self) { row in
-            let volume = row.first?.isVolume == true
-            HStack(spacing: volume ? 0 : 4) {
-                ForEach(row, id: \.self) { item in
-                    let style: KeyStyle.Kind = switch item {
-                    case .playPause, .play: .primary
-                    case .quieter, .mute, .louder: .volume
-                    default: .normal
+        GeometryReader { proxy in
+            // Give the transport row the most room. It is the reason to open this page.
+            let gap: CGFloat = 4
+            let space = proxy.size.height - gap * CGFloat(rows.count - 1)
+            let first = min(76, space * (rows.count > 2 ? 0.40 : rows.count == 2 ? 0.55 : 1))
+            let other = rows.count > 1 ? min(56, (space - first) / CGFloat(rows.count - 1)) : 0
+            VStack(spacing: gap) {
+                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                    let volume = row.first?.isVolume == true
+                    HStack(spacing: volume ? 0 : 4) {
+                        ForEach(row, id: \.self) { item in
+                            let style: KeyStyle.Kind = switch item {
+                            case .playPause, .play: .primary
+                            case .quieter, .mute, .louder: .volume
+                            default: .normal
+                            }
+                            key(item.rawValue, item.symbol, item.label, style, showsLabel: row.count == 1)
+                                .buttonRepeatBehavior(item.repeats ? .enabled : .disabled)
+                                .doubleTap(page == 1 && style == .primary)
+                        }
                     }
-                    key(item.rawValue, item.symbol, item.label, style, showsLabel: row.count == 1)
+                    .frame(height: index == 0 ? first : other)
+                    .background {
+                        if volume { Color.clear.remoteSurface(Capsule(), tint: accent.opacity(0.18)) }
+                    }
                 }
             }
-            .frame(maxHeight: 58)
-            .background {
-                if volume {
-                    Color.clear.remoteSurface(Capsule(), tint: .ocean.opacity(0.46))
-                }
-            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     private var more: some View {
         VStack(spacing: 5) {
-            option("All commands", "list.bullet", .sky, .commands(target))
+            option("All commands", "square.grid.2x2.fill", accent, .commands(target))
             if case .activity(let id) = target {
-                option("Sleep timer", "moon.fill", .indigo, .sleep(id))
+                option("Sleep timer", "moon.fill", Color(red: 0.65, green: 0.62, blue: 1), .sleep(id))
                 PowerOffButton()
             }
         }
@@ -194,7 +275,8 @@ struct RemoteView: View {
     }
 
     private func key(_ key: String, _ symbol: String, _ label: String,
-                     _ style: KeyStyle.Kind, showsLabel: Bool = false, symbolOffset: CGFloat = 0) -> some View {
+                     _ style: KeyStyle.Kind, showsLabel: Bool = false, symbolOffset: CGFloat = 0,
+                     onPress: ((Bool) -> Void)? = nil) -> some View {
         Button {
             model.tap(key, on: target)
             WKInterfaceDevice.current().play(.click)
@@ -212,7 +294,7 @@ struct RemoteView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(KeyStyle(kind: style))
+        .buttonStyle(KeyStyle(kind: style, accent: accent, onPress: onPress))
         .accessibilityLabel(label)
         .accessibilityIdentifier("key-" + key)
         .disabled(!available(key) || !model.ready)
@@ -246,6 +328,8 @@ enum Playback: String, CaseIterable {
     }
 
     var isVolume: Bool { self == .quieter || self == .mute || self == .louder }
+    /// Holding steps through volume and channels. Transport keys fire once.
+    var repeats: Bool { [.quieter, .louder, .previousChannel, .nextChannel].contains(self) }
 
     var symbol: String {
         switch self {
@@ -292,13 +376,15 @@ private struct RemoteOptionStyle: ButtonStyle {
 private struct KeyStyle: ButtonStyle {
     enum Kind { case normal, direction, primary, shortcut, select, volume }
     let kind: Kind
+    let accent: Color
+    var onPress: ((Bool) -> Void)?
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let foreground: Color = switch kind {
         case .primary, .select: .black
-        case .volume: .sky
+        case .volume: accent
         default: .white
         }
         configuration.label
@@ -307,17 +393,20 @@ private struct KeyStyle: ButtonStyle {
                 switch kind {
                 case .shortcut: Color.clear.remoteSurface(Circle()).padding(2.5)
                 case .normal: Color.clear.remoteSurface(Capsule())
-                case .primary: Capsule().fill(Color.sky.gradient)
+                case .primary: Capsule().fill(accent.gradient)
                 case .select:
-                    Circle().fill(Color.sky.gradient)
+                    Circle().fill(accent.gradient)
                         .overlay(Circle().stroke(.black.opacity(0.65), lineWidth: 2))
-                case .direction, .volume:
-                    if configuration.isPressed { Circle().fill(.white.opacity(0.20)) }
+                case .direction: Color.clear
+                case .volume:
+                    if configuration.isPressed { Capsule().fill(accent.opacity(0.25)) }
                 }
             }
             .opacity(enabled ? 1 : 0.33)
             .brightness(configuration.isPressed ? 0.18 : 0)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.93 : 1)
+            .animation(.snappy(duration: 0.14), value: configuration.isPressed)
+            .onChange(of: configuration.isPressed) { _, down in onPress?(down) }
     }
 }
 
@@ -337,6 +426,12 @@ private struct RemoteSurface<S: InsettableShape>: ViewModifier {
 }
 
 private extension View {
+    /// Double Tap reaches the page's main key without touching the screen.
+    @ViewBuilder func doubleTap(_ enabled: Bool) -> some View {
+        if #available(watchOS 11, *) { handGestureShortcut(.primaryAction, isEnabled: enabled) }
+        else { self }
+    }
+
     func remoteSurface(_ shape: some InsettableShape, tint: Color? = nil) -> some View {
         modifier(RemoteSurface(shape: shape, tint: tint))
     }
@@ -351,6 +446,7 @@ struct CommandList: View {
     private func entries(for device: Device) -> [DeviceCommand] {
         device.catalog.filter {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
+                || $0.title.localizedCaseInsensitiveContains(search)
         }
     }
 
@@ -368,7 +464,7 @@ struct CommandList: View {
                             WKInterfaceDevice.current().play(.click)
                         } label: {
                             VStack(alignment: .leading) {
-                                Text(entry.name)
+                                Text(entry.title)
                                 if let route = entry.plugin ?? entry.transport {
                                     Text(route).font(.caption2).foregroundStyle(.secondary)
                                 }
