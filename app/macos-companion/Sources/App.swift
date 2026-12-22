@@ -95,17 +95,11 @@ struct Mini: View {
         Pad(activity: a, device: nil)
       } else {
         if s.online, !s.activities.isEmpty {
-          RowGroup(s.activities) { a in
-            Button {
-              Task { await s.perform(.start(a.id)) }
-            } label: {
-              HStack(spacing: 12) {
-                Tile(symbol: activityIcon(a.name), tint: ActivityLook(a.name).tint)
-                Text(a.name).lineLimit(1)
-                Spacer()
-                Image(systemName: "play.fill").foregroundStyle(.tertiary).accessibilityHidden(true)
-              }.padding(.horizontal, 12).padding(.vertical, 8)
-            }.buttonStyle(RowStyle()).disabled(!s.canControl).accessibilityLabel("Start \(a.name)")
+          // The panel grows with its content, so a long list scrolls instead of leaving the screen.
+          if s.activities.count > 9 {
+            ScrollView { choices }.frame(height: 400 * scale.text)
+          } else {
+            choices
           }
         } else {
           Text(s.hub == nil ? "Not connected to a Hub" : s.online ? "No activities yet" : "Offline")
@@ -115,6 +109,20 @@ struct Mini: View {
       }
     }.padding(EdgeInsets(top: 6, leading: 14, bottom: 14, trailing: 14)).frame(width: scale(330))
       .background(WindowLevel(pinned: pinned))
+  }
+  private var choices: some View {
+    RowGroup(s.activities) { a in
+      Button {
+        Task { await s.perform(.start(a.id)) }
+      } label: {
+        HStack(spacing: 12) {
+          Tile(symbol: activityIcon(a.name), tint: ActivityLook(a.name).tint)
+          Text(a.name).lineLimit(1)
+          Spacer()
+          Image(systemName: "play.fill").foregroundStyle(.tertiary).accessibilityHidden(true)
+        }.padding(.horizontal, 12).padding(.vertical, 8)
+      }.buttonStyle(RowStyle()).disabled(!s.canControl).accessibilityLabel("Start \(a.name)")
+    }
   }
   private var status: String {
     if s.active == nil { return "" }
@@ -136,8 +144,6 @@ let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(\.sidebarRowSize) private var sidebarRowSize
-  #if HNG_INPUT
-  #endif
   @Environment(Session.self) var s
   let openCompact: () -> Void
   var body: some View {
