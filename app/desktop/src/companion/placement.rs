@@ -23,15 +23,21 @@ fn file() -> Option<PathBuf> {
 }
 
 impl Placement {
-    /// The window's place now. In full screen this is the size it goes back to.
-    pub fn of(window: &Window, cx: &App) -> Self {
-        Self {
+    /// The window's place now, or None in full screen, where the place before it still counts.
+    ///
+    /// GPUI opens a window with the size of its content but measures it with the title bar, which
+    /// would make it that much taller each time.
+    pub fn of(window: &Window, cx: &App) -> Option<Self> {
+        if window.is_fullscreen() {
+            return None;
+        }
+        Some(Self {
             display: window
                 .display(cx)
                 .and_then(|d| d.uuid().ok())
                 .map(|id| id.to_string()),
-            bounds: window.window_bounds().get_bounds(),
-        }
+            bounds: Bounds::new(window.bounds().origin, window.viewport_size()),
+        })
     }
 
     pub fn save(&self) {

@@ -1521,11 +1521,15 @@ fn main() {
             move |window, cx| {
                 cx.new(|cx| {
                     #[cfg(target_os = "macos")]
-                    cx.observe_window_bounds(window, move |_, window, cx| {
-                        let now = placement::Placement::of(window, cx);
-                        place.replace(Some(now));
-                    })
-                    .detach();
+                    {
+                        place.replace(placement::Placement::of(window, cx));
+                        cx.observe_window_bounds(window, move |_, window, cx| {
+                            if let Some(now) = placement::Placement::of(window, cx) {
+                                place.replace(Some(now));
+                            }
+                        })
+                        .detach();
+                    }
                     Companion::new(window, cx, preview, address)
                 })
             },
