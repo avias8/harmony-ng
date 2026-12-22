@@ -42,7 +42,7 @@ pub fn title(label: impl Into<SharedString>) -> Div {
 }
 /// The name of the whole page, once at its top.
 pub fn heading(label: impl Into<SharedString>) -> Div {
-    title(label).text_size(px(26.)).line_height(px(34.))
+    title(label).text_size(px(26.)).line_height(px(36.))
 }
 pub fn caption(label: impl Into<SharedString>) -> Div {
     div()
@@ -249,7 +249,10 @@ pub fn icon_button(
         cx,
         action,
     )
-    .tooltip(hint(label))
+    .tooltip(hint(match crate::leave::key_name(label) {
+        Some(key) => format!("{label}  ({key})"),
+        None => label.into(),
+    }))
     .into_any_element()
 }
 pub fn warning(message: &str) -> Div {
@@ -273,6 +276,14 @@ pub fn warning(message: &str) -> Div {
                 .child(glyph("alert", theme::hex(theme::warning()), 15.)),
         )
         .child(div().flex_1().min_w_0().child(message.to_owned()))
+}
+/// A [`warning`] under the bar of a screen.
+pub fn notice(message: &str) -> Div {
+    div()
+        .flex_none()
+        .px(px(16.))
+        .pt(px(12.))
+        .child(warning(message))
 }
 /// The bar of a screen that covers the main window: the way back, what it is, and its actions.
 pub fn page_bar(back: AnyElement, name: impl Into<SharedString>, about: impl Into<SharedString>) -> Div {
@@ -369,8 +380,13 @@ pub fn command_words(name: &str) -> String {
     for (i, &c) in chars.iter().enumerate() {
         let before = i.checked_sub(1).map(|n| chars[n]);
         let after = chars.get(i + 1);
+        // HDMI1, but not F1: a letter alone and its number are one name.
+        let words = i >= 2 && chars[i - 1].is_ascii_alphabetic() && chars[i - 2].is_ascii_alphabetic();
         if c == '_' {
             out.push(' ');
+        } else if c.is_ascii_digit() && words {
+            out.push(' ');
+            out.push(c);
         } else if c.is_ascii_uppercase()
             && before.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         {
@@ -395,7 +411,9 @@ fn commands_read_as_words() {
     for (name, words) in [
         ("PowerOn", "Power on"),
         ("DirectionUp", "Direction up"),
-        ("InputHDMI2", "Input HDMI2"),
+        ("InputHDMI2", "Input HDMI 2"),
+        ("Number10", "Number 10"),
+        ("F1", "F1"),
         ("vol_up", "Vol up"),
         ("HDMI 1", "HDMI 1"),
         ("Netflix", "Netflix"),
@@ -405,10 +423,26 @@ fn commands_read_as_words() {
     }
 }
 
+/// Whether a search finds this command: by its name as the Hub or as the app writes it, or by how
+/// it is sent. `query` is in lower case.
+fn found(cmd: &crate::model::Command, query: &str) -> bool {
+    query.is_empty()
+        || format!("{} {} {}", cmd.name, command_words(&cmd.name), cmd.subtitle())
+            .to_lowercase()
+            .contains(query)
+}
+
 /// The sidebar's width.
 const SIDEBAR: f32 = 256.;
 /// The remote's size at scale 1.
 const PAD: (f32, f32) = (420., 540.);
+/// Every key of the remote.
+const PAD_KEYS: [&str; 24] = [
+    "Back", "Home", "Menu", "VolumeUp", "VolumeMute", "VolumeDown", "ChannelUp", "Exit",
+    "ChannelDown", "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select",
+    "Rewind", "Play", "PlayPause", "Pause", "Stop", "FastForward", "SkipBack", "Guide", "Info",
+    "SkipForward",
+];
 
 /// The running activity's state, in the words the web app uses.
 fn phase(hub: &Hub) -> &'static str {
@@ -677,11 +711,9 @@ impl Companion {
             .child(small(
                 "For a stock Logitech Hub, use Harmony-NG Setup first.",
             ));
-        div()
-            .size_full()
-            .id("connect-scroll")
-            .overflow_y_scroll()
-            .child(
+        scroll::area(
+            "connect-scroll",
+            div().size_full(),
                 line()
                     .w_full()
                     .min_h_full()
@@ -709,14 +741,14 @@ impl Companion {
                                     .child(content),
                             ),
                     ),
-            )
-            .into_any_element()
+        )
+        .into_any_element()
     }
 
     fn compact(&self) -> bool {
         self.width < 760.
     }
-    fn split(&self) -> bool {
+    pub fn split(&self) -> bool {
         self.width >= 1000.
     }
     /// The space beside the sidebar.
@@ -757,7 +789,7 @@ impl Companion {
                         div()
                             .truncate()
                             .text_size(px(15.))
-                            .line_height(px(20.))
+                            .line_height(px(21.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(hub.name.clone()),
                     )
@@ -785,6 +817,11 @@ impl Companion {
     }
     fn hub_menu(&self, hub: &Hub, cx: &mut Context<Self>) -> Div {
         let can_leave = self.pending.is_none();
+        let about = match hub.ram_mb {
+            None if hub.version.is_empty() => "Version unknown".into(),
+            None => format!("v{}", hub.version),
+            Some(_) => hub.subtitle(true),
+        };
         let item = |id: &'static str,
                     icon: &'static str,
                     label: &'static str,
@@ -798,7 +835,10 @@ impl Companion {
                     .rounded(px(8.))
                     .when(can_leave, |v| v.hover(|s| s.bg(theme::key_raised())))
                     .child(glyph(icon, MUTED, 16.))
-                    .child(label),
+                    .child(div().flex_1().child(label))
+                    .children(
+                        crate::leave::key_name(label).map(|key| small(key).text_size(px(12.))),
+                    ),
                 id,
                 label,
                 can_leave,
@@ -836,7 +876,7 @@ impl Companion {
                     .px(px(10.))
                     .py(px(6.))
                     .child(div().font_weight(FontWeight::MEDIUM).child("Harmony-NG Hub"))
-                    .child(small(hub.subtitle(true)).text_size(px(12.))),
+                    .child(small(about).text_size(px(12.))),
             )
             .child(rule())
             .when(!self.demo(), |v| {
@@ -1077,12 +1117,7 @@ impl Companion {
             })
             .bg(theme::nav())
             .child(
-                div()
-                    .id("nav-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(items),
+                scroll::area("nav-scroll", div().flex_1().min_h_0(), items),
             )
             .into_any_element()
     }
@@ -1111,17 +1146,17 @@ impl Companion {
                 v.child(div().flex_none().px(px(16.)).pt(px(12.)).child(warning(p)))
             })
             .child(
-                div()
-                    .id("view-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
+                scroll::area(
+                    format!("view-{key}"),
+                    div().flex_1().min_h_0(),
                     // A new page fades in, so that the eye notices the change.
-                    .child(div().w_full().child(body).with_animation(
+                    div().w_full().child(body).with_animation(
                         ElementId::Name(key.into()),
-                        Animation::new(Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
+                        Animation::new(Duration::from_millis(160))
+                            .with_easing(gpui::ease_out_quint()),
                         |page, t| page.opacity(0.25 + 0.75 * t),
-                    )),
+                    ),
+                ),
             );
         stack()
             .relative()
@@ -1344,13 +1379,15 @@ impl Companion {
                 stack()
                     .flex_1()
                     .pl(px(6.))
-                    .child(title(name.clone()).text_size(px(22.)).truncate())
-                    .child(
-                        line()
-                            .gap(px(6.))
-                            .when(on, |v| v.child(dot(theme::live())))
-                            .child(small(sub).truncate()),
-                    ),
+                    .child(title(name.clone()).text_size(px(22.)).line_height(px(30.)).truncate())
+                    .when(!sub.is_empty(), |v| {
+                        v.child(
+                            line()
+                                .gap(px(6.))
+                                .when(on, |v| v.child(dot(theme::live())))
+                                .child(small(sub).truncate()),
+                        )
+                    }),
             );
         if hub.admin {
             head = head.child(icon_button(
@@ -1394,6 +1431,9 @@ impl Companion {
             .px(px(self.gutter()))
             .py(px(if self.compact() { 16. } else { 24. }))
             .child(head);
+        if let Some(d) = device.filter(|_| self.padless(hub)) {
+            return body.child(self.command_tiles(d, cx)).into_any_element();
+        }
         if !split {
             let (aux, label) = if activity.is_some() {
                 (Tab::Details, "Devices & steps")
@@ -1450,6 +1490,71 @@ impl Companion {
             );
         }
         body.child(sections).into_any_element()
+    }
+    /// Whether this is a device with next to nothing for the remote, such as a console that only
+    /// turns on. Its commands get the room instead of keys that do nothing.
+    pub fn padless(&self, hub: &Hub) -> bool {
+        matches!(self.page, Page::Device(_))
+            && PAD_KEYS
+                .iter()
+                .filter(|key| hub.resolve(&self.page, key).is_some())
+                .count()
+                < 3
+    }
+    fn command_tiles(&self, d: &Device, cx: &mut Context<Self>) -> AnyElement {
+        if d.commands.is_empty() {
+            return card()
+                .child(caption("Commands"))
+                .child(small("This device has no commands yet."))
+                .into_any_element();
+        }
+        let query = self.filter.read(cx).text().trim().to_lowercase();
+        let mut tiles = div().flex().flex_wrap().gap(px(10.));
+        let mut none = true;
+        for (i, cmd) in d.commands.iter().enumerate() {
+            if !found(cmd, &query) {
+                continue;
+            }
+            none = false;
+            let enabled = (self.pad_enabled() || self.pending == Some(SENDING)) && d.distinct(cmd);
+            let layout = line()
+                .justify_center()
+                .flex_none()
+                .h(px(52.))
+                .min_w(px(132.))
+                .max_w_full()
+                .px(px(18.))
+                .rounded(px(14.))
+                .bg(theme::pad_key())
+                .font_weight(FontWeight::MEDIUM)
+                .when(enabled, |v| v.hover(|s| s.bg(theme::pad_key_hover())))
+                .child(div().truncate().child(command_words(&cmd.name)));
+            let command = cmd.clone();
+            tiles = tiles.child(control(
+                layout,
+                format!("tile{i}"),
+                cmd.name.clone(),
+                enabled,
+                cx,
+                move |this, _, cx| this.send(command.clone(), cx),
+            ));
+        }
+        card()
+            .gap(px(14.))
+            .child(
+                line()
+                    .justify_between()
+                    .child(caption("Commands"))
+                    .child(small(if self.demo() {
+                        "Demo controls stay on this computer."
+                    } else {
+                        "Click a command to send it at once."
+                    })),
+            )
+            .when(d.commands.len() > 12, |v| v.child(self.filter.clone()))
+            .when(none, |v| v.child(small("No matching commands.")))
+            .child(tiles)
+            .into_any_element()
     }
     /// The width of the panel beside the remote.
     fn side_panel(&self) -> f32 {
@@ -1727,8 +1832,8 @@ impl Companion {
             if rows.is_empty() {
                 list = list.child(small("Nothing extra."));
             }
-            for (i, row) in rows.iter().enumerate() {
-                list = list.child(step_row(i, row, hub));
+            for i in 0..rows.len() {
+                list = list.child(step_row(rows, i, hub));
             }
             steps = steps.child(list);
         }
@@ -1749,11 +1854,7 @@ impl Companion {
         let mut count = 0;
         for (i, cmd) in d.commands.iter().enumerate() {
             let sub = cmd.subtitle();
-            if !query.is_empty()
-                && !format!("{} {} {sub}", cmd.name, command_words(&cmd.name))
-                    .to_lowercase()
-                    .contains(&query)
-            {
+            if !found(cmd, &query) {
                 continue;
             }
             let group = SharedString::from(format!("cmd{i}"));
@@ -1809,12 +1910,13 @@ impl Companion {
                 "Click a command to send it at once."
             }))
             .child(
-                div()
-                    .id("command-scroll")
-                    .mx(px(-8.))
-                    .max_h(px((self.height - above).max(225.)))
-                    .overflow_y_scroll()
-                    .child(list),
+                scroll::area(
+                    "command-scroll",
+                    div()
+                        .mx(px(-8.))
+                        .max_h(px((self.height - above).max(225.))),
+                    list,
+                ),
             )
             .into_any_element()
     }
@@ -2014,13 +2116,14 @@ fn listed(bullet: Div, text: impl Into<SharedString>) -> Div {
             .child(text.into()),
     )
 }
-/// One step of a sequence: a number, or a clock when it only waits.
-pub fn step_row(i: usize, row: &Value, hub: &Hub) -> Div {
-    let text = step_text(row, hub);
-    if row["type"] == "Delay" {
+/// One step of a sequence: its number among the commands, or a clock when it only waits.
+pub fn step_row(rows: &[Value], i: usize, hub: &Hub) -> Div {
+    let waits = |row: &Value| row["type"] == "Delay";
+    let text = step_text(&rows[i], hub);
+    if waits(&rows[i]) {
         listed(bullet().child(glyph("clock", MUTED, 13.)), text)
     } else {
-        numbered(i, text)
+        numbered(rows[..i].iter().filter(|row| !waits(row)).count(), text)
     }
 }
 

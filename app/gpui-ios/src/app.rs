@@ -273,6 +273,10 @@ impl HngApp {
             // Portrait tablets keep one column. Two would leave the keys at the top,
             // far from both thumbs.
             let (w, h) = self.viewport;
+            if h > 520. && matches!(self.screen, Screen::Hubs | Screen::SignIn) {
+                // One card or form, in the middle of the screen.
+                return false;
+            }
             w >= 600. && (h <= 520. || w >= 760. && w > h) && !self.dual_pane()
         }
         #[cfg(not(target_os = "android"))]
@@ -4124,9 +4128,10 @@ impl Render for HngApp {
                 .w(insets.safe_area.left + px(sidebar))
                 .pl(insets.safe_area.left)
         });
-        // On an iPad the first screens stand a little above the middle, not at the top.
+        // On a tablet the first screens stand a little above the middle, not at the top.
         let lowered = if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading)
-            && crate::wall::is_ipad()
+            && (crate::wall::is_ipad()
+                || cfg!(target_os = "android") && self.viewport.0.min(self.viewport.1) >= 600.)
         {
             (f32::from(window.viewport_size().height) - 620.).max(0.) * 0.35
         } else {

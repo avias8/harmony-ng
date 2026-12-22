@@ -154,7 +154,13 @@ impl Panel {
     }
     #[cfg(target_os = "android")]
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
-        if self.busy.is_some() { return; }
+        self.back(cx)
+    }
+    /// One step back: from the first screen, out of the panel.
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
         match &mut self.screen {
             Screen::Overview => cx.emit(Event::Close),
             Screen::Input(e) if e.discard => { e.discard = false; cx.notify(); }

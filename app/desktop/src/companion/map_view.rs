@@ -122,6 +122,7 @@ impl Companion {
                 Ok(mut draft) => {
                     draft.plugins.matter_ready = true;
                     self.mapper = Some(draft);
+                    self.leaving = false;
                 }
                 Err(e) => self.failed(e, cx),
             }
@@ -150,7 +151,7 @@ impl Companion {
         .detach();
         cx.notify()
     }
-    fn save_map(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_map(&mut self, cx: &mut Context<Self>) {
         if self.pending.is_some() || !self.online {
             return;
         }
@@ -558,11 +559,7 @@ impl Companion {
             if d.dirty() { "Discard changes" } else { "Done" },
             self.pending.is_none(),
             cx,
-            |this, _, cx| {
-                this.mapper = None;
-                this.problem = None;
-                cx.notify()
-            },
+            |this, w, cx| this.leave(w, cx),
         );
         let bar = page_bar(close, "Map buttons", d.remote.name.clone())
             .child(button(
@@ -595,9 +592,12 @@ impl Companion {
         details = details
             .child(self.map_context(h, d, cx))
             .child(self.map_options(h, d, cx));
-        let mut view = stack().size_full().child(bar);
+        let mut view = stack()
+            .size_full()
+            .child(bar)
+            .children(self.leaving_card(cx));
         if let Some(p) = &self.problem {
-            view = view.child(warning(p));
+            view = view.child(notice(p));
         }
         if d.saved {
             view = view.child(div().px_4().pb_2().text_color(theme::live()).child(
@@ -612,13 +612,11 @@ impl Companion {
         }
         if self.width < 700. {
             view.child(
-                div()
-                    .id("mapper-small")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(left)
-                    .child(details),
+                scroll::area(
+                    "mapper-small",
+                    div().flex_1().min_h_0(),
+                    div().child(left).child(details),
+                ),
             )
             .into_any_element()
         } else {
@@ -628,24 +626,19 @@ impl Companion {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div()
-                            .id("handset")
-                            .w(px(300.))
-                            .flex_none()
-                            .py(px(20.))
-                            .bg(theme::surface_elevated())
-                            .border_r_1()
-                            .border_color(theme::divider())
-                            .overflow_y_scroll()
-                            .child(left),
+                        scroll::area(
+                            "handset",
+                            div()
+                                .w(px(300.))
+                                .flex_none()
+                                .bg(theme::surface_elevated())
+                                .border_r_1()
+                                .border_color(theme::divider()),
+                            div().py(px(20.)).child(left),
+                        ),
                     )
                     .child(
-                        div()
-                            .id("actions")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_y_scroll()
-                            .child(details),
+                        scroll::area("actions", div().flex_1().min_w_0(), details),
                     ),
             )
             .into_any_element()

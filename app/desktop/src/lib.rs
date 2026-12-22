@@ -17,6 +17,7 @@ pub mod inputs;
 #[path = "companion/icons.rs"]
 pub mod icons;
 pub mod remote_art;
+pub mod scroll;
 pub mod text_field;
 pub mod theme;
 pub mod ui_font;

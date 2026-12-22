@@ -327,6 +327,7 @@ impl Panel {
             let find = self.button("add-ir", "Find infrared device", Style::Main, cx, |s, cx| {
                 s.browse(None, cx)
             });
+            #[cfg_attr(target_os = "windows", allow(unused_mut))]
             let mut ways = row();
             if self.wide {
                 ways = ways.child(find)
@@ -1388,12 +1389,11 @@ impl Panel {
             frame = frame.child(note(msg.clone()).text_color(theme::live()))
         }
         let frame = frame.child(
-            div()
-                .id(id)
-                .min_h_0()
-                .flex_1()
-                .overflow_y_scroll()
-                .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
+            crate::scroll::area(
+                id,
+                div().min_h_0().flex_1(),
+                content.mx_auto().max_w(px(1024.)).w_full().pb_6(),
+            ),
         )
         .children(match &self.screen {
             Screen::Switching(e) => self.switching_bar(e, cx).map(|bar| div().pb_4().child(bar)),

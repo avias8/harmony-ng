@@ -60,9 +60,11 @@ pub fn frame(
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod own {
     use super::BAR;
+    #[cfg(target_os = "linux")]
+    use gpui::MouseButton;
     use crate::{icons::glyph, theme};
     use gpui::{
-        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, MouseButton, Role,
+        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, Role,
         SharedString, Stateful, Window, WindowControlArea,
     };
 
@@ -143,8 +145,14 @@ mod own {
         } else {
             (theme::key_raised(), theme::key())
         };
+        let shape = match name {
+            "Minimize" => "minus",
+            "Close" => "close",
+            _ => name,
+        };
         let button = div()
             .id(name)
+            .relative()
             .role(Role::Button)
             .aria_label(name)
             .window_control_area(area)
@@ -159,16 +167,22 @@ mod own {
                 v.hover(move |s| s.bg(hover)).active(move |s| s.bg(pressed))
             })
             .when(!enabled, |v| v.opacity(0.35))
-            .child(glyph(
-                match name {
-                    "Minimize" => "minus",
-                    "Restore" => "Restore",
-                    "Maximize" => "Maximize",
-                    _ => "close",
-                },
-                theme::hex(theme::text_variant()),
-                13.,
-            ));
+            .group(name)
+            .child(glyph(shape, theme::hex(theme::text_variant()), 13.))
+            // White on the red of a close button that is pointed at.
+            .when(close && enabled, |v| {
+                v.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .invisible()
+                        .group_hover(name, |s| s.visible())
+                        .child(glyph(shape, 0xffffff, 13.)),
+                )
+            });
         // Windows acts on the area itself, and shows its window layouts over the middle one.
         #[cfg(target_os = "linux")]
         let button = button

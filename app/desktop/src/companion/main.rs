@@ -7,6 +7,7 @@ mod demo;
 mod edit;
 mod editor;
 mod help;
+mod leave;
 use hng_desktop::icons;
 mod map_view;
 use hng_desktop::{mapper, model};
@@ -30,7 +31,7 @@ use hng_core::hub::{
 use hng_desktop::account_form::{self, Choice, Form, Selection, SignIn, Submission};
 use hng_desktop::equipment::{self, Area, Link, Panel};
 use hng_desktop::{
-    remote_art,
+    remote_art, scroll,
     text_field::{self, TextField},
     theme, window_frame,
 };
@@ -176,6 +177,8 @@ struct Companion {
     plugins: Option<plugins::Plugins>,
     demo_link: Option<Link>,
     help: Option<help::Help>,
+    /// Whether the question about changes that are not saved is shown.
+    leaving: bool,
     mapper: Option<mapper::Draft>,
     demo_maps: std::collections::HashMap<String, Value>,
     pending: Option<&'static str>,
@@ -330,6 +333,7 @@ impl Companion {
             demo_link: None,
             help: None,
             mapper: None,
+            leaving: false,
             demo_maps: Default::default(),
             pending: None,
             problem: None,
@@ -345,6 +349,10 @@ impl Companion {
             cx.notify()
         })
         .detach();
+        // Keys work wherever the focused control goes away, such as when a page opens over it.
+        // Not the remote: there the next key would go to the Hub.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.root, cx))
+            .detach();
         if preview_only {
             app.open_demo(window, cx);
         } else if let Some(address) = address {
@@ -1229,11 +1237,10 @@ impl Companion {
     }
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
-        if stroke.key == "escape" && (self.menu || self.sidebar) {
-            self.menu = false;
-            self.sidebar = false;
-            cx.stop_propagation();
-            cx.notify();
+        if stroke.key == "escape" && !event.is_held {
+            if self.step_back(window, cx) {
+                cx.stop_propagation()
+            }
             return;
         }
         if !self.pad.is_focused(window)
@@ -1333,6 +1340,10 @@ impl Render for Companion {
             }))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
+            .on_action(cx.listener(Self::on_save))
+            .on_action(cx.listener(Self::on_refresh))
+            .on_action(cx.listener(Self::on_new))
+            .on_action(cx.listener(Self::on_find))
             .on_key_down(cx.listener(Self::key_down))
             .child(window_frame::frame(title, true, content, window))
     }
@@ -1477,6 +1488,7 @@ fn main() {
             KeyBinding::new("tab", FocusNext, None),
             KeyBinding::new("shift-tab", FocusPrevious, None),
         ]);
+        leave::bind_keys(cx);
         let (w, h) = cx
             .primary_display()
             .map(|d| {
