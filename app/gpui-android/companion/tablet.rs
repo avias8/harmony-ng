@@ -2,8 +2,8 @@
 //! side in landscape. A tall tablet puts the remote below, within reach of both thumbs.
 use super::{HngApp, Mode, Tab, theme, ui};
 use gpui::{
-    AnyElement, Context, KeyDownEvent, KeyUpEvent, Div, WindowInsets, div,
-    prelude::*, px,
+    AnyElement, Context, Div, Hsla, KeyDownEvent, KeyUpEvent, WindowInsets, div,
+    linear_color_stop, linear_gradient, prelude::*, px, relative,
 };
 
 /// The remote keeps a phone's proportions. The Hub takes what is left.
@@ -21,7 +21,29 @@ pub(super) fn hub_width(viewport: (f32, f32)) -> f32 {
     if stacked(viewport) { viewport.0 } else { viewport.0 - remote_width(viewport.0) }
 }
 
+/// The height of the page or pane that holds the remote.
+pub(super) fn remote_height(viewport: (f32, f32), dual: bool) -> f32 {
+    if dual && stacked(viewport) { stacked_height(viewport.1) } else { viewport.1 }
+}
+
+fn stacked_height(available: f32) -> f32 {
+    (available * 0.5).clamp(700., 780.)
+}
+
 impl HngApp {
+    /// The page takes a little of the running activity's colour.
+    pub(super) fn page_glow(&self) -> Div {
+        let running = self
+            .running_activity()
+            .map(|a| theme::activity_colours(ui::activity_icon(a)).0);
+        let colour: Hsla = gpui::rgb(running.unwrap_or(0x122033)).into();
+        div().absolute().top_0().left_0().right_0().h(relative(0.7)).bg(linear_gradient(
+            180.,
+            linear_color_stop(colour.opacity(0.55), 0.),
+            linear_color_stop(colour.opacity(0.), 1.),
+        ))
+    }
+
     pub(super) fn dual_view(
         &mut self,
         scroll_id: &'static str,
@@ -91,7 +113,7 @@ impl HngApp {
                     .pt(safe.top + px(8.))
                     .pl(safe.left + px(8.))
                     .pr_2()
-                    .child(self.top_bar(cx).w_full().max_w(px(860.)))
+                    .child(self.top_bar(true, cx).w_full().max_w(px(860.)))
                     .children(self.banner().map(|b| div().w_full().max_w(px(860.)).child(b)))
                     .child(
                         div()
@@ -121,9 +143,8 @@ impl HngApp {
                     .flex_none()
                     .map(|d| {
                         if stacked {
-                            let height = (self.viewport.1 * 0.5).clamp(650., 760.);
                             d.w_full()
-                                .h(px(height) + safe.bottom)
+                                .h(px(stacked_height(self.viewport.1)) + safe.bottom)
                                 .border_t_1()
                                 .rounded_t(px(28.))
                         } else {
@@ -139,6 +160,7 @@ impl HngApp {
                     .overflow_hidden()
                     .bg(theme::nav())
                     .border_color(theme::border())
+                    .child(self.page_glow())
                     .child(
                         div().id(remote_id).flex_1().overflow_y_scroll().child(
                             div()

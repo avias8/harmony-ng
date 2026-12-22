@@ -21,7 +21,7 @@ log=[]
 auth={"required":False,"token":"mock-session"}
 routes={"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
  "rf/status":{"slots":[dict(slot=1,active=True,model="companion",name="Harmony Companion",battery={"percent":84}),dict(slot=2,active=True,model="elite",name="Harmony Elite",has_screen=True,battery={"percent":68})]},
- "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log}
+ "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log,"now-playing":{"state":"stopped"}}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
 reconnect = "--reconnect" in sys.argv
 # Opt-in auth lifecycle shared by Swift and Rust. Never record authorization headers.
@@ -126,7 +126,11 @@ class Hub(BaseHTTPRequestHandler):
                 pass
             return
         try:
+            told = routes["now-playing"]
             while True:
+                if routes["now-playing"] is not told:
+                    told = routes["now-playing"]
+                    send_frame(self.wfile, dict(told, type="now_playing", ts=int(time.time())))
                 for k in ["Ha1","Ha2","Ha3","Ha4","RockerUp","RockerDown"]:
                     for a in ["press","release"]:
                         data=json.dumps(dict(type="button",slot=1,button=k,action=a,source="remote_rf")).encode()
@@ -192,6 +196,7 @@ class Hub(BaseHTTPRequestHandler):
     elif route=="activity":
         state.update(activity=row["activity"],state=1 if reconnect else 2)
         started.set()
+    elif route=="now-playing":routes[route]=dict(row,updated_ts=int(time.time()))
     elif route=="poweroff":state.update(activity="-1",state=0)
     elif route=="bt-bd-remote":bt["bd_remote"]={"addr":"AA:BB:CC:DD:EE:FF"}
     elif route!="ir-send":return self.reply({},404)

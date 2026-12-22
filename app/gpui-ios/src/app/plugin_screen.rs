@@ -64,6 +64,11 @@ pub struct Plugins {
 }
 
 impl Plugins {
+    /// Something that must not be left half way.
+    pub(super) fn installing(&self) -> bool {
+        self.busy.as_ref().is_some_and(|b| *b != Busy::Looking)
+    }
+
     pub fn new(cx: &mut Context<HngApp>) -> Self {
         Plugins {
             username: cx.new(|cx| {

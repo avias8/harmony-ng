@@ -50,6 +50,19 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
   digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
   iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
+- **iPad**: in landscape (900 points or wider) the Hub picker, overview and remote use two columns.
+  In portrait, or in a narrow window, they keep the phone's single column, centred and at most 600
+  points wide.
+- **Now playing (iPad)**: while an activity runs the whole screen shows what plays: cover, title,
+  position and a few keys, or a large clock when no device reports anything
+  (`app/now_playing_screen.rs`). It opens when an activity starts and returns two minutes after the
+  last touch; the keys fade after 12 seconds, and the iPad stays awake while it shows. For OLED
+  screens it then rests on black: everything wanders each minute, cover and text change places
+  every ten, and the light sinks over half an hour. A page left open for five minutes with nothing
+  running gives way to a wandering clock. The Hub
+  sends names only (`/api/now-playing`, the `now_playing` event, or a Home Assistant player's
+  state), so covers come from iTunes Search and TVmaze (`artwork.rs`), and only after the person
+  says yes on that screen or on the Hub page.
 - **Hub overview** opens after sign-in. Tap an activity to start it, a device to control it,
   or Remotes to manage paired handsets. Activities scroll vertically in two columns.
   Seven or more activities use shorter tiles.

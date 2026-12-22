@@ -393,6 +393,11 @@ impl Hub {
         parse(self.get("/api/activities")?)
     }
 
+    /// `GET /api/now-playing`: what the running activity plays. An older Hub has no such route.
+    pub fn now_playing(&self) -> HubResult<NowPlaying> {
+        Ok(NowPlaying::parse(&self.get("/api/now-playing")?))
+    }
+
     pub fn current(&self) -> HubResult<CurrentActivity> {
         parse(self.get("/api/activity")?)
     }
@@ -867,6 +872,10 @@ mod activities;
 pub use activities::{Activity, ActivityList, sorted_activities};
 use activities::{id, optional_id};
 
+#[path = "hub/now_playing.rs"]
+mod now_playing;
+pub use now_playing::{NowPlaying, Playback};
+
 /// `state`: 0 idle, 1 starting, 2 running, 3 stopping (docs/API.md 4.2). Also the `activity_state`
 /// event of the WebSocket (10.8), which has the same shape.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -918,6 +927,19 @@ pub struct DeviceState {
     pub playing: Option<String>,
     #[serde(default)]
     pub app: Option<String>,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub artist: Option<String>,
+    #[serde(default)]
+    pub album: Option<String>,
+    /// Seconds into the item at `elapsed_at` (wall clock, ms), and its length.
+    #[serde(default)]
+    pub elapsed: Option<f64>,
+    #[serde(default, rename = "elapsedAt")]
+    pub elapsed_at: Option<f64>,
+    #[serde(default)]
+    pub duration: Option<f64>,
 }
 
 impl DeviceState {

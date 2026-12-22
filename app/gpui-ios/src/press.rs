@@ -7,12 +7,13 @@
 //! keeps the touch from becoming a tap or a scroll and delivers its end. With a mouse (macOS) the
 //! plain press and release are used.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox,
     HitboxBehavior, InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    MouseUpEvent, Pixels, TouchDragEvent, TouchPhase, Window,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, TouchDragEvent, TouchPhase, Window,
 };
 
 type Down = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -118,6 +119,138 @@ impl Element for Press {
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && event.button == MouseButton::Left {
                 up(hit.is_hovered(window), window, cx);
+            }
+        });
+    }
+}
+
+/// Where the finger of a `pull` went down; kept by the app, as the element lives for one frame.
+pub type Start = Rc<Cell<Option<Point<Pixels>>>>;
+type Pulled = Rc<dyn Fn(Point<Pixels>, &mut Window, &mut App)>;
+
+/// Wraps `child`, a handle to drag: `on_move` and `on_end` get how far the finger (or the mouse)
+/// has come from where it went down. A cancelled touch ends where it started.
+pub struct Pull {
+    child: AnyElement,
+    from: Start,
+    on_move: Pulled,
+    on_end: Pulled,
+}
+
+pub fn pull(
+    child: impl IntoElement,
+    from: Start,
+    on_move: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
+    on_end: impl Fn(Point<Pixels>, &mut Window, &mut App) + 'static,
+) -> Pull {
+    Pull {
+        child: child.into_any_element(),
+        from,
+        on_move: Rc::new(on_move),
+        on_end: Rc::new(on_end),
+    }
+}
+
+impl Element for Pull {
+    type RequestLayoutState = ();
+    type PrepaintState = Hitbox;
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.child.prepaint(window, cx);
+        window.insert_hitbox(bounds, HitboxBehavior::Normal)
+    }
+
+    fn paint(
+        &mut self,
+        _id: Option<&GlobalElementId>,
+        _inspector_id: Option<&InspectorElementId>,
+        _bounds: Bounds<Pixels>,
+        _: &mut Self::RequestLayoutState,
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+
+        let (from, hit) = (self.from.clone(), hitbox.clone());
+        let (moved, ended) = (self.on_move.clone(), self.on_end.clone());
+        window.on_mouse_event(move |event: &TouchDragEvent, phase, window, cx| {
+            if phase != DispatchPhase::Bubble {
+                return;
+            }
+            match event.phase {
+                TouchPhase::Started if hit.is_hovered(window) && !window.default_prevented() => {
+                    window.prevent_default();
+                    from.set(Some(event.position));
+                }
+                TouchPhase::Moved => {
+                    if let Some(start) = from.get() {
+                        moved(event.position - start, window, cx);
+                    }
+                }
+                TouchPhase::Ended => {
+                    if let Some(start) = from.take() {
+                        ended(event.position - start, window, cx);
+                    }
+                }
+                TouchPhase::Cancelled => {
+                    if from.take().is_some() {
+                        ended(Point::default(), window, cx);
+                    }
+                }
+                _ => {}
+            }
+        });
+
+        let (from, hit) = (self.from.clone(), hitbox.clone());
+        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, _| {
+            if phase == DispatchPhase::Bubble
+                && event.button == MouseButton::Left
+                && hit.is_hovered(window)
+            {
+                from.set(Some(event.position));
+            }
+        });
+        let (from, moved) = (self.from.clone(), self.on_move.clone());
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble && event.pressed_button == Some(MouseButton::Left)
+                && let Some(start) = from.get()
+            {
+                moved(event.position - start, window, cx);
+            }
+        });
+        let (from, ended) = (self.from.clone(), self.on_end.clone());
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble && event.button == MouseButton::Left
+                && let Some(start) = from.take()
+            {
+                ended(event.position - start, window, cx);
             }
         });
     }
