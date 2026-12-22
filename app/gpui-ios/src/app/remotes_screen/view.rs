@@ -400,7 +400,6 @@ impl HngApp {
                             .h(px(44.))
                             .text_size(px(size::SECTION))
                             .text_color(theme::muted())
-                            .child(ui::icon("minus", 16., theme::muted()))
                             .child(if unpairing {
                                 text::UNPAIRING
                             } else {

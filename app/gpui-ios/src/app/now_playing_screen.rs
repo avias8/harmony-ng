@@ -508,6 +508,13 @@ impl HngApp {
         })
     }
 
+    /// What plays, in one line for a phone's remote and overview.
+    pub(super) fn playing_line(&self) -> Option<SharedString> {
+        let media = self.media().filter(|m| m.state == Playback::Playing)?;
+        let (title, second, _) = lines(&media);
+        Some(if second.is_empty() { title } else { format!("{title} · {second}") }.into())
+    }
+
     // ---- View -----------------------------------------------------------------------------------
 
     pub(super) fn now_playing_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {

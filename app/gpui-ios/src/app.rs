@@ -202,6 +202,8 @@ pub struct HngApp {
     armed: Option<Key>,
     held: Option<Held>,
     last_sent: Option<SharedString>,
+    /// When it went, as the line gives way to what plays a little later.
+    sent_at: Instant,
     sheet: Option<Sheet>,
     /// How far the open sheet is pulled down, and where the finger on it or the edge started.
     sheet_pull: f32,
@@ -410,6 +412,7 @@ impl HngApp {
             armed: None,
             held: None,
             last_sent: None,
+            sent_at: Instant::now(),
             sheet: None,
             sheet_pull: 0.,
             page_scroll: Default::default(),
@@ -445,6 +448,10 @@ impl HngApp {
                 let tick = this.update(cx, |this, cx| {
                     #[cfg(target_os = "ios")]
                     cx.set_reduce_motion(crate::haptics::reduce_motion());
+                    if this.last_sent.is_some() && this.sent_at.elapsed() >= Duration::from_secs(5) {
+                        this.last_sent = None;
+                        cx.notify();
+                    }
                     this.now_playing_tick(cx)
                 });
                 if tick.is_err() {
@@ -1250,6 +1257,7 @@ impl HngApp {
             }
         }
         self.typed = now;
+        self.sent_at = Instant::now();
         self.last_sent = Some(format!("Typing into {name}").into());
         cx.notify();
     }
@@ -1261,6 +1269,7 @@ impl HngApp {
         if self.bt_key("enter", cx) {
             self.typed.clear();
             self.tv_text.update(cx, |t, cx| t.set_text("", cx));
+            self.sent_at = Instant::now();
             self.last_sent = Some("Enter".into());
             cx.notify();
         }
@@ -1744,6 +1753,7 @@ impl HngApp {
     }
 
     fn note_sent(&mut self, label: &str, binding: &Binding) {
+        self.sent_at = Instant::now();
         self.last_sent =
             Some(format!("{label} → {} · {}", binding.device_name, crate::profiles::spaced(&binding.command)).into());
     }
@@ -1928,7 +1938,7 @@ impl HngApp {
                     .flex()
                     .flex_col()
                     .gap_1()
-                    .child(ui::screen_title("Everything's off"))
+                    .child(ui::screen_title("Everything’s off"))
                     .when(!self.activities.is_empty(), |d| {
                         d.child(ui::subtitle("What do you want to do?"))
                     }),
@@ -2545,17 +2555,35 @@ impl HngApp {
             .child(self.sent_line())
     }
 
-    /// What the last key sent, small and out of the way.
+    /// What the last key sent, small and out of the way; else what plays.
     fn sent_line(&self) -> Div {
         // A device's own page has no other line for it.
         let lost = self.tab == Tab::Devices && self.hub_lost();
-        div()
-            .h(px(18.))
+        #[cfg(not(target_os = "android"))]
+        let playing = (self.tab == Tab::Activity).then(|| self.playing_line()).flatten();
+        #[cfg(target_os = "android")]
+        let playing = None::<SharedString>;
+        let line = div()
+            .h(px(20.))
             .max_w_full()
-            .truncate()
+            .flex()
+            .items_center()
+            .gap_1p5()
             .text_size(px(size::CAPTION))
-            .text_color(if lost { theme::warning() } else { theme::muted() })
-            .children(if lost { Some(RECONNECTING.into()) } else { self.last_sent.clone() })
+            .text_color(theme::muted());
+        let text = |t: SharedString| div().min_w_0().truncate().child(t);
+        if lost {
+            line.text_color(theme::warning()).child(text(RECONNECTING.into()))
+        } else if let Some(sent) = self.last_sent.clone() {
+            line.child(text(sent))
+        } else if let Some(playing) = playing {
+            line.text_size(px(size::SUBTITLE))
+                .text_color(theme::on_accent_container())
+                .child(ui::icon("play", 14., theme::accent()))
+                .child(text(playing))
+        } else {
+            line
+        }
     }
 
     /// The modes this activity offers: Keyboard with a Bluetooth device, Touchpad with arrows.
@@ -4061,7 +4089,8 @@ impl Render for HngApp {
         };
         // The page takes a little of the running activity's colour.
         #[cfg(not(target_os = "android"))]
-        let glow = ((self.screen == Screen::Remote || sidebar > 0.) && !now).then(|| self.page_glow());
+        let first = matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading);
+        let glow = ((!first || sidebar > 0.) && !now).then(|| self.page_glow());
         #[cfg(target_os = "android")]
         let (side, glow) = (None::<Div>, None::<Div>);
 
