@@ -231,7 +231,10 @@ pub fn remote_drawing(
             glow(dark::primary(), 0.55 * heard, 36.0, 3.0)
         } else {
             vec![BoxShadow {
-                color: alpha(rgb(0x000000), 0.45),
+                color: alpha(
+                    rgb(0x000000),
+                    if crate::theme::is_light() { 0.16 } else { 0.45 },
+                ),
                 offset: point(px(0.0), px(10.0)),
                 blur_radius: px(24.0),
                 spread_radius: px(0.0),
