@@ -1,25 +1,50 @@
 //! Colours from the Svelte app's dark theme (`app/ui/src/lib/design/tokens.css`,
 //! docs/UI_DESIGN.md 3.1), so the two apps look alike.
 
-use gpui::{Hsla, rgb, rgba};
+use gpui::{Background, Hsla, linear_color_stop, linear_gradient, rgb, rgba};
 
 pub fn canvas() -> Hsla {
-    rgb(0x0a0e17).into()
+    rgb(0x080b12).into()
 }
 pub fn nav() -> Hsla {
-    rgb(0x0f1522).into()
+    rgb(0x0e131d).into()
 }
 pub fn card() -> Hsla {
-    rgb(0x161f2e).into()
+    rgb(0x141b28).into()
 }
 pub fn key() -> Hsla {
-    rgb(0x1c2739).into()
+    rgb(0x1b2535).into()
 }
 pub fn key_raised() -> Hsla {
-    rgb(0x26344d).into()
+    rgb(0x2a384f).into()
 }
+/// The face of a remote key: lit a little from above, so the keys read as keys.
+pub fn key_face() -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(rgb(0x222e42), 0.),
+        linear_color_stop(rgb(0x18212f), 1.),
+    )
+}
+/// The face of the key the hand looks for first: OK.
+pub fn accent_face() -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(rgb(0x17618c), 0.),
+        linear_color_stop(rgb(0x0c4767), 1.),
+    )
+}
+/// The one main action of a screen.
+pub fn action_face() -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(rgb(0x5fcdfb), 0.),
+        linear_color_stop(rgb(0x34b4f2), 1.),
+    )
+}
+/// The edge of a card or a key: a hairline that takes the colour behind it.
 pub fn border() -> Hsla {
-    rgb(0x243045).into()
+    rgba(0xc7dcff17).into()
 }
 pub fn field() -> Hsla {
     rgb(0x0f1522).into()
@@ -87,9 +112,19 @@ pub fn colour_keys() -> [Hsla; 4] {
     ]
 }
 
+/// An activity icon's colours: its tile's, and the icon's own.
+pub fn activity_colours(icon: &str) -> (u32, u32) {
+    match icon {
+        "game" => (0x203d37, 0x70e1b6),
+        "movie" => (0x393052, 0xc4a2ff),
+        "music" => (0x492f37, 0xffab96),
+        _ => (0x163953, 0x76d5ff),
+    }
+}
+
 /// Type sizes (docs/UI_DESIGN.md 4).
 pub mod size {
-    pub const SCREEN_TITLE: f32 = 28.;
+    pub const SCREEN_TITLE: f32 = 30.;
     pub const REMOTE_TITLE: f32 = 24.;
     pub const SHEET_TITLE: f32 = 20.;
     pub const ROW: f32 = 16.;

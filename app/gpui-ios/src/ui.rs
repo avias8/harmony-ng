@@ -1,7 +1,9 @@
 //! Small building blocks shared by the screens, sized as docs/UI_DESIGN.md 4, 5 and 8 say.
 
+use std::time::Duration;
+
 use gpui::{
-    Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, prelude::*, px, svg,
+    Animation, AnimationExt, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, prelude::*, px, svg,
 };
 
 use crate::assets;
@@ -22,8 +24,8 @@ pub fn screen_title(text: impl Into<SharedString>) -> Div {
     div()
         .children(control(&text, Control::Heading))
         .text_size(px(size::SCREEN_TITLE))
-        .line_height(px(34.))
-        .font_weight(FontWeight::MEDIUM)
+        .line_height(px(36.))
+        .font_weight(FontWeight::BOLD)
         .child(text)
 }
 
@@ -36,15 +38,15 @@ pub fn subtitle(text: impl Into<SharedString>) -> Div {
         .child(text)
 }
 
-/// 14 px, primary, above a group.
+/// 14 px, quiet, above a group.
 pub fn section_label(text: impl Into<SharedString>) -> Div {
     let text: SharedString = text.into();
     div()
         .children(control(&text, Control::Heading))
         .pt_2()
         .text_size(px(size::SECTION))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(theme::accent())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme::muted())
         .child(text)
 }
 
@@ -88,14 +90,14 @@ pub fn named_button(
     name: &str,
 ) -> Stateful<Div> {
     let label: SharedString = label.into();
-    let (bg, fg) = match tone {
-        Tone::Filled => (theme::accent(), theme::on_accent()),
-        Tone::Tonal => (theme::key(), theme::text()),
-        Tone::Power => (theme::power(), theme::on_power()),
+    let (bg, fg): (gpui::Background, Hsla) = match tone {
+        Tone::Filled => (theme::action_face(), theme::on_accent()),
+        Tone::Tonal => (theme::key().into(), theme::text()),
+        Tone::Power => (theme::power().into(), theme::on_power()),
     };
     div()
         .id(id)
-        .h(px(48.))
+        .h(px(50.))
         .px_5()
         .flex()
         .items_center()
@@ -105,7 +107,7 @@ pub fn named_button(
         .bg(bg)
         .text_color(fg)
         .text_size(px(size::BODY + 1.))
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::SEMIBOLD)
         .active(|s| s.opacity(0.75))
         .children(control(name, Control::Button))
         .child(label)
@@ -152,6 +154,88 @@ pub fn icon_tile(icon_name: &'static str, running: bool) -> Div {
         .rounded(px(12.))
         .bg(bg)
         .child(icon(icon_name, 22., fg))
+}
+
+/// An activity's icon on its own colour.
+pub fn activity_tile(icon_name: &'static str, side: f32) -> Div {
+    let (tint, accent) = theme::activity_colours(icon_name);
+    div()
+        .size(px(side))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(side * 0.3))
+        .bg(gpui::rgb(tint))
+        .child(icon(icon_name, side * 0.52, gpui::rgb(accent).into()))
+}
+
+/// A segmented control's track; `segment` makes what goes in it.
+pub fn segments() -> Div {
+    div()
+        .flex()
+        .p_1()
+        .gap_1()
+        .rounded(px(16.))
+        .bg(theme::card())
+        .border_1()
+        .border_color(theme::border())
+}
+
+/// One choice of a segmented control, the open one raised.
+pub fn segment(id: impl Into<ElementId>, name: &str, on: bool) -> Stateful<Div> {
+    div()
+        .id(id)
+        .children(control(name, if on { Control::Selected } else { Control::Button }))
+        .flex_1()
+        .h(px(40.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(12.))
+        .text_size(px(size::BODY))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if on { theme::text() } else { theme::muted() })
+        .when(on, |d| d.bg(theme::key_raised()))
+        .active(|s| s.opacity(0.7))
+}
+
+/// Nothing here yet: an icon, what is missing and what to do about it, centred.
+pub fn empty(
+    icon_name: &'static str,
+    title: impl Into<SharedString>,
+    detail: impl Into<SharedString>,
+) -> Div {
+    let title: SharedString = title.into();
+    div()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .px_6()
+        .py_12()
+        .text_center()
+        .child(
+            div()
+                .size(px(76.))
+                .mb_3()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .bg(theme::key_face())
+                .border_1()
+                .border_color(theme::border())
+                .child(icon(icon_name, 32., theme::accent())),
+        )
+        .child(
+            div()
+                .children(control(&title, Control::Heading))
+                .text_size(px(size::SHEET_TITLE))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(subtitle(detail).max_w(px(300.)))
 }
 
 /// An 8 px status dot, always next to a word.
@@ -203,24 +287,47 @@ pub fn hub_photo(width: f32) -> impl IntoElement {
 
 /// Keep the radio rings behind the product so they never obscure the label.
 pub fn hub_art(width: f32) -> Div {
+    hub_art_with(width, None)
+}
+
+/// The rings travel outwards while the app looks for Hubs.
+pub fn hub_art_searching(width: f32) -> Div {
+    hub_art_with(width, Some(Duration::from_millis(2600)))
+}
+
+fn hub_art_with(width: f32, sweep: Option<Duration>) -> Div {
     let mut art = div()
         .relative()
         .flex_none()
         .w(px(width))
         .h(px(width * 232. / 280.));
-    for scale in [1.78, 1.45, 1.15] {
+    let ring = move |ring: Div, scale: f32| {
         let diameter = width * scale;
-        art = art.child(
-            div()
-                .absolute()
-                .left(px((width - diameter) / 2.))
-                .top(px((width * 232. / 280. - diameter) / 2.))
-                .size(px(diameter))
-                .rounded_full()
-                .border_1()
-                .border_color(gpui::rgba(0xbdeaff16))
-                .bg(gpui::rgba(0x92dfff08)),
-        );
+        ring.absolute()
+            .left(px((width - diameter) / 2.))
+            .top(px((width * 232. / 280. - diameter) / 2.))
+            .size(px(diameter))
+            .rounded_full()
+            .border_1()
+    };
+    for (i, scale) in [1.78, 1.45, 1.15].into_iter().enumerate() {
+        art = match sweep {
+            Some(time) => art.child(
+                div().border_color(gpui::rgba(0xbdeaff55)).with_animation(
+                    ("hub-ring", i),
+                    Animation::new(time).repeat(),
+                    move |el, t| {
+                        let t = (t + i as f32 / 3.) % 1.;
+                        ring(el, 0.9 + 1.1 * t).opacity((1. - t) * (t * 6.).min(1.))
+                    },
+                ),
+            ),
+            None => art.child(
+                ring(div(), scale)
+                    .border_color(gpui::rgba(0xbdeaff16))
+                    .bg(gpui::rgba(0x92dfff08)),
+            ),
+        };
     }
     art.child(hub_photo(width))
 }
@@ -237,7 +344,7 @@ pub fn hub_panel(tint: u32) -> Div {
         .overflow_hidden()
         .bg(linear_gradient(
             110.,
-            linear_color_stop(rgb(0x152135), 0.),
+            linear_color_stop(rgb(0x141d2d), 0.),
             linear_color_stop(rgb(tint), 1.),
         ))
         .border_1()

@@ -30,8 +30,8 @@ pub enum Tab {
 impl Tab {
     const ALL: [(Tab, &'static str, &'static str); 3] = [
         (Tab::Activity, "Activity", "tv"),
-        (Tab::Favorites, "Favorites", "start"),
-        (Tab::Devices, "Devices", "list"),
+        (Tab::Favorites, "Favorites", "star"),
+        (Tab::Devices, "Devices", "devices"),
     ];
 }
 
@@ -75,7 +75,7 @@ impl HngApp {
             .flex_none()
             .border_t_1()
             .border_color(theme::border())
-            .bg(theme::nav())
+            .bg(theme::canvas())
             .pb((bottom - px(14.)).max(px(0.)));
         for (tab, label, icon) in Tab::ALL {
             let on = self.tab == tab;
@@ -87,17 +87,17 @@ impl HngApp {
                         if on { crate::platform_actions::Control::Selected }
                         else { crate::platform_actions::Control::Button }))
                     .flex_1()
-                    .h(px(50.))
+                    .h(px(54.))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
                     .gap_0p5()
                     .active(|s| s.opacity(0.7))
-                    .child(ui::icon(icon, 22., colour))
+                    .child(ui::icon(icon, 24., colour))
                     .child(
                         div()
-                            .text_size(px(size::CAPTION))
+                            .text_size(px(size::OVERLINE))
                             .text_color(colour)
                             .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                             .child(label),
@@ -173,12 +173,13 @@ impl HngApp {
             );
         }
         if !any {
-            body = body.child(empty(
-                "start",
+            body = body.child(ui::empty(
+                "star",
+                "No favorites yet",
                 if self.remote_map.is_none() {
                     "This Hub has no remote setup for this phone to read yet."
                 } else {
-                    "No favourites yet. Add them to an activity on the Hub's web page."
+                    "Add channels and shortcuts to an activity on the Hub's web page."
                 },
             ));
         }
@@ -207,7 +208,9 @@ impl HngApp {
             .items_center()
             .justify_center()
             .rounded(px(16.))
-            .bg(theme::key())
+            .bg(theme::key_face())
+            .border_1()
+            .border_color(theme::border())
             .text_size(px(size::BODY))
             .font_weight(FontWeight::MEDIUM)
             .active(|s| s.bg(theme::key_raised()))
@@ -350,8 +353,9 @@ impl HngApp {
             )
             .map(|d| {
                 if devices.is_empty() {
-                    d.child(empty(
-                        "tv",
+                    d.child(ui::empty(
+                        "devices",
+                        "No devices yet",
                         "Add your first device with a plugin or on the Hub’s web page.",
                     ))
                 } else {
@@ -384,7 +388,7 @@ impl HngApp {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(if roomy { 30. } else { size::REMOTE_TITLE }))
-                    .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                    .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::BOLD })
                     .truncate()
                     .child(device.name.clone()),
             );
@@ -392,13 +396,3 @@ impl HngApp {
     }
 }
 
-fn empty(icon: &'static str, text: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .py_10()
-        .child(ui::icon(icon, 40., theme::muted()))
-        .child(ui::subtitle(text))
-}
