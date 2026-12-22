@@ -20,6 +20,7 @@ impl HngApp {
     /// Whether the card moves on by itself, once a second.
     pub(super) fn phone_card_moves(&self) -> bool {
         self.phone_card_possible()
+            && self.sheet.is_none()
             && self.phone_room >= BAR_ROOM
             && self.media().is_some_and(|m| m.state == Playback::Playing && m.duration > 0.)
     }
@@ -29,7 +30,6 @@ impl HngApp {
             && self.screen == super::Screen::Remote
             && !self.home_open
             && self.tab == Tab::Activity
-            && self.sheet.is_none()
             && self.running_activity().is_some()
     }
 

@@ -26,7 +26,8 @@ final class PhoneTests: XCTestCase {
         tap(40, 88); pause(1)
         toRemote()
         shot("06 remote")
-        play("Big Buck Bunny"); pause(2); shot("06 remote, playing")
+        // The simulated Hub tells of it between its button presses.
+        play("Big Buck Bunny"); pause(8); shot("06 remote, playing")
         tap(345, 433); shot("07 more keys")
         drag(from: (201, 140), to: (201, 700)); shot("08 more keys pulled down")
         tap(200, 146); shot("09 switch activity")
