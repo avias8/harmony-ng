@@ -18,6 +18,17 @@ struct Box: ViewModifier {
     #endif
   }
 }
+/// Trouble to read about. Only the symbol is orange, as orange text is hard to read.
+struct Warning: View {
+  let text: String
+  var body: some View {
+    Label {
+      Text(text)
+    } icon: {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange)
+    }
+  }
+}
 /// On the Mac, one card for rows that belong together. Elsewhere each row has its own.
 struct RowCard: ViewModifier {
   @Environment(\.colorSchemeContrast) private var contrast

@@ -61,7 +61,7 @@ struct Idle: View {
         Tile(symbol: look.symbol, tint: look.tint, size: 42)
         VStack(alignment: .leading, spacing: 3) {
           Text(a.name).interfaceFont(.title3, .semibold).lineLimit(1)
-          Text(devices(a)).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+          deviceNames(a).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
       }.padding(scale(16)).frame(maxWidth: .infinity, alignment: .leading)
     }.buttonStyle(CardStyle(radius: 16))
@@ -70,9 +70,16 @@ struct Idle: View {
           .labelStyle(.iconOnly).buttonStyle(PlayStyle()).disabled(!s.canControl).help("Start \(a.name)").padding(scale(16))
       }
   }
-  private func devices(_ a: Activity) -> String {
+  /// As many names as fit, then how many more there are.
+  private func deviceNames(_ a: Activity) -> some View {
     let names = s.devices.filter { a.deviceIDs.contains($0.id) }.map(\.name)
-    return names.isEmpty ? "No devices" : names.joined(separator: ", ")
+    return ViewThatFits(in: .horizontal) {
+      Text(names.isEmpty ? "No devices" : names.joined(separator: ", "))
+      ForEach(Array(stride(from: min(names.count - 1, 4), to: 0, by: -1)), id: \.self) { shown in
+        Text(names.prefix(shown).joined(separator: ", ") + " + \(names.count - shown)")
+      }
+      Text(names.first ?? "")
+    }.accessibilityElement(children: .ignore).accessibilityLabel(names.joined(separator: ", "))
   }
 }
 /// The round play button of an activity.

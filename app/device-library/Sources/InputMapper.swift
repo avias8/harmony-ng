@@ -51,7 +51,7 @@ public struct InputMapper: View {
       #endif
       Divider()
       if let message = session.problem, !unread {
-        Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
+        Warning(text: message)
           .padding().accessibilityAddTraits(.isStaticText)
       }
       if session.saved {
@@ -106,7 +106,7 @@ public struct InputMapper: View {
           ProgressView("Reading assignments…")
         } else {
           if unread, let message = session.problem {
-            Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
+            Warning(text: message)
               .multilineTextAlignment(.center).padding()
           }
           Button(word("Try Again", "Try again")) { Task { await session.load() } }
@@ -316,10 +316,7 @@ public struct InputMapper: View {
         }.interfaceFont(.callout)
       }.padding().background(panel, in: RoundedRectangle(cornerRadius: 16))
       if p.legacy {
-        Label(
-          "Legacy Bluetooth map. Another Bluetooth input would share these assignments.",
-          systemImage: "exclamationmark.triangle"
-        ).foregroundColor(.orange)
+        Warning(text: "Legacy Bluetooth map. Another Bluetooth input would share these assignments.")
       }
       if !browsing {
         Picker("Assignment", selection: $category) {

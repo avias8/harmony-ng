@@ -110,9 +110,12 @@ struct Editor: View {
         Spacer()
         Button(dirty ? "Discard" : "Cancel") { if dirty { discard = true } else { s.closeDraft() } }
           .keyboardShortcut(.cancelAction)
-        Button("Save to Hub") { Task { await save() } }.buttonStyle(.borderedProminent)
-          .keyboardShortcut("s").disabled(
-            !dirty || !valid || inputProblem != nil || !s.online || !s.admin)
+        let ready = dirty && valid && inputProblem == nil && s.online && s.admin
+        // Gray until there is something to save. A faded blue still looks ready in the dark.
+        Button { Task { await save() } } label: {
+          Text("Save to Hub").foregroundStyle(ready ? Color.white : .primary)
+        }.buttonStyle(.borderedProminent)
+          .tint(ready ? nil : .gray.opacity(0.3)).keyboardShortcut("s").disabled(!ready)
       }.disabled(s.busy).padding(.horizontal, 20).padding(.vertical, 14)
     }.disabled(s.busy).interfaceSheet(width: 674, height: 570)
       .onAppear {
@@ -241,6 +244,8 @@ struct Steps: View {
   let devices: [Device]
   /// The step whose times are open.
   @State private var open: Int?
+  /// The height of the tallest row, so the card ends with its last step.
+  @State private var tallest: CGFloat = 0
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
@@ -276,12 +281,15 @@ struct Steps: View {
       } else {
         List {
           ForEach(Array(steps.enumerated()), id: \.offset) { i, item in
-            row(i, item).listRowInsets(EdgeInsets()).contextMenu { moves(i) }
+            row(i, item)
+              .onGeometryChange(for: CGFloat.self, of: \.size.height) { tallest = max(tallest, $0) }
+              .listRowInsets(EdgeInsets()).listRowSeparatorTint(.primary.opacity(0.1)).contextMenu { moves(i) }
           }.onMove { from, to in
             settle()
             steps.move(fromOffsets: from, toOffset: to)
           }
-        }.listStyle(.plain).scrollContentBackground(.hidden).card()
+        }.listStyle(.plain).scrollContentBackground(.hidden)
+          .frame(maxHeight: tallest > 0 ? CGFloat(steps.count) * (tallest + 1) + 1 : .infinity).card()
       }
     }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }

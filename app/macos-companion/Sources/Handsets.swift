@@ -274,9 +274,10 @@ struct Handsets: View {
           .frame(height: layout.photo)
       }
       Text(
-        last.isEmpty ? "No button pressed yet" : names[last.lowercased()] ?? words(last)
-      ).font(.system(size: layout.text, weight: last.isEmpty ? .regular : .medium))
-        .foregroundStyle(last.isEmpty ? Color.secondary : .accentColor).lineLimit(1)
+        last.isEmpty
+          ? "No button pressed yet" : (key.isEmpty ? "Last pressed: " : "") + (names[last.lowercased()] ?? words(last))
+      ).font(.system(size: layout.text, weight: key.isEmpty ? .regular : .medium))
+        .foregroundStyle(key.isEmpty ? Color.secondary : .accentColor).lineLimit(1)
         .minimumScaleFactor(0.7)
       #if HNG_INPUT
         HStack {

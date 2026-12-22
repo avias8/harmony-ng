@@ -241,7 +241,7 @@
               }.padding(.top, 2)
             }
           }.interfaceFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, 42 * scale.text)
+            .padding(.leading, 10 + 26 * scale.text)
         }
       }.padding(.vertical, 4)
     }
