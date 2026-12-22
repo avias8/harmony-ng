@@ -1882,6 +1882,11 @@ impl HngApp {
 
     // ---- Views: Remote --------------------------------------------------------------------------
 
+    /// Whether an activity is starting or everything is going off.
+    fn switching(&self) -> bool {
+        matches!(self.current.state, 1 | 3) || self.pending.is_some()
+    }
+
     fn remote_view(&mut self, width: f32, cx: &mut Context<Self>) -> AnyElement {
         if !self.loaded {
             return match self.remote_error.clone() {
@@ -1896,11 +1901,18 @@ impl HngApp {
                         ))
                         .into_any_element()
                 }
-                None => div().flex().justify_center().pt_12().child(ui::subtitle("Loading…")).into_any_element(),
+                None => div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_8()
+                    .pt_12()
+                    .child(ui::pulse("remote", 72., 0x163953, 0x76d5ff))
+                    .child(ui::subtitle("Loading…"))
+                    .into_any_element(),
             };
         }
-        let busy = matches!(self.current.state, 1 | 3) || self.pending.is_some();
-        if busy {
+        if self.switching() {
             self.transition_view()
         } else if self.running_activity().is_some() {
             self.running_view(width, cx)
@@ -2076,7 +2088,8 @@ impl HngApp {
                     )
                     .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" })),
             )
-            .child(
+            // Without steps from the Hub there is nothing to measure, and the rings say enough.
+            .when(total > 0, |d| d.child(
                 div().h(px(6.)).w(px(220.)).rounded_full().bg(theme::key()).child(
                     div()
                         .h_full()
@@ -2090,7 +2103,7 @@ impl HngApp {
                             },
                         ),
                 ),
-            )
+            ))
             .when(!self.steps.is_empty(), |d| d.child(steps.w_full().mt_2()))
             .when_some(queued, |d, q| d.child(ui::subtitle(q)))
             .into_any_element()
@@ -2651,6 +2664,7 @@ impl HngApp {
         self.tab != Tab::Favorites
             && (self.tab == Tab::Activity || self.device_page.is_some())
             && (self.running_activity().is_some() || self.device_page.is_some())
+            && !(self.tab == Tab::Activity && self.switching())
             && !self.wide_panel()
             && !self.roomy()
     }

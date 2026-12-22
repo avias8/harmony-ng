@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, prelude::*, px, svg,
+    Animation, AnimationExt, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, ease_in_out, prelude::*, px, svg,
 };
 
 use crate::assets;
@@ -241,6 +241,24 @@ pub fn empty(
 }
 
 /// An 8 px status dot, always next to a word.
+/// A switch as the system draws it; its row has the tap. The knob slides to its new side.
+pub fn switch(on: bool) -> impl IntoElement {
+    let (from, to) = if on { (2., 22.) } else { (22., 2.) };
+    div()
+        .flex_none()
+        .w(px(50.))
+        .h(px(30.))
+        .rounded_full()
+        .bg(if on { theme::accent() } else { theme::key_raised() })
+        .child(
+            div().mt(px(2.)).size(px(26.)).rounded_full().bg(gpui::white()).with_animation(
+                ("switch", on as usize),
+                Animation::new(Duration::from_millis(180)).with_easing(ease_in_out),
+                move |el, t| el.ml(px(from + (to - from) * t)),
+            ),
+        )
+}
+
 pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
