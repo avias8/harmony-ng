@@ -12,6 +12,8 @@ struct Off: View {
 struct Idle: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
+  /// Without devices, an activity has nothing to do.
+  private var first: Bool { s.admin && s.devices.isEmpty }
   private var switching: Bool { s.current?.transitioning == true }
   var body: some View {
     ScrollView {
@@ -27,14 +29,19 @@ struct Idle: View {
         }
         if s.activities.isEmpty {
           ContentUnavailableView {
-            Label("No Activities", systemImage: "square.grid.2x2")
+            Label(
+              first ? "Add Your Devices" : "No Activities", systemImage: first ? "tv" : "square.grid.2x2")
           } description: {
             Text(
-              s.admin
+              first
+                ? "Start with the TV, receiver and players this Hub should control. Then create an activity."
+                : s.admin
                 ? "An activity turns on the right devices and sets up their remote."
                 : "Ask an administrator of this Hub to create one.")
           } actions: {
-            if s.admin {
+            if first {
+              Button("Add Devices…") { s.openLibrary() }.disabled(!s.canOpenLibrary)
+            } else if s.admin {
               Button("New Activity…") { s.draft = .activity(nil) }.disabled(!s.online || s.busy)
             }
           }.frame(maxWidth: .infinity, minHeight: scale(300))
@@ -112,7 +119,7 @@ struct Console: View {
         Tile(symbol: activityIcon(activity.name), tint: ActivityLook(activity.name).tint, size: 48)
       }
       VStack(alignment: .leading, spacing: 3) {
-        Text(device?.name ?? activity?.name ?? "").interfaceFont(.title, .bold).lineLimit(1)
+        Text(device?.name ?? activity?.name ?? "").interfaceFont(.title, .bold).lineLimit(2)
           .accessibilityAddTraits(.isHeader)
         if let d = device {
           Text(
@@ -408,7 +415,7 @@ struct Pad: View {
   }
   private var ring: some View {
     ZStack {
-      Circle().fill(.primary.opacity(0.055))
+      Circle().fill(.primary.opacity(0.055)).edge(Circle())
         .overlay { Circle().strokeBorder(Color.accentColor.opacity(focused ? 0.55 : 0), lineWidth: 2) }
       VStack {
         key("DirectionUp", "chevron.up", plain: true)
@@ -433,7 +440,7 @@ struct Pad: View {
       Spacer(minLength: 0)
       key(vol ? "VolumeDown" : "ChannelDown", vol ? "minus" : "chevron.down", plain: true)
     }.padding(.vertical, scale(3)).frame(width: scale(46), height: scale(176))
-      .background(.primary.opacity(0.055), in: Capsule())
+      .background(.primary.opacity(0.055), in: Capsule()).edge(Capsule())
   }
 }
 /// Spreads its views over the full width, the first and last at the edges.
@@ -480,6 +487,7 @@ struct KeyStyle: ButtonStyle {
             Circle().fill(down ? Color.black.opacity(0.18) : .white.opacity(0.12))
           }
         }
+        .background { if !style.plain && !style.main { Color.clear.edge(Circle()) } }
         .scaleEffect(configuration.isPressed && !still ? 0.93 : 1)
         .animation(.easeOut(duration: 0.12), value: down).animation(.easeOut(duration: 0.12), value: hover)
         .onHover { hovered = $0 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The surface of a field or a single row. Phones get a taller one for touch.
 struct Box: ViewModifier {
+  @Environment(\.colorSchemeContrast) private var contrast
   let card: Color
   let radius: CGFloat
   func body(content: Content) -> some View {
@@ -9,7 +10,7 @@ struct Box: ViewModifier {
       content.padding(.horizontal, 10).padding(.vertical, 7)
         .background(card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay {
-          RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(0.07))
+          RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.primary.opacity(contrast == .increased ? 0.55 : 0.07))
             .allowsHitTesting(false)
         }
     #else
@@ -19,11 +20,12 @@ struct Box: ViewModifier {
 }
 /// On the Mac, one card for rows that belong together. Elsewhere each row has its own.
 struct RowCard: ViewModifier {
+  @Environment(\.colorSchemeContrast) private var contrast
   func body(content: Content) -> some View {
     #if os(macOS)
       let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
       content.background(.primary.opacity(0.035), in: shape).clipShape(shape)
-        .overlay { shape.strokeBorder(.primary.opacity(0.06)).allowsHitTesting(false) }
+        .overlay { shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.55 : 0.06)).allowsHitTesting(false) }
     #else
       content
     #endif

@@ -10,6 +10,9 @@ import SwiftUI
     let _ = app.openWindow = { open(id: "main") }
     Window("Harmony-NG Companion", id: "main") {
       Root(openCompact: app.compact.show).environment(s).scaled()
+        #if DEBUG
+        .transformEnvironment(\._colorSchemeContrast) { if Shots.contrast { $0 = .increased } }
+        #endif
         .frame(minWidth: 920, minHeight: 620)
     }.defaultSize(width: 1090, height: 730).opensAtLaunch(!app.quiet)
       .commands {
@@ -18,6 +21,17 @@ import SwiftUI
             open(id: "main")
             s.draft = .activity(nil)
           }.keyboardShortcut("n").disabled(!s.admin || !s.online || s.busy || s.draft != nil)
+        }
+        CommandGroup(after: .newItem) {
+          Button("Add or Manage Devices…") {
+            open(id: "main")
+            s.openLibrary()
+          }.keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!s.canOpenLibrary)
+          Divider()
+          Button("Edit…") {
+            open(id: "main")
+            s.draft = s.editable
+          }.keyboardShortcut("e").disabled(s.editable == nil)
         }
         CommandGroup(after: .toolbar) { SizePicker() }
         CommandMenu("Activities") {
@@ -125,7 +139,6 @@ struct Root: View {
   #if HNG_INPUT
   @State private var shelf: Shelf?
   #endif
-  @State private var library = false
   @Environment(Session.self) var s
   let openCompact: () -> Void
   var body: some View {
@@ -133,6 +146,7 @@ struct Root: View {
     Group {
       if let hub = s.hub {
         NavigationSplitView {
+          VStack(spacing: 0) {
           List(selection: $s.selection) {
             Label("Now", systemImage: "play.circle").interfaceFont(.body).tag(Page.live)
             if s.admin { Label("Handsets", systemImage: "av.remote").interfaceFont(.body).tag(Page.handsets) }
@@ -147,7 +161,7 @@ struct Root: View {
           .environment(\.sidebarRowSize, scale.text >= 1.15 ? .large : sidebarRowSize).searchable(
             text: $s.search, placement: .sidebar, prompt: "Activities and devices"
           )
-          .safeAreaInset(edge: .bottom) {
+            // Below the list, not over it, so long lists never run through it.
             Menu {
               if let policy = hub.policy { Text(policy.detail) }
               if hub.ramLabel != "RAM unknown" { Text(hub.ramLabel) }
@@ -166,7 +180,7 @@ struct Root: View {
                 Image(systemName: "chevron.up.chevron.down").interfaceFont(.caption).foregroundStyle(.tertiary)
               }.padding(.horizontal, 10).padding(.vertical, 7)
             }.menuStyle(.button).buttonStyle(RowStyle()).menuIndicator(.hidden).disabled(s.busy)
-              .padding(.horizontal, 8).padding(.bottom, 8).accessibilityLabel("Hub: \(hub.name)")
+              .padding(8).accessibilityLabel("Hub: \(hub.name)")
           }
           .navigationSplitViewColumnWidth(
             min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
@@ -202,10 +216,7 @@ struct Root: View {
             if s.admin {
               Menu("Add", systemImage: "plus") {
                 Button("New Activity…", systemImage: "square.grid.2x2") { s.draft = .activity(nil) }
-                Button("Add or Manage Devices…", systemImage: "tv") {
-                  s.busy = true
-                  library = true
-                }.disabled(s.api == nil)
+                Button("Add or Manage Devices…", systemImage: "tv") { s.openLibrary() }
                 #if HNG_INPUT
                 Divider()
                 Button("Device Plugins…", systemImage: "puzzlepiece.extension") { shelf = .devices }
@@ -229,7 +240,7 @@ struct Root: View {
     }
     #endif
     .sheet(
-      isPresented: $library,
+      isPresented: $s.library,
       onDismiss: {
         s.busy = false
         Task { await s.refresh() }
@@ -244,12 +255,12 @@ struct Root: View {
             do { return try await client.libraryRequest(route, payload: body) }
             catch HubError.unauthorized {
               if s.api === client {
-                library = false
+                s.library = false
                 s.failure(HubError.unauthorized)
               }
               throw HubError.unauthorized
             }
-          }, readyWare: catalog, close: { library = false }
+          }, readyWare: catalog, close: { s.library = false }
         )
         .interfaceSheet(width: 560, height: 590)
       }

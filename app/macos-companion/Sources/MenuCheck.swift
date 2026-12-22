@@ -37,7 +37,6 @@
         MainActor.assumeIsolated {
           guard var menu = open else { return }
           titles = menu.items.map { ($0.isEnabled ? "" : "(off) ") + ($0.isSeparatorItem ? "—" : $0.title) }
-          Shots.picture(of: menu)
           for (depth, title) in path.enumerated() {
             menu.update()
             guard let index = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) else { break }

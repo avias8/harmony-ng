@@ -55,6 +55,16 @@ activities=[dict(id=str(i),name=n,order=i,deviceIds=["1","2",str(i+1)] if i in (
 status={"hub_name":"Living Room","role":"admin","auth_enabled":True,"hub_id":"12345678901234-123456",
  "capabilities":["input_switching","device_inputs","input_switching_list","activity_help_fix"]}
 state={"activity":"2","state":2}
+# HNG_FIXTURE_SCENE: "many" for long names and long lists, "empty" for a new Hub.
+scene=os.environ.get("HNG_FIXTURE_SCENE")
+if scene=="many":
+    activities[1]["name"]="Watch the late movie in the living room with everyone"
+    devices[0].update(name="Living Room Television Above the Fireplace",model="OLED65C4PUA Evo Gallery Edition 2024")
+    status["hub_name"]="Downstairs Living Room and Kitchen Hub"
+    for i in range(6,31):
+        devices.append(dict(copy.deepcopy(devices[1]),id=str(i),name="Bedroom %d Soundbar"%i,plugin=None))
+        devices[-1].pop("plugin")
+        activities.append(dict(copy.deepcopy(activities[0]),id=str(i),name="Bedroom %d"%i,order=i,deviceIds=["1","2",str(i)]))
 # How this Hub keeps inputs. HNG_FIXTURE_INPUTS: "list" (default), "inside" (released 4.1.9),
 # "none" (older still), or stored data that doesn't match the capabilities: "list-mismatch"
 # (4.1.9's data) and "inside-mismatch" (the newer data).
@@ -73,6 +83,8 @@ if inputs_mode!="none":
     activities[1]["inputTargets"]={"1":"HDMI 1"}
     activities[3]["inputTargets"]={"1":"HDMI 2"}
 positions={"1":"HDMI 1"}
+if scene=="empty":
+    devices.clear();activities.clear();positions.clear();state.update(activity="-1",state=0)
 
 # The checks of payload/source/config_sanitize.c. The older ones are from the tag hub-v4.1.9.
 def input_text(s):

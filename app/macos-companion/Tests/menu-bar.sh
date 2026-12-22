@@ -20,6 +20,6 @@ while IFS= read -r line; do
     RESTORE) hub ;;
     *) echo "$line"; case $line in FAIL*) bad=1 ;; esac ;;
   esac
-done < <(HNG_MENU_CHECK=1 HNG_FIXTURE_PORT="$port" HNG_SHOTS="${HNG_SHOTS:-}" \
+done < <(HNG_MENU_CHECK=1 HNG_FIXTURE_PORT="$port" \
   "$app/Contents/MacOS/HarmonyMac" -fixture -ApplePersistenceIgnoreState YES 2>/dev/null; echo "exit $?")
 exit "${bad:-0}"

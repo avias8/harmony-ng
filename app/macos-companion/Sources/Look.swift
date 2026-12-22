@@ -78,6 +78,23 @@ struct Tile: View {
   }
 }
 
+/// The outline of a surface. Increase Contrast makes it plain to see.
+private struct Edge<S: InsettableShape>: ViewModifier {
+  @Environment(\.colorSchemeContrast) private var contrast
+  let shape: S
+  let rest: Double
+  func body(content: Content) -> some View {
+    content.overlay {
+      shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.55 : rest)).allowsHitTesting(false)
+    }
+  }
+}
+extension View {
+  func edge(_ shape: some InsettableShape, _ rest: Double = 0) -> some View {
+    modifier(Edge(shape: shape, rest: rest))
+  }
+}
+
 /// One surface for grouped content, the same in every screen.
 struct Card: ViewModifier {
   @Environment(\.colorScheme) private var scheme
@@ -88,7 +105,7 @@ struct Card: ViewModifier {
     let fill =
       scheme == .dark ? Color.white.opacity(lifted ? 0.085 : 0.05) : Color.black.opacity(lifted ? 0.06 : 0.032)
     content.background(fill, in: shape)
-      .overlay { shape.strokeBorder(.primary.opacity(0.06)).allowsHitTesting(false) }
+      .edge(shape, 0.06)
   }
 }
 extension View {

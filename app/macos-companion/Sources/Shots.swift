@@ -14,6 +14,7 @@
     }
     /// The section an editor opens with.
     static var editorTab = 0
+    static let contrast = ProcessInfo.processInfo.environment["HNG_SHOTS_CONTRAST"] == "1"
     private static func scrollToEnd(_ view: NSView?) {
       if let scroll = view as? NSScrollView, let content = scroll.documentView {
         let end = content.isFlipped ? content.bounds.height - scroll.contentView.bounds.height : 0
@@ -43,13 +44,6 @@
         let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
       else { return }
       try? data.write(to: folder.appendingPathComponent(name + kind + ".png"))
-    }
-    /// An open menu is a window that AppKit keeps to itself.
-    static func picture(of menu: NSMenu) {
-      guard folder != nil,
-        let window = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Menu") && $0.frame.height > 60 })
-      else { return }
-      save(window, "menu-bar")
     }
     private static func blank(_ image: CGImage) -> Bool {
       guard let small = CGContext(
@@ -228,9 +222,10 @@
         // Behind other windows, a window that never came to the front may not draw.
         window.orderFrontRegardless()
         await wait(1.5)
-        for look in [NSAppearance.Name.aqua, .darkAqua] {
+        for look in contrast
+          ? [NSAppearance.Name.accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua] : [.aqua, .darkAqua] {
           NSApp.appearance = NSAppearance(named: look)
-          let tone = look == .aqua ? "light" : "dark"
+          let tone = look == .aqua || look == .accessibilityHighContrastAqua ? "light" : "dark"
           @MainActor func shot(_ name: String, sheet: Bool = false, end: Bool = false, _ prepare: @MainActor () -> Void) async {
             guard only?.contains(name) ?? true else { return }
             prepare()

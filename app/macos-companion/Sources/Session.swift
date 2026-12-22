@@ -83,6 +83,24 @@ enum Action {
   var selection: Page? = .live
   var draft: Draft?
   var help: ActivityHelp?
+  /// The device library is open. Nothing else may write meanwhile.
+  var library = false
+  var canOpenLibrary: Bool { admin && online && !busy && api != nil && draft == nil }
+  func openLibrary() {
+    guard canOpenLibrary else { return }
+    busy = true
+    library = true
+  }
+  /// What Edit in the menu bar would open.
+  var editable: Draft? {
+    guard admin, online, !busy, draft == nil else { return nil }
+    switch selection {
+    case .device(let id): return devices.first { $0.id == id }.map(Draft.device)
+    case .activity(let id): return activities.first { $0.id == id && $0.settings != nil }.map(Draft.activity)
+    case .live: return active.flatMap { $0.settings == nil ? nil : .activity($0) }
+    default: return nil
+    }
+  }
   /// The device someone asked to remove, until they confirm.
   var removing: Device?
   var search = ""
