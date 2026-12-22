@@ -56,6 +56,78 @@
     private static func wait(_ seconds: Double = 0.9) async {
       try? await Task.sleep(for: .seconds(seconds))
     }
+    #if HNG_INPUT
+      /// Plugin sheets, opened without a click. They need a signed-in fixture.
+      private static func plugins(_ s: Session, _ tone: String, _ only: [String]?, _ main: NSWindow?) async {
+        let names = [
+          "plugins", "plugin-controls", "plugin-setup", "plugin-code", "plugin-accept", "plugin-paired",
+          "plugin-settings", "device-plugin", "apple-tv",
+        ]
+        guard only.map({ !$0.filter(names.contains).isEmpty }) ?? true else { return }
+        s.leave()
+        s.login = true
+        await s.connect("127.0.0.1:\(s.fixturePort)", user: "alex", password: "demo")
+        guard let api = s.api, let unit = s.hub?.identity else { return }
+        let exchange = pluginExchange(s, api, unit: unit)
+        func show(_ name: String, _ view: some View) async {
+          guard only?.contains(name) ?? true else { return }
+          let window = NSWindow(contentViewController: NSHostingController(rootView: view.environment(s)))
+          window.isReleasedWhenClosed = false
+          main?.beginSheet(window, completionHandler: nil)
+          await wait(1.8)
+          save(window, name + "-" + tone)
+          main?.endSheet(window)
+          await wait(0.5)
+        }
+        await show("plugins", PluginShelf(api: api, shelf: .devices))
+        await show("plugin-controls", PluginShelf(api: api, shelf: .devices, expanded: "roku-ecp"))
+        for (name, id) in [
+          ("plugin-setup", "android-tv"), ("plugin-code", "android-tv"), ("plugin-accept", "lg-webos"),
+          ("plugin-paired", "android-tv"),
+        ] {
+          let setup = PluginSetup(id: id, interval: name == "plugin-accept" ? .seconds(8) : .seconds(1), exchange: exchange)
+          await setup.load()
+          var waiting: Task<Void, Never>?
+          if name != "plugin-setup" {
+            setup.values["host"] = "192.168.1.61"
+            waiting = Task { await setup.pair() }
+            if name != "plugin-accept" { await waiting?.value }
+          }
+          if name == "plugin-paired" {
+            setup.code = "12AB34"
+            await setup.pair()
+          }
+          await show(name, PluginSetupSheet(
+            title: id == "lg-webos" ? "LG webOS TV" : "Android TV", hubName: s.hub?.name ?? "", setup: setup))
+          waiting?.cancel()
+        }
+        let settings = PluginSettings(deviceID: "5", exchange: exchange)
+        await settings.load()
+        await show("plugin-settings", PluginSettingsSheet(title: "Shield", hubName: s.hub?.name ?? "", settings: settings))
+        await show("apple-tv", AppleTVSetup(hubName: s.hub?.name ?? "", exchange: television))
+      }
+      private static func television(_ operation: String, _: Data?) async throws -> Data {
+        // The fixture has no Apple TV plugin, so its first step gets one here.
+        let device: [String: Any] = [
+          "id": "8", "name": "Bedroom Apple TV", "plugin": "apple-tv", "type": "plugin:apple-tv",
+          "config": ["host": "192.168.1.70", "port": 49153],
+        ]
+        let plugin: [String: Any] = [
+          "id": "apple-tv", "name": "Apple TV", "version": "1.1.0", "enabled": true, "running": true,
+          "manifest": [
+            "homepage": "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv",
+            "pairing": ["type": "pin_display", "pin_length": 4],
+          ],
+          "device_definition": [
+            "config_fields": [["key": "host"], ["key": "port", "type": "number"]],
+            "default_commands": [["name": "Home", "keyCode": "PLUGIN:apple-tv:Home"]],
+          ],
+        ]
+        var reply: [String: Any] = ["devices": [device]]
+        if operation == "plugins" { reply = ["platform": "v4", "plugins": [plugin]] }
+        return try JSONSerialization.data(withJSONObject: reply)
+      }
+    #endif
     static func run(_ s: Session, main: @escaping () -> NSWindow?, compact: CompactRemote) {
       guard folder != nil else { return }
       // Windows behind others would otherwise be slowed down by App Nap.
@@ -95,6 +167,10 @@
           }
           await shot("live") { s.selection = .live }
           await shot("activity") { s.selection = .activity("3") }
+          #if HNG_INPUT
+            await plugins(s, tone, only, main())
+          #endif
+          await shot("device-plugin") { s.selection = .device("5") }
           await shot("device") { s.selection = .device("1") }
           await shot("handsets") { s.selection = .handsets }
           await shot("editor-activity", sheet: true) { s.draft = .activity(s.activities.first) }

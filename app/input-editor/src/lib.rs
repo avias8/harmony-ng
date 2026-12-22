@@ -12,6 +12,7 @@ pub mod hub {
 #[cfg(any(target_os = "macos", test))]
 mod apple_tv;
 mod catalog;
+mod plugin_setup;
 mod input_art {
     include!(concat!(env!("OUT_DIR"), "/input_art.rs"));
 }
@@ -329,6 +330,10 @@ pub unsafe extern "C" fn hng_render_map(input: *const libc::c_char) -> *mut libc
         #[cfg(any(target_os = "macos", test))]
         if let Some(input) = request.get("appleTV") {
             return apple_tv::render(input);
+        }
+        #[cfg(any(target_os = "macos", test))]
+        if let Some(input) = request.get("pluginSetup") {
+            return plugin_setup::render(input);
         }
         if let Some(input) = request.get("catalog") {
             return catalog::catalog(input);

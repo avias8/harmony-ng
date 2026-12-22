@@ -191,6 +191,7 @@ struct Console: View {
           .interfaceFont(.callout).foregroundStyle(.secondary)
       }
     }
+    DevicePluginSettings(device: device)
     let uses = s.uses(of: device)
     VStack(alignment: .leading, spacing: scale(12)) {
       title("Used In")

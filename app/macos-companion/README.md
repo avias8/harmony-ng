@@ -40,6 +40,12 @@ Options are in this menu and in Settings (Command-comma):
 Open **Devices → Add or manage devices** in the sidebar. The [device library](../device-library/README.md)
 can import IR profiles, find missing buttons and change activity membership. Build from this checkout to try it.
 
+## Plugins
+
+**Device plugins** in the sidebar lists what is installed and available. Choose Set up on a running plugin to pair it and add its device. The form comes from the plugin’s own manifest, so settings and pairing differ. Expand a row to start, stop, restart, turn off or remove a plugin. Each change is confirmed first, sent once and checked against the Hub’s own list. Configure in Hub setup opens the same page on the Hub.
+
+A device that uses a plugin has a Plugin settings button on its page. Only the settings you change are sent, and the Hub merges them, so other settings and pairing keys stay as they are. Saved keys are never shown. These parts are read only here, because the Hub can’t change them on their own: the second plugin of a combined device, and a setting named like one of the device’s own fields. To pair an existing device again, use Hub setup.
+
 ## Everyday use
 
 Choose a Bonjour result or enter an address. Plain host names use HTTP port 8089. Use a trusted network or a trusted HTTPS endpoint. Sign in with the Hub account when prompted. Choose Remember to save a revocable device token in Keychain for the verified Hub ID. Existing users of the old session store must sign in again. If the Hub cannot supply its ID or issue a device token, use Sign in once.
