@@ -316,7 +316,7 @@ public struct DeviceLibraryView: View {
       tile(
         "ReadyWare",
         readyWare?.sampleHint == nil
-          ? "Search Remote Finder or import JSON" : "Search sample remotes or import JSON",
+          ? "Search Remote Finder or import " + word("a file", "JSON") : "Search sample remotes or import " + word("a file", "JSON"),
         "magnifyingglass", gold
       ) {
         updating = nil
@@ -329,7 +329,7 @@ public struct DeviceLibraryView: View {
         browseDevices(forUpdate: false)
       }
       tile(
-        "Check for new buttons", "Find buttons missing from a device",
+        "Check for new buttons", word("Find buttons missing from a device", "Compare a saved IR device with a new profile"),
         "arrow.triangle.2.circlepath", .purple
       ) {
         browseDevices(forUpdate: true)
@@ -386,7 +386,7 @@ public struct DeviceLibraryView: View {
       Group {
         if items.count > limit { primary("Show more") { limit += 40 } }
         if !items.isEmpty && !isBrand && !query.isEmpty {
-          Button(Self.quiet ? "Search This Model in ReadyWare" : "Search this model in ReadyWare") {
+          Button(word("Search This Model in ReadyWare", "Search this model in ReadyWare")) {
             let phrase = [brand?.name ?? "", query].joined(separator: " ").trimmed
             openFinder(phrase)
           }.foregroundColor(gold).padding()
@@ -466,7 +466,7 @@ public struct DeviceLibraryView: View {
       }
     }.modifier(Box(card: card, radius: 20))
     if let readyWare {
-      primary("Search remotes", action: searchFinder)
+      primary(word("Search Remotes", "Search remotes"), action: searchFinder)
         .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
         .opacity(finderQuery.trimmed.isEmpty && !Self.quiet ? 0.5 : 1)
       finderResults(readyWare)
@@ -567,7 +567,7 @@ public struct DeviceLibraryView: View {
 
   /// The Hub’s number for a device, only where two share a name.
   private func tag(_ item: Equipment) -> String {
-    devices.filter { $0.name == item.name }.count > 1 ? " · #\(item.id)" : ""
+    !Self.quiet || devices.filter { $0.name == item.name }.count > 1 ? " · #\(item.id)" : ""
   }
   private var existing: some View {
     Group {
@@ -579,7 +579,7 @@ public struct DeviceLibraryView: View {
       }
       rows { ForEach(options) { item in
         let count = scenes.filter { $0.members.contains(item.id) }.count
-        tile(item.name, "\(count == 0 ? "No" : String(count)) \(count == 1 ? "activity" : "activities")" + tag(item), deviceSymbol(item.name + " " + item.kind), plain) {
+        tile(item.name, "\(count == 0 ? word("No", "0") : String(count)) \(count == 1 ? "activity" : "activities")" + tag(item), Self.quiet ? deviceSymbol(item.name + " " + item.kind) : "av.remote", plain) {
           if choosingUpdate {
             updating = item
             go(.update)
@@ -657,7 +657,7 @@ public struct DeviceLibraryView: View {
       HStack {
         caption("\(selected.count) of \(choices.count) new buttons")
         Spacer()
-        Button(selected.isEmpty ? (Self.quiet ? "Select All" : "Select all") : "Clear") {
+        Button(selected.isEmpty ? word("Select All", "Select all") : "Clear") {
           selected = selected.isEmpty ? Set(choices.map(\.name)) : []
         }.foregroundColor(Self.quiet ? nil : accent).frame(minHeight: Self.target)
       }
@@ -777,10 +777,10 @@ public struct DeviceLibraryView: View {
         go(.activities)
       }.disabled(plan.target == nil && (selected.isEmpty || !plan.name.validLabel || duplicate))
     } else if page == .activities {
-      confirm(Self.quiet ? "Review Changes" : "Review changes") { go(.review) }.disabled(
+      confirm(word("Review Changes", "Review changes")) { go(.review) }.disabled(
         plan.commands.isEmpty && plan.changes.isEmpty)
     } else if page == .review {
-      confirm(plan.target == nil ? "Add to Hub" : Self.quiet ? "Save Changes" : "Save changes") {
+      confirm(plan.target == nil ? "Add to Hub" : word("Save Changes", "Save changes")) {
         run("Checking your Hub…") {
           do {
             try await hub.apply(plan) { busy = $0 }

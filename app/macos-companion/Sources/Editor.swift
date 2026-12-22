@@ -104,7 +104,7 @@ struct Editor: View {
           .keyboardShortcut(.cancelAction)
         Button("Save to Hub") { Task { await save() } }.buttonStyle(.borderedProminent)
           .keyboardShortcut("s").disabled(
-            !dirty || !valid || inputProblem != nil || !s.online || !s.admin || timingError != nil)
+            !dirty || !valid || inputProblem != nil || !s.online || !s.admin)
       }.disabled(s.busy).padding(.horizontal, 20).padding(.vertical, 14)
     }.disabled(s.busy).interfaceSheet(width: 674, height: 570)
       .onAppear {
@@ -143,7 +143,7 @@ struct Editor: View {
   func save() async {
     // A number still being typed counts only once its field ends editing.
     NSApp.keyWindow?.makeFirstResponder(nil)
-    guard dirty, valid, inputProblem == nil, timingError == nil else { return }
+    guard dirty, valid, inputProblem == nil else { return }
     switch draft {
     case .activity(let a):
       let snapshot = plan
@@ -266,7 +266,7 @@ struct Steps: View {
           ForEach(Array(steps.enumerated()), id: \.offset) { i, item in
             row(i, item).listRowInsets(EdgeInsets()).contextMenu { moves(i) }
           }.onMove { from, to in
-            open = nil
+            settle()
             steps.move(fromOffsets: from, toOffset: to)
           }
         }.listStyle(.plain).scrollContentBackground(.hidden).card()
@@ -309,40 +309,61 @@ struct Steps: View {
     Button("Move Down", systemImage: "arrow.down") { swap(i, i + 1) }.disabled(i == steps.count - 1)
     Divider()
     Button("Remove", systemImage: "trash", role: .destructive) {
-      open = nil
+      settle()
+      guard steps.indices.contains(i) else { return }
       steps.remove(at: i)
       failure = nil
     }
   }
   private func swap(_ a: Int, _ b: Int) {
     guard steps.indices.contains(a), steps.indices.contains(b) else { return }
-    open = nil
+    settle()
     steps.swapAt(a, b)
+  }
+  /// Keeps a time that is still being typed before its row moves.
+  private func settle() {
+    NSApp.keyWindow?.makeFirstResponder(nil)
+    open = nil
   }
   func timing(_ i: Int, _ item: SequenceStep, _ hold: Bool) -> some View {
     let label = hold ? "Hold" : item.type == "Delay" ? "Wait" : "Then wait"
     return HStack(spacing: 5) {
       if item.type != "Delay" { Text(label).interfaceFont(.callout).foregroundStyle(.secondary) }
-      TextField(
-        "",
-        value: Binding<Double?>(
-          get: {
-            let v = hold ? item.hold : item.delay ?? 0
-            return v == 0 ? nil : Double(v) / 1000
-          },
-          set: { entered in
-            // The Hub counts in milliseconds.
-            let v = Int((min(max(entered ?? 0, 0), 1_000_000) * 1000).rounded())
-            guard steps.indices.contains(i) else { return }
-            let old = steps[i]
-            do {
-              steps[i] = try old.timed(delay: hold ? old.delay ?? 0 : v, hold: hold ? v : old.hold)
-              failure = nil
-            } catch { failure = error.localizedDescription }
-          }), format: .number.grouping(.never).precision(.fractionLength(0...3)), prompt: Text("0")
-      ).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit()
-        .frame(width: 58 * scale.text).accessibilityLabel("\(label), seconds")
+      TimeField(label: "\(label), seconds", ms: hold ? item.hold : item.delay ?? 0) { seconds in
+        guard steps.indices.contains(i) else { return }
+        let old = steps[i]
+        let (v, problem) = old.allowed(seconds, hold: hold)
+        do {
+          steps[i] = try old.timed(delay: hold ? old.delay ?? 0 : v, hold: hold ? v : old.hold)
+          failure = problem
+        } catch { failure = error.localizedDescription }
+      }
       Text("s").interfaceFont(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
     }
+  }
+}
+/// Seconds, stored at every key press. The text is only tidied once editing ends, so “0.5” can be typed.
+private struct TimeField: View {
+  @Environment(\.interfaceScale) private var scale
+  let label: String
+  let ms: Int
+  let store: (Double) -> Void
+  @State private var text = ""
+  @FocusState private var editing: Bool
+  var body: some View {
+    TextField("", text: $text, prompt: Text("0")).textFieldStyle(.roundedBorder)
+      .multilineTextAlignment(.trailing).monospacedDigit().focused($editing)
+      .frame(width: 58 * scale.text).accessibilityLabel(label)
+      .onAppear { text = shown }
+      .onChange(of: text) { _, new in
+        guard editing, let seconds = SequenceStep.seconds(new) else { return }
+        store(seconds)
+      }
+      .onChange(of: ms) { if !editing { text = shown } }
+      .onChange(of: editing) { if !editing { text = shown } }
+      .onSubmit { text = shown }
+  }
+  private var shown: String {
+    ms == 0 ? "" : (Double(ms) / 1000).formatted(.number.grouping(.never).precision(.fractionLength(0...3)))
   }
 }

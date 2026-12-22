@@ -1,3 +1,4 @@
+import SwiftUI
 import AppleHubKit
 import Foundation
 import Testing
@@ -445,10 +446,75 @@ func startFixture(_ scenario: String) throws -> (Process, Int) {
     Issue.record("The activity should be open again")
     return
   }
-  #expect(fresh.id == a.id && s.message == nil)
+  #expect(fresh.id == a.id && s.message == nil && s.draftCopy == 1)
+  // A new activity has nothing to reload, and an unreachable Hub leaves the draft alone.
+  s.draft = .activity(nil)
+  await s.reloadDraft()
+  #expect(s.draft?.id == "a" && s.draftCopy == 1)
+  s.draft = .activity(a)
+  server.terminate()
+  server.waitUntilExit()
+  await s.reloadDraft()
+  #expect(s.draft?.id == "a" + a.id && s.draftCopy == 1 && !s.online)
 }
 @Test func stepTimesReadInSeconds() throws {
   #expect(SequenceStep.time(350) == "0.35 s" && SequenceStep.time(1500) == "1.5 s" && SequenceStep.time(1005) == "1.005 s")
   let wait = try SequenceStep(delay: 1500)
   #expect(wait.title == "Wait 1.5 s" && wait.times.isEmpty)
+  #expect(wait.allowed(0.35, hold: false) == (350, nil))
+  #expect(wait.allowed(500, hold: false).0 == 120_000 && wait.allowed(500, hold: true).0 == 10_000)
+  #expect(wait.allowed(0, hold: false) == (1500, nil) && wait.allowed(0, hold: true) == (0, nil))
+  #expect(SequenceStep.seconds("0,35") == 0.35 && SequenceStep.seconds("") == 0 && SequenceStep.seconds(".") == 0)
+  #expect(SequenceStep.seconds("abc") == nil && SequenceStep.seconds("-1") == nil && SequenceStep.seconds("inf") == nil)
+}
+@MainActor @Observable private final class StepBox {
+  var steps: [SequenceStep] = []
+  var failure: String?
+}
+private struct StepHost: View {
+  @Bindable var box: StepBox
+  var body: some View { Steps(steps: $box.steps, failure: $box.failure, devices: []) }
+}
+/// Moving a row and saving both end editing first, which must store a typed time at once.
+@MainActor @Test func endingEditingStoresTheTypedTime() async throws {
+  _ = NSApplication.shared
+  let box = StepBox()
+  box.steps = [try SequenceStep(delay: 1500), try SequenceStep(delay: 700)]
+  let window = NSWindow(
+    contentRect: NSRect(x: -3000, y: -3000, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = NSHostingView(rootView: StepHost(box: box))
+  window.orderBack(nil)
+  defer { window.close() }
+  func fields(_ v: NSView) -> [NSTextField] {
+    (v as? NSTextField).map { $0.isEditable ? [$0] : [] } ?? v.subviews.flatMap(fields)
+  }
+  var found = [NSTextField]()
+  for _ in 0..<50 where found.count < 2 {
+    try await Task.sleep(for: .milliseconds(20))
+    window.contentView?.layoutSubtreeIfNeeded()
+    found = fields(window.contentView!)
+  }
+  let field = try #require(found.first { $0.stringValue == "1.5" })
+  #expect(window.makeFirstResponder(field))
+  let text = try #require(field.currentEditor() as? NSTextView)
+  func type(_ keys: String) async throws {
+    text.selectAll(nil)
+    text.deleteBackward(nil)
+    for key in keys {
+      try await Task.sleep(for: .milliseconds(60))
+      text.insertText(String(key), replacementRange: text.selectedRange())
+    }
+    try await Task.sleep(for: .milliseconds(60))
+  }
+  for (keys, delay) in [("2.25", 2250), ("0.5", 500), ("0.05", 50), ("12", 12000)] {
+    try await type(keys)
+    #expect(field.stringValue == keys)
+    #expect(box.steps.map(\.delay) == [delay, 700] && box.failure == nil)
+  }
+  try await type("500")
+  #expect(field.stringValue == "500" && box.failure == "A wait can last up to 120 seconds.")
+  window.makeFirstResponder(nil)
+  try await Task.sleep(for: .milliseconds(60))
+  #expect(field.stringValue == "120" && box.steps.map(\.delay) == [120_000, 700])
 }

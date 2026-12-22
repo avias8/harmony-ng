@@ -109,10 +109,12 @@ struct Connect: View {
         }.padding(.horizontal, 12).padding(.vertical, 10)
       }.buttonStyle(RowStyle()).accessibilityLabel("Connect to \(hub.name)")
       if hub.remembered {
-        Divider().frame(height: 18)
-        Button("Forget \(hub.name)", systemImage: "xmark") { s.forget(hub.address) }
-          .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.tertiary)
-          .help("Forget this Hub and its saved sign-in").padding(.horizontal, 12)
+        Menu {
+          Button("Forget This Hub", systemImage: "trash", role: .destructive) { s.forget(hub.address) }
+        } label: {
+          Label("More for \(hub.name)", systemImage: "ellipsis").labelStyle(.iconOnly)
+        }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+          .help("More for \(hub.name)").padding(.trailing, 12)
       }
     }
   }

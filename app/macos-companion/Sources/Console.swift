@@ -92,7 +92,7 @@ struct Console: View {
   }
   var body: some View {
     GeometryReader { room in
-      let remote = InterfaceScale(scale.factor * growth(room.size), window: scale.window)
+      let remote = InterfaceScale(scale.factor * growth(room), window: scale.window)
       ScrollView {
         VStack(alignment: .leading, spacing: scale(24)) {
           header
@@ -111,9 +111,10 @@ struct Console: View {
     }.onAppear { s.feedback = "" }
   }
   /// How much larger the remote gets in a window with room to spare, next to a column that stays wide enough.
-  private func growth(_ room: CGSize) -> CGFloat {
-    let height = (room.height - scale(190)) / scale(364)
-    let width = (room.width - scale(84) - max(330, scale(270))) / scale(344)
+  private func growth(_ room: GeometryProxy) -> CGFloat {
+    // Counts the space under the toolbar and a message, so the remote keeps its size when one appears.
+    let height = (room.size.height + room.safeAreaInsets.top - scale(190) - 52) / scale(364)
+    let width = (room.size.width - scale(84) - max(330, scale(270))) / scale(344)
     return min(max(1, min(height, width)), 1.35)
   }
   private var hint: String {
@@ -188,7 +189,12 @@ struct Console: View {
   @ViewBuilder private func commands(_ device: Device) -> some View {
     // The remote beside the list already has these.
     let extra = device.catalog.filter { c in
-      !Pad.keys.contains { s.map.deviceCommand(for: $0, device: device)?.name == c.name }
+      // Two commands can share a name, one over infrared and one over the network.
+      guard device.catalog.filter({ $0.name == c.name }).count == 1 else { return true }
+      let play = s.map.deviceCommand(for: "Play", device: device) == nil ? ["PlayPause"] : []
+      return !(Pad.keys + play).contains {
+        s.map.deviceCommand(for: $0, device: device) == Command(deviceID: device.id, name: c.name)
+      }
     }
     let short = filter.isEmpty && !allCommands && !extra.isEmpty && extra.count < device.catalog.count
     let shown = short ? extra : device.catalog.filter {
@@ -374,11 +380,29 @@ extension SequenceStep {
     (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...3))) + " s"
   }
 }
+extension SequenceStep {
+  /// Typed seconds as the milliseconds the Hub takes, and what to say if they had to change.
+  func allowed(_ seconds: Double, hold: Bool) -> (Int, String?) {
+    let limit = hold ? 10.0 : 120.0
+    if seconds > limit {
+      return (Int(limit * 1000), "\(hold ? "A key can be held" : "A wait can last") up to \(Int(limit)) seconds.")
+    }
+    let ms = Int((max(0, seconds) * 1000).rounded())
+    // A wait can’t be nothing, so “0”, on the way to “0.5”, leaves it as it was.
+    return (type == "Delay" && !hold && ms == 0 ? delay ?? 500 : ms, nil)
+  }
+  /// What was typed, or nil when it isn’t a time. A comma works too, and nothing means no time.
+  static func seconds(_ text: String) -> Double? {
+    let text = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+    guard !text.isEmpty else { return 0 }
+    return Double(text == "." ? "0" : text).flatMap { $0.isFinite && $0 >= 0 ? $0 : nil }
+  }
+}
 struct Pad: View {
   static let keys = [
     "Back", "Home", "Menu", "Guide", "Info", "VolumeUp", "VolumeDown", "VolumeMute", "ChannelUp", "ChannelDown", "Exit",
     "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select", "Rewind", "Pause", "Play",
-    "PlayPause", "Stop", "FastForward",
+    "Stop", "FastForward",
   ]
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s

@@ -311,13 +311,13 @@ struct InputsEditor: View {
       ForEach(settings.inputCommandProblems(commands: device.commands), id: \.self) { Note($0) }
       HStack {
         if direct {
-          Menu("Add input", systemImage: "plus") {
+          Menu("Add Input", systemImage: "plus") {
             ForEach(usable.filter { name in !rows.contains { $0.name == name } }, id: \.self) { name in
               Button(name) { edit(shape) { $0.append(DeviceInput(name)) } }
             }
           }.fixedSize()
         } else {
-          Button("Add input", systemImage: "plus") {
+          Button("Add Input", systemImage: "plus") {
             edit(shape) { $0.append(DeviceInput("")) }
             typing = rows.count
           }

@@ -272,7 +272,7 @@ struct Root: View {
         )
         .interfaceSheet(width: 560, height: 590)
       }
-    }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
+    }.sheet(item: $s.draft) { draft in DraftSheet(opened: draft).interactiveDismissDisabled() }
       .sheet(item: $s.help) { _ in HelpSheet().interactiveDismissDisabled(s.busy) }
       .modifier(RemoveDevice())
   }
@@ -361,6 +361,11 @@ struct Toast: View {
       .transition(.opacity).onAppear { AccessibilityNotification.Announcement(text).post() }
   }
 }
+private struct DraftSheet: View {
+  @Environment(Session.self) private var s
+  let opened: Draft
+  var body: some View { Editor(draft: s.draft ?? opened).id(s.draftCopy) }
+}
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
@@ -374,7 +379,7 @@ struct Banner: View {
       if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
       } else if !s.login {
-        if s.draft != nil, s.message?.contains("changed on the Hub") == true {
+        if let draft = s.draft, draft.id != "a", s.message?.contains("changed on the Hub") == true {
           Button("Discard and Reload") { Task { await s.reloadDraft() } }.disabled(s.busy)
         }
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)

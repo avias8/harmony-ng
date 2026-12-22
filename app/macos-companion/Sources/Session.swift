@@ -376,27 +376,32 @@ enum Action {
     mappedSlot = slot
     online = true
   }
-  func refresh() async {
-    guard let api, !busy else { return }
+  @discardableResult func refresh() async -> Bool {
+    guard let api, !busy else { return false }
     busy = true
     defer { busy = false }
     do {
       try await reload(api)
-      message = nil
-    } catch { if api === self.api { failure(error) } }
-  }
-  /// Throws the draft away and opens what the Hub has now.
-  func reloadDraft() async {
-    guard let old = draft, !busy else { return }
-    draft = nil
-    message = nil
-    await refresh()
-    guard online, admin else { return }
-    switch old {
-    case .activity(let a?): draft = activities.first { $0.id == a.id && $0.settings != nil }.map(Draft.activity)
-    case .device(let d): draft = devices.first { $0.id == d.id }.map(Draft.device)
-    case .activity(nil): break
+      // Good news stays for its few seconds.
+      if !succeeded { message = nil }
+      return true
+    } catch {
+      if api === self.api { failure(error) }
+      return false
     }
+  }
+  /// Which copy of a draft is open. A new one starts the editor again.
+  private(set) var draftCopy = 0
+  /// Swaps the draft for what the Hub has now. If the Hub can’t be read, the draft stays.
+  func reloadDraft() async {
+    guard let old = draft, old.id != "a", await refresh(), draft?.id == old.id else { return }
+    let fresh: Draft? = switch old {
+    case .activity(let a): activities.first { $0.id == a?.id && $0.settings != nil }.map(Draft.activity)
+    case .device(let d): devices.first { $0.id == d.id }.map(Draft.device)
+    }
+    draft = fresh
+    draftCopy += 1
+    if fresh == nil { message = "It’s no longer on the Hub, so there’s nothing to edit." }
   }
   func closeDraft() {
     draft = nil

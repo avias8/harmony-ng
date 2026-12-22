@@ -7,9 +7,22 @@ struct LibraryError: LocalizedError {
 
 /// A network failure in words. The system’s own text can be a bare error code.
 func explain(_ error: Error, reaching place: String? = nil) -> String {
-  guard error is URLError || (error as NSError).domain == NSURLErrorDomain else { return error.localizedDescription }
+  switch URLError.Code(rawValue: (error as NSError).code) {
+  case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+    .dnsLookupFailed, .dataNotAllowed:
+    guard (error as NSError).domain == NSURLErrorDomain else { return error.localizedDescription }
+  default: return error.localizedDescription  // Such as a certificate problem.
+  }
   return place.map { "Can’t reach \($0). Check that this device is on the same network, then try again." }
     ?? "Couldn’t connect. Check your network, then try again."
+}
+/// The Mac capitalizes the words of a button; phones don’t.
+func word(_ mac: String, _ phone: String) -> String {
+  #if os(macOS)
+    return mac
+  #else
+    return phone
+  #endif
 }
 /// What a device looks like, judged by its name and type.
 public func deviceSymbol(_ text: String) -> String {

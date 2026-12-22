@@ -112,7 +112,7 @@ public struct InputMapper: View {
             Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
               .multilineTextAlignment(.center).padding()
           }
-          Button("Try Again") { Task { await session.load() } }
+          Button(word("Try Again", "Try again")) { Task { await session.load() } }
         }
         Spacer()
       }
@@ -157,8 +157,8 @@ public struct InputMapper: View {
     .confirmationDialog(
       "Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible
     ) {
-      Button("Discard Changes", role: .destructive, action: close)
-      Button("Keep Editing", role: .cancel) {}
+      Button(word("Discard Changes", "Discard changes"), role: .destructive, action: close)
+      Button(word("Keep Editing", "Keep editing"), role: .cancel) {}
     }.task { await session.load() }
   }
 
@@ -285,7 +285,7 @@ public struct InputMapper: View {
             Task { await session.change(context: value) }
           })
       ) {
-        Text("Everywhere").tag("")
+        Text(word("All Activities", "Default")).tag("")
         ForEach(p.activities) { Text("During " + $0.name).tag("a:" + $0.id) }
         ForEach(p.screens) { Text("Browsing " + $0.name).tag("d:" + $0.id) }
       }.pickerStyle(.menu).labelsHidden().accessibilityLabel("Assignment context")
@@ -296,7 +296,7 @@ public struct InputMapper: View {
               ?? "Select a button"
           ).interfaceFont(.title2, .bold)
           Spacer()
-          Menu("All Buttons") {
+          Menu(word("All Buttons", "All buttons")) {
             ForEach(p.buttons) { k in
               Button(k.name.capitalized + (k.bound ? " ✓" : "")) { select(k.id) }
             }
@@ -304,7 +304,7 @@ public struct InputMapper: View {
         }
         Text(current?.summary ?? "").foregroundColor(summary)
         HStack {
-          Button("Reset Button") { Task { await session.change("clear") } }.disabled(
+          Button(word("Reset Button", "Reset button")) { Task { await session.change("clear") } }.disabled(
             current?.bound != true)
           Spacer()
           Button("Undo") { Task { await session.change("undo") } }.disabled(p.changes.isEmpty)
