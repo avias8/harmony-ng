@@ -3988,6 +3988,9 @@ impl Render for HngApp {
         let home = self.screen == Screen::Remote && self.home_open && !now;
         let remote = self.screen == Screen::Remote && !home && !now;
         let carousel = home && self.carousel_shown();
+        if !carousel {
+            self.home.carousel.put_away();
+        }
         // The remote takes the keyboard whenever no text field is being typed in.
         if (remote || now) && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
@@ -4229,8 +4232,8 @@ impl Render for HngApp {
             })
             .children(glow)
             .children(side)
-            .child(top_bar)
-            .children(self.banner())
+            // The carousel has its own. Two with the same ids would take each other's taps.
+            .when(carousel.is_none(), |d| d.child(top_bar).children(self.banner()))
             .child(
                 div().id(scroll_id).flex_1().overflow_y_scroll().track_scroll(&page_scroll).child(
                     // At least the screen's height, so the remote can sit at its bottom.

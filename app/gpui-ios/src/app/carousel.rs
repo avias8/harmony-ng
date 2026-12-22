@@ -57,6 +57,13 @@ pub(super) struct Carousel {
     lights: HashMap<&'static str, Arc<RenderImage>>,
 }
 
+impl Carousel {
+    /// Another page is shown, so it comes in anew the next time.
+    pub(super) fn put_away(&mut self) {
+        self.entered = None;
+    }
+}
+
 /// Three lights of an activity's artwork.
 fn colours(art: &str) -> [u32; 3] {
     match art {
@@ -214,9 +221,7 @@ impl HngApp {
             .or(self.running_activity().map(|a| a.id.as_str()))
             .and_then(|id| self.activities.iter().position(|a| a.id == id));
         let c = &mut self.home.carousel;
-        // Not drawn for a moment: it comes in anew.
-        let fresh = now - c.drawn > 0.4;
-        if c.entered.is_none() || fresh {
+        if c.entered.is_none() {
             c.entered = Some(now);
             c.touched = now;
             c.leaving = None;
