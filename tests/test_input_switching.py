@@ -17,6 +17,9 @@ def main():
     keys = ["Source", "Down", "Up", "Select", "HDMI1", "HDMI2"]
     devices = [dict(id=i, name="Same TV", type="Television", isPowerAlwaysOn=True,
                     commands=[dict(name=k, raw=raw) for k in keys]) for i in ("tv", "tv2")]
+    # As stored by firmware up to 4.1.9: the names inside the profile, and the mode "direct".
+    devices += [dict(devices[0], id="oldcycle", inputSwitching=dict(mode="cycle", inputs=NAMES, next="Source")),
+                dict(devices[0], id="olddirect", inputSwitching=dict(mode="direct", inputs=["HDMI1", "HDMI2"]))]
     cfg = {"devices.json": {"devices": devices}, "activities.json": {"activities": []}}
     with HubHarness(port=8978, extra_config_files=cfg) as hub:
         def post(route, expected=200, **data):
@@ -42,7 +45,18 @@ def main():
         def commands(i):
             return [s["command"] for s in plan(i) if "command" in s]
 
-        assert "input_switching" in hub.http_get("/api/status")[1]["capabilities"]
+        capabilities = hub.http_get("/api/status")[1]["capabilities"]
+        assert "input_switching" in capabilities and "input_switching_list" in capabilities
+        stored = {d["id"]: d for d in hub.http_get("/api/inventory")[1]["devices"]}
+        assert stored["oldcycle"]["inputSwitching"] == dict(mode="cycle", next="Source")
+        assert stored["oldcycle"]["inputs"] == INPUTS
+        assert "inputSwitching" not in stored["olddirect"]
+        assert stored["olddirect"]["inputs"] == [{"name": n, "command": n} for n in ("HDMI1", "HDMI2")]
+        activity("upcycle", "HDMI 2", "oldcycle")
+        activity("updirect", "HDMI2", "olddirect")
+        position("oldcycle", input="TV")
+        assert commands("upcycle") == ["Source", "Source"] and commands("updirect") == ["HDMI2"]
+        print("PASS profiles stored by 4.1.9 are converted and still switch")
         profile(MENU)
         profile(MENU, "tv2")
         profile(dict(MENU, mode="direct"), expected=400, inputs=None)

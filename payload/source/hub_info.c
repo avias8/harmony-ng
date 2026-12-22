@@ -49,6 +49,7 @@ static const char *const k_capabilities[] = {
     "plugin_state",
     "bt_ack",
     "device_inputs",
+    "input_switching_list", /* inputSwitching without names: they are the device's inputs (API.md 4.6a) */
     "device_power",
     "activity_help_fix", /* GET /api/activity/help, POST /api/activity/help/fix (API.md 4.11) */
     "activity_keys", /* POST /api/activity-key, GET /api/activity-keys, activity_key (API.md 4.12) */
