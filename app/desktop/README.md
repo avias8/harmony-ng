@@ -106,6 +106,22 @@ temporary backup still need validation.
 For Hub sign-in on Apple devices, see [Apple Password AutoFill](../apple-passwords/README.md)
 for the Bitwarden URI and signing requirements. Only a signed build with the associated domain can suggest saved Hub logins.
 
+## Companion's look and keys
+
+Open the Hub's name at the top of the sidebar for **Appearance**: System, Dark or
+Light. The choice stays on this computer.
+
+| Key | Does |
+| --- | --- |
+| Arrows, Enter, Backspace, Space, H, M, P, + and - | Use the remote, after a click on one of its keys |
+| Ctrl+N | Create an activity |
+| Ctrl+F | Search a device's commands |
+| Ctrl+S | Save the activity, device or button map |
+| Ctrl+R or F5 | Refresh |
+| Esc | Go back. Unsaved changes are asked about first |
+
+On a Mac, use Command in place of Ctrl.
+
 ## Devices and Remotes
 
 Both desktop apps share the same equipment screens. In Setup, choose **Manage**
