@@ -901,7 +901,7 @@ impl HngApp {
             body = body.child(if devices {
                 ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
             } else {
-                ui::empty("tv", "No activities yet", "Make one in the full setup and it appears here.")
+                ui::empty("tv", "No activities yet", "Make your first one in the full setup.")
             });
         } else {
             body = body.child(list);
