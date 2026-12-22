@@ -20,13 +20,12 @@ struct HubPicker: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 8) {
                                     Image(systemName: "dot.radiowaves.left.and.right")
-                                        .font(.system(size: 14, weight: .semibold)).foregroundStyle(Color.sky)
-                                        .frame(width: 32, height: 32)
+                                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.sky)
+                                        .frame(width: 26, height: 26)
                                         .background(Color.sky.opacity(0.16), in: Circle())
                                         .accessibilityHidden(true)
                                     Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
                                     Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sky)
                                 }
                                 Text(verbatim: origin).font(.caption2).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)

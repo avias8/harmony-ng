@@ -53,27 +53,88 @@ struct RemotePad: View {
             VStack(spacing: 20) {
                 header
                 Spacer(minLength: 0)
-                HStack(spacing: 14) {
-                    rocker("VolumeUp", "plus", "Volume up", "VolumeDown", "minus", "Volume down", "speaker.wave.2.fill")
-                    DirectionPad(accent: accent, command: command, send: send)
-                    rocker("ChannelUp", "chevron.up", "Channel up", "ChannelDown", "chevron.down", "Channel down", "number")
-                }
-                HStack(spacing: 10) {
-                    key("Back", "arrow.uturn.backward")
-                    key("Home", "house.fill")
-                    key("Mute", "speaker.slash.fill")
-                    key("Guide", "list.bullet.rectangle.fill")
-                    key("Menu", "line.3.horizontal")
-                    key("Exit", "rectangle.portrait.and.arrow.right")
-                }
-                transport
+                if !listening { keys }
+                else if has("Play", "PlayPause", "Pause", "Stop", "VolumeUp", "VolumeDown", "Mute") { player }
+                else { catalog }
                 Spacer(minLength: 0)
                 Button("All commands", systemImage: "square.grid.2x2.fill") { showingCommands = true }
                     .disabled(hub.targets.isEmpty)
             }
             .disabled(hub.working || hub.offline)
             .padding(26)
+            // Stay clear of the bar that overlaps the main window's lower edge.
+            .padding(.bottom, compact ? 0 : 24)
             .sheet(isPresented: $showingCommands) { Commands() }
+        }
+    }
+
+    /// Nothing to steer, such as music on a receiver. A pad of dim arrows would only be in the way.
+    private var listening: Bool {
+        !has("DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select", "Back", "Home",
+             "Menu", "Guide", "Exit", "ChannelUp", "ChannelDown")
+    }
+
+    private func has(_ names: String...) -> Bool { names.contains { command($0) != nil } }
+
+    /// Lights and other devices without remote keys show their own commands instead.
+    private var catalog: some View {
+        ScrollView {
+            LazyVGrid(columns: [.init(.adaptive(minimum: 170), spacing: 14)], spacing: 14) {
+                ForEach(hub.targets) { device in
+                    ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
+                        Button { hub.send(device.id, entry.name, entry: entry) } label: {
+                            Text(entry.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
+                                .padding(12).frame(maxWidth: .infinity, minHeight: 72)
+                        }
+                        .buttonStyle(TileStyle())
+                    }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var player: some View {
+        VStack(spacing: 34) {
+            if let device = hub.device { LookIcon(symbol: device.symbol, color: accent, size: 150) }
+            else if let activity = hub.running { LookIcon(symbol: activity.look.symbol, color: accent, size: 150) }
+            transport
+            HStack(spacing: 0) {
+                wide("VolumeDown", "minus", "Volume down").buttonRepeatBehavior(.enabled)
+                wide("Mute", "speaker.slash.fill", "Mute")
+                wide("VolumeUp", "plus", "Volume up").buttonRepeatBehavior(.enabled)
+            }
+            .background(.white.opacity(0.10), in: Capsule())
+        }
+    }
+
+    private func wide(_ name: String, _ icon: String, _ label: String) -> some View {
+        let command = command(name)
+        return Button { if let command { send(command) } } label: {
+            Image(systemName: icon).font(.title3.weight(.semibold)).frame(width: 110, height: 64)
+        }
+        .buttonStyle(PadKeyStyle(shape: Capsule(), fill: .clear))
+        .accessibilityLabel(label)
+        .help(label)
+        .disabled(command == nil)
+    }
+
+    private var keys: some View {
+        VStack(spacing: 20) {
+            HStack(spacing: 14) {
+                rocker("VolumeUp", "plus", "Volume up", "VolumeDown", "minus", "Volume down", Image(systemName: "speaker.wave.2.fill"))
+                DirectionPad(accent: accent, command: command, send: send)
+                rocker("ChannelUp", "chevron.up", "Channel up", "ChannelDown", "chevron.down", "Channel down", Text("CH").bold())
+            }
+            HStack(spacing: 10) {
+                key("Back", "arrow.uturn.backward")
+                key("Home", "house.fill")
+                key("Mute", "speaker.slash.fill")
+                key("Guide", "list.bullet.rectangle.fill")
+                key("Menu", "line.3.horizontal")
+                key("Exit", "rectangle.portrait.and.arrow.right")
+            }
+            transport
         }
     }
 
@@ -130,10 +191,10 @@ struct RemotePad: View {
     }
 
     private func rocker(_ up: String, _ upIcon: String, _ upLabel: String,
-                        _ down: String, _ downIcon: String, _ downLabel: String, _ symbol: String) -> some View {
+                        _ down: String, _ downIcon: String, _ downLabel: String, _ mark: some View) -> some View {
         VStack(spacing: 0) {
             half(up, upIcon, upLabel)
-            Image(systemName: symbol).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            mark.font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
             half(down, downIcon, downLabel)
         }
         .frame(width: 64)

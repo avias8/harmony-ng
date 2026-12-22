@@ -106,6 +106,7 @@ struct Dashboard: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(34)
+                .padding(.bottom, 24)
             }
             RemotePad()
                 .frame(width: 470)
@@ -173,9 +174,11 @@ private struct HubDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(hub.status?.name ?? "Hub").font(.title2.bold())
-            LabeledContent("Address", value: hub.origin)
-            LabeledContent("Firmware", value: hub.status?.firmware ?? "Unknown")
-            LabeledContent("Memory", value: hub.status?.ramLabel ?? "RAM unknown")
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
+                row("Address", hub.origin)
+                row("Firmware", hub.status?.firmware ?? "Unknown")
+                row("Memory", hub.status?.ramLabel ?? "Unknown")
+            }
             if let policy = hub.status?.policy {
                 Text(policy.detail).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -188,7 +191,15 @@ private struct HubDetails: View {
             }
             .padding(.top, 6)
         }
-        .padding(28).frame(width: 420)
+        .padding(28).frame(width: 420, alignment: .leading)
+    }
+
+    private func row(_ title: String, _ value: String) -> some View {
+        GridRow {
+            Text(title).foregroundStyle(.secondary)
+            Text(value).textSelection(.enabled)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

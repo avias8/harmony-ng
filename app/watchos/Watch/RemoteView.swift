@@ -70,7 +70,6 @@ struct RemoteView: View {
                     try? await Task.sleep(for: .milliseconds(750))
                     guard !Task.isCancelled else { return }
                     adjustment = nil
-                    // The caption has done its job once the Crown has been used a few times.
                     if hints < 3 { hints += 1 }
                 }
                 .onAppear {
@@ -84,7 +83,6 @@ struct RemoteView: View {
                 }
                 .onChange(of: crownEnabled) { _, enabled in focused = enabled }
                 .onDisappear { adjustment = nil; pressed = nil }
-                .overlay(alignment: .bottom) { volumeFeedback }
             }
         }
         .watchTitle(title, accent: look == nil ? .ocean : accent)
@@ -97,17 +95,13 @@ struct RemoteView: View {
     private func controls(@ViewBuilder content: () -> some View) -> some View {
         VStack(spacing: 4) {
             content()
-            if crownEnabled && hints < 3 {
-                Label {
-                    Text("Crown volume")
-                } icon: {
-                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(accent)
+            // One fixed slot, so the keys never move or hide behind the feedback.
+            if crownEnabled {
+                ZStack {
+                    if let adjustment { volumeFeedback(up: adjustment == "VolumeUp") }
+                    else { crownHint }
                 }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.78))
-                .lineLimit(1).minimumScaleFactor(0.75)
-                .accessibilityHint("Turn the Digital Crown to change volume.")
-                .accessibilityIdentifier("crown-volume")
+                .frame(height: 20)
             }
         }
         .padding(.horizontal, 2)
@@ -115,22 +109,31 @@ struct RemoteView: View {
         .padding(.bottom, -12)
     }
 
-    // The Hub reports no level, so confirm the direction and never imply an amount.
-    @ViewBuilder private var volumeFeedback: some View {
-        if let adjustment {
-            let up = adjustment == "VolumeUp"
-            Label(up ? "Volume up" : "Volume down", systemImage: up ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
-                .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? 0 : crown)
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(.black)
-                .lineLimit(1)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(accent, in: Capsule())
-                .shadow(color: .black.opacity(0.6), radius: 6)
-                .offset(y: 8)
-                .allowsHitTesting(false)
-                .transition(.opacity)
+    // The words go once the Crown has been used a few times. The symbol stays as a reminder.
+    private var crownHint: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "speaker.wave.2.fill").foregroundStyle(accent.opacity(hints < 3 ? 1 : 0.6))
+            if hints < 3 { Text("Crown volume") }
         }
+        .font(.caption2.weight(.semibold))
+        .foregroundStyle(.white.opacity(0.78))
+        .lineLimit(1).minimumScaleFactor(0.75)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Crown volume")
+        .accessibilityHint("Turn the Digital Crown to change volume.")
+        .accessibilityIdentifier("crown-volume")
+    }
+
+    // The Hub reports no level, so confirm the direction and never imply an amount.
+    private func volumeFeedback(up: Bool) -> some View {
+        Label(up ? "Volume up" : "Volume down", systemImage: up ? "speaker.wave.3.fill" : "speaker.wave.1.fill")
+            .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? 0 : crown)
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.black)
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 10)
+            .frame(height: 20)
+            .background(accent, in: Capsule())
     }
 
     /// Always On shows what the room is doing instead of a wall of dim keys.
