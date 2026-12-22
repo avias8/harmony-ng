@@ -7,10 +7,12 @@ set -eu
 cd "$(dirname "$0")/.."
 kind=$1; out=$2
 mkdir -p "$out"
+case "$kind" in iPhone*) tests=PhoneTests ;; *) tests=PadTests ;; esac
 type=$(xcrun simctl list devicetypes -j | KIND="$kind" python3 -c '
 import json, os, sys
 kinds = [d for d in json.load(sys.stdin)["devicetypes"] if d["name"].startswith(os.environ["KIND"])]
-print(max(kinds, key=lambda d: d["minRuntimeVersion"])["identifier"])')
+# The very name wins, so that "iPhone 17 Pro" is not the Pro Max.
+print(max(kinds, key=lambda d: (d["name"] == os.environ["KIND"], d["minRuntimeVersion"]))["identifier"])')
 runtime=$(xcrun simctl list runtimes available -j | python3 -c '
 import json, sys
 ios = [r for r in json.load(sys.stdin)["runtimes"] if r["platform"] == "iOS"]
@@ -22,7 +24,7 @@ trap '[ -z "$hub" ] || kill "$hub"; xcrun simctl delete "$sim"' EXIT
 xcrun simctl boot "$sim"
 xcrun simctl bootstatus "$sim" -b
 
-python3 ../macos-companion/Tests/fixture.py > "$out/hub.log" 2>&1 & hub=$!
+python3 ../macos-companion/Tests/fixture.py 18189 --log-socket > "$out/hub.log" 2>&1 & hub=$!
 scripts/build-ios.sh sim "$sim"
 id=com.harmony.hubcontrol.gpui
 xcrun simctl terminate "$sim" "$id" || true
@@ -34,7 +36,7 @@ printf off > "$data/cover-art"
 xcodegen generate --quiet --spec ios/uitests/project.yml
 status=0
 xcodebuild test -project ios/uitests/UITests.xcodeproj -scheme UITests \
-  -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO \
+  -destination "platform=iOS Simulator,id=$sim" -parallel-testing-enabled NO -only-testing:"UITests/$tests" \
   -derivedDataPath target/uitests -resultBundlePath "$out/results.xcresult" \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- > "$out/xcodebuild.log" 2>&1 || status=$?
 grep -E "Test Case|error:|\*\* TEST" "$out/xcodebuild.log" || tail -40 "$out/xcodebuild.log"

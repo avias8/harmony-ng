@@ -1,4 +1,4 @@
-name: iPad app in the simulator
+name: iPhone and iPad app in the simulator
 
 on:
   push:
@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ['iPad Pro 11-inch']
+        device: ['iPad Pro 11-inch', 'iPhone 17 Pro']
     defaults:
       run:
         working-directory: app/gpui-ios
