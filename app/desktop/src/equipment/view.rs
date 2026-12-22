@@ -1313,7 +1313,7 @@ impl Panel {
                 .flex_none()
                 .gap(px(2.))
                 .p(px(3.))
-                .rounded(px(12.))
+                .rounded(corner() + px(3.))
                 .bg(theme::key());
             for (a, label) in AREAS {
                 areas = areas.child(self.button(

@@ -533,9 +533,8 @@ impl HngApp {
                     .when(busy.is_none(), |v| {
                         v.child(
                             ui::button("plugins-refresh", "Refresh", Tone::Tonal)
-                                .bg(theme::canvas())
                                 .text_color(theme::accent())
-                                .px_2()
+                                .px_4()
                                 .h(px(44.))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.look_for_plugins(cx)

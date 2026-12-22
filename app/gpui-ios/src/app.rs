@@ -273,8 +273,8 @@ impl HngApp {
             // Portrait tablets keep one column. Two would leave the keys at the top,
             // far from both thumbs.
             let (w, h) = self.viewport;
-            if h > 520. && matches!(self.screen, Screen::Hubs | Screen::SignIn) {
-                // One card or form, in the middle of the screen.
+            if h > 520. && self.screen != Screen::Remote {
+                // One form or list, in the middle of a tablet.
                 return false;
             }
             w >= 600. && (h <= 520. || w >= 760. && w > h) && !self.dual_pane()
