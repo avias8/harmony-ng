@@ -14,7 +14,7 @@ struct HubPicker: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 18) {
-                Image("harmony-hub").resizable().scaledToFit().frame(width: 230)
+                Image(product: "harmony-hub").resizable().scaledToFit().frame(width: 230)
                     .shadow(color: .black.opacity(0.4), radius: 24, y: 16)
                     .offset(z: 24)
                     .accessibilityHidden(true)
@@ -67,7 +67,7 @@ struct HubPicker: View {
             Button("Back") { account = HubLogin(); hub.leave() }
             Spacer()
             HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
-            Button("Sign in", action: login).buttonStyle(.borderedProminent)
+            Button("Sign in", action: login).mainAction()
                 .disabled(!account.isComplete)
         }
     }
@@ -104,7 +104,7 @@ struct HubPicker: View {
                 .focused($focus, equals: .address)
                 .onSubmit { hub.connect(address) }
             Button("Connect") { hub.connect(address) }
-                .buttonStyle(.borderedProminent).disabled(address.isEmpty)
+                .mainAction().disabled(address.isEmpty)
         }
         Label("Use a trusted network. HTTP sends sign-in details in clear text.", systemImage: "lock.open")
             .font(.footnote).foregroundStyle(.secondary)

@@ -13,7 +13,7 @@ struct Handsets: View {
                 ForEach(hub.remotes) { handset($0) }
             }
             HStack(alignment: .top, spacing: 26) {
-                Image("ps3-bd").resizable().scaledToFit().frame(width: 60, height: 180)
+                Image(product: "ps3-bd").resizable().scaledToFit().frame(width: 60, height: 180)
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 12) {
@@ -51,7 +51,7 @@ struct Handsets: View {
             } else {
                 Text("Hold START and ENTER until the light blinks. Select Pair and keep holding until registration finishes.")
                     .foregroundStyle(.secondary)
-                Button("Pair") { hub.pair() }.buttonStyle(.borderedProminent)
+                Button("Pair") { hub.pair() }.mainAction()
                     .disabled(hub.working)
             }
         } else { Text("Bluetooth status unavailable. Refresh to try again.").foregroundStyle(.secondary) }
@@ -60,7 +60,7 @@ struct Handsets: View {
     private func handset(_ remote: Remote) -> some View {
         HStack(spacing: 20) {
             if let art = artwork(remote.model) {
-                Image(art).resizable().scaledToFit().frame(width: 60, height: 130)
+                Image(product: art).resizable().scaledToFit().frame(width: 60, height: 130)
                     .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
             } else { Image(systemName: "av.remote").font(.system(size: 54)).frame(width: 60, height: 130) }
             VStack(alignment: .leading, spacing: 6) {
@@ -119,7 +119,7 @@ private struct AssignmentReview: View {
             if let input = hub.ps3 {
                 let layout = input.image == Self.photo ? input.layout : nil
                 let scale = CGFloat(600) / CGFloat(layout?.height ?? 600)
-                Image("ps3-bd").resizable().scaledToFit().frame(height: 600)
+                Image(product: "ps3-bd").resizable().scaledToFit().frame(height: 600)
                     .overlay(alignment: .topLeading) {
                         if let point = layout?.spots[key] {
                             Circle().stroke(Color.connected, lineWidth: 3).frame(width: 22, height: 22)

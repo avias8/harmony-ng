@@ -13,7 +13,6 @@ struct HarmonyVision: App {
             }
             .environmentObject(hub)
             .frame(minWidth: 980, minHeight: 680)
-            .tint(.hub)
             .alert("Harmony-NG", isPresented: Binding(
                 get: { hub.problem != nil }, set: { if !$0 { hub.problem = nil } }
             )) { Button("OK") {} } message: { Text(hub.problem ?? "") }
@@ -26,7 +25,6 @@ struct HarmonyVision: App {
         WindowGroup(id: "remote", for: String.self) { _ in
             CompactRemote()
                 .environmentObject(hub)
-                .tint(.hub)
         }
         .defaultSize(width: 460, height: 640)
         .windowResizability(.contentSize)
@@ -40,6 +38,16 @@ struct HarmonyVision: App {
 extension Color {
     static let hub = Color(red: 0.13, green: 0.56, blue: 0.90)
     static let connected = Color(red: 0.35, green: 0.95, blue: 0.69)
+}
+
+extension View {
+    /// Color only the main action. A window-wide tint fills every plain button too.
+    func mainAction() -> some View { buttonStyle(.borderedProminent).tint(.hub) }
+}
+
+extension Image {
+    /// Product photos are loose files in the bundle, which `Image(_:)` does not search.
+    init(product name: String) { self.init(uiImage: UIImage(named: name) ?? UIImage()) }
 }
 
 extension Session {
@@ -334,7 +342,7 @@ private struct RenameSheet: View {
                         if await hub.rename(activity: target.activity, device: target.device, to: name) { dismiss() }
                         else { failed = true }
                     }
-                }.buttonStyle(.borderedProminent)
+                }.mainAction()
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == target.name || failed)
             }
         }.disabled(hub.working).padding(44).frame(width: 540)

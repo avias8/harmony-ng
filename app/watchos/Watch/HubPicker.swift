@@ -162,8 +162,8 @@ private struct AddHub: View {
                         if let endpoint { Task { await model.connect(endpoint) } }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.sky)
-                    .foregroundStyle(.black)
+                    .tint(endpoint == nil ? Color.white.opacity(0.12) : .sky)
+                    .foregroundStyle(endpoint == nil ? Color.white : .black)
                 }
                 .font(.footnote.weight(.semibold))
                 .buttonBorderShape(.capsule)
