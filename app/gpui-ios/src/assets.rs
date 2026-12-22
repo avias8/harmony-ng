@@ -81,6 +81,7 @@ icons!(
     "remote",
     "download",
     "trash",
+    "expand",
 );
 
 pub struct Assets;

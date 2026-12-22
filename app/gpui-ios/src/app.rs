@@ -46,6 +46,8 @@ mod android_equipment;
 mod android_help;
 mod navigation;
 #[cfg(not(target_os = "android"))]
+mod ipad;
+#[cfg(not(target_os = "android"))]
 mod now_playing_screen;
 mod plugin_screen;
 mod remotes_screen;
@@ -243,7 +245,8 @@ impl HngApp {
         #[cfg(target_os = "ios")]
         {
             let (w, h) = self.viewport;
-            w >= 900. && w > h
+            // Beside the sidebar the page is narrower, and may be upright in a landscape window.
+            if self.now.sidebar > 0. { w >= 720. && w > h * 0.9 } else { w >= 900. && w > h }
         }
         #[cfg(target_os = "android")]
         {
@@ -251,6 +254,14 @@ impl HngApp {
             w >= 600. && (h <= 520. || w >= 760.)
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        { false }
+    }
+
+    /// Whether an iPad's sidebar is open beside the page (`ipad.rs`).
+    fn roomy(&self) -> bool {
+        #[cfg(not(target_os = "android"))]
+        { self.now.sidebar > 0. }
+        #[cfg(target_os = "android")]
         { false }
     }
 
@@ -2110,6 +2121,8 @@ impl HngApp {
         } else {
             theme::warning()
         };
+        // Beside the sidebar, which has every activity, it is only a title.
+        let roomy = self.roomy();
         let header =
             div()
                 .flex()
@@ -2134,15 +2147,15 @@ impl HngApp {
                                 .flex()
                                 .items_center()
                                 .gap_1()
-                                .when(row_shown, |d| d.gap_2().child(ui::dot(dot_colour)))
+                                .when(row_shown && !roomy, |d| d.gap_2().child(ui::dot(dot_colour)))
                                 .child(
                                     div()
-                                        .text_size(px(size::REMOTE_TITLE))
-                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_size(px(if roomy { 30. } else { size::REMOTE_TITLE }))
+                                        .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                                         .truncate()
                                         .child(activity.name.clone()),
                                 )
-                                .child(ui::icon("chevron-down", 22., theme::muted())),
+                                .when(!roomy, |d| d.child(ui::icon("chevron-down", 22., theme::muted()))),
                         )
                         .when(!chips.is_empty() || !row_shown, |d| {
                             d.child(
@@ -2176,21 +2189,22 @@ impl HngApp {
         self.controls(header, row, width, cx)
     }
 
-    /// The transport row and the keypad (rockers, D-pad, Home group), sized to the width.
-    fn transport_and_keypad(&mut self, width: f32, cx: &mut Context<Self>) -> (Div, Div) {
+    /// The transport row and the keypad (rockers, D-pad, Home group), sized to the width. `scale`
+    /// makes the keypad larger than a phone's.
+    fn transport_and_keypad(&mut self, width: f32, scale: f32, cx: &mut Context<Self>) -> (Div, Div) {
         // The D-pad takes the room left between the rockers.
         let short = self.short_panel();
-        let rocker_w = if cfg!(target_os = "android") && (short || width < 360.) { 54. } else { 64. };
+        let rocker_w = if cfg!(target_os = "android") && (short || width < 360.) { 54. } else { 64. * scale };
         // The tabs under the remote take a row, so the D-pad gives some of it back.
         let dpad = if short {
             (width - 32. - 2. * rocker_w - 16.).clamp(148., 156.)
         } else if cfg!(target_os = "android") && width < 360. {
             (width - 32. - 2. * rocker_w - 16.).clamp(145., 172.)
         } else {
-            (width - 32. - 2. * rocker_w - 24.).clamp(200., 264.) - 32.
+            (width - 32. - 2. * rocker_w - 24.).clamp(200., 264. * scale) - 32. * scale
         };
         // Home leads the row under the D-pad; Back and Exit sit against it, one group.
-        let utility_h = if short { 48. } else if self.compact_remote() { 56. } else { 64. };
+        let utility_h = if short { 48. } else if self.compact_remote() { 56. } else { 64. * scale };
         let rocker_h = dpad + 12. + utility_h;
         let home = if self.keymap.binding(Key::Home).is_some() {
             Key::Home
@@ -2252,7 +2266,7 @@ impl HngApp {
                     ),
             );
 
-        let side = if short { 42. } else { 46. };
+        let side = if short { 42. } else { 46. * scale };
         let home_key = {
             let el = div()
                 .size(px(utility_h))
@@ -2353,11 +2367,22 @@ impl HngApp {
         width: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(not(target_os = "android"))]
+        if self.now.sidebar > 0. && self.wide_panel() {
+            return self.roomy_controls(header, device_row, width, cx);
+        }
         let page = self.page_device();
+        // An upright iPad: larger keys, and what plays in the room above them.
+        #[cfg(not(target_os = "android"))]
+        let tall = (page.is_none() && self.shown_mode() == Mode::Buttons)
+            .then(|| self.upright(width))
+            .flatten();
+        #[cfg(target_os = "android")]
+        let tall = None::<(f32, f32)>;
         let split = self.wide_panel()
             && matches!(self.shown_mode(), Mode::Buttons | Mode::Touchpad | Mode::Gestures);
         let control_width = if split { (width / 2. + 8.).min(448.) } else { width };
-        let (transport, keypad) = self.transport_and_keypad(control_width, cx);
+        let (transport, keypad) = self.transport_and_keypad(control_width, tall.map_or(1., |t| t.0), cx);
         let status = div()
             .h(px(20.))
             .flex()
@@ -2416,7 +2441,14 @@ impl HngApp {
                     }
                     None => d
                         .children(self.quick_strip(width, cx))
-                        .child(div().flex_1())
+                        .map(|d| {
+                            #[cfg(not(target_os = "android"))]
+                            if let Some((_, room)) = tall {
+                                return d.child(div().flex_1().flex().items_center().child(
+                                    self.now_card(width - 32., room, cx)));
+                            }
+                            d.child(div().flex_1())
+                        })
                         .child(transport)
                         .child(keypad),
                 },
@@ -3358,11 +3390,19 @@ impl HngApp {
         bottom: gpui::Pixels,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        // A sheet is no wider than a phone's, whatever is behind it.
+        let width = if cfg!(target_os = "ios") { width.min(560.) } else { width };
+        #[cfg(not(target_os = "android"))]
+        let dialog = crate::wall::is_ipad() && self.now.size.0 >= 700.;
+        #[cfg(target_os = "android")]
+        let dialog = false;
+        // Less its border.
+        let inside = if dialog { width - 2. } else { width };
         let body = match sheet {
             Sheet::Switch => self.switch_sheet(cx),
-            Sheet::More => self.more_sheet(width, cx),
+            Sheet::More => self.more_sheet(inside, cx),
             Sheet::Help => self.help_sheet(cx),
-            Sheet::Device => self.device_sheet(width, cx),
+            Sheet::Device => self.device_sheet(inside, cx),
             #[cfg(target_os = "android")]
             Sheet::AndroidHelp | Sheet::Privacy => self.about_android(sheet, cx),
         };
@@ -3370,13 +3410,17 @@ impl HngApp {
             .id("sheet")
             .occlude()
             .absolute()
-            .bottom_0()
-            .left_0()
-            .right_0()
+            .map(|d| {
+                if dialog {
+                    // On an iPad a card in the middle, as its own form sheets are.
+                    d.relative().w(px(width)).rounded(px(28.)).border_1().overflow_hidden()
+                } else {
+                    d.bottom_0().left_0().right_0().rounded_t(px(28.))
+                }
+            })
             .max_h(gpui::relative(0.85))
             .flex()
             .flex_col()
-            .rounded_t(px(28.))
             .bg(theme::nav())
             .border_t_1()
             .border_color(theme::border())
@@ -3396,7 +3440,7 @@ impl HngApp {
                     .overflow_y_scroll()
                     .px_4()
                     .pt_2()
-                    .pb(bottom + px(16.))
+                    .pb(if dialog { px(24.) } else { bottom + px(16.) })
                     .child(body),
             )
             .with_animation(
@@ -3407,6 +3451,7 @@ impl HngApp {
         div()
             .absolute()
             .inset_0()
+            .when(dialog, |d| d.flex().items_center().justify_center())
             .child(
                 div()
                     .id("scrim")
@@ -3597,15 +3642,26 @@ impl Render for HngApp {
         // The keyboard covers the bottom: keep the fields above it.
         let bottom = safe_bottom.max(insets.ime.bottom);
         let width = f32::from(window.viewport_size().width);
+        #[cfg(not(target_os = "android"))]
+        {
+            self.now.sidebar = self.sidebar_for(width);
+        }
+        #[cfg(not(target_os = "android"))]
+        let sidebar = self.now.sidebar;
+        #[cfg(target_os = "android")]
+        let sidebar = 0.;
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let width = {
-            let available = width - f32::from(insets.safe_area.left + insets.safe_area.right);
-            let usable = available.clamp(260., 1080.);
+            let available = width - sidebar - f32::from(insets.safe_area.left + insets.safe_area.right);
+            let usable = (available - if sidebar > 0. { 24. } else { 0. }).clamp(260., 1080.);
             // An iPad's on-screen keyboard must not turn a portrait window into a landscape one.
             let below = if cfg!(target_os = "ios") { safe_bottom } else { bottom };
             self.viewport = (usable, f32::from(window.viewport_size().height - top - below));
             // One column on an iPad: no wider than a large phone, and centred.
-            if cfg!(target_os = "ios") && !self.wide_panel() { usable.min(600.) } else { usable }
+            let remote_page = self.screen == Screen::Remote && usable >= 720.;
+            // Settings read better in one column at any size.
+            let one = !self.wide_panel() || sidebar > 0. && self.screen != Screen::Remote;
+            if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
         };
 
         #[cfg(not(target_os = "android"))]
@@ -3670,7 +3726,7 @@ impl Render for HngApp {
             .filter(|_| show_sheet)
             .map(|s| self.sheet_view(s, width, safe_bottom, cx));
         // The tabs sit under the remote, out of the way while the keyboard is up.
-        let tabs_shown = remote && insets.ime.bottom <= safe_bottom;
+        let tabs_shown = remote && sidebar == 0. && insets.ime.bottom <= safe_bottom;
         let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
         // A receiver's volume stays in reach, under the scrolling sections.
         let dock = if tabs_shown && self.sheet.is_none() && !self.wide_panel() {
@@ -3736,7 +3792,34 @@ impl Render for HngApp {
         let clear = 0.;
         let top_bar = self
             .top_bar(clear == 0. || width - clear >= 340., cx)
-            .when(clear > 0., |d| d.pl(px(clear)));
+            .when(clear > 0. && sidebar == 0., |d| d.pl(px(clear)));
+        // The sidebar says which Hub it is, and goes everywhere the bar does.
+        let top_bar = if sidebar > 0. && matches!(self.screen, Screen::Remote | Screen::HubPage) {
+            div().h(px(20.))
+        } else {
+            top_bar
+        };
+        #[cfg(not(target_os = "android"))]
+        let side = (sidebar > 0. && !now).then(|| {
+            self.sidebar(top, safe_bottom, cx)
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .left_0()
+                .w(insets.safe_area.left + px(sidebar))
+                .pl(insets.safe_area.left)
+        });
+        let side_margin = if cfg!(any(target_os = "android", target_os = "ios")) {
+            ((f32::from(window.viewport_size().width - insets.safe_area.left
+                - insets.safe_area.right) - sidebar - width) / 2.).max(0.)
+        } else {
+            0.
+        };
+        // The page takes a little of the running activity's colour.
+        #[cfg(not(target_os = "android"))]
+        let glow = (crate::wall::is_ipad() && self.screen == Screen::Remote && !now).then(|| self.page_glow());
+        #[cfg(target_os = "android")]
+        let (side, glow) = (None::<Div>, None::<Div>);
 
         #[cfg(not(target_os = "android"))]
         let now_playing = now.then(|| self.now_playing_view(window, cx));
@@ -3778,10 +3861,11 @@ impl Render for HngApp {
             .text_size(px(size::ROW))
             .pt(top)
             .when(cfg!(any(target_os = "android", target_os = "ios")), |d| {
-                let margin = ((f32::from(window.viewport_size().width - insets.safe_area.left
-                    - insets.safe_area.right) - width) / 2.).max(0.);
-                d.pl(insets.safe_area.left + px(margin)).pr(insets.safe_area.right + px(margin))
+                d.pl(insets.safe_area.left + px(sidebar + side_margin))
+                    .pr(insets.safe_area.right + px(side_margin))
             })
+            .children(glow)
+            .children(side)
             .child(top_bar)
             .children(self.banner())
             .child(
@@ -3802,7 +3886,8 @@ impl Render for HngApp {
                 ),
             )
             .children(dock)
-            .children(tab_bar)
+            // Edge to edge, also where the column above is narrower.
+            .children(tab_bar.map(|bar| bar.mx(-px(side_margin)).px(px(side_margin))))
             .when(sheet.is_some(), |d| d.children(crate::platform_actions::modal_start()))
             .children(sheet)
             .children(now_playing)

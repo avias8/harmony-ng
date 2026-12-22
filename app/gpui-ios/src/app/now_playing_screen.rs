@@ -66,6 +66,8 @@ const KEPT: usize = 4;
 pub(super) struct NowPlayingScreen {
     /// The space inside the safe area.
     pub(super) size: (f32, f32),
+    /// The sidebar's width in this window (`ipad.rs`), 0 without one.
+    pub(super) sidebar: f32,
     open: bool,
     touched: Instant,
     /// How far it has come to rest, 0 to 1, and when that last moved.
@@ -94,6 +96,7 @@ impl NowPlayingScreen {
     pub(super) fn new() -> Self {
         Self {
             size: (0., 0.),
+            sidebar: 0.,
             open: false,
             touched: Instant::now(),
             rest: 0.,
@@ -118,6 +121,16 @@ impl NowPlayingScreen {
     fn fits(&self) -> bool {
         wall::is_ipad() && self.size.0.min(self.size.1) >= 560.
     }
+}
+
+pub(super) struct Summary {
+    pub title: String,
+    pub detail: String,
+    /// How far it is, 0 to 1.
+    pub progress: Option<f32>,
+    pub accent: Option<Hsla>,
+    /// The cover, and its width for each unit of height.
+    pub art: Option<(Arc<RenderImage>, f32)>,
 }
 
 /// `rest` after `seconds` more on the way to resting or waking.
@@ -263,6 +276,16 @@ impl HngApp {
             && last_edited().is_none_or(|at| at.elapsed() >= LEFT_OPEN)
     }
 
+    /// The remote's own small card of what plays (`ipad.rs`).
+    pub(super) fn card_shown(&self) -> bool {
+        wall::is_ipad()
+            && self.screen == Screen::Remote
+            && !self.home_open
+            && self.tab == Tab::Activity
+            && self.device_page.is_none()
+            && self.running_activity().is_some()
+    }
+
     fn now_playing_possible(&self) -> bool {
         self.now.fits()
             && self.screen == Screen::Remote
@@ -367,9 +390,12 @@ impl HngApp {
         if !shown {
             self.now.rest = 0.;
         }
-        if shown {
+        if shown || self.card_shown() {
             self.find_cover(cx);
             cx.notify();
+        }
+        if shown {
+            // It has the screen already.
         } else if self.now_playing_possible()
             && self.mode != Mode::Keyboard
             && self.held.is_none()
@@ -383,7 +409,7 @@ impl HngApp {
     }
 
     fn find_cover(&mut self, cx: &mut Context<Self>) {
-        if self.now.allowed != Some(true) || !self.now_playing_shown() || self.now.looking.is_some() {
+        if self.now.allowed != Some(true) || !(self.now_playing_shown() || self.card_shown()) || self.now.looking.is_some() {
             return;
         }
         let Some(media) = self.media() else { return };
@@ -449,6 +475,27 @@ impl HngApp {
         let queries = artwork::queries(media);
         let (_, art) = self.now.covers.iter().find(|(q, _)| *q == queries)?;
         art.clone()
+    }
+
+    /// What the remote's card shows of it.
+    pub(super) fn now_summary(&self) -> Option<Summary> {
+        let media = self.media()?;
+        let art = self.cover(&media);
+        let (title, second, third) = lines(&media);
+        let detail = [second, third, media.app.clone()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .take(2)
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        Some(Summary {
+            title,
+            detail,
+            progress: (media.duration > 0.)
+                .then(|| (media.position() / media.duration).clamp(0., 1.) as f32),
+            accent: art.as_ref().map(|a| a.accent),
+            art: art.map(|a| (a.cover.clone(), a.aspect.clamp(0.5, 1.9))),
+        })
     }
 
     // ---- View -----------------------------------------------------------------------------------

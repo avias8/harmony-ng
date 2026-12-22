@@ -25,7 +25,27 @@ pub(super) struct Home {
     pub remotes_from_home: bool,
 }
 
+/// An activity icon's colours: its tile's, and the icon's own.
+pub(super) fn activity_colours(icon: &str) -> (u32, u32) {
+    match icon {
+        "game" => (0x203d37, 0x70e1b6),
+        "movie" => (0x393052, 0xc4a2ff),
+        "music" => (0x492f37, 0xffab96),
+        _ => (0x163953, 0x76d5ff),
+    }
+}
+
 impl Home {
+    /// Closes the name editor; false while it saves.
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn close_editor(&mut self) -> bool {
+        if self.editor.as_ref().is_some_and(|editor| editor.saving) {
+            return false;
+        }
+        self.editor = None;
+        true
+    }
+
     pub(super) fn scroll_id(&self) -> &'static str {
         if self.editor.is_some() {
             "editor"
@@ -498,7 +518,9 @@ impl HngApp {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
                 );
         }
-        let wide = self.wide_panel();
+        // Beside the sidebar the overview has one column, with more tiles to a row.
+        let roomy = self.roomy();
+        let wide = self.wide_panel() && !roomy;
         let header = if wide {
             ui::hub_panel(0x175672)
                 .flex_col()
@@ -538,7 +560,7 @@ impl HngApp {
                                     .truncate()
                                     .child(title),
                             )
-                            .child(controls.mt_2()),
+                            .child(controls.mt_2().when(roomy, |d| d.max_w(px(360.)))),
                     )
         };
         let mut side = None;
@@ -585,7 +607,7 @@ impl HngApp {
             // Extra activities flow into new rows in the page's vertical scroller.
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(if roomy { 3 } else { 2 })
                 .gap_3()
                 .when(compact, |d| d.gap_2p5())
         };
@@ -667,12 +689,7 @@ impl HngApp {
                         d.child(ui::icon("chevron-right", 18., theme::muted()))
                     })
             } else {
-                let (tint, accent) = match icon {
-                    "game" => (0x203d37, 0x70e1b6),
-                    "movie" => (0x393052, 0xc4a2ff),
-                    "music" => (0x492f37, 0xffab96),
-                    _ => (0x163953, 0x76d5ff),
-                };
+                let (tint, accent) = activity_colours(icon);
                 let accent = gpui::Hsla::from(gpui::rgb(accent));
                 div()
                     .id(("item", i))

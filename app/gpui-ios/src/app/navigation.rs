@@ -193,7 +193,8 @@ impl HngApp {
         width: f32,
         _cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let w = ((width - 32. - 8.) / 2.).floor();
+        let columns = if width >= 700. { 4. } else { 2. };
+        let w = ((width - 32. - 8. * (columns - 1.)) / columns).floor();
         let button = b.clone();
         let activity = activity_id.to_owned();
         div()
@@ -363,23 +364,27 @@ impl HngApp {
     /// One device's remote from the Devices tab: its name and a way back, then the remote's
     /// controls pointed at it.
     fn device_remote(&mut self, device: &Device, width: f32, cx: &mut Context<Self>) -> AnyElement {
+        // The sidebar already lists the devices.
+        let roomy = self.roomy();
         let header = div()
             .flex()
             .items_center()
             .gap_2()
-            .child(
-                ui::round_button("devices-back", "chevron-left", theme::key(), theme::text())
-                    .size(px(40.))
-                    .on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_page(None, cx)),
-                    ),
-            )
+            .when(!roomy, |d| {
+                d.child(
+                    ui::round_button("devices-back", "chevron-left", theme::key(), theme::text())
+                        .size(px(40.))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.open_device_page(None, cx)
+                        })),
+                )
+            })
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(size::REMOTE_TITLE))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(if roomy { 30. } else { size::REMOTE_TITLE }))
+                    .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
                     .truncate()
                     .child(device.name.clone()),
             );
