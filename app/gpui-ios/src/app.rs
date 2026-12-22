@@ -1488,7 +1488,7 @@ impl HngApp {
                     }
                 })
                 .active(|s| s.opacity(0.7))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
         };
         let activity_on = open.is_none();
         let activity_icon = self
@@ -1520,6 +1520,8 @@ impl HngApp {
                     open.as_deref() == Some(d.id.as_str()),
                 )
                 .flex_none()
+                // Two fit beside the activity's icon, so that long names don't push the keys down.
+                .when(cfg!(target_os = "android"), |d| d.max_w(gpui::relative(0.42)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let again = this.device_page.as_deref() == Some(id.as_str());
                     this.open_device_page((!again).then(|| id.clone()), cx)
@@ -1529,7 +1531,7 @@ impl HngApp {
         // The Android backend cannot pan a nested horizontal list by touch.
         // Wrap instead so every device is also reachable with a controller.
         if cfg!(target_os = "android") {
-            return row.flex_wrap().when(self.compact_remote(), |d| d.gap_1());
+            return row.w_full().flex_wrap().when(self.compact_remote(), |d| d.gap_1());
         }
         // One line that scrolls sideways when the names do not fit.
         div().child(div().id("device-row").overflow_x_scroll().child(row))
@@ -2642,7 +2644,7 @@ impl HngApp {
     /// What the last key sent, small and out of the way; else what plays.
     fn sent_line(&self) -> Div {
         // A device's own page has no other line for it.
-        let lost = self.tab == Tab::Devices && self.hub_lost();
+        let lost = (self.tab == Tab::Devices || cfg!(target_os = "android")) && self.hub_lost();
         let playing = (self.tab == Tab::Activity).then(|| self.playing_line()).flatten();
         // The card above says it.
         #[cfg(target_os = "android")]
@@ -2657,7 +2659,11 @@ impl HngApp {
             .text_color(theme::muted());
         let text = |t: SharedString| div().min_w_0().truncate().child(t);
         if lost {
-            line.text_color(theme::warning()).child(text(RECONNECTING.into()))
+            line.when(cfg!(target_os = "android"), |d| {
+                d.text_size(px(size::SUBTITLE)).child(ui::dot(theme::warning()))
+            })
+            .text_color(theme::warning())
+            .child(text(RECONNECTING.into()))
         } else if let Some(sent) = self.last_sent.clone() {
             line.child(text(sent))
         } else if let Some(playing) = playing {

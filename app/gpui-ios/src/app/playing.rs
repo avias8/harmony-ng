@@ -56,10 +56,32 @@ impl HngApp {
             && (!self.home_open || self.dual_pane())
             && self.tab == Tab::Activity
             && self.device_page.is_none()
+            // Then the line above the keys says that the Hub is away.
+            && !self.hub_lost()
             && self.keymap.setup().favorites.is_empty()
             && self.keymap.setup().buttons.is_empty()
-            && super::tablet::remote_height(self.viewport, self.dual_pane()) >= 800.
+            && super::tablet::remote_height(self.viewport, self.dual_pane()) 
+                >= 800. + 48. * self.more_device_lines()
             && self.media().is_some()
+    }
+
+    /// How many more lines than one the devices above the keys take, going by their names' length.
+    #[cfg(target_os = "android")]
+    fn more_device_lines(&self) -> f32 {
+        let Some(activity) = self.running_activity() else { return 0. };
+        // The narrowest these get where the card can show: the remote's pane, or a phone.
+        let width = self.viewport.0.min(400.) - 32.;
+        let (mut lines, mut used) = (0., 46.);
+        for d in super::activity_devices(activity, &self.devices) {
+            let name = crate::profiles::chip_name(&d.name).chars().count() as f32;
+            let chip = (name * 7. + 26.).min(width * 0.42);
+            if used + chip > width {
+                lines += 1.;
+                used = 0.;
+            }
+            used += chip + 6.;
+        }
+        lines
     }
 
     #[cfg(target_os = "android")]

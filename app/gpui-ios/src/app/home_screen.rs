@@ -926,7 +926,11 @@ impl HngApp {
             body = body.child(if devices {
                 ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
             } else {
-                ui::empty("tv", "No activities yet", "Make your first one in the full setup.")
+                ui::empty("tv", "No activities yet", if cfg!(target_os = "android") {
+                    "Make your first one on the Hub’s web page."
+                } else {
+                    "Make your first one in the full setup."
+                })
             });
         } else {
             body = body.child(list);
