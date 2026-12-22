@@ -160,7 +160,8 @@ impl HngApp {
                     .overflow_hidden()
                     .bg(theme::nav())
                     .border_color(theme::border())
-                    .child(self.page_glow())
+                    // The pane's round corners do not clip it.
+                    .child(self.page_glow().when(stacked, |d| d.rounded_t(px(28.))))
                     .child(
                         div().id(remote_id).flex_1().overflow_y_scroll().child(
                             div()
