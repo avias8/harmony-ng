@@ -132,7 +132,7 @@ struct Snack {
 impl gpui::EventEmitter<hng_android_platform::Switch> for HngApp {}
 
 pub struct HngApp {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     viewport: (f32, f32),
     #[cfg(target_os = "android")]
     equipment: Option<Entity<hng_desktop::equipment::Panel>>,
@@ -230,13 +230,20 @@ pub struct HngApp {
 impl HngApp {
     /// Keep the regular phone layout in portrait. On a short landscape panel,
     /// keep the D-pad in reach without scrolling past all of the other keys.
+    /// An iPad gets two columns in landscape. In portrait or a narrow window
+    /// they would leave the keys at the top, so it keeps the phone's column.
     fn wide_panel(&self) -> bool {
+        #[cfg(target_os = "ios")]
+        {
+            let (w, h) = self.viewport;
+            w >= 900. && w > h
+        }
         #[cfg(target_os = "android")]
         {
             let (w, h) = self.viewport;
             w >= 600. && (h <= 520. || w >= 760.)
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         { false }
     }
 
@@ -314,7 +321,7 @@ impl HngApp {
         let mut app = HngApp {
             #[cfg(target_os = "android")]
             equipment: None,
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             viewport: (0., 0.),
             screen: Screen::Loading,
             hub: None,
@@ -3536,12 +3543,15 @@ impl Render for HngApp {
         // The keyboard covers the bottom: keep the fields above it.
         let bottom = safe_bottom.max(insets.ime.bottom);
         let width = f32::from(window.viewport_size().width);
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         let width = {
             let available = width - f32::from(insets.safe_area.left + insets.safe_area.right);
             let usable = available.clamp(260., 1080.);
-            self.viewport = (usable, f32::from(window.viewport_size().height - top - bottom));
-            usable
+            // An iPad's on-screen keyboard must not turn a portrait window into a landscape one.
+            let below = if cfg!(target_os = "ios") { safe_bottom } else { bottom };
+            self.viewport = (usable, f32::from(window.viewport_size().height - top - below));
+            // One column on an iPad: no wider than a large phone, and centred.
+            if cfg!(target_os = "ios") && !self.wide_panel() { usable.min(600.) } else { usable }
         };
 
         let home = self.screen == Screen::Remote && self.home_open;
@@ -3676,7 +3686,7 @@ impl Render for HngApp {
             .text_color(theme::text())
             .text_size(px(size::ROW))
             .pt(top)
-            .when(cfg!(target_os = "android"), |d| {
+            .when(cfg!(any(target_os = "android", target_os = "ios")), |d| {
                 let margin = ((f32::from(window.viewport_size().width - insets.safe_area.left
                     - insets.safe_area.right) - width) / 2.).max(0.);
                 d.pl(insets.safe_area.left + px(margin)).pr(insets.safe_area.right + px(margin))
