@@ -57,13 +57,16 @@ enum Action {
   var hub: HubStatus?
   var api: HubClient?
   var address = ""
-  private let keychain = HubKeychain(service: "org.harmony-ng.MacCompanion.access")
+  private let keychain: HubKeychain
   // Old sessions are raw bearer strings with no verified unit. Never replay them.
-  private let legacy = HubKeychain(service: "org.harmony-ng.MacCompanion.session")
+  private let legacy: HubKeychain
+  @ObservationIgnored private let store: UserDefaults
   @ObservationIgnored private var grant: HubAccess?
   private var usesSavedGrant: Bool { grant != nil }
   var login = false
-  var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
+  var recent: [String]
+  /// What the remembered Hubs called themselves, by address.
+  private(set) var names: [String: String]
   var activities = [Activity]()
   var devices = [Device]()
   var current: ActivityState? {
@@ -108,11 +111,28 @@ enum Action {
   let fixturePort: Int
   init(
     ephemeral: Bool = ProcessInfo.processInfo.arguments.contains("-fixture"),
-    fixturePort: Int = 18189
+    fixturePort: Int = 18189, store: UserDefaults = .standard,
+    service: String = "org.harmony-ng.MacCompanion"
   ) {
     self.fixturePort = fixturePort
     self.ephemeral = ephemeral
-    if ephemeral { recent = [] }
+    self.store = store
+    keychain = HubKeychain(service: service + ".access")
+    legacy = HubKeychain(service: service + ".session")
+    recent = ephemeral ? [] : store.stringArray(forKey: "recent") ?? []
+    names = ephemeral ? [:] : store.dictionary(forKey: "hubNames") as? [String: String] ?? [:]
+  }
+  private func saveRecent() {
+    names = names.filter { recent.contains($0.key) }
+    guard !ephemeral else { return }
+    store.set(recent, forKey: "recent")
+    store.set(names, forKey: "hubNames")
+  }
+  func label(for origin: String) -> String {
+    let host = URL(string: origin)?.host() ?? origin
+    guard let name = names[origin], !name.isEmpty else { return host }
+    let shared = recent.contains { $0 != origin && names[$0] == name }
+    return shared ? "\(name) (\(host))" : name
   }
   func forget(_ origin: String) {
     if !ephemeral && ((try? keychain.removeLocal(origin)) == nil || (try? legacy.remove(origin)) == nil) {
@@ -121,7 +141,47 @@ enum Action {
     }
     recent.removeAll { $0 == origin }
     if address == origin { address = "" }
-    if !ephemeral { UserDefaults.standard.set(recent, forKey: "recent") }
+    saveRecent()
+  }
+  /// Leave this Hub for another remembered one, using its saved sign-in.
+  func change(to origin: String) async {
+    guard !busy, draft == nil, hub == nil || address != origin else { return }
+    leave()
+    login = false
+    await connect(origin)
+  }
+  var canReconnect: Bool { hub == nil && !login && !didManualLeave && !busy }
+  var reconnectAddress: String? {
+    if ephemeral { return "127.0.0.1:\(fixturePort)" }
+    return recent.contains(address) ? address : recent.first
+  }
+  /// Connect when the app starts, and again if the Hub could not be reached. This runs as long as
+  /// the app does. Once connected, `follow` looks after outages.
+  func keepConnected(
+    when wanted: () -> Bool, formInUse: () -> Bool,
+    delays: [Duration] = [5, 10, 20, 40, 60].map { .seconds($0) }, every: Duration = .seconds(1)
+  ) async {
+    let clock = ContinuousClock()
+    var failures = 0
+    var next = clock.now
+    while !Task.isCancelled {
+      if hub != nil {
+        failures = 0
+        next = clock.now
+      } else if wanted(), canReconnect, clock.now >= next, failures == 0 || !formInUse(),
+        let host = reconnectAddress
+      {
+        let typed = address
+        await connect(host)
+        if hub == nil {
+          // Keep what someone began to enter before they left the form.
+          if !login { address = typed }
+          next = clock.now + delays[min(failures, delays.count - 1)]
+          failures += 1
+        }
+      }
+      try? await Task.sleep(for: every, tolerance: every / 4)
+    }
   }
   func connect(_ host: String, user: String = "", password: String = "", remember: Bool = false)
     async
@@ -175,7 +235,8 @@ enum Action {
           }
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
-        UserDefaults.standard.set(recent, forKey: "recent")
+        names[origin] = hub?.name
+        saveRecent()
       }
       login = false
       selection = .live
