@@ -63,7 +63,8 @@ class Device:
         while time.monotonic() < end:
             seen = self.nodes()
             for name, _, centre in seen:
-                if name == label:
+                # A Hub's card reads its name, then its state.
+                if name == label or name.startswith(label + ","):
                     return centre
             time.sleep(.4)
         self.shot("missing")
