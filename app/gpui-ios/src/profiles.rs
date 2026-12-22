@@ -790,6 +790,23 @@ pub fn spaced(name: &str) -> String {
         out.push(c);
         last = Some(c);
     }
+    // Names that are not the words they are written with.
+    for (apart, read) in [
+        ("You Tube", "YouTube"),
+        ("Blu Ray", "Blu-ray"),
+        ("Hdmi", "HDMI"),
+        ("Cbl Sat", "Cable/Sat"),
+        ("Play Pause", "Play/Pause"),
+        ("Tv", "TV"),
+        ("Usb", "USB"),
+    ] {
+        if let Some(at) = out.find(apart) {
+            let after = out[at + apart.len()..].chars().next();
+            if !after.is_some_and(char::is_lowercase) {
+                out.replace_range(at..at + apart.len(), read);
+            }
+        }
+    }
     out
 }
 
@@ -806,7 +823,9 @@ pub fn detail(d: &Device) -> String {
 #[test]
 fn command_names_read_as_words() {
     for (name, read) in [
-        ("InputBluRay2", "Input Blu Ray 2"),
+        ("InputBluRay2", "Input Blu-ray 2"),
+        ("InputHdmi1", "Input HDMI 1"),
+        ("YouTube", "YouTube"),
         ("Zone2On", "Zone 2 On"),
         ("HDR", "HDR"),
         ("Power Toggle", "Power Toggle"),

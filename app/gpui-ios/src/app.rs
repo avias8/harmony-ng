@@ -73,6 +73,8 @@ enum Screen {
     Plugins,
 }
 
+const RECONNECTING: &str = "Hub unavailable. Reconnecting…";
+
 #[derive(Clone, Copy, PartialEq)]
 enum Sheet {
     #[cfg(target_os = "android")]
@@ -1740,7 +1742,7 @@ impl HngApp {
 
     fn note_sent(&mut self, label: &str, binding: &Binding) {
         self.last_sent =
-            Some(format!("{label} → {} · {}", binding.device_name, binding.command).into());
+            Some(format!("{label} → {} · {}", binding.device_name, crate::profiles::spaced(&binding.command)).into());
     }
 
     /// A Mac (or iPad) keyboard key, while the remote has focus. Keys that repeat go down and up
@@ -2127,6 +2129,14 @@ impl HngApp {
                 state_line = state_line.child(div().text_color(theme::muted()).child(" · "));
             }
             state_line = state_line.child(div().text_color(*colour).child(text.clone()));
+        }
+
+        if self.modes_in_bar() && self.hub_lost() {
+            state_line = div()
+                .text_size(px(size::SUBTITLE))
+                .text_color(theme::warning())
+                .truncate()
+                .child(RECONNECTING);
         }
 
         // With the device row below, the devices are named there.
@@ -2525,13 +2535,15 @@ impl HngApp {
 
     /// What the last key sent, small and out of the way.
     fn sent_line(&self) -> Div {
+        // A device's own page has no other line for it.
+        let lost = self.tab == Tab::Devices && self.hub_lost();
         div()
             .h(px(18.))
             .max_w_full()
             .truncate()
             .text_size(px(size::CAPTION))
-            .text_color(theme::muted())
-            .children(self.last_sent.clone())
+            .text_color(if lost { theme::warning() } else { theme::muted() })
+            .children(if lost { Some(RECONNECTING.into()) } else { self.last_sent.clone() })
     }
 
     /// The modes this activity offers: Keyboard with a Bluetooth device, Touchpad with arrows.
@@ -2601,6 +2613,8 @@ impl HngApp {
             return None;
         }
         let shown = self.shown_mode();
+        // Four of them leave the Hub's name its room.
+        let each = if modes.len() > 3 { 38. } else { 44. };
         Some(ui::segments().flex_none().gap_0p5().rounded_full().children(modes.into_iter().map(|m| {
             let (label, icon) = match m {
                 Mode::Buttons => ("Buttons", "dpad"),
@@ -2611,7 +2625,7 @@ impl HngApp {
             let on = m == shown;
             ui::segment(("mode", m as usize), label, on)
                 .flex_none()
-                .w(px(44.))
+                .w(px(each))
                 .h(px(34.))
                 .rounded_full()
                 .child(ui::icon(icon, 20., if on { theme::text() } else { theme::muted() }))
@@ -2633,7 +2647,10 @@ impl HngApp {
                 .items_center()
                 .justify_center()
                 .rounded(px(14.))
-                .bg(theme::key())
+                .bg(theme::key_face())
+                .border_1()
+                .border_color(theme::border())
+                .text_size(px(size::BODY))
                 .active(|s| s.bg(theme::key_raised()))
                 .child(label)
         };
@@ -2691,7 +2708,7 @@ impl HngApp {
         };
         let surface = div()
             .w(px(width - 32.))
-            .h(px(self.pad_height(width, 72.)))
+            .h(px(self.pad_height(width, 112.)))
             .rounded(px(32.))
             .bg(theme::key_face())
             .border_1()
@@ -2725,8 +2742,15 @@ impl HngApp {
         })
         .gestures();
 
-        let legend = Key::GESTURES.iter().filter_map(|&k| {
-            let b = self.keymap.binding(k)?;
+        // What each does, two to a row; the device once when they all go to it.
+        let bound: Vec<(Key, Binding)> = Key::GESTURES
+            .iter()
+            .filter_map(|&k| Some((k, self.keymap.binding(k)?)))
+            .collect();
+        let same = bound.windows(2).all(|w| w[0].1.device_id == w[1].1.device_id);
+        let device = bound.first().filter(|_| same).map(|(_, b)| b.device_name.clone());
+        let cell = ((width - 32. - 16. - 1.) / 2.).floor();
+        let legend = bound.into_iter().map(|(k, b)| {
             let icon = match k {
                 Key::SwipeUp => "chevron-up",
                 Key::SwipeDown => "chevron-down",
@@ -2734,27 +2758,29 @@ impl HngApp {
                 Key::SwipeRight => "chevron-right",
                 _ => "check",
             };
-            Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_size(px(size::CAPTION))
-                    .child(ui::icon(icon, 16., theme::muted()))
-                    .child(
-                        div()
-                            .text_color(theme::muted())
-                            .child(format!("{} · {}", b.device_name, b.command)),
-                    ),
-            )
+            let command = crate::profiles::spaced(&b.command);
+            div()
+                .w(px(cell))
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_size(px(size::SUBTITLE))
+                .child(ui::icon(icon, 16., theme::accent()))
+                .child(
+                    div().flex_1().min_w_0().truncate().child(if same {
+                        command
+                    } else {
+                        format!("{command} · {}", b.device_name)
+                    }),
+                )
         });
         div().flex().flex_col().gap_3().child(pad).child(
             div()
                 .flex()
-                .flex_wrap()
-                .gap_x_4()
-                .gap_y_1()
-                .children(legend),
+                .flex_col()
+                .gap_2()
+                .children(device.map(|d| ui::section_label(format!("Sent to {d}"))))
+                .child(div().flex().flex_wrap().gap_x_4().gap_y_1p5().children(legend)),
         )
     }
 
@@ -3135,6 +3161,8 @@ impl HngApp {
                         .items_center()
                         .rounded(px(12.))
                         .bg(theme::key())
+                        .border_1()
+                        .border_color(theme::border())
                         .text_size(px(size::SUBTITLE))
                         .active(|s| {
                             s.bg(theme::accent_container())
@@ -3393,13 +3421,16 @@ impl HngApp {
                     let row = div()
                         .flex()
                         .flex_col()
-                        .gap_2()
+                        .gap_3()
                         .p_4()
                         .rounded(px(20.))
                         .bg(theme::card())
+                        .border_1()
+                        .border_color(theme::border())
                         .child(
                             div()
                                 .text_size(px(size::ROW))
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .child(format!("Is the {} on?", d.name)),
                         );
                     let row = match answered.get(&d.id) {
@@ -3626,7 +3657,7 @@ impl HngApp {
                 },
                 self.hub_name.clone(),
             ),
-            Screen::HubPage | Screen::Remotes => (None, self.hub_name.clone()),
+            Screen::HubPage | Screen::Remotes | Screen::Plugins => (None, self.hub_name.clone()),
             _ => (None, "Harmony-NG".into()),
         };
         div()
@@ -3695,11 +3726,15 @@ impl HngApp {
             })
     }
 
+    /// Without the Hub for long enough to say so.
+    fn hub_lost(&self) -> bool {
+        matches!(self.link, Link::Lost(since) if since.elapsed() >= Duration::from_secs(2))
+    }
+
     fn banner(&self) -> Option<Div> {
-        let Link::Lost(since) = self.link else {
-            return None;
-        };
-        (self.screen == Screen::Remote && since.elapsed() >= Duration::from_secs(2)).then(|| {
+        // A phone's remote says it in place, as a banner would push the keys down.
+        let in_place = self.screen == Screen::Remote && !self.home_open && self.modes_in_bar();
+        (self.screen == Screen::Remote && !in_place && self.hub_lost()).then(|| {
             div()
                 .mx_4()
                 .mb_2()
@@ -3708,10 +3743,12 @@ impl HngApp {
                 .flex()
                 .items_center()
                 .gap_2()
-                .rounded(px(14.))
-                .bg(theme::key())
+                .rounded(px(16.))
+                .bg(theme::warning().opacity(0.12))
+                .border_1()
+                .border_color(theme::warning().opacity(0.25))
                 .child(ui::dot(theme::warning()))
-                .child(ui::subtitle("Hub unavailable. Reconnecting…"))
+                .child(div().text_size(px(size::SUBTITLE)).child(RECONNECTING))
         })
     }
 }
@@ -3909,23 +3946,31 @@ impl Render for HngApp {
             safe_bottom + px(16.)
         };
         let snack = self.snack.as_ref().map(|s| {
-            div()
-                .absolute()
-                .left_4()
-                .right_4()
-                .bottom(snack_bottom)
+            // On an iPhone or iPad under the bar, so that it covers no keys while they are used.
+            let place = div().absolute().left_4().right_4().flex().justify_center();
+            let place = if cfg!(target_os = "ios") {
+                place.top(top + px(56.))
+            } else {
+                place.bottom(snack_bottom)
+            };
+            let note = div()
+                .w_full()
+                .max_w(px(520.))
                 .px_4()
                 .py_3()
                 .flex()
                 .items_center()
                 .gap_3()
-                .rounded(px(14.))
-                .bg(theme::inverse())
-                .text_color(theme::on_inverse())
-                .text_size(px(size::BODY))
+                .rounded(px(18.))
+                .bg(theme::key_raised())
+                .border_1()
+                .border_color(theme::border())
+                .text_size(px(size::SUBTITLE))
                 .shadow_lg()
-                .when(s.error, |d| {
-                    d.child(ui::icon("alert", 20., theme::on_inverse()))
+                .child(if s.error {
+                    ui::icon("alert", 20., theme::warning())
+                } else {
+                    ui::icon("check", 20., theme::live())
                 })
                 .child(div().flex_1().min_w_0().child(s.text.clone()))
                 .when_some(s.problem.clone(), |d, p| {
@@ -3935,7 +3980,7 @@ impl Render for HngApp {
                             .flex_none()
                             .px_2()
                             .py_1()
-                            .text_color(theme::accent_on_inverse())
+                            .text_color(theme::accent())
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Copy")
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -3945,9 +3990,10 @@ impl Render for HngApp {
                 })
                 .with_animation(
                     SharedString::from(format!("snack-{}", s.text)),
-                    Animation::new(Duration::from_millis(150)),
-                    |el, t| el.opacity(t),
-                )
+                    Animation::new(Duration::from_millis(220)).with_easing(ease_out_quint()),
+                    |el, t| el.opacity(t).mt(px(-10. * (1. - t))),
+                );
+            place.child(note)
         });
 
         // In a resizable iPad window, iPadOS draws its window controls over the bar's left end.
