@@ -15,7 +15,7 @@
   </table>
 </div>
 
-These framebuffer captures show an earlier build. For the current layout, type sizes, transitions and a runnable screen example, see [Designing for the Harmony touchscreen](REMOTE_TOUCH_UI.md).
+These screens are drawn by the remote's own drawing code ([`tools/remote_render`](../tools/remote_render/README.md)) with sample data. For the layout, type sizes, transitions and a runnable screen example, see [Designing for the Harmony touchscreen](REMOTE_TOUCH_UI.md).
 
 To capture a new frame with the remote on USB, run `python tools/capture_remote_fb.py -o shot.png` (`--scale 1` for 240x320, `--page` to pick a buffer page).
 
