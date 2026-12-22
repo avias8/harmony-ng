@@ -552,7 +552,7 @@ impl HngApp {
                 ui::hub_panel(0x155879)
                     .flex_row_reverse()
                     .py_4()
-                    .child(ui::hub_art(85.))
+                    .child(ui::hub_art_in_card(85.))
                     .child(
                         div()
                             .flex_1()

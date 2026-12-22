@@ -435,7 +435,7 @@ impl HngApp {
                         )
                     }),
             )
-            .child(ui::hub_art(100.))
+            .child(ui::hub_art_in_card(100.))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.open_hub(hub.origin.clone(), Some(hub.name.clone()), cx)
             }))
@@ -459,7 +459,7 @@ impl HngApp {
                                 },
                             ),
                         )
-                        .child(ui::hub_art(84.)),
+                        .child(ui::hub_art_in_card(84.)),
                 )
                 .child(self.address.clone())
                 .when_some(self.connect_error.clone(), |d, e| {
@@ -569,12 +569,15 @@ impl HngApp {
         } else {
             "Search again"
         };
+        // With no Hub to tap, searching is the way on.
+        let none = saved.is_empty() && self.found.is_empty();
+        let search_tone = if none && !self.searching { Tone::Filled } else { Tone::Tonal };
         body = body.child(
             div()
                 .flex()
                 .gap_2()
                 .child(
-                    ui::button("search", status, Tone::Tonal)
+                    ui::button("search", status, search_tone)
                         .flex_1()
                         .px_2()
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -897,7 +900,7 @@ impl HngApp {
                         None => store::shown_address(&origin),
                     })),
             )
-            .child(ui::hub_art(80.));
+            .child(ui::hub_art_in_card(80.));
 
         let mut facts: Vec<(&str, String)> = vec![("Address", store::shown_address(&origin))];
         if let Some(channel) = h.update.as_ref().and_then(|u| u.channel.clone()) {
