@@ -97,7 +97,8 @@ struct HubPicker: View {
             section("Recent")
             ForEach(hub.recent, id: \.self) { origin in
                 HStack(spacing: 12) {
-                    choice(origin, origin)
+                    // Plain HTTP is the usual case. Keep the scheme only where it says more.
+                    choice(origin.replacingOccurrences(of: "http://", with: ""), origin)
                     Button("Forget", systemImage: "xmark") { removing = origin }
                         .labelStyle(.iconOnly).buttonBorderShape(.circle)
                         .help("Forget this Hub")
@@ -134,7 +135,7 @@ struct HubPicker: View {
                 LookIcon(symbol: "dot.radiowaves.left.and.right", color: ActivityLook.tv.color, size: 46)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name).font(.headline)
-                    if host != name { Text(host).font(.subheadline).foregroundStyle(.secondary) }
+                    if host != name && host != "http://" + name { Text(host).font(.subheadline).foregroundStyle(.secondary) }
                     Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                 }
                 .lineLimit(2)

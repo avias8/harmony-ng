@@ -5,17 +5,21 @@ import AppleHubKit
 struct HarmonyVision: App {
     @StateObject private var hub = Session.launched()
 
+    private func alert(shown: Bool) -> Binding<Bool> {
+        Binding(get: { shown && hub.problem != nil }, set: { if !$0 { hub.problem = nil } })
+    }
+
     var body: some Scene {
         WindowGroup(id: "main") {
             Group {
                 if hub.status != nil { Dashboard() }
                 else { HubPicker() }
             }
+            .modifier(MainWindow())
             .environmentObject(hub)
             .frame(minWidth: 980, minHeight: 680)
-            .alert("Harmony-NG", isPresented: Binding(
-                get: { hub.problem != nil }, set: { if !$0 { hub.problem = nil } }
-            )) { Button("OK") {} } message: { Text(hub.problem ?? "") }
+            .alert("Harmony-NG", isPresented: alert(shown: true)) { Button("OK") {} }
+                message: { Text(hub.problem ?? "") }
         }
         .defaultSize(width: 1160, height: 760)
         .windowResizability(.contentMinSize)
@@ -24,6 +28,8 @@ struct HarmonyVision: App {
         // The fixed value brings an open remote forward instead of adding a second one.
         WindowGroup(id: "remote", for: String.self) { _ in
             CompactRemote()
+                .alert("Harmony-NG", isPresented: alert(shown: !hub.mainWindowOpen)) { Button("OK") {} }
+                    message: { Text(hub.problem ?? "") }
                 .environmentObject(hub)
         }
         .defaultSize(width: 460, height: 640)
@@ -32,6 +38,17 @@ struct HarmonyVision: App {
             if let main = context.windows.first(where: { $0.id == "main" }) { WindowPlacement(.trailing(main)) }
             else { WindowPlacement(.none) }
         }
+    }
+}
+
+private struct MainWindow: ViewModifier {
+    @EnvironmentObject var hub: Session
+    @Environment(\.scenePhase) private var phase
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: phase, initial: true) { _, phase in hub.mainWindowOpen = phase != .background }
+            .onDisappear { hub.mainWindowOpen = false }
     }
 }
 

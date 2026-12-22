@@ -42,6 +42,8 @@ final class Session: ObservableObject {
     @Published private(set) var pairing = false
     @Published var problem: String?
     @Published var offline = false
+    /// The compact remote takes over alerts and offers the way back while this is false.
+    @Published var mainWindowOpen = false
     private let vault: AccessVault
     @Published private(set) var remembered = false
     @Published private(set) var feedback: String?

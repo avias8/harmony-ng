@@ -13,7 +13,7 @@ struct CompactRemote: View {
                 ContentUnavailableView {
                     Label("No Hub connected", systemImage: "dot.radiowaves.left.and.right")
                 } actions: {
-                    Button("Choose a Hub") { openWindow(id: "main") }
+                    if !hub.mainWindowOpen { Button("Choose a Hub") { openWindow(id: "main") } }
                 }
             } else {
                 RemotePad(compact: true)
@@ -30,6 +30,7 @@ struct RemotePad: View {
     var compact = false
     @EnvironmentObject var hub: Session
     @State private var showingCommands = false
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var accent: Color {
@@ -157,6 +158,11 @@ struct RemotePad: View {
             : AnyLayout(HStackLayout(spacing: 14))
         return layout {
             title
+            if compact && !hub.mainWindowOpen {
+                Button("Open Harmony-NG", systemImage: "macwindow") { openWindow(id: "main") }
+                    .labelStyle(.iconOnly).buttonBorderShape(.circle)
+                    .help("Open the full window")
+            }
             if hub.device != nil {
                 Button(hub.running == nil ? "Close" : "Activity") { hub.device = nil }
             }
