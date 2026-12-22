@@ -221,7 +221,8 @@ impl HngApp {
                     .children(control(&a.name, if on { Control::Selected } else { Control::Button }))
                     .relative()
                     .min_w_0()
-                    .h(px(188.))
+                    // Two rows fit above the remote of an upright tablet.
+                    .h(px(if stacked(self.viewport) { 150. } else { 188. }))
                     .p_4()
                     .flex()
                     .flex_col()

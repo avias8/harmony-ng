@@ -130,7 +130,8 @@ impl Room {
         let free = tiles_y - tile / 2. - top;
         let (tall, shape) = if wide { (0.94, 2.05) } else { (0.8, 0.7) };
         let card_h = (free * tall).min(620.).min(w * 0.74 / shape);
-        let card_w = card_h * shape;
+        // Beside the scene both buttons need their room.
+        let card_w = (card_h * shape).max(if wide { (card_h + 256.).min(w * 0.8) } else { 0. });
         Room {
             w,
             card_w,
