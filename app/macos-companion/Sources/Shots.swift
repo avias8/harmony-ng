@@ -11,6 +11,15 @@
       else { return nil }
       return URL(fileURLWithPath: path, isDirectory: true)
     }
+    /// The section an editor opens with.
+    static var editorTab = 0
+    private static func scrollToEnd(_ view: NSView?) {
+      if let scroll = view as? NSScrollView, let content = scroll.documentView {
+        let end = content.isFlipped ? content.bounds.height - scroll.contentView.bounds.height : 0
+        content.scroll(NSPoint(x: 0, y: max(0, end)))
+      }
+      view?.subviews.forEach { scrollToEnd($0) }
+    }
     private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
     /// The compositor’s picture has the materials and the title bar. It can be unavailable, for
     /// example while the screen is locked. The view’s own drawing is then used, and named so.
@@ -59,7 +68,7 @@
         for look in [NSAppearance.Name.aqua, .darkAqua] {
           NSApp.appearance = NSAppearance(named: look)
           let tone = look == .aqua ? "light" : "dark"
-          @MainActor func shot(_ name: String, sheet: Bool = false, _ prepare: @MainActor () -> Void) async {
+          @MainActor func shot(_ name: String, sheet: Bool = false, end: Bool = false, _ prepare: @MainActor () -> Void) async {
             guard only?.contains(name) ?? true else { return }
             prepare()
             await wait()
@@ -67,6 +76,10 @@
             if sheet {
               for _ in 0..<30 where window.attachedSheet == nil { await wait(0.1) }
               await wait(0.6)
+              if end {
+                scrollToEnd(window.attachedSheet?.contentView)
+                await wait(0.6)
+              }
             }
             save(sheet ? window.attachedSheet ?? window : window, name + "-" + tone)
           }
@@ -80,6 +93,19 @@
           await shot("editor-device", sheet: true) { s.draft = .device(s.devices[0]) }
           s.closeDraft()
           await wait()
+          await shot("activity-inputs", sheet: true, end: true) {
+            s.draft = .activity(s.activities.first { $0.settings?.inputTargets.isEmpty == false } ?? s.activities.first)
+          }
+          s.closeDraft()
+          await wait()
+          editorTab = 1
+          await shot("inputs", sheet: true) { s.draft = .device(s.devices[0]) }
+          s.closeDraft()
+          await wait()
+          await shot("inputs-menu", sheet: true, end: true) { s.draft = .device(s.devices[0]) }
+          s.closeDraft()
+          await wait()
+          editorTab = 0
           let running = s.current
           await shot("idle") {
             s.selection = .live
