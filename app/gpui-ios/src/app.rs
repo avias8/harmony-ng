@@ -1991,7 +1991,7 @@ impl HngApp {
                 d.child(ui::empty(
                     "tv",
                     "No activities yet",
-                    "Make one on the Hub's web page and it appears here.",
+                    "Make your first one on the Hub's web page.",
                 ))
             })
             .into_any_element()
@@ -3199,6 +3199,8 @@ impl HngApp {
                 .child(self.setup_buttons("fav", &setup.favorites, width, cx));
         }
         if !keys.is_empty() {
+            // Five fit in one row, rather than one alone in a second.
+            let cell = if keys.len() == 5 { ((width - 32. - 4. * 8.) / 5.).floor() } else { cell };
             let mut grid = div().flex().flex_wrap().gap_2();
             for key in keys {
                 grid = grid.with_key(
