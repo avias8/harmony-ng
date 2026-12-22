@@ -137,7 +137,7 @@ struct HubPicker: View {
                     if host != name { Text(host).font(.subheadline).foregroundStyle(.secondary) }
                     Text(discovery.ramLabel(for: host)).font(.caption).foregroundStyle(.secondary)
                 }
-                .lineLimit(1)
+                .lineLimit(2)
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
             }

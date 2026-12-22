@@ -155,6 +155,8 @@ private struct RoomBar: View {
                 .disabled(hub.working || hub.offline || hub.current?.state != 2)
         }
         .padding(.horizontal, 22).padding(.vertical, 12)
+        // The bar overlaps the window, so it can't keep growing. Hub details repeats its text in full.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .glassBackgroundEffect(in: .capsule)
         .animation(.smooth, value: summary)
     }
@@ -173,6 +175,13 @@ private struct HubDetails: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }
+        }
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(hub.status?.name ?? "Hub").font(.title2.bold())
             if typeSize.isAccessibilitySize {

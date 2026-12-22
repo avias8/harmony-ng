@@ -197,7 +197,7 @@ struct RemoteView: View {
     private func ring(_ diameter: CGFloat) -> some View {
         let tilt = pressed?.tilt ?? (x: 0, y: 0)
         return Color.clear
-            .remoteSurface(Circle(), tint: accent.opacity(0.26))
+            .remoteSurface(Circle(), tint: accent.opacity(0.38))
             .overlay {
                 if let pressed {
                     Circle().fill(RadialGradient(colors: [accent.opacity(0.75), .clear], center: pressed.edge,
@@ -243,7 +243,7 @@ struct RemoteView: View {
                     }
                     .frame(height: index == 0 ? first : other)
                     .background {
-                        if volume { Color.clear.remoteSurface(Capsule(), tint: accent.opacity(0.18)) }
+                        if volume { Color.clear.remoteSurface(Capsule(), tint: accent.opacity(0.28)) }
                     }
                 }
             }

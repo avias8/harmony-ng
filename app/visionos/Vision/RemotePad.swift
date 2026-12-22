@@ -30,6 +30,7 @@ struct RemotePad: View {
     var compact = false
     @EnvironmentObject var hub: Session
     @State private var showingCommands = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var accent: Color {
         hub.device == nil ? hub.running?.look.color ?? ActivityLook.tv.color : ActivityLook.tv.color
@@ -69,6 +70,7 @@ struct RemotePad: View {
             else { catalog }
             Spacer(minLength: 0)
             Button("All commands", systemImage: "square.grid.2x2.fill") { showingCommands = true }
+                .lineLimit(1).minimumScaleFactor(0.6)
                 .disabled(hub.targets.isEmpty)
         }
         .padding(26)
@@ -150,6 +152,19 @@ struct RemotePad: View {
     }
 
     private var header: some View {
+        let stacked = typeSize.isAccessibilitySize && hub.device != nil
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 14))
+        return layout {
+            title
+            if hub.device != nil {
+                Button(hub.running == nil ? "Close" : "Activity") { hub.device = nil }
+            }
+        }
+        .frame(minHeight: 48)
+    }
+
+    private var title: some View {
         HStack(spacing: 14) {
             if playing { EmptyView() } // The large icon below already says it.
             else if let device = hub.device { LookIcon(symbol: device.symbol, color: accent, size: 44) }
@@ -162,11 +177,7 @@ struct RemotePad: View {
                 else if hub.device != nil { Text("Device control").font(.caption).foregroundStyle(.secondary) }
             }
             Spacer(minLength: 0)
-            if hub.device != nil {
-                Button(hub.running == nil ? "Close" : "Activity") { hub.device = nil }
-            }
         }
-        .frame(minHeight: 48)
     }
 
     private var transport: some View {
