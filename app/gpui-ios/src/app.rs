@@ -914,6 +914,8 @@ impl HngApp {
                         this.session_rejected(cx);
                     } else {
                         announce_status(&failed.error);
+                        // It never went out, so the line above the keys must not say so.
+                        this.last_sent = None;
                         this.problem(
                             format!("Couldn't send {}: {}", failed.command, failed.error),
                             format!(
@@ -1090,6 +1092,9 @@ impl HngApp {
                     ("bt_text" | "bt_key", _) => format!("The Hub couldn't type that: {detail}"),
                     _ => format!("The Hub refused that: {detail}"),
                 };
+                if matches!(action.as_str(), "send_command" | "bt_text" | "bt_key") {
+                    self.last_sent = None;
+                }
                 self.problem(
                     message,
                     format!(
