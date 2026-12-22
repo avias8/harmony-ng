@@ -19,11 +19,12 @@ final class PhoneTests: XCTestCase {
         shot("01 hubs")
         openHub()
         shot("02 overview")
-        tap(180, 370); shot("03 devices")
-        tap(290, 370); pause(1); shot("04 remotes")
+        tap(173, 147); shot("03 devices")
+        tap(277, 147); pause(1); shot("04 remotes")
         tap(40, 88); pause(1)
         tap(370, 88); pause(1); shot("05 hub page")
         tap(40, 88); pause(1)
+        tap(70, 147)
         toRemote()
         shot("06 remote")
         // The simulated Hub tells of it between its button presses.
@@ -76,7 +77,7 @@ final class PhoneTests: XCTestCase {
         drag(from: (1, 450), to: (300, 450))
         pause(1)
         shot("13 after the edge swipe")
-        // Back on the overview, this is the running activity's Remote button.
+        // Back on the overview, with the running activity's card in the middle.
         toRemote()
         tap(202, 588)
         XCTAssertGreaterThan(count("Select"), 0, "the remote opens from the overview")
@@ -86,7 +87,8 @@ final class PhoneTests: XCTestCase {
 
     func openHub() { tap(200, 290); pause(3) }
 
-    func toRemote() { tap(100, 292); pause(2) }
+    /// The button on the running activity's card, in the middle of the carousel.
+    func toRemote() { tap(201, 662); pause(2) }
 
     func place(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
         app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: x, dy: y))
