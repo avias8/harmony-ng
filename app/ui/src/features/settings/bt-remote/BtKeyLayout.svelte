@@ -29,7 +29,7 @@
   {/if}
 </ul>
 
-<div role="group" aria-label={t('remote_map.picture_label')}>
+<div dir="ltr" role="group" aria-label={t('remote_map.picture_label')}>
   {#each groups as group (group.label)}
     <div class="section">
       <SectionLabel label={t(group.label)} level={3} />
