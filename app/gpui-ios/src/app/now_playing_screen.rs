@@ -1,0 +1,825 @@
+//! Now playing, over the whole screen of an iPad while an activity runs: the cover, title and
+//! position when a device reports them, a large clock when none does. For an iPad that stays on
+//! a wall or a table.
+//!
+//! It opens when an activity starts and comes back two minutes after the last touch. Its keys fade
+//! after a while without one; the first touch only brings them back. While it shows, the iPad
+//! stays awake, and everything moves a few points each minute to spare an OLED screen.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use gpui::{
+    Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, ObjectFit,
+    RenderImage, SharedString, Stateful, StyledImage, Window, div, ease_in_out, img, prelude::*,
+    px, relative, rgba,
+};
+
+use super::{HngApp, Mode, Screen, Tab};
+use crate::artwork::{self, Art, Query};
+use crate::haptics;
+use crate::hub::{NowPlaying, Playback, activity_devices};
+use crate::keypad::Key;
+use crate::platform_actions::{Control, control};
+use crate::theme;
+use crate::ui;
+use crate::wall;
+
+/// Without a touch: the keys fade, and the screen comes back over the remote.
+const QUIET: Duration = Duration::from_secs(12);
+const RETURN: Duration = Duration::from_secs(120);
+/// A look-up that failed (no internet) is tried again after this.
+const RETRY: Duration = Duration::from_secs(60);
+/// Covers kept, for going back and forth between items.
+const KEPT: usize = 4;
+
+pub(super) struct NowPlayingScreen {
+    /// The space inside the safe area.
+    pub(super) size: (f32, f32),
+    open: bool,
+    touched: Instant,
+    /// What the Hub last said plays.
+    reported: NowPlaying,
+    allowed: Option<bool>,
+    /// What was looked up, the newest last. `None`: there is no cover.
+    covers: Vec<(Vec<Query>, Option<Arc<Art>>)>,
+    looking: Option<Vec<Query>>,
+    failed: Option<(Vec<Query>, Instant)>,
+    glows: HashMap<&'static str, Arc<RenderImage>>,
+    /// The backdrop shown and the one it fades in over.
+    backdrops: (Option<Arc<RenderImage>>, Option<Arc<RenderImage>>),
+}
+
+impl NowPlayingScreen {
+    pub(super) fn new() -> Self {
+        Self {
+            size: (0., 0.),
+            open: false,
+            touched: Instant::now(),
+            reported: NowPlaying::default(),
+            allowed: artwork::allowed(),
+            covers: Vec::new(),
+            looking: None,
+            failed: None,
+            glows: HashMap::new(),
+            backdrops: (None, None),
+        }
+    }
+
+    /// An iPad's window with room for it; not a phone, nor a narrow window beside another app.
+    fn fits(&self) -> bool {
+        cfg!(target_os = "ios") && self.size.0.min(self.size.1) >= 560.
+    }
+}
+
+/// The colour an activity glows in without a cover.
+fn tint(icon: &str) -> u32 {
+    match icon {
+        "game" => 0x1f8f68,
+        "movie" => 0x6a48c8,
+        "music" => 0xc25340,
+        _ => 0x1c78b8,
+    }
+}
+
+/// `1:02:09` or `4:05`
+fn clock(seconds: f64) -> String {
+    let s = seconds.max(0.) as u64;
+    match s / 3600 {
+        0 => format!("{}:{:02}", s / 60, s % 60),
+        h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
+    }
+}
+
+/// Title, line under it and a quieter third, whichever way round an episode was reported.
+fn lines(n: &NowPlaying) -> (String, String, String) {
+    match n.episode() {
+        Some(e) => {
+            let number = format!("Season {}, Episode {}", e.season, e.number);
+            if e.name.is_empty() {
+                (e.series, number, String::new())
+            } else {
+                (e.series, e.name, number)
+            }
+        }
+        None => {
+            let album = if n.album == n.title { String::new() } else { n.album.clone() };
+            (n.title.clone(), n.artist.clone(), album)
+        }
+    }
+}
+
+/// A large title that still fits when it is long.
+fn title_size(width: f32, title: &str) -> f32 {
+    let full = (width / 9.5).clamp(34., 76.);
+    let by_length = match title.chars().count() {
+        0..=16 => 1.,
+        17..=32 => 0.8,
+        33..=60 => 0.62,
+        _ => 0.5,
+    };
+    (full * by_length).max(28.)
+}
+
+/// A few points of drift, another each minute.
+fn drift(minute: u64) -> (f32, f32) {
+    const STEPS: [(f32, f32); 8] = [
+        (0., 0.), (4., 2.), (6., 5.), (2., 6.), (-3., 4.), (-6., 0.), (-4., -4.), (1., -5.),
+    ];
+    STEPS[(minute % 8) as usize]
+}
+
+fn faint(alpha: u32) -> Hsla {
+    rgba(0xffffff00 | alpha).into()
+}
+
+impl HngApp {
+    pub(super) fn now_playing_shown(&self) -> bool {
+        self.now.open && self.now_playing_possible()
+    }
+
+    fn now_playing_possible(&self) -> bool {
+        self.now.fits()
+            && self.screen == Screen::Remote
+            && self.sheet.is_none()
+            && self.home.editor.is_none()
+            && self.current.state == 2
+            && self.pending.is_none()
+            && self.running_activity().is_some()
+    }
+
+    /// What the running activity plays: what the Hub resolved, else a Home Assistant player's.
+    fn media(&self) -> Option<NowPlaying> {
+        if self.now.reported.has_media() {
+            return Some(self.now.reported.clone());
+        }
+        let activity = self.running_activity()?;
+        activity.device_ids.iter().find_map(|id| self.now_players.get(id)).cloned()
+    }
+
+    pub(super) fn now_playing_reported(&mut self, n: NowPlaying, cx: &mut Context<Self>) {
+        self.now.reported = n;
+        self.find_cover(cx);
+    }
+
+    /// Asks the Hub once, when the event stream comes up: the stream only says what changes.
+    pub(super) fn read_now_playing(&mut self, cx: &mut Context<Self>) {
+        let Some(hub) = self.hub.clone() else { return };
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let asked = cx.background_spawn(async move { hub.now_playing() }).await;
+            // An older Hub has no answer, and the screen then shows the clock.
+            let n = asked.unwrap_or_default();
+            this.update(cx, |this, cx| {
+                this.now_playing_reported(n, cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    pub(super) fn now_playing_touched(&mut self) {
+        self.now.touched = Instant::now();
+    }
+
+    pub(super) fn leave_now_playing(&mut self) {
+        self.now.open = false;
+        self.now.reported = NowPlaying::default();
+        // The task that would have finished it goes with the Hub.
+        self.now.looking = None;
+        self.now_players.clear();
+        wall::keep_awake(false);
+    }
+
+    pub(super) fn open_now_playing(&mut self, cx: &mut Context<Self>) {
+        self.now.open = true;
+        self.now_playing_touched();
+        // Its keys are the activity's, not those of a device page left open.
+        self.tab = Tab::Activity;
+        self.device_page = None;
+        self.mode = Mode::Buttons;
+        self.refresh_keymap();
+        self.find_cover(cx);
+        cx.notify();
+    }
+
+    fn close_now_playing(&mut self, home: bool, cx: &mut Context<Self>) {
+        haptics::tap();
+        self.now.open = false;
+        self.home_open = home;
+        cx.notify();
+    }
+
+    /// The running activity changed: open over a new one, and go home when everything is off.
+    pub(super) fn now_playing_activity(&mut self, started: bool, cx: &mut Context<Self>) {
+        if started {
+            self.open_now_playing(cx);
+        } else if self.current.running_id().is_none() && self.now.open {
+            self.now.open = false;
+            self.home_open = true;
+        }
+    }
+
+    /// Once a second: the position and clock move on, and an untouched remote gives way.
+    pub(super) fn now_playing_tick(&mut self, cx: &mut Context<Self>) {
+        let shown = self.now_playing_shown();
+        wall::keep_awake(shown);
+        if shown {
+            self.find_cover(cx);
+            cx.notify();
+        } else if self.now_playing_possible()
+            && self.mode != Mode::Keyboard
+            && self.held.is_none()
+            && self.now.touched.elapsed() >= RETURN
+        {
+            self.open_now_playing(cx);
+            // It came by itself, so nobody is looking for its keys.
+            self.now.touched = Instant::now().checked_sub(QUIET).unwrap_or_else(Instant::now);
+        }
+    }
+
+    fn find_cover(&mut self, cx: &mut Context<Self>) {
+        if self.now.allowed != Some(true) || !self.now_playing_shown() || self.now.looking.is_some() {
+            return;
+        }
+        let Some(media) = self.media() else { return };
+        let queries = artwork::queries(&media);
+        let failed = |(q, at): &(Vec<Query>, Instant)| *q == queries && at.elapsed() < RETRY;
+        if queries.is_empty()
+            || self.now.covers.iter().any(|(q, _)| *q == queries)
+            || self.now.failed.as_ref().is_some_and(failed)
+        {
+            return;
+        }
+        self.now.looking = Some(queries.clone());
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            let asked = queries.clone();
+            let found = cx.background_spawn(async move { artwork::find(&asked) }).await;
+            this.update(cx, |this, cx| {
+                this.now.looking = None;
+                match found {
+                    Ok(art) => {
+                        this.now.covers.push((queries, art.map(Arc::new)));
+                        if this.now.covers.len() > KEPT
+                            && let Some(old) = this.now.covers.remove(0).1
+                        {
+                            // Off the GPU too: this screen may run for months.
+                            cx.drop_image(old.cover.clone(), None);
+                            cx.drop_image(old.backdrop.clone(), None);
+                        }
+                    }
+                    Err(e) => {
+                        log::info!("cover art: {e}");
+                        this.now.failed = Some((queries, Instant::now()));
+                    }
+                }
+                // Something else may have started meanwhile.
+                this.find_cover(cx);
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// The Hub page's row for it, where this screen can show: what it says, and whether it is on.
+    pub(super) fn cover_art_setting(&self) -> Option<(&'static str, bool)> {
+        self.now.fits().then_some(if self.now.allowed == Some(true) {
+            ("On. Titles that play are looked up with Apple and TVmaze", true)
+        } else {
+            ("Off. Look up what plays with Apple and TVmaze", false)
+        })
+    }
+
+    pub(super) fn allow_covers(&mut self, on: bool, cx: &mut Context<Self>) {
+        haptics::tap();
+        artwork::allow(on);
+        self.now.allowed = Some(on);
+        self.find_cover(cx);
+        cx.notify();
+    }
+
+    fn cover(&self, media: &NowPlaying) -> Option<Arc<Art>> {
+        if self.now.allowed != Some(true) {
+            return None;
+        }
+        let queries = artwork::queries(media);
+        let (_, art) = self.now.covers.iter().find(|(q, _)| *q == queries)?;
+        art.clone()
+    }
+
+    // ---- View -----------------------------------------------------------------------------------
+
+    pub(super) fn now_playing_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+        let Some(activity) = self.running_activity().cloned() else {
+            return div();
+        };
+        let icon = ui::activity_icon(&activity);
+        let media = self.media();
+        let art = media.as_ref().and_then(|m| self.cover(m));
+        let quiet = self.now.touched.elapsed() >= QUIET;
+
+        let backdrop = match &art {
+            Some(art) => Some(art.backdrop.clone()),
+            None => {
+                if !self.now.glows.contains_key(icon)
+                    && let Some(glow) = artwork::glow(tint(icon))
+                {
+                    self.now.glows.insert(icon, glow);
+                }
+                self.now.glows.get(icon).cloned()
+            }
+        };
+        if self.now.backdrops.0 != backdrop {
+            let before = std::mem::replace(&mut self.now.backdrops.0, backdrop.clone());
+            self.now.backdrops.1 = before;
+        }
+        let full = |image: Arc<RenderImage>| {
+            img(image).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)
+        };
+
+        let insets = window.insets().safe_area;
+        let (w, h) = self.now.size;
+        let pad = (w * 0.05).clamp(32., 72.);
+        let minute = self.epoch.elapsed().as_secs() / 60;
+        let (dx, dy) = drift(minute);
+
+        let middle = match &media {
+            Some(media) => self.media_view(media, art.as_deref(), icon, w - pad * 2., h, cx),
+            None => self.idle_view(icon, &activity.name, w, h),
+        };
+        let header = div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .h(px(44.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .min_w_0()
+                    .text_color(faint(0xb8))
+                    .text_size(px(19.))
+                    .font_weight(FontWeight::MEDIUM)
+                    // Without media the activity is the headline already.
+                    .when(media.is_some(), |d| {
+                        d.child(ui::icon(icon, 22., faint(0xb8)))
+                            .child(div().truncate().child(activity.name.clone()))
+                    }),
+            )
+            .when(media.is_some(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(24.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(faint(0xd8))
+                        .child(wall::time()),
+                )
+            });
+
+        div()
+            .absolute()
+            .inset_0()
+            .overflow_hidden()
+            .bg(theme::canvas())
+            .text_color(gpui::white())
+            .children(self.now.backdrops.1.clone().map(full))
+            .children(backdrop.map(|image| {
+                let id = SharedString::from(format!("backdrop-{:?}", image.id));
+                full(image).with_animation(
+                    id,
+                    Animation::new(Duration::from_millis(1200)).with_easing(ease_in_out),
+                    |el, t| el.opacity(t),
+                )
+            }))
+            .child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .pt(insets.top + px(12.))
+                    .pb(insets.bottom + px(20.))
+                    .pl(insets.left + px(pad))
+                    .pr(insets.right + px(pad))
+                    .child(
+                        div()
+                            .size_full()
+                            .relative()
+                            .left(px(dx))
+                            .top(px(dy))
+                            .flex()
+                            .flex_col()
+                            .child(header)
+                            .child(middle.flex_1().min_h_0())
+                            .child(self.chrome(quiet, w - pad * 2., cx)),
+                    ),
+            )
+            // The first touch only wakes the keys, wherever it lands.
+            .when(quiet, |d| {
+                d.child(
+                    div()
+                        .id("wake")
+                        .children(control("Show controls", Control::Button))
+                        .absolute()
+                        .inset_0()
+                        .occlude()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.now_playing_touched();
+                            cx.notify();
+                        })),
+                )
+            })
+    }
+
+    fn media_view(
+        &self,
+        media: &NowPlaying,
+        art: Option<&Art>,
+        icon: &'static str,
+        w: f32,
+        h: f32,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let wide = w > h;
+        // The largest box the cover may take, then the cover's own shape in it.
+        let (box_w, box_h) = if wide {
+            (w * 0.45, (h - 250.).max(180.))
+        } else {
+            (w * 0.78, h * 0.46)
+        };
+        let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
+        let (art_w, art_h) = if box_w / aspect <= box_h {
+            (box_w, box_w / aspect)
+        } else {
+            (box_h * aspect, box_h)
+        };
+        let frame = div()
+            .flex_none()
+            .w(px(art_w))
+            .h(px(art_h))
+            .rounded(px(22.));
+        let cover: AnyElement = match art {
+            Some(art) => {
+                let id = SharedString::from(format!("cover-{:?}", art.cover.id));
+                frame
+                    .shadow(vec![
+                        gpui::BoxShadow::new(px(0.), px(24.), gpui::hsla(0., 0., 0., 0.5))
+                            .blur_radius(px(60.)),
+                    ])
+                    .child(
+                        img(art.cover.clone())
+                            .size_full()
+                            .rounded(px(22.))
+                            .object_fit(ObjectFit::Cover),
+                    )
+                    .with_animation(
+                        id,
+                        Animation::new(Duration::from_millis(900)).with_easing(ease_in_out),
+                        |el, t| el.opacity(t),
+                    )
+                    .into_any_element()
+            }
+            None => frame
+                .flex()
+                .items_center()
+                .justify_center()
+                .border_1()
+                .border_color(faint(0x1c))
+                .bg(faint(0x0f))
+                .child(ui::icon(icon, art_w * 0.34, faint(0x8c)))
+                .into_any_element(),
+        };
+
+        let (title, second, third) = lines(media);
+        let accent = art.map_or_else(theme::accent, |a| a.accent);
+        let text_w = if wide { w - art_w - 56. } else { w * 0.9 };
+        let state = match media.state {
+            Playback::Paused => Some("Paused"),
+            Playback::Loading => Some("Loading"),
+            _ => None,
+        };
+        let source = [state.unwrap_or_default(), media.app.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join("  ·  ");
+        let size = title_size(text_w, &title);
+        let text = div()
+            .w(px(text_w))
+            .flex()
+            .flex_col()
+            .when(!wide, |d| d.items_center().text_center())
+            .when(!source.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pb_3()
+                        .text_size(px(18.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(accent)
+                        .child(source),
+                )
+            })
+            .child(
+                div()
+                    .w_full()
+                    .text_size(px(size))
+                    .line_height(relative(1.12))
+                    .font_weight(FontWeight::BOLD)
+                    .line_clamp(3)
+                    .child(title),
+            )
+            .when(!second.is_empty(), |d| {
+                d.child(
+                    div()
+                        .w_full()
+                        .pt_3()
+                        .text_size(px((size * 0.48).clamp(22., 32.)))
+                        .line_height(relative(1.25))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(faint(0xd8))
+                        .line_clamp(2)
+                        .child(second),
+                )
+            })
+            .when(!third.is_empty(), |d| {
+                d.child(
+                    div()
+                        .w_full()
+                        .pt_1()
+                        .text_size(px(19.))
+                        .text_color(faint(0xa0))
+                        .truncate()
+                        .child(third),
+                )
+            })
+            .child(self.progress(media, accent))
+            .when(
+                art.is_none()
+                    && self.now.allowed.is_none()
+                    && !artwork::queries(media).is_empty(),
+                |d| d.child(self.ask_for_covers(wide, cx)),
+            );
+        div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(wide, |d| d.gap(px(56.)))
+            .when(!wide, |d| d.flex_col().gap(px(44.)))
+            .child(cover)
+            .child(text)
+    }
+
+    fn progress(&self, media: &NowPlaying, accent: Hsla) -> Div {
+        let at = media.position();
+        if media.duration <= 0. {
+            return div().w_full();
+        }
+        let time = |text: String| div().text_size(px(17.)).text_color(faint(0xb0)).child(text);
+        div()
+            .w_full()
+            .pt_8()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div().w_full().h(px(6.)).rounded_full().bg(faint(0x2c)).child(
+                    div()
+                        .h_full()
+                        .min_w(px(6.))
+                        .w(relative((at / media.duration).clamp(0., 1.) as f32))
+                        .rounded_full()
+                        .bg(accent),
+                ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .child(time(clock(at)))
+                    .child(time(format!("-{}", clock(media.duration - at)))),
+            )
+    }
+
+    /// Once: the title would leave the home network, so the person says whether it may.
+    fn ask_for_covers(&self, wide: bool, cx: &mut Context<Self>) -> Div {
+        div()
+            .pt_8()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .when(!wide, |d| d.items_center())
+            .child(
+                div()
+                    .text_size(px(16.))
+                    .text_color(faint(0xb0))
+                    .child("Show cover art? Titles are looked up with Apple and TVmaze."),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_3()
+                    .child(glass("covers-on", "Show covers").on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.allow_covers(true, cx)),
+                    ))
+                    .child(glass("covers-off", "No thanks").on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.allow_covers(false, cx)),
+                    )),
+            )
+    }
+
+    /// Nothing reports what plays: the time, large, and what is on.
+    fn idle_view(&self, icon: &'static str, name: &str, w: f32, h: f32) -> Div {
+        let devices = self
+            .running_activity()
+            .map(|a| activity_devices(a, &self.devices))
+            .unwrap_or_default();
+        let names = devices.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join("  ·  ");
+        let time = wall::time();
+        // "10:45 PM" is twice as long as "22:45".
+        let size = (w * if time.len() > 5 { 0.15 } else { 0.23 }).min(h * 0.32);
+        div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .text_center()
+            .child(
+                div()
+                    .text_size(px(size))
+                    .line_height(relative(1.))
+                    .font_weight(FontWeight::LIGHT)
+                    .child(time),
+            )
+            .child(
+                div().pt_4().text_size(px(26.)).text_color(faint(0xc0)).child(wall::date()),
+            )
+            .child(
+                div()
+                    .pt(px(h * 0.07))
+                    .flex()
+                    .items_center()
+                    .gap_4()
+                    .child(ui::icon(icon, 34., gpui::white()))
+                    .child(
+                        div()
+                            .text_size(px(34.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(name.to_owned()),
+                    ),
+            )
+            .child(
+                div()
+                    .pt_2()
+                    .max_w(px(w * 0.8))
+                    .text_size(px(18.))
+                    .text_color(faint(0xa0))
+                    .truncate()
+                    .child(names),
+            )
+    }
+
+    /// The keys along the bottom, faded while nobody touches the screen.
+    fn chrome(&mut self, quiet: bool, w: f32, cx: &mut Context<Self>) -> AnyElement {
+        // With nothing reported it may be either, so the key says Play.
+        let playing = self.media().is_some_and(|m| m.state != Playback::Paused);
+        // One key: the one that changes what is so, else whichever the activity has.
+        let (first, other) = if playing { (Key::Pause, Key::Play) } else { (Key::Play, Key::Pause) };
+        let play = if self.keymap.binding(first).is_some() { first } else { other };
+        let play_icon = if playing { "pause" } else { "play" };
+
+        let mut transport = div().flex().items_center().gap_4();
+        for (key, icon, size) in [
+            (Key::Rewind, "rewind", 60.),
+            (play, play_icon, 76.),
+            (Key::FastForward, "forward", 60.),
+        ] {
+            if self.keymap.binding(key).is_some() {
+                transport = transport.child(self.glass_key(key, icon, size, cx));
+            }
+        }
+        let mut volume = div().flex().items_center().gap_3();
+        for (key, icon) in
+            [(Key::VolumeDown, "minus"), (Key::Mute, "mute"), (Key::VolumeUp, "plus")]
+        {
+            if self.keymap.binding(key).is_some() {
+                volume = volume.child(self.glass_key(key, icon, 56., cx));
+            }
+        }
+        let places = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                glass_button("now-home", "home", "Home")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.close_now_playing(true, cx)
+                    })),
+            )
+            .child(glass_button("now-remote", "remote", "Remote").on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| this.close_now_playing(false, cx),
+            )))
+            .child(glass_button("now-off", "power", "Turn off").on_click(cx.listener(
+                |this, _: &ClickEvent, _, cx| {
+                    haptics::tap();
+                    this.now.open = false;
+                    this.home_open = true;
+                    this.power_off(cx)
+                },
+            )));
+        let row = if w >= 760. {
+            div()
+                .flex()
+                .items_center()
+                .child(div().flex_1().flex().child(places))
+                .child(transport)
+                .child(div().flex_1().flex().justify_end().child(volume))
+        } else {
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap_5()
+                .child(transport)
+                .child(div().w_full().flex().justify_between().child(places).child(volume))
+        };
+        let (id, from, to) = if quiet { ("keys-out", 1., 0.) } else { ("keys-in", 0., 1.) };
+        row.min_h(px(76.))
+            .with_animation(
+                id,
+                Animation::new(Duration::from_millis(if quiet { 1500 } else { 250 })),
+                move |el, t| el.opacity(from + (to - from) * t),
+            )
+            .into_any_element()
+    }
+
+    fn glass_key(
+        &self,
+        key: Key,
+        icon: &'static str,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let el = div()
+            .size(px(size))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(faint(0x1c))
+            .child(ui::icon(icon, size * 0.42, gpui::white()));
+        self.wire(el, key, |d| d.bg(faint(0x48)), cx)
+    }
+}
+
+fn glass(id: &'static str, label: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .children(control(label, Control::Button))
+        .h(px(48.))
+        .px_5()
+        .flex()
+        .items_center()
+        .rounded_full()
+        .bg(faint(0x1c))
+        .text_size(px(17.))
+        .font_weight(FontWeight::MEDIUM)
+        .active(|s| s.bg(faint(0x48)))
+        .child(label)
+}
+
+fn glass_button(id: &'static str, icon: &'static str, name: &'static str) -> Stateful<Div> {
+    div()
+        .id(id)
+        .children(control(name, Control::Button))
+        .size(px(56.))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded_full()
+        .bg(faint(0x1c))
+        .active(|s| s.bg(faint(0x48)))
+        .child(ui::icon(icon, 24., gpui::white()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn times_and_lines() {
+        assert_eq!(clock(245.9), "4:05");
+        assert_eq!(clock(3729.), "1:02:09");
+        assert_eq!(clock(-3.), "0:00");
+        let n = NowPlaying {
+            title: "Woe's Hollow".into(),
+            artist: "Severance S2E4".into(),
+            ..Default::default()
+        };
+        let (title, second, third) = lines(&n);
+        assert_eq!((title.as_str(), second.as_str()), ("Severance", "Woe's Hollow"));
+        assert_eq!(third, "Season 2, Episode 4");
+        assert!(title_size(500., "Dune") > title_size(500., "A much longer title than that one"));
+    }
+}

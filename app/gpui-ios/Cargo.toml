@@ -39,16 +39,19 @@ unicode-segmentation = "1"
 # The remotes screen, shared with the setup app (docs/REMOTES_SCREEN.md).
 hng-remotes = { path = "../remotes" }
 hng-plugins = { path = "../plugins" }
-# Plain HTTP and WebSocket on the local network: no TLS stack.
-ureq = { version = "3", default-features = false, features = ["json"] }
+# Plain HTTP and WebSocket to the Hub on the local network; TLS only for the cover art look-up
+# (artwork.rs), which the person turns on.
+ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+# Decodes and softens cover art; the version GPUI uses.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
 gpui_platform_ios = { git = "https://github.com/avias8/gpui", rev = "88f0df4b" }
 # Haptics; the versions GPUI's iOS backend uses.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
-objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIView"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSDate", "NSDateFormatter", "NSLocale", "NSFormatter"] }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = ["std", "UIApplication", "UIFeedbackGenerator", "UIImpactFeedbackGenerator", "UIResponder", "UIView"] }
 
 [target.'cfg(target_vendor = "apple")'.dependencies]
 hng-apple-passwords = { path = "../apple-passwords" }

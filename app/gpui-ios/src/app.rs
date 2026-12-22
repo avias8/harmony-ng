@@ -45,6 +45,8 @@ mod android_equipment;
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
 mod navigation;
+#[cfg(not(target_os = "android"))]
+mod now_playing_screen;
 mod plugin_screen;
 mod remotes_screen;
 mod sign_in_screen;
@@ -174,6 +176,11 @@ pub struct HngApp {
     activity_revision: u64,
     sleep_until: Option<Instant>,
     device_states: HashMap<String, DeviceState>,
+    /// What each device's state says it plays (Home Assistant media players), by device id.
+    #[cfg(not(target_os = "android"))]
+    now_players: HashMap<String, hub::NowPlaying>,
+    #[cfg(not(target_os = "android"))]
+    now: now_playing_screen::NowPlayingScreen,
     loaded: bool,
     remote_error: Option<String>,
     /// A start or power off asked here that the Hub has not shown yet (`-1`: power off).
@@ -350,6 +357,10 @@ impl HngApp {
             activity_revision: 0,
             sleep_until: None,
             device_states: HashMap::new(),
+            #[cfg(not(target_os = "android"))]
+            now_players: HashMap::new(),
+            #[cfg(not(target_os = "android"))]
+            now: now_playing_screen::NowPlayingScreen::new(),
             loaded: false,
             remote_error: None,
             pending: None,
@@ -411,6 +422,9 @@ impl HngApp {
 
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
+        // Another Hub may come next, and its activities are its own.
+        #[cfg(not(target_os = "android"))]
+        self.leave_now_playing();
         self.sleep_until = None;
         self.after_start = None;
         self.pending = None;
@@ -866,6 +880,16 @@ impl HngApp {
             }
         }));
 
+        #[cfg(not(target_os = "android"))]
+        self.tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |this, cx| this.now_playing_tick(cx)).is_err() {
+                    return;
+                }
+            }
+        }));
+
         // Without the event stream (an older Hub, or while it reconnects) the state is read every
         // 3 s instead, so the screen never stays wrong for long.
         self.tasks.push(cx.spawn(async move |this, cx| {
@@ -958,7 +982,11 @@ impl HngApp {
 
     fn on_event(&mut self, event: Event, cx: &mut Context<Self>) {
         match event {
-            Event::Connected => self.link = Link::Live,
+            Event::Connected => {
+                self.link = Link::Live;
+                #[cfg(not(target_os = "android"))]
+                self.read_now_playing(cx);
+            }
             Event::Disconnected => {
                 // A new socket restores state, never gestures or a deferred favorite.
                 self.after_start = None;
@@ -1027,11 +1055,22 @@ impl HngApp {
                     .map(|seconds| Instant::now() + Duration::from_secs(seconds));
             }
             Event::Progress(step) => self.on_progress(step),
+            #[cfg(not(target_os = "android"))]
+            Event::NowPlaying(n) => self.now_playing_reported(n, cx),
+            #[cfg(target_os = "android")]
+            Event::NowPlaying(_) => return,
             Event::Devices { states, full } => {
                 if full {
                     self.device_states.clear();
+                    #[cfg(not(target_os = "android"))]
+                    self.now_players.clear();
                 }
                 for s in states {
+                    #[cfg(not(target_os = "android"))]
+                    match hub::NowPlaying::from_device(&s).filter(|_| !s.removed) {
+                        Some(n) => self.now_players.insert(s.device.clone(), n),
+                        None => self.now_players.remove(&s.device),
+                    };
                     if s.removed {
                         self.device_states.remove(&s.device);
                     } else {
@@ -1070,6 +1109,8 @@ impl HngApp {
             }
         }
         let switched = new.running_id() != self.current.running_id();
+        #[cfg(not(target_os = "android"))]
+        let started = new.state == 2 && (switched || self.current.state != 2);
         self.activity_revision = self.activity_revision.wrapping_add(1);
         self.current = new;
         if switched || self.current.state != 2 {
@@ -1097,6 +1138,8 @@ impl HngApp {
                 }
             }
         }
+        #[cfg(not(target_os = "android"))]
+        self.now_playing_activity(started, cx);
         cx.notify();
     }
 
@@ -1198,6 +1241,8 @@ impl HngApp {
     }
 
     fn on_gesture(&mut self, gesture: Gesture, cx: &mut Context<Self>) {
+        #[cfg(not(target_os = "android"))]
+        self.now_playing_touched();
         let key = |d: Dir| match d {
             Dir::Up => Key::Up,
             Dir::Down => Key::Down,
@@ -1666,7 +1711,11 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
-        if self.screen != Screen::Remote || self.sheet.is_some() || self.home_open || held {
+        #[cfg(not(target_os = "android"))]
+        let covered = self.home_open && !self.now_playing_shown();
+        #[cfg(target_os = "android")]
+        let covered = self.home_open;
+        if self.screen != Screen::Remote || self.sheet.is_some() || covered || held {
             return;
         }
         #[cfg(target_os = "android")]
@@ -1687,6 +1736,9 @@ impl HngApp {
     /// A key touched: volume, channel and the arrows start at once and repeat while held; the
     /// others wait for the lift (docs/UI_DESIGN.md 10.1).
     fn key_down(&mut self, key: Key, cx: &mut Context<Self>) {
+        // A key held or tapped by touch reaches the app here first, not as a mouse press.
+        #[cfg(not(target_os = "android"))]
+        self.now_playing_touched();
         let Some(binding) = self.keymap.binding(key) else {
             return;
         };
@@ -3555,10 +3607,20 @@ impl Render for HngApp {
             if cfg!(target_os = "ios") && !self.wide_panel() { usable.min(600.) } else { usable }
         };
 
-        let home = self.screen == Screen::Remote && self.home_open;
-        let remote = self.screen == Screen::Remote && !home;
+        #[cfg(not(target_os = "android"))]
+        let now = {
+            self.now.size = (
+                f32::from(window.viewport_size().width - insets.safe_area.left - insets.safe_area.right),
+                f32::from(window.viewport_size().height - top - safe_bottom),
+            );
+            self.now_playing_shown()
+        };
+        #[cfg(target_os = "android")]
+        let now = false;
+        let home = self.screen == Screen::Remote && self.home_open && !now;
+        let remote = self.screen == Screen::Remote && !home && !now;
         // The remote takes the keyboard whenever no text field is being typed in.
-        if remote && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
+        if (remote || now) && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
         }
         // A long list must not leave the next page or editor scrolled off screen.
@@ -3587,6 +3649,7 @@ impl Render for HngApp {
             Screen::SignIn => {
                 self.sign_in_view(f32::from(window.viewport_size().height - top - bottom), cx)
             }
+            Screen::Remote if now => div().into_any_element(),
             Screen::Remote if home => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
@@ -3670,12 +3733,21 @@ impl Render for HngApp {
             .top_bar(clear == 0. || width - clear >= 340., cx)
             .when(clear > 0., |d| d.pl(px(clear)));
 
+        #[cfg(not(target_os = "android"))]
+        let now_playing = now.then(|| self.now_playing_view(window, cx));
+        #[cfg(target_os = "android")]
+        let now_playing = None::<Div>;
+
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.focus.is_focused(window) {
                     this.hardware_key(&e.keystroke, true, e.is_held, cx);
                 }
+            }))
+            .capture_any_mouse_down(cx.listener(|_this, _, _, _cx| {
+                #[cfg(not(target_os = "android"))]
+                _this.now_playing_touched();
             }))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.focus.is_focused(window) {
@@ -3728,6 +3800,7 @@ impl Render for HngApp {
             .children(tab_bar)
             .when(sheet.is_some(), |d| d.children(crate::platform_actions::modal_start()))
             .children(sheet)
+            .children(now_playing)
             .children(snack)
     }
 }

@@ -985,6 +985,12 @@ impl HngApp {
                     }
                 })),
             );
+        #[cfg(not(target_os = "android"))]
+        if let Some((detail, on)) = self.cover_art_setting() {
+            actions = actions.child(action(7, "movie", "Cover art", detail).on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| this.allow_covers(!on, cx)),
+            ));
+        }
         if self.login.is_some() {
             actions = actions.child(
                 action(

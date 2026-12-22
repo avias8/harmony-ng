@@ -18,7 +18,7 @@ use tungstenite::client::IntoClientRequest;
 use tungstenite::http::HeaderValue;
 use tungstenite::{Message, WebSocket};
 
-use crate::hub::{CurrentActivity, DeviceState, Hub, Progress};
+use crate::hub::{CurrentActivity, DeviceState, Hub, NowPlaying, Progress};
 
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -32,6 +32,8 @@ pub enum Event {
     Activity(CurrentActivity),
     SleepTimer(Option<SleepTimer>),
     Progress(Progress),
+    /// What the running activity's devices play, whole each time.
+    NowPlaying(NowPlaying),
     /// Device state entries, each whole; the snapshot sends all of them with `full` true.
     Devices {
         states: Vec<DeviceState>,
@@ -390,6 +392,7 @@ fn parse_remote_state(v: &Value) -> Vec<Event> {
             .map(Event::Progress)
             .into_iter()
             .collect(),
+        "now_playing" => vec![Event::NowPlaying(NowPlaying::parse(v))],
         "device_state" => vec![Event::Devices {
             states: states(v.get("devices")),
             full: false,
@@ -463,6 +466,9 @@ mod tests {
         assert!(
             matches!(&events[2], Event::Devices { states, full: true } if states[0].device == "5")
         );
+
+        let playing = json!({"type": "now_playing", "state": "playing", "title": "Severance"});
+        assert!(matches!(&parse(&playing)[0], Event::NowPlaying(n) if n.title == "Severance"));
 
         let only_settings = json!({"type": "config_changed", "files": ["settings"]});
         assert!(parse(&only_settings).is_empty());
