@@ -54,12 +54,47 @@ final class PadTests: XCTestCase {
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
-        // XCTest's plain Return, Delete and Escape never reached this app's `pressesBegan`, while
-        // Return and Delete sent by another simulator tool did. With Shift, which the remote ignores, they may come as key presses.
-        press(.return, .shift, sends: "Select", "remote")
-        press(.delete, .shift, sends: "Back", "remote")
-        press(.escape, .shift, sends: "Back", "remote")
+        press(.return, sends: "Select", "remote")
+        press(.delete, sends: "Back", "remote")
+        press(.escape, sends: "Back", "remote")
         press(XCUIKeyboardKey("m"), sends: "Mute", "remote")
+    }
+
+    /// Notes which ways of sending a key reach the app at all; the full-screen view and the remote
+    /// may differ. Fails nothing: it is there to explain a failure of `testHardwareKeys`.
+    func testWhichKeysArrive() {
+        openHub()
+        var report = ""
+        for place in ["full screen", "remote"] {
+            if place == "remote" { toRemote() }
+            let ways: [(String, () -> Void)] = [
+                ("return", { self.app.typeKey(.return, modifierFlags: []) }),
+                ("enter", { self.app.typeKey(.enter, modifierFlags: []) }),
+                ("newline", { self.app.typeKey("\n", modifierFlags: []) }),
+                ("delete", { self.app.typeKey(.delete, modifierFlags: []) }),
+                ("forward delete", { self.app.typeKey(.forwardDelete, modifierFlags: []) }),
+                ("escape", { self.app.typeKey(.escape, modifierFlags: []) }),
+                ("tab", { self.app.typeKey(.tab, modifierFlags: []) }),
+                ("space", { self.app.typeKey(.space, modifierFlags: []) }),
+                ("page up", { self.app.typeKey(.pageUp, modifierFlags: []) }),
+                ("return, twice", {
+                    self.app.typeKey(.return, modifierFlags: [])
+                    self.app.typeKey(.return, modifierFlags: [])
+                }),
+            ]
+            for (name, send) in ways {
+                let before = keysSeen().count
+                send()
+                pause(1.5)
+                let new = keysSeen().dropFirst(before).joined(separator: ", ")
+                report += "\(place): \(name) -> \(new.isEmpty ? "nothing" : new)\n"
+            }
+        }
+        print("KEYS ARRIVED\n" + report)
+        let text = XCTAttachment(string: report)
+        text.name = "which keys arrive"
+        text.lifetime = .keepAlways
+        add(text)
     }
 
     func testKeysAfterLeavingTheApp() {
@@ -132,18 +167,22 @@ final class PadTests: XCTestCase {
         icon.tap()
     }
 
-    func press(_ key: XCUIKeyboardKey, _ flags: XCUIElement.KeyModifierFlags = [],
-               sends command: String, _ place: String,
+    func press(_ key: XCUIKeyboardKey, sends command: String, _ place: String,
                file: StaticString = #filePath, line: UInt = #line) {
         let before = sent(command)
-        app.typeKey(key, modifierFlags: flags)
+        app.typeKey(key, modifierFlags: [])
         let deadline = Date().addingTimeInterval(5)
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
-        let seen = (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n").suffix(6).joined(separator: ", ") ?? "none"
+        let seen = keysSeen().suffix(6).joined(separator: ", ")
         if count == 0 { shot("no \(command), \(place)") }
         XCTAssertGreaterThan(count, 0, "\(command) on \(place). Keys the app saw: \(seen). Hub log: \(get("log").suffix(300))",
                              file: file, line: line)
+    }
+
+    /// What the app noted of its hardware keys, oldest first.
+    func keysSeen() -> [Substring] {
+        (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n") ?? []
     }
 
     func tap(_ x: CGFloat, _ y: CGFloat) {
