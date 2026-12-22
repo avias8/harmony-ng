@@ -1,4 +1,4 @@
-//! The artwork of an activity (assets/activities) as other pages use it, and its light behind them.
+//! The icon of an activity (assets/activities) as other pages use it, and its light behind them.
 
 use super::{HngApp, ui};
 use crate::hub::{Activity, activity_devices};
@@ -14,8 +14,16 @@ pub(super) fn poster(art: &str) -> (u32, u32) {
         "stream" => (0x4a56ea, 0x15184f),
         "movie" => (0x9a45d6, 0x33104f),
         "game" => (0x0fa277, 0x053a33),
+        "film" => (0xe0405f, 0x4f0f2c),
+        "projector" => (0x2f78e8, 0x10235f),
+        "disc" | "satellite" | "pc" => (0x1f8fd8, 0x0b3260),
+        "bulb" | "sunrise" => (0xe39a2c, 0x6a3a10),
+        "night" => (0x5a5ee6, 0x1a1c58),
+        "fire" => (0xe8602c, 0x641c12),
+        "fan" => (0x18a5a0, 0x07393f),
+        "power" => (0xd94a5e, 0x541626),
         "vinyl" => (0xe9793a, 0x6d2013),
-        "speaker" => (0xe0457a, 0x5c1035),
+        "speaker" | "music" | "soundbar" => (0xe0457a, 0x5c1035),
         _ => (0x1a7fdc, 0x0b2a66),
     }
 }
@@ -56,7 +64,7 @@ pub(super) fn small(art: &'static str, side: f32) -> Div {
         .justify_center()
         .rounded(px(side * 0.3))
         .bg(face(art))
-        .child(artwork(art, side * 0.84))
+        .child(artwork(art, side * 1.04))
 }
 
 /// How large the artwork of a starting activity is.

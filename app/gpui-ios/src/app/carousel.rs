@@ -63,8 +63,16 @@ fn colours(art: &str) -> [u32; 3] {
         "stream" => [0x5a48ff, 0xff3d8b, 0x18a8ff],
         "movie" => [0xa23cff, 0x4a2bff, 0xff4fa0],
         "game" => [0x00c48c, 0x0a6fd8, 0x27e0b0],
+        "film" => [0xff2f5e, 0x6a1fd0, 0xff7a4d],
+        "projector" => [0x2f7dff, 0x5a35ff, 0x19c4e0],
+        "disc" | "satellite" | "pc" => [0x1a8cff, 0x3a3cff, 0x2ad4e8],
+        "bulb" | "sunrise" => [0xffa21f, 0xe0466a, 0xffc84a],
+        "night" => [0x4a4cff, 0x23309a, 0x9a5cff],
+        "fire" => [0xff5a1f, 0xb0204a, 0xffa030],
+        "fan" => [0x12b8b0, 0x1a6fe0, 0x4ae0d0],
+        "power" => [0xe8405a, 0x5a2fd0, 0xff7a5a],
         "vinyl" => [0xff7430, 0xc0226e, 0xffa62e],
-        "speaker" => [0xff3f7f, 0x7a2bff, 0xff7a4d],
+        "speaker" | "music" | "soundbar" => [0xff3f7f, 0x7a2bff, 0xff7a4d],
         _ => [0x2a6bff, 0x8a3cff, 0x12b8e9],
     }
 }
@@ -431,9 +439,9 @@ impl HngApp {
 
             // The artwork moves further than its card, and leaves by itself.
             let phase = now * TAU / 5.2 + i as f32;
-            let side = cw * 0.98;
-            let art_x = cw / 2. - side / 2. + d * cw * 0.16;
-            let art_y = ch * 0.16 - side / 2. + phase.sin() * 6. * float * near + (1. - come) * 70.;
+            let side = cw * 0.86;
+            let art_x = cw / 2. - side / 2. + d * cw * 0.05;
+            let art_y = ch * 0.27 - side / 2. + phase.sin() * 6. * float * near + (1. - come) * 70.;
             // The chosen one goes to where the page of a starting activity shows it.
             let go = if picked { gone * gone * (3. - 2. * gone) } else { 0. };
             let there_y = starts_y - (y - ch / 2.);
@@ -595,7 +603,7 @@ impl HngApp {
                         .border_1()
                         .border_color(white(0.12 + 0.6 * near))
                         .child(
-                            super::activity_cards::artwork(ui::activity_art(a), side * 0.8)
+                            super::activity_cards::artwork(ui::activity_art(a), side * 1.02)
                                 .opacity(0.6 + 0.4 * near),
                         ),
                 );

@@ -249,21 +249,81 @@ pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
 
-/// Which of the artworks in assets/activities an activity gets, from its icon and its words.
+/// Words that name an activity's icon, and the icon (assets/activities), first match first. The
+/// words and their order are the Hub's (`rf_activity_icon_match`), so that an activity has the same
+/// icon here as in the web app and on the remotes. A word after `=` counts only as a whole word.
+/// Brands get the icon of what they are, not their logo.
+pub(crate) const ACTIVITY_ARTS: &[(&str, &[&str])] = &[
+    ("soundbar", &["soundbar", "sound bar"]),
+    ("vinyl", &["hifi", "hi-fi", "vinyl", "turntable", "record player"]),
+    ("music", &["music", "audio", "radio", "spotify"]),
+    ("film", &["netflix"]),
+    ("stream", &["apple", "roku"]),
+    ("fire", &["fireplace"]),
+    ("stream", &["firetv", "amazon", "=fire", "shield"]),
+    ("game", &["xbox"]),
+    ("tv", &["smarttv", "smart tv"]),
+    ("projector", &["projector", "beamer"]),
+    ("satellite", &["satellite", "freesat", "=sat", "=dvb"]),
+    ("tv", &["watchtv", "television", "=tv"]),
+    ("movie", &["movie", "cinema", "stream", "plex"]),
+    ("disc", &["dvd", "blu", "=disc"]),
+    ("game", &["game", "console", "playstation", "=ps", "nintendo"]),
+    ("pc", &["computer", "laptop", "=pc"]),
+    ("speaker", &["sonos", "receiver", "heos", "denon", "=avr", "=amp"]),
+    ("bulb", &["light", "lamp", "bulb"]),
+    ("power", &["power", "=off"]),
+    ("night", &["night", "sleep", "bedtime", "moon"]),
+    ("sunrise", &["sunrise", "morning", "=wake"]),
+    ("fan", &["=fan"]),
+];
+
+/// `word` in `text` with no letter right before or after it: "ps" in "ps5", not in "apps".
+fn whole_word(text: &str, word: &str) -> bool {
+    let letter = |c: Option<char>| c.is_some_and(|c| c.is_ascii_lowercase());
+    text.match_indices(word).any(|(at, _)| {
+        !letter(text[..at].chars().next_back()) && !letter(text[at + word.len()..].chars().next())
+    })
+}
+
+fn art_for(text: &str) -> Option<&'static str> {
+    let text = text.rsplit('/').next()?.to_lowercase();
+    // "Switch OLED" is the console, "HDMI Switch" is not.
+    let console = text.starts_with("switch") && whole_word(&text[..text.len().min(7)], "switch");
+    ACTIVITY_ARTS
+        .iter()
+        .find(|(art, words)| {
+            words.iter().any(|w| match w.strip_prefix('=') {
+                Some(w) => whole_word(&text, w),
+                None => text.contains(w),
+            }) || (console && *art == "game" && words.contains(&"nintendo"))
+        })
+        .map(|(art, _)| *art)
+}
+
+/// The Logitech images older web apps stored as an activity's icon (`rf_activity_icon_type`).
+fn stock_art(icon: &str) -> Option<&'static str> {
+    let guid = icon.rsplit('/').next()?.get(..8)?.to_lowercase();
+    Some(match guid.as_str() {
+        "3bf99e7b" => "tv",
+        "bab09c4a" => "movie",
+        "72d0aab4" => "music",
+        "dec07396" | "9d24eb35" => "game",
+        "0f40f257" | "6ebd03b8" | "5f5e0c9d" => "stream",
+        "468668ab" => "pc",
+        _ => return None,
+    })
+}
+
+/// Which icon of assets/activities an activity gets: from its own icon, else from its name,
+/// else from its type.
 pub fn activity_art(activity: &Activity) -> &'static str {
-    let words = format!("{} {}", activity.icon.as_deref().unwrap_or_default(), activity.name)
-        .to_lowercase();
-    let has = |list: &[&str]| list.iter().any(|w| words.contains(w));
-    match activity_icon(activity) {
-        "music" if has(&["vinyl", "record", "turntable", "phono", "cd"]) => "vinyl",
-        "music" => "speaker",
-        "tv" if has(&[
-            "apple", "netflix", "roku", "shield", "fire", "chromecast", "google", "stream", "plex",
-            "kodi", "youtube", "disney", "hulu", "prime",
-        ]) => "stream",
-        "tv" => "tv",
-        art => art,
-    }
+    let icon = activity.icon.as_deref().unwrap_or_default();
+    stock_art(icon)
+        .or_else(|| art_for(icon))
+        .or_else(|| art_for(&activity.name))
+        .or_else(|| art_for(activity.kind.as_deref()?))
+        .unwrap_or("tv")
 }
 
 /// The outline icon for an activity: its own icon name when it has one this set draws, else a
@@ -416,4 +476,37 @@ pub fn hub_panel(tint: u32) -> Div {
         ))
         .border_1()
         .border_color(gpui::rgba(0xd3edff14))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn activities_have_the_hubs_icons() {
+        for (icon, name, art) in [
+            ("", "Watch TV", "tv"),
+            ("", "Watch Apple TV", "stream"),
+            ("", "Movie Night", "movie"),
+            ("", "Play PS5", "game"),
+            ("", "Switch OLED", "game"),
+            ("", "HDMI Switch", "tv"),
+            ("", "Apps", "tv"),
+            ("", "Listen to vinyl", "vinyl"),
+            ("", "Lamps", "bulb"),
+            ("", "Good night", "night"),
+            ("movie", "Watch TV", "movie"),
+            ("assets/icons/music_small.png", "Watch TV", "music"),
+            ("DEC07396-B858-47E8-AE50-4AB346AF1D98_small.png", "Watch TV", "game"),
+            ("0123.png", "Sonos", "speaker"),
+        ] {
+            let a: Activity = serde_json::from_value(
+                serde_json::json!({ "id": "1", "name": name, "icon": icon }),
+            )
+            .unwrap();
+            assert_eq!(activity_art(&a), art, "{icon} {name}");
+        }
+        let kind = serde_json::json!({ "id": "1", "name": "Relax", "type": "ListenToMusic" });
+        assert_eq!(activity_art(&serde_json::from_value(kind).unwrap()), "music");
+    }
 }

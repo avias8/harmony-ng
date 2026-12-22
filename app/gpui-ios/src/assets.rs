@@ -48,9 +48,22 @@ macro_rules! icons {
             activity!("tv"),
             activity!("stream"),
             activity!("movie"),
+            activity!("film"),
             activity!("game"),
+            activity!("music"),
             activity!("vinyl"),
             activity!("speaker"),
+            activity!("soundbar"),
+            activity!("projector"),
+            activity!("disc"),
+            activity!("satellite"),
+            activity!("pc"),
+            activity!("bulb"),
+            activity!("night"),
+            activity!("fire"),
+            activity!("sunrise"),
+            activity!("fan"),
+            activity!("power"),
             activity!("light"),
             activity!("glass"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
@@ -144,7 +157,7 @@ pub fn icon(name: &'static str) -> SharedString {
     SharedString::new_static(found.unwrap_or("icons/alert.svg"))
 }
 
-/// An activity's artwork (`ui::activity_art`, scripts/activity_art.py).
+/// An activity's icon (`ui::activity_art`, scripts/activity_art.py).
 pub fn activity(art: &str) -> SharedString {
     let found = ASSETS.iter().map(|(p, _)| *p).find(|p| {
         p.strip_prefix("activities/").and_then(|p| p.strip_suffix(".webp")) == Some(art)
@@ -170,7 +183,7 @@ mod tests {
 
     #[test]
     fn activities_have_artwork() {
-        for art in ["tv", "stream", "movie", "game", "vinyl", "speaker"] {
+        for (art, _) in crate::ui::ACTIVITY_ARTS {
             assert_eq!(super::activity(art), format!("activities/{art}.webp"));
         }
         assert_eq!(super::activity("nope"), "activities/tv.webp");
