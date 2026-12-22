@@ -44,6 +44,13 @@
       else { return }
       try? data.write(to: folder.appendingPathComponent(name + kind + ".png"))
     }
+    /// An open menu is a window that AppKit keeps to itself.
+    static func picture(of menu: NSMenu) {
+      guard folder != nil,
+        let window = NSApp.windows.first(where: { $0.isVisible && $0.className.contains("Menu") && $0.frame.height > 60 })
+      else { return }
+      save(window, "menu-bar")
+    }
     private static func blank(_ image: CGImage) -> Bool {
       guard let small = CGContext(
         data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 32,
@@ -168,6 +175,16 @@
         }
         await show("mapper-error", 840, 665, InputMapper(
           slot: 2, request: { _, _ in throw URLError(.notConnectedToInternet) }, close: {}))
+        if only?.contains("settings") ?? true {
+          let window = NSWindow(contentViewController: NSHostingController(rootView: OptionsForm(options: Options(store: nil))))
+          window.title = "Settings"
+          window.styleMask = [.titled, .closable]
+          window.isReleasedWhenClosed = false
+          window.orderFrontRegardless()
+          await wait(1.2)
+          save(window, "settings-" + tone)
+          window.close()
+        }
         await show("matter", 560, 590, MatterGuide(
           request: { route, _ in
             Data((route == "status"
@@ -193,7 +210,7 @@
       await wait()
     }
     static func run(_ s: Session, main: @escaping () -> NSWindow?, compact: CompactRemote) {
-      guard folder != nil else { return }
+      guard folder != nil, !MenuCheck.wanted else { return }
       // Windows behind others would otherwise be slowed down by App Nap.
       let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Pictures")
       Task {

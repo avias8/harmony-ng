@@ -11,7 +11,7 @@ struct ActivityMenu: View {
     if session.draft != nil { return "Editing • Controls paused" }
     if session.current?.transitioning == true { return "Switching activities…" }
     if session.busy { return "Working…" }
-    return session.active.map { "Playing • " + $0.name } ?? "Everything’s off"
+    return session.active.map { "On now: " + $0.name } ?? "Everything’s off"
   }
 
   var body: some View {
@@ -35,7 +35,6 @@ struct ActivityMenu: View {
         Task { await session.perform(.off) }
       }.disabled(session.active == nil || !session.canControl)
       Button("Compact Remote", systemImage: "pip.enter") { openCompact() }
-
     } else {
       if session.busy { Text("Connecting…") }
       Button(session.login ? "Sign In to Hub…" : "Connect to Hub…", systemImage: "network") {

@@ -47,6 +47,7 @@ import SwiftUI
         })
     }
     #if DEBUG
+      if MenuCheck.wanted { MenuCheck.run(session, main: { [weak self] in self?.main }) }
       Shots.run(session, main: { [weak self] in self?.main }, compact: compact)
     #endif
     Task { [weak self] in

@@ -53,21 +53,38 @@ import SwiftUI
   }
 }
 struct OptionToggles: View {
+  static let connect = "Connect to the last Hub automatically"
+  static let login = "Start at login"
+  static let dock = "Show icon in Dock"
+  static let window = "Open the main window at launch"
   @Bindable var options: Options
   var body: some View {
-    Toggle("Connect to the last Hub automatically", isOn: $options.autoConnect)
-    Toggle("Start at login", isOn: $options.startAtLogin).disabled(!options.canStartAtLogin)
+    Toggle(Self.connect, isOn: $options.autoConnect)
+    Toggle(Self.login, isOn: $options.startAtLogin).disabled(!options.canStartAtLogin)
     if let detail = options.loginDetail { Text(detail).foregroundStyle(.secondary) }
-    Toggle("Show icon in Dock", isOn: $options.dockIcon)
-    Toggle("Open the main window at launch", isOn: $options.openAtLaunch)
+    Toggle(Self.dock, isOn: $options.dockIcon)
+    Toggle(Self.window, isOn: $options.openAtLaunch)
   }
 }
 struct OptionsForm: View {
-  let options: Options
+  @Bindable var options: Options
   var body: some View {
     Form {
-      OptionToggles(options: options)
-      Text("Harmony-NG stays in the menu bar until you quit it.").foregroundStyle(.secondary)
+      Section("Hub") { Toggle(OptionToggles.connect, isOn: $options.autoConnect) }
+      Section("Starting") {
+        Toggle(OptionToggles.login, isOn: $options.startAtLogin).disabled(!options.canStartAtLogin)
+        if let detail = options.loginDetail { Text(detail).foregroundStyle(.secondary) }
+        Toggle(OptionToggles.window, isOn: $options.openAtLaunch)
+      }
+      Section {
+        SizePicker()
+        Toggle(OptionToggles.dock, isOn: $options.dockIcon)
+      } header: {
+        Text("Appearance")
+      } footer: {
+        Text("Harmony-NG stays in the menu bar until you quit it.").foregroundStyle(.secondary)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
     }.formStyle(.grouped).frame(width: 440).fixedSize(horizontal: false, vertical: true)
       .onAppear { options.readLogin() }
   }

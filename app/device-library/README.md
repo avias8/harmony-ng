@@ -1,6 +1,8 @@
 # Device library
 
-Open **Devices → Add or manage devices** as a Hub administrator. The iPhone, iPad and GPUI Mac apps use the Hub overview. Mac Companion uses the sidebar.
+Open **Devices → Add or manage devices** as a Hub administrator. The iPhone, iPad and GPUI Mac apps use the Hub overview. In the Mac Companion, use the **+** button in the toolbar.
+
+On the Mac the library follows the system appearance and accent. On iPhone and iPad it keeps its own dark look.
 
 ## Add a remote
 

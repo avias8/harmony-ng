@@ -23,6 +23,10 @@ Base `avias8/harmony-ng` / `staging/unified-4.0.3` at `f8e8c92725e7df7d8063757d6
 
 Mac Setup remains a separate configuration target. The Rust desktop equipment tests cover pairing and combining, editor safeguards and hardware layouts. The SwiftUI Mac plugin shelf delegates Apple TV combination to Setup. The GPUI Mac port of the mobile client and the desktop Companion binary are distinct builds. No live READYWARE lookup was enabled.
 
+## Mac Companion since this review
+
+The SwiftUI app is the Mac Companion. It has since gained input switching, activity Help, device removal, and plugin pairing, controls and settings in the app. The matrix above keeps the state at the reviewed revision.
+
 ## Operational boundaries
 
 - Apple Watch supports explicit checks of known addresses and firmware-style Hub IDs. These probes use HTTP status without credentials. Unknown-Hub browsing is missing. [Apple TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos) restricts Bonjour for standalone watch apps. An opt-in phone handoff needs an agreed delivery path and should convey only a user-confirmed address.

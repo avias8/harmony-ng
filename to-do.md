@@ -59,7 +59,7 @@ Setup 0.63 already does in-app LAN install (Pro 2400 and Hubs whose USB won't en
 
 - [ ] TestFlight: visionOS 2 is waiting for Beta App Review. Next build numbers: iOS 25, tvOS 10, visionOS 3. New builds go to the Public Beta group.
 - [ ] AutoFill association: `harmony-ng.downwithmusk.ca/.well-known/apple-app-site-association` and Apple's CDN still lack `ZAKNS6KQRV.com.avias8.harmonyng.watchkitapp`. Run `python3 app/apple-passwords/check_domains.py --live` after updating it. The domain itself is a placeholder until upstream owns one ([Discussion #584](https://github.com/iranl/harmony-ng/discussions/584)).
-- [ ] Decide whether SwiftUI becomes the only Mac Companion. Before dropping GPUI on the Mac, the SwiftUI app needs input switching, activity Help and Send again, removing a device, in-app plugin settings and per-step hold and delay. The two apps use different Keychain items, so switching means one more sign-in.
+- [ ] Make SwiftUI the only Mac Companion. The SwiftUI app now has input switching, activity Help and Send again, device removal, in-app plugin settings and per-step hold and delay. Still to do: ship it as the Mac Companion download, and stop building the GPUI Companion for the Mac. GPUI supports macOS 12 and 13, SwiftUI needs 14. The two apps use different Keychain items, so switching means one more sign-in.
 
 ## 7. Keeping up with upstream
 

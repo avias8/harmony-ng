@@ -38,12 +38,17 @@ struct RowCard: ViewModifier {
     let symbol: String
     let tint: Color
     var opens = true
+    /// The GPUI app builds this file for macOS 12.
+    private var fill: AnyShapeStyle {
+      if #available(macOS 13, *) { return AnyShapeStyle(tint.gradient) }
+      return AnyShapeStyle(tint)
+    }
     var body: some View {
       HStack(spacing: 12) {
         let side = 26 * scale.text
         Image(systemName: symbol).font(.system(size: side * 0.48, weight: .medium)).foregroundStyle(.white)
           .frame(width: side, height: side)
-          .background(tint.gradient, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
+          .background(fill, in: RoundedRectangle(cornerRadius: side * 0.25, style: .continuous))
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 1) {
           Text(title)
