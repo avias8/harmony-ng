@@ -76,6 +76,9 @@ extension View {
         }
     }
 
+    /// The system draws a text field as a dark tint, which on a bright room is too dim to read.
+    func paper() -> some View { background(Look.adapt(.white, .clear), in: Capsule()) }
+
     func panel(tint: Color? = nil, radius: CGFloat = Look.card) -> some View {
         modifier(Panel(tint: tint, radius: radius))
     }

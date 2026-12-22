@@ -952,7 +952,7 @@ struct ButtonMapper: View {
                     if listening {
                         Label("Live", systemImage: "dot.radiowaves.left.and.right")
                             .font(.system(size: 24, weight: .bold))
-                            .foregroundStyle(.mint)
+                            .foregroundStyle(Look.live)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(.mint.opacity(0.16), in: Capsule())

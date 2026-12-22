@@ -22,8 +22,8 @@ def put(day, night, name, quality):
 
 
 def soft(image, light):
-    small = image.resize((480, 270), Image.LANCZOS).filter(ImageFilter.GaussianBlur(22))
-    if light: return Image.blend(small, Image.new("RGB", small.size, (246, 244, 242)), 0.28)
+    small = image.resize((480, 270), Image.LANCZOS).filter(ImageFilter.GaussianBlur(34 if light else 22))
+    if light: return Image.blend(small, Image.new("RGB", small.size, (247, 245, 243)), 0.5)
     return ImageEnhance.Brightness(small).enhance(0.55)
 
 

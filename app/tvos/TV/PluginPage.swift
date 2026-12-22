@@ -83,7 +83,7 @@ private struct PluginRow: View {
 
     private var tint: Color {
         switch item.state {
-        case .running: .mint
+        case .running: Look.live
         case .incompatible: .orange
         default: Look.quiet
         }

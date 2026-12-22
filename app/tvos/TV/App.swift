@@ -4,18 +4,25 @@ import AppleHubKit
 @main
 struct HarmonyTV: App {
     var body: some Scene {
-        WindowGroup { Root().preferredColorScheme(forced) }
+        WindowGroup {
+            Root()
+            #if DEBUG
+                .task { force() }
+            #endif
+        }
     }
 
+    #if DEBUG
     /// Nothing in the app chooses: the Apple TV's appearance setting does. Tests ask for one.
-    private var forced: ColorScheme? {
-        #if DEBUG
+    private func force() {
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("-day") { return .light }
-        if args.contains("-night") { return .dark }
-        #endif
-        return nil
+        let style: UIUserInterfaceStyle = args.contains("-day") ? .light : args.contains("-night") ? .dark : .unspecified
+        // On the window, so that pages on top of others get it too.
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            scene.windows.forEach { $0.overrideUserInterfaceStyle = style }
+        }
     }
+    #endif
 }
 
 let sky = Look.adapt(Color(red: 0.00, green: 0.43, blue: 0.70), Color(red: 0.22, green: 0.74, blue: 0.97))
@@ -118,15 +125,15 @@ struct PickerScreen: View {
             }
             Divider()
             HStack(spacing: 22) {
-                TextField("IP address or host name", text: $host, prompt: hint("IP address or host name")).keyboardType(.URL).autocorrectionDisabled()
+                TextField("IP address or host name", text: $host, prompt: hint("IP address or host name")).keyboardType(.URL).autocorrectionDisabled().paper()
                 Button("Connect") { Task { await model.connect(host) } }
                     .buttonStyle(ActionButton(prominent: true)).disabled(host.isEmpty)
             }.focusSection()
         }
     }
 
-    /// A grey that reads on the dark field and on the white one it becomes with focus.
-    private func hint(_ text: String) -> Text { Text(text).foregroundStyle(Color(white: 0.50)) }
+    /// A grey that reads on the field and on the white one it becomes with focus.
+    private func hint(_ text: String) -> Text { Text(text).foregroundStyle(Look.adapt(Color(white: 0.22), Color(white: 0.50))) }
 
     private func short(_ address: String) -> String { address.replacingOccurrences(of: "http://", with: "") }
 
@@ -173,11 +180,11 @@ struct PickerScreen: View {
             }
             // Keep these adjacent native fields for Remote / Continuity Keyboard.
             TextField("Username", text: $login.username, prompt: hint("Username"))
-                .textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .paper().textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($focus, equals: .username)
                 .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
             SecureField("Password", text: $login.password, prompt: hint("Password"))
-                .textContentType(.password)
+                .paper().textContentType(.password)
                 .focused($focus, equals: .password)
                 .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
                 .submitLabel(.done).onSubmit {

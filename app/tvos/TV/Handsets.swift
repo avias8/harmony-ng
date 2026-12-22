@@ -136,7 +136,7 @@ struct Handsets: View {
         card("ps3-bd", tint: Place.desk.glow) {
             title("PS3 Blu-ray remote")
             if model.bluetooth?.paired == true {
-                line(model.bluetooth?.connected == true ? "Connected" : "Paired", "checkmark.circle.fill", .mint)
+                line(model.bluetooth?.connected == true ? "Connected" : "Paired", "checkmark.circle.fill", Look.live)
                 if model.bluetooth?.scopedMapping != true {
                     Text(model.bluetooth?.mappingAdvice ?? "").font(.system(size: 26)).foregroundStyle(Look.quiet)
                 }
