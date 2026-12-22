@@ -123,6 +123,23 @@ impl Render for Tip {
 fn corner() -> gpui::Pixels {
     px(if cfg!(target_os = "android") { 24. } else { 10. })
 }
+const POPULAR: [&str; 12] = [
+    "Samsung", "LG", "Sony", "Panasonic", "Philips", "TCL", "Hisense", "Vizio", "Denon", "Yamaha",
+    "Onkyo", "Bose",
+];
+/// What a search finds, with the names that begin with it first.
+pub(super) fn matching<'a>(items: &'a [Item], filter: &str) -> Vec<(usize, &'a Item)> {
+    let mut found = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| {
+            let at = archive::search_key(&m.title).find(filter)?;
+            Some((at > 0, i, m))
+        })
+        .collect::<Vec<_>>();
+    found.sort_by_key(|&(inside, ..)| inside);
+    found.into_iter().map(|(_, i, m)| (i, m)).collect()
+}
 fn plural(count: usize, one: &str) -> String {
     format!("{count} {one}{}", if count == 1 { "" } else { "s" })
 }
@@ -1087,11 +1104,31 @@ impl Panel {
         let mut options = div().grid().grid_cols(3).gap(px(8.));
         let mut list = card().p_0().gap_0().overflow_hidden();
         let mut n = 0;
-        for (i, item) in items
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| archive::search_key(&m.title).contains(&filter))
-        {
+        // The makers most homes have, above a list of thousands that starts with "1 by one".
+        let mut popular = card().p_0().gap_0().overflow_hidden();
+        let mut known = 0;
+        if !self.wide && brand.is_none() && filter.is_empty() {
+            for name in POPULAR {
+                let Some(item) = items
+                    .iter()
+                    .find(|m| archive::search_key(&m.title) == archive::search_key(name))
+                    .cloned()
+                else {
+                    continue;
+                };
+                known += 1;
+                popular = popular.child(self.pick(
+                    format!("popular-{name}"),
+                    format!("{}, {}", item.title, plural(item.number as usize, "model")),
+                    item.title.clone(),
+                    Some(item.number.to_string()),
+                    known > 1,
+                    cx,
+                    move |s, cx| s.browse(Some(item.clone()), cx),
+                ));
+            }
+        }
+        for (i, item) in matching(items, &filter) {
             n += 1;
             if n > 60 {
                 break;
@@ -1144,7 +1181,7 @@ impl Panel {
         if n == 0 {
             out = out.child(note("No matches. Try a shorter brand or model number."))
         }
-        if n > 60 {
+        if n > 60 && known == 0 {
             out = out.child(note(
                 "Showing the first 60 results. Type more to narrow the list.",
             ))
@@ -1152,7 +1189,15 @@ impl Panel {
         if self.wide {
             out.child(options)
         } else {
-            out.when(n > 0, |v| v.child(list))
+            out.when(known > 0, |v| {
+                v.child(title("Popular"))
+                    .child(popular)
+                    .child(title("All brands"))
+                    .when(n > 60, |v| {
+                        v.child(note("The first 60 are here. Search to find any other."))
+                    })
+            })
+            .when(n > 0, |v| v.child(list))
         }
     }
     /// One line of a list to choose from.
