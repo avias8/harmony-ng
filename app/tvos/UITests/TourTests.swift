@@ -26,6 +26,8 @@ final class TourTests: XCTestCase {
 
     private func press(_ button: XCUIRemote.Button, _ times: Int = 1) {
         for _ in 0..<times { remote.press(button) }
+        // Back closes a page with an animation, and presses during it are lost.
+        if button == .menu { settle() }
     }
 
     private func post(_ route: String, _ body: [String: String]) {
@@ -89,8 +91,8 @@ final class TourTests: XCTestCase {
         open("-fixture", "Remotes", until: "Map buttons")
         keep("remotes")
         let map = app.buttons["Map buttons"].firstMatch
-        press(.down)
-        for _ in 0..<4 where !map.hasFocus { press(.left) }
+        for _ in 0..<3 where !map.hasFocus { press(.down) }
+        for _ in 0..<3 where !map.hasFocus { press(.left) }
         press(.select)
         XCTAssertTrue(app.buttons["More tools"].waitForExistence(timeout: 10))
         keep("mapper")
@@ -99,6 +101,13 @@ final class TourTests: XCTestCase {
         press(.left)
         press(.select)
         keep("mapper-after-select")
+        press(.menu)
+        let more = app.buttons["More tools"]
+        press(.right, 3)
+        for _ in 0..<5 where !more.hasFocus { press(.down) }
+        for _ in 0..<4 where !more.hasFocus { press(.right) }
+        press(.select)
+        keep("mapper-tools")
     }
 
     func testHubPages() {

@@ -175,8 +175,10 @@ final class ConfigurationTests: XCTestCase {
         app.launch()
         let volume = app.buttons["VolumeUp"]
         XCTAssertTrue(volume.waitForExistence(timeout: 10))
-        for _ in 0..<4 where !app.buttons["Power off"].hasFocus { remote.press(.up) }
-        for _ in 0..<4 where !app.buttons["VolumeDown"].hasFocus { remote.press(.right) }
+        XCTAssertTrue(app.buttons["Select"].wait(for: \.hasFocus, toEqual: true, timeout: 5))
+        remote.press(.left, forDuration: 0.05)
+        remote.press(.left, forDuration: 0.05)
+        for _ in 0..<3 where !app.buttons["VolumeDown"].hasFocus { remote.press(.down) }
         XCTAssertTrue(app.buttons["VolumeDown"].hasFocus)
         for _ in 0..<5 { remote.press(.select) }
         XCTAssertTrue(app.buttons["VolumeDown"].hasFocus)

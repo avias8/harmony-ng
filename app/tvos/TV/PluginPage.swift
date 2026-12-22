@@ -18,7 +18,7 @@ struct PluginPage: View {
                         let parts = text.split(separator: " ", maxSplits: 2).map(String.init)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(parts.prefix(2).joined(separator: " ")).font(.system(size: 46, weight: .bold)).monospacedDigit()
-                            Text(parts.dropFirst(2).joined()).font(.system(size: 26)).foregroundStyle(Look.quiet)
+                            Text(parts.last == "RAM available" ? "Memory available" : "Storage free").font(.system(size: 26)).foregroundStyle(Look.quiet)
                         }
                         .padding(28).frame(maxWidth: .infinity, alignment: .leading).panel(tint: sky.opacity(0.7))
                         .accessibilityElement(children: .combine)

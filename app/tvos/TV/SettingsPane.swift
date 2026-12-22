@@ -94,7 +94,10 @@ struct SettingsPane: View {
                             setting("Stop sequence", "arrow.left.to.line", steps(plan.stop)) { page = .stop }
                         }
                     }.padding(18).disabled(!editable)
-                }.scrollIndicators(.hidden).padding(.horizontal, -18)
+                }.scrollIndicators(.hidden)
+                    .mask(LinearGradient(stops: [.init(color: .white, location: 0.93), .init(color: dirty ? .clear : .white, location: 1)],
+                                         startPoint: .top, endPoint: .bottom).padding(.horizontal, -20))
+                    .padding(.horizontal, -18)
             }
             footer
         }

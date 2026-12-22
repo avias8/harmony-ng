@@ -39,7 +39,7 @@ struct Control: View {
         #if DEBUG && targetEnvironment(simulator)
         .onAppear {
             let args = ProcessInfo.processInfo.arguments
-            if args.contains("-fixture"), args.contains("-direct") { chosen = model.devices.first?.id }
+            if args.contains("-fixture"), args.contains("-direct") { model.devices.first.map(openDevice) }
         }
         #endif
         .onExitCommand(perform: device == nil ? nil : { leaveDevice() })
@@ -70,6 +70,12 @@ struct Control: View {
         .onChange(of: model.disconnected) { _, lost in if lost { launching = nil } }
     }
 
+    private func openDevice(_ item: Device) {
+        chosen = item.id
+        let select = item.catalog.contains { ["select", "ok", "enter"].contains($0.name.lowercased()) }
+        Task { @MainActor in spot = select ? .key("Select") : .back }
+    }
+
     private func leaveDevice() {
         let last = chosen
         chosen = nil
@@ -78,7 +84,7 @@ struct Control: View {
     }
 
     private var room: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 26) {
             stage.frame(height: 400).focusSection()
             shelf("Activities") {
                 ForEach(activities) { item in
@@ -94,7 +100,7 @@ struct Control: View {
             if !devices.isEmpty {
                 shelf("Devices") {
                     ForEach(devices) { item in
-                        Button { chosen = item.id } label: {
+                        Button { openDevice(item) } label: {
                             HStack(spacing: 18) {
                                 Image(systemName: deviceIcon(item.type + " " + item.name)).frame(width: 46)
                                 Text(item.name).lineLimit(1)
@@ -147,7 +153,7 @@ struct Control: View {
                        detail: model.hub?.isAdmin == true ? "Create one in the Activities tab, then start it from here."
                                                           : "Ask the Hub’s administrator to add one.")
             } else {
-                Notice(symbol: "moon.stars.fill", title: greeting, detail: "Everything is off. Choose an activity to begin.")
+                Notice(symbol: greeting == "Good evening" ? "moon.stars.fill" : "sun.max.fill", title: greeting, detail: "Everything is off. Choose an activity to begin.")
             }
         }
         .panel(tint: model.disconnected ? .orange.opacity(0.6) : mood?.tint)

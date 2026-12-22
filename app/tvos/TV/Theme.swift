@@ -110,6 +110,14 @@ struct Panel: ViewModifier {
 }
 
 extension View {
+    /// The shadow belongs to the plate alone. On the whole label it would also fall from the text.
+    func plate(_ color: Color, radius: CGFloat, lifted: Bool) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous).fill(color)
+                .shadow(color: .black.opacity(lifted ? 0.45 : 0), radius: 20, y: 11)
+        }
+    }
+
     func panel(tint: Color? = nil, radius: CGFloat = Look.card) -> some View {
         modifier(Panel(tint: tint, radius: radius))
     }
@@ -129,10 +137,8 @@ struct SetupButton: ButtonStyle {
             .font(.system(size: compact ? 29 : 31, weight: selected || compact ? .semibold : .medium))
             .padding(.horizontal, compact ? 30 : 26).frame(height: compact ? 64 : 84)
             .foregroundStyle(focused ? Color.black : selected ? (compact ? .white : tint) : .white.opacity(compact ? 0.72 : 1))
-            .background(focused ? Color.white : selected ? (compact ? Color.white.opacity(0.18) : tint.opacity(0.18))
-                            : compact ? .clear : Look.surface,
-                        in: RoundedRectangle(cornerRadius: compact ? 32 : Look.row, style: .continuous))
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
+            .plate(focused ? .white : selected ? (compact ? .white.opacity(0.18) : tint.opacity(0.18)) : compact ? .clear : Look.surface,
+                   radius: compact ? 32 : Look.row, lifted: focused)
             .opacity(enabled ? 1 : locked ? 0.82 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : focused ? (compact ? 1.05 : 1.025) : 1)
             .animation(Look.lift, value: focused)
@@ -152,8 +158,7 @@ struct ActionButton: ButtonStyle {
             .font(.system(size: 29, weight: .semibold)).lineLimit(1)
             .padding(.horizontal, 32).frame(minWidth: 66, maxWidth: wide ? .infinity : nil).frame(height: 66)
             .foregroundStyle(focused ? Color.black : .white)
-            .background(focused ? Color.white : prominent ? tint.opacity(0.55) : .white.opacity(0.12), in: Capsule())
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 10)
+            .plate(focused ? .white : prominent ? tint.opacity(0.55) : .white.opacity(0.12), radius: 33, lifted: focused)
             .opacity(enabled ? 1 : 0.55)
             .scaleEffect(configuration.isPressed ? 0.96 : focused ? (wide ? 1.03 : 1.06) : 1)
             .animation(Look.lift, value: focused)
@@ -172,9 +177,8 @@ struct KeyButton: ButtonStyle {
             .font(.system(size: 36, weight: .semibold))
             .frame(width: size.width, height: size.height)
             .foregroundStyle(focused ? Color.black : .white.opacity(enabled ? 0.94 : 0.24))
-            .background(focused ? Color.white : bare ? .clear : .white.opacity(enabled ? 0.11 : 0.045),
-                        in: RoundedRectangle(cornerRadius: min(size.width, size.height) / 2, style: .continuous))
-            .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 18, y: 10)
+            .plate(focused ? .white : bare ? .clear : .white.opacity(enabled ? 0.11 : 0.045),
+                   radius: min(size.width, size.height) / 2, lifted: focused)
             .scaleEffect(configuration.isPressed ? 0.90 : focused ? 1.12 : 1)
             .animation(Look.lift, value: focused)
             .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
@@ -253,8 +257,7 @@ struct ChipButton: ButtonStyle {
             .font(.system(size: 25, weight: .semibold)).lineLimit(1)
             .padding(.horizontal, 20).frame(minWidth: 54).frame(height: 52)
             .foregroundStyle(focused ? Color.black : .white.opacity(selected ? 1 : 0.76))
-            .background(focused ? Color.white : selected ? tint.opacity(0.50) : .white.opacity(0.09), in: Capsule())
-            .shadow(color: .black.opacity(focused ? 0.4 : 0), radius: 14, y: 8)
+            .plate(focused ? .white : selected ? tint.opacity(0.50) : .white.opacity(0.09), radius: 26, lifted: focused)
             .opacity(enabled ? 1 : 0.36)
             .scaleEffect(configuration.isPressed ? 0.96 : focused ? 1.06 : 1)
             .animation(Look.lift, value: focused)

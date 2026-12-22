@@ -105,12 +105,15 @@ struct PickerScreen: View {
             }
             Divider()
             HStack(spacing: 22) {
-                TextField("IP address or host name", text: $host).keyboardType(.URL).autocorrectionDisabled()
+                TextField("IP address or host name", text: $host, prompt: hint("IP address or host name")).keyboardType(.URL).autocorrectionDisabled()
                 Button("Connect") { Task { await model.connect(host) } }
                     .buttonStyle(ActionButton(prominent: true)).disabled(host.isEmpty)
             }.focusSection()
         }
     }
+
+    /// A grey that reads on the dark field and on the white one it becomes with focus.
+    private func hint(_ text: String) -> Text { Text(text).foregroundStyle(Color(white: 0.50)) }
 
     private func short(_ address: String) -> String { address.replacingOccurrences(of: "http://", with: "") }
 
@@ -121,7 +124,7 @@ struct PickerScreen: View {
         return HStack(spacing: 16) {
             Button { Task { await model.connect(address) } } label: {
                 HStack(spacing: 22) {
-                    Glyph(symbol: "homepod.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
+                    Glyph(symbol: "wifi.router.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(name ?? short(address)).font(.system(size: 31, weight: .semibold)).lineLimit(1)
                         Text(name == nil ? (known ? "Used before" : memory)
@@ -156,11 +159,11 @@ struct PickerScreen: View {
                 .buttonStyle(ActionButton())
             }
             // Keep these adjacent native fields for Remote / Continuity Keyboard.
-            TextField("Username", text: $login.username)
+            TextField("Username", text: $login.username, prompt: hint("Username"))
                 .textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($focus, equals: .username)
                 .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
-            SecureField("Password", text: $login.password)
+            SecureField("Password", text: $login.password, prompt: hint("Password"))
                 .textContentType(.password)
                 .focused($focus, equals: .password)
                 .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
@@ -191,7 +194,7 @@ struct PickerScreen: View {
             VStack(alignment: .leading, spacing: 26) {
                 Image("Mark").resizable().frame(width: 132, height: 132).clipShape(.circle)
                 Text("Harmony-NG").font(.system(size: 88, weight: .bold)).fixedSize()
-                Text("Your activities, devices and remotes, on the big screen.").font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet)
+                Text("Activities, devices and remotes").font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet)
                 Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
             }.frame(maxWidth: .infinity, alignment: .leading)
             Group {
@@ -235,8 +238,7 @@ private struct HubRow: ButtonStyle {
         configuration.label
             .padding(.horizontal, 22).frame(height: 100)
             .foregroundStyle(focused ? Color.black : .white)
-            .background(focused ? Color.white : Look.surface, in: RoundedRectangle(cornerRadius: Look.row, style: .continuous))
-            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
+            .plate(focused ? .white : Look.surface, radius: Look.row, lifted: focused)
             .scaleEffect(configuration.isPressed ? 0.98 : focused ? 1.02 : 1)
             .animation(Look.lift, value: focused)
     }

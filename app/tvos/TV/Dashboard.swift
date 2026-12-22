@@ -59,8 +59,14 @@ struct Dashboard: View {
             #endif
             selected = initial
             row = selected
+            if tab == .remotes || tab == .hub { tabFocus = tab }
         }
-        .onChange(of: tabFocus) { _, value in if let value { show(value) } }
+        .onChange(of: tabFocus) { before, value in
+            guard let value else { return }
+            opening = false
+            // Coming up from the page lands on whichever tab is above. That must not change the page.
+            if before == nil && value != tab { tabFocus = tab } else { show(value) }
+        }
         .onChange(of: row) { _, value in
             guard let value, !dirty, value != .create else { return }
             if selected != value { model.savedMessage = nil }
