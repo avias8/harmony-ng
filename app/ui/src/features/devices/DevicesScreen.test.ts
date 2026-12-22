@@ -254,7 +254,10 @@ describe('DevicesScreen', () => {
     expect(screen.getByRole('button', { name: 'More for TV' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'More for Lamp' })).toBeTruthy();
     // The rows stay links: the menu sits beside the row, not inside its action.
-    expect(screen.getByRole('link', { name: /TV On/ })).toHaveAttribute('href', '#/devices/2001/controls');
+    expect(screen.getByRole('link', { name: /TV On/ })).toHaveAttribute(
+      'href',
+      '#/devices/2001/controls',
+    );
   });
 
   it('gives the user role no move menu', async () => {
