@@ -109,7 +109,9 @@ final class TourTests: XCTestCase {
         press(.select)
         keep("mapper-tools")
         let fill = app.buttons["Fill from a device…"]
-        for _ in 0..<4 where !fill.hasFocus { press(.down) }
+        // Going down from the last row leaves for the remote, so stop on either button of it.
+        let smart = app.buttons["Fill for Apple TV"]
+        for _ in 0..<4 where !fill.hasFocus && !smart.hasFocus { press(.down) }
         for _ in 0..<3 where !fill.hasFocus { press(.right) }
         press(.select)
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))

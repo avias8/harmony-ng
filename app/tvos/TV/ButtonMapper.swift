@@ -1273,7 +1273,9 @@ struct ButtonMapper: View {
             // Progress, with the rarer tools one press away
             HStack(spacing: 22) {
                 Text("\(stats.mapped) of \(stats.total) buttons set").font(.system(size: 27, weight: .medium)).monospacedDigit()
-                ProgressView(value: fraction).tint(sky).frame(width: 220)
+                Capsule().fill(.white.opacity(0.16)).frame(width: 220, height: 8)
+                    .overlay(alignment: .leading) { Capsule().fill(sky).frame(width: 220 * fraction) }
+                    .accessibilityHidden(true)
                 if stats.issues > 0 {
                     Label("\(stats.issues) broken", systemImage: "exclamationmark.triangle.fill")
                         .font(.system(size: 26, weight: .semibold)).foregroundStyle(.orange)
