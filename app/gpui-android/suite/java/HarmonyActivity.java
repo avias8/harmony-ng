@@ -1,11 +1,14 @@
 package io.github.avias8.harmonyng.android;
 
+import android.animation.ValueAnimator;
 import android.app.NativeActivity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -43,6 +46,28 @@ public final class HarmonyActivity extends NativeActivity {
     private native void navigateBack();
     native void controlAction(long revision, int index, int action);
     private ControlLayer controls;
+
+    /**
+     * The Companion's sizes are in units of the display's density, which the person's text size
+     * doesn't change. Larger text enlarges everything instead, as far as the screen stays at
+     * least 320 units wide.
+     */
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Configuration now = base.getResources().getConfiguration();
+        float room = now.smallestScreenWidthDp / 320f;
+        float scale = Math.min(Math.min(now.fontScale, 1.6f), room);
+        if (scale <= 1.01f || !base.getPackageName().contains(".companion")) return;
+        Configuration larger = new Configuration();
+        larger.densityDpi = Math.round(now.densityDpi * scale);
+        larger.fontScale = 1f;
+        applyOverrideConfiguration(larger);
+    }
+
+    /** "Remove animations" in the accessibility settings. */
+    public boolean animationsOff() {
+        return !ValueAnimator.areAnimatorsEnabled();
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);

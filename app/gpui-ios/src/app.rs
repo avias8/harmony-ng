@@ -325,6 +325,14 @@ impl HngApp {
         { false }
     }
 
+    /// A phone whose large text leaves less room than its size would.
+    fn narrow(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.viewport.0 < 350. }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
     fn short_panel(&self) -> bool {
         #[cfg(target_os = "android")]
         { self.wide_panel() && self.viewport.1 <= 440. }
@@ -472,6 +480,7 @@ impl HngApp {
             for second in 0_u64.. {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let tick = this.update(cx, |this, cx| {
+                    cx.set_reduce_motion(crate::haptics::reduce_motion());
                     let said = this.last_sent.is_some()
                         && this.sent_at.elapsed() >= Duration::from_secs(5);
                     if said {
@@ -3861,7 +3870,7 @@ impl HngApp {
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
                         d.children(crate::platform_actions::control("Choose another Hub", crate::platform_actions::Control::Button))
-                            .when_some(self.selected_ram().filter(|ram| show_ram && !on_remote && *ram != "RAM unknown"), |d, ram| d.child(ui::subtitle(ram)))
+                            .when_some(self.selected_ram().filter(|ram| show_ram && !on_remote && !self.narrow() && *ram != "RAM unknown"), |d, ram| d.child(ui::subtitle(ram)))
                             .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))

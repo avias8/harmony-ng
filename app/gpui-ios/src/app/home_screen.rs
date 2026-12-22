@@ -558,7 +558,10 @@ impl HngApp {
                 .text_color(theme::on_accent())
                 .text_size(px(size::BODY))
                 .font_weight(FontWeight::MEDIUM)
-                .child(ui::icon("remote", 20., theme::on_accent()))
+                // With large text there is room for the word alone.
+                .when(!self.narrow(), |d| {
+                    d.child(ui::icon("remote", 20., theme::on_accent()))
+                })
                 .child(if running.is_some() {
                     "Remote"
                 } else {
@@ -615,7 +618,7 @@ impl HngApp {
                     .px_4()
                     .flex_row_reverse()
                     .when(compact, |d| d.py_3())
-                    .child(ui::hub_art_in_card(if compact { 76. } else { 88. }))
+                    .child(ui::hub_art_in_card(if compact { 76. } else if self.narrow() { 64. } else { 88. }))
                     .child(
                         div()
                             .flex_1()

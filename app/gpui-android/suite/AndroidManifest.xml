@@ -21,7 +21,7 @@
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest3"/>
         <activity android:name=".HarmonyActivity" android:exported="true" android:launchMode="singleTask"
             android:enableOnBackInvokedCallback="true" android:windowSoftInputMode="adjustResize" android:resizeableActivity="true"
-            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|density|uiMode|keyboard|navigation">
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|density|uiMode|keyboard|navigation|fontScale">
             <meta-data android:name="android.app.lib_name" android:value="hng_quest"/>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

@@ -181,6 +181,11 @@ pub fn keep_awake(enabled: bool) {
     });
 }
 
+/// Whether the person turned Android's animations off.
+pub fn animations_off() -> bool {
+    with_host(|env, host| env.call_method(host, "animationsOff", "()Z", &[])?.z()).unwrap_or(false)
+}
+
 pub fn minimize() {
     let _ = with_host(|env, host| env.call_method(host, "minimizePanel", "()V", &[])?.v());
 }

@@ -92,6 +92,10 @@ class Device:
 
     def shot(self, name):
         (self.dest / f"{self.layout}-{name}.png").write_bytes(self.run("exec-out", "screencap", "-p"))
+        # What TalkBack can reach there, for a look at missing and unclear names.
+        with (self.dest / "names.txt").open("a", encoding="utf-8") as names:
+            names.write(f"== {self.layout}-{name}\n")
+            names.writelines(f"{kind.rpartition('.')[2]}: {label}\n" for label, kind, _ in self.nodes() if label)
 
     def screen(self, layout):
         self.layout = layout
@@ -225,6 +229,27 @@ def wide(device):
     device.back()
 
 
+def comfort(device):
+    """Larger text, also when it changes under a running app, and animations turned off."""
+    device.shell("settings put system font_scale 1.3; settings put global animator_duration_scale 0")
+    device.launch()
+    device.press("Living Room", 2)
+    device.find("Activities")
+    device.shot("large-home")
+    device.press("Remote")
+    device.find("OK")
+    device.shot("large-remote")
+    device.press("More commands", .3)
+    device.shot("large-more")
+    device.back()
+    device.shell("settings put system font_scale 1.0")
+    time.sleep(3)
+    device.find("OK")
+    device.press("Devices")
+    device.find("Living Room TV")
+    device.shell("settings put global animator_duration_scale 1")
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
@@ -240,6 +265,7 @@ def main():
             failures = []
             visits = [("phone", phone), ("phone", library)]
             visits += [(layout, wide) for layout in SCREENS if layout != "phone"]
+            visits.append(("phone", comfort))
             for layout, visit in visits:
                 device.screen(layout)
                 try:
@@ -253,7 +279,8 @@ def main():
         finally:
             for name, log in (("logcat", "-t 6000"), ("crash", "-b crash")):
                 (args.dest / f"{name}.txt").write_text(device.shell("logcat -d " + log), encoding="utf-8")
-            device.shell(f"am force-stop {PACKAGE}; wm size reset; wm density reset")
+            device.shell(f"am force-stop {PACKAGE}; wm size reset; wm density reset; "
+                         "settings put system font_scale 1.0; settings put global animator_duration_scale 1")
             device.run("reverse", "--remove", f"tcp:{PORT}")
             service.shutdown()
     print(f"{len(list(args.dest.glob('*.png')))} captures in {args.dest}")
