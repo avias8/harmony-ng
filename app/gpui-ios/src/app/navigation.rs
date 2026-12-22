@@ -10,7 +10,7 @@ use gpui::{
     Styled, div, prelude::*, px,
 };
 
-use super::HngApp;
+use super::{HngApp, Screen, card};
 use crate::haptics;
 use crate::hub::{Device, KeyAction, activity_devices, sorted_activities};
 use crate::keypad::Binding;
@@ -30,8 +30,8 @@ pub enum Tab {
 impl Tab {
     const ALL: [(Tab, &'static str, &'static str); 3] = [
         (Tab::Activity, "Activity", "tv"),
-        (Tab::Favorites, "Favorites", "start"),
-        (Tab::Devices, "Devices", "list"),
+        (Tab::Favorites, "Favorites", "star"),
+        (Tab::Devices, "Devices", "devices"),
     ];
 }
 
@@ -48,6 +48,39 @@ pub(super) fn device_icon(device: &Device) -> &'static str {
 }
 
 impl HngApp {
+    /// Whether a swipe from the left edge has somewhere to go.
+    pub(super) fn can_swipe_back(&self) -> bool {
+        match self.screen {
+            Screen::Remote if self.home_open => {
+                self.home.editor.as_ref().is_some_and(|editor| !editor.is_saving())
+            }
+            Screen::Hubs => self.hubs.manual,
+            Screen::Loading => false,
+            _ => true,
+        }
+    }
+
+    pub(super) fn swipe_back(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) {
+        window.dismiss_virtual_keyboard();
+        match self.screen {
+            Screen::Remote if self.home_open => {
+                self.home.editor = None;
+                cx.notify();
+            }
+            Screen::Remote if self.tab == Tab::Devices && self.device_page.is_some() => {
+                self.open_device_page(None, cx)
+            }
+            Screen::Remote => self.open_home(cx),
+            Screen::Hubs => {
+                self.hubs.manual = false;
+                self.connect_error = None;
+                cx.notify();
+            }
+            Screen::SignIn => self.choose_another_hub(cx),
+            _ => self.hubs_back(cx),
+        }
+    }
+
     // ---- The tabs ---------------------------------------------------------------------------
 
     pub(super) fn select_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
@@ -75,7 +108,7 @@ impl HngApp {
             .flex_none()
             .border_t_1()
             .border_color(theme::border())
-            .bg(theme::nav())
+            .bg(theme::canvas())
             .pb((bottom - px(14.)).max(px(0.)));
         for (tab, label, icon) in Tab::ALL {
             let on = self.tab == tab;
@@ -87,17 +120,17 @@ impl HngApp {
                         if on { crate::platform_actions::Control::Selected }
                         else { crate::platform_actions::Control::Button }))
                     .flex_1()
-                    .h(px(50.))
+                    .h(px(54.))
                     .flex()
                     .flex_col()
                     .items_center()
                     .justify_center()
                     .gap_0p5()
                     .active(|s| s.opacity(0.7))
-                    .child(ui::icon(icon, 22., colour))
+                    .child(ui::icon(icon, 24., colour))
                     .child(
                         div()
-                            .text_size(px(size::CAPTION))
+                            .text_size(px(size::OVERLINE))
                             .text_color(colour)
                             .when(on, |d| d.font_weight(FontWeight::MEDIUM))
                             .child(label),
@@ -166,19 +199,20 @@ impl HngApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .when(is_running, |d| d.child(ui::dot(theme::live())))
+                            .when(is_running, |d| d.child(div().pt_2().child(ui::dot(theme::live()))))
                             .child(ui::section_label(activity.name.clone())),
                     )
                     .child(grid),
             );
         }
         if !any {
-            body = body.child(empty(
-                "start",
+            body = body.child(ui::empty(
+                "star",
+                "No favorites yet",
                 if self.remote_map.is_none() {
-                    "This Hub has no remote setup for this phone to read yet."
+                    "This Hub has no remote setup to read yet."
                 } else {
-                    "No favourites yet. Add them to an activity on the Hub's web page."
+                    "Add channels and shortcuts to an activity on the Hub's web page."
                 },
             ));
         }
@@ -207,7 +241,9 @@ impl HngApp {
             .items_center()
             .justify_center()
             .rounded(px(16.))
-            .bg(theme::key())
+            .bg(theme::key_face())
+            .border_1()
+            .border_color(theme::border())
             .text_size(px(size::BODY))
             .font_weight(FontWeight::MEDIUM)
             .active(|s| s.bg(theme::key_raised()))
@@ -266,12 +302,7 @@ impl HngApp {
                     .collect()
             })
             .unwrap_or_default();
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .rounded(px(20.))
-            .bg(theme::card())
-            .overflow_hidden();
+        let mut list = card();
         let devices: Vec<Device> = self
             .devices
             .iter()
@@ -343,21 +374,27 @@ impl HngApp {
                         "Each device's own remote, whatever activity is on.",
                     )),
             )
-            .child(
-                ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx)),
-                ),
-            )
             .map(|d| {
                 if devices.is_empty() {
-                    d.child(empty(
-                        "tv",
+                    d.child(ui::empty(
+                        "devices",
+                        "No devices yet",
                         "Add your first device with a plugin or on the Hub’s web page.",
                     ))
                 } else {
                     d.child(list)
                 }
             })
+            .child(
+                card().child(
+                    super::row("device-plugins", false)
+                        .children(crate::platform_actions::control("Device plugins", crate::platform_actions::Control::Button))
+                        .child(ui::icon_tile("download", false))
+                        .child(super::row_text("Device plugins", "Apple TV and other network devices"))
+                        .child(ui::icon("chevron-right", 18., theme::outline()))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx))),
+                ),
+            )
             .into_any_element()
     }
 
@@ -384,7 +421,7 @@ impl HngApp {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(if roomy { 30. } else { size::REMOTE_TITLE }))
-                    .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::MEDIUM })
+                    .font_weight(if roomy { FontWeight::SEMIBOLD } else { FontWeight::BOLD })
                     .truncate()
                     .child(device.name.clone()),
             );
@@ -392,13 +429,3 @@ impl HngApp {
     }
 }
 
-fn empty(icon: &'static str, text: &'static str) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap_3()
-        .py_10()
-        .child(ui::icon(icon, 40., theme::muted()))
-        .child(ui::subtitle(text))
-}

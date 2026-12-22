@@ -847,15 +847,15 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .px_3p5()
-            .py_3()
-            .rounded_lg()
-            .bg(theme::field())
+            .px_4()
+            .py_3p5()
+            .rounded(px(16.))
+            .bg(theme::card())
             .border_1()
             .border_color(if focused {
                 theme::accent()
             } else {
-                theme::outline()
+                theme::border()
             })
             .text_color(theme::text())
             .text_size(px(17.))
@@ -863,9 +863,6 @@ impl Render for TextInput {
             .when_some(self.leading_icon, |d, icon| {
                 d.items_center()
                     .gap_3()
-                    .rounded(px(16.))
-                    .bg(theme::card())
-                    .px_4()
                     .py_4()
                     .overflow_hidden()
                     .border_color(if focused {

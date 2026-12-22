@@ -84,7 +84,7 @@ impl HngApp {
                 ),
             )
             .child(
-                side_row("side-favorites", "start", "Favorites", page && self.tab == Tab::Favorites)
+                side_row("side-favorites", "star", "Favorites", page && self.tab == Tab::Favorites)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.side_tab(Tab::Favorites, None, cx)
                     })),
@@ -277,12 +277,15 @@ impl HngApp {
         let left_w = inner - keys_w - 48.;
 
         let tabs = self.mode_tabs(cx);
+        // A device has no row of devices, so its name takes that place.
+        let (header, title) =
+            if page.is_some() { (None, Some(header)) } else { (Some(header), None) };
         let bar = div()
             .flex()
             .items_center()
             .justify_between()
             .gap_4()
-            .when(device_row.is_none(), |d| d.child(div()))
+            .when(device_row.is_none(), |d| d.child(div().flex_none().children(title)))
             .when_some(device_row, |d, devices| {
                 d.child(div().flex_1().min_w_0().child(self.device_row(&devices, cx)))
             })
@@ -337,7 +340,7 @@ impl HngApp {
             .flex()
             .flex_col()
             .gap_5()
-            .child(header)
+            .children(header)
             .child(bar)
             .child(body)
             .child(status)
@@ -409,8 +412,14 @@ impl HngApp {
                             .h(px(high))
                             .rounded(px(16.))
                             .shadow(vec![
-                                gpui::BoxShadow::new(px(0.), px(8.), accent.opacity(0.35))
-                                    .blur_radius(px(48.)),
+                                // Beside the text it must end before the card's round corners,
+                                // which do not clip it.
+                                gpui::BoxShadow::new(
+                                    px(0.),
+                                    px(if beside { 0. } else { 8. }),
+                                    accent.opacity(0.35),
+                                )
+                                .blur_radius(px(if beside { 22. } else { 48. })),
                             ])
                             .child(
                                 img(image)
