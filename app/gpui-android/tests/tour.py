@@ -23,6 +23,7 @@ PORT = 18189
 # Name, pixels, density.
 SCREENS = {
     "phone": ("1080x2400", 420),
+    "phone-wide": ("2400x1080", 420),
     "fold": ("2208x1840", 420),
     "tablet": ("2560x1600", 320),
     "tablet-tall": ("1600x2560", 320),
@@ -159,12 +160,39 @@ def phone(device):
     device.shot("device")
 
 
+def library(device):
+    """The screens where devices are added and handsets are mapped."""
+    device.launch()
+    device.press("Living Room", 2)
+    device.find("Activities")
+    device.press("Devices")
+    device.press("Add or manage devices")
+    device.find("Find infrared device")
+    device.shot("library")
+    device.press("Find infrared device", 6)
+    device.shot("brands")
+    device.back()
+    device.press("Network plugins")
+    device.shot("plugins")
+    device.back()
+    device.press("Remotes")
+    device.shot("library-remotes")
+    device.press("Map buttons for PS3 Blu-ray remote", 2)
+    device.shot("map")
+    device.press("Assign")
+    device.shot("assign")
+
+
 def wide(device):
     device.launch()
     device.press("Living Room", 2)
-    device.find("OK")
     device.find("Activities")
     device.shot("home")
+    if device.layout == "phone-wide":
+        device.press("Remote")
+    device.find("OK")
+    if device.layout == "phone-wide":
+        device.shot("remote")
     device.press("More commands")
     device.shot("more")
     device.back()
@@ -182,11 +210,17 @@ def main():
         device.run("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
         try:
             fixture("issue")
-            device.screen("phone")
-            phone(device)
-            for layout in ("fold", "tablet", "tablet-tall"):
+            failures = []
+            visits = [("phone", phone), ("phone", library)]
+            visits += [(layout, wide) for layout in SCREENS if layout != "phone"]
+            for layout, visit in visits:
                 device.screen(layout)
-                wide(device)
+                try:
+                    visit(device)
+                except (AssertionError, subprocess.SubprocessError) as e:
+                    # The other layouts are still worth a look.
+                    failures.append(f"{layout} {visit.__name__}: {e}")
+            assert not failures, "\n".join(failures)
             crash = device.shell("logcat -d -b crash")
             assert PACKAGE not in crash, crash[-3000:]
         finally:
