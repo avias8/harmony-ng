@@ -297,6 +297,8 @@ def main():
         device.run("reverse", f"tcp:{PORT}", f"tcp:{PORT}")
         try:
             fixture("issue")
+            # Android explains once how to leave a full screen, over everything else.
+            device.shell("settings put secure immersive_mode_confirmations confirmed")
             failures = []
             visits = [("phone", phone), ("phone", library)]
             visits += [(layout, wide) for layout in SCREENS if layout != "phone"]
@@ -315,6 +317,7 @@ def main():
             for name, log in (("logcat", "-t 6000"), ("crash", "-b crash")):
                 (args.dest / f"{name}.txt").write_text(device.shell("logcat -d " + log), encoding="utf-8")
             device.shell(f"am force-stop {PACKAGE}; wm size reset; wm density reset; "
+                         "settings delete secure immersive_mode_confirmations; "
                          "settings put system font_scale 1.0; settings put global animator_duration_scale 1")
             device.run("reverse", "--remove", f"tcp:{PORT}")
             service.shutdown()
