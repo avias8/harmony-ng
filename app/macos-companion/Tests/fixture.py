@@ -345,6 +345,7 @@ class Hub(BaseHTTPRequestHandler):
     if self.path=="/api/test/stale-inputs":devices[0]["inputSwitching"]=dict(devices[0]["inputSwitching"],stepDelayMs=300)
     if self.path=="/api/test/stale":activities[0]["name"]+="!"
     if self.path=="/api/test/lost":mode["name"]="lost"
+    if self.path in ("/api/test/nocode","/api/test/expired"):mode["name"]=self.path.split("/")[-1]
     if self.path.startswith("/api/test/"):return self.reply({})
     if self.path[5:] not in routes:return self.reply({},404)
     self.reply(routes[self.path[5:]])
@@ -415,9 +416,14 @@ class Hub(BaseHTTPRequestHandler):
         if state["activity"]!=row["activity"]:return self.reply({"ok":False},409)
         asking.clear()
         asking.append("4")
+        if mode["name"]=="lost":
+            self.close_connection=True
+            return
         return self.reply({"ok":True,"activity":row["activity"],"toggleDevices":[{"id":"4","name":"Game console","command":"PowerToggle"}],"devices":[]})
     elif route=="activity/help/answer":
         if row["device"] not in asking:return self.reply({"ok":False},404)
+        if mode["name"]=="nocode":return self.reply({"ok":False,"error":"this command has no infrared code"},409)
+        if mode["name"]=="expired":return self.reply({"ok":False,"error":"The Help question is no longer valid"},409)
         asking.remove(row["device"])
         if mode["name"]=="lost":
             self.close_connection=True

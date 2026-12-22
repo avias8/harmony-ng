@@ -70,7 +70,8 @@ public actor HubClient {
         self.session = session
     }
 
-    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
+    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil,
+                 refused: ((Int, String?) -> HubError?)? = nil) async throws -> Object {
         let stamp = generation
         let signingIn = route == "auth/token"
         guard !rejected || signingIn else { throw HubError.unauthorized }
@@ -105,7 +106,10 @@ public actor HubClient {
             }
             throw HubError.unauthorized
         }
-        guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
+        guard (200...299).contains(http.statusCode) else {
+            let reason = (try? JSONSerialization.jsonObject(with: data) as? Object)?["error"] as? String
+            throw refused?(http.statusCode, reason) ?? .http(http.statusCode)
+        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
         if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
         return json

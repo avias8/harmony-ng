@@ -28,7 +28,11 @@ public extension HubClient {
     /// Returns false when the question expired. Never repeat this after a lost reply.
     func answerHelp(deviceID: String, isOn: Bool) async throws -> Bool {
         do {
-            _ = try await request("activity/help/answer", ["device": deviceID, "on": isOn])
+            // The Hub also refuses with 409 and 503 when it can't send the command. The question then stays open.
+            _ = try await request("activity/help/answer", ["device": deviceID, "on": isOn]) { code, reason in
+                guard code == 409 || code == 503, let reason, !reason.contains("no longer valid") else { return nil }
+                return .rejected("The Hub didn’t send the command: \(reason).")
+            }
             return true
         } catch HubError.http(let code) where code == 404 || code == 409 { return false }
     }

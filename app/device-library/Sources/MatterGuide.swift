@@ -133,6 +133,12 @@ public struct MatterGuide: View {
     }
   }
 
+  private func show() {
+    guard !text.isEmpty else { return }
+    code = HomeCode.decode(text)
+    invalid = code == nil
+    text = ""
+  }
   public var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Text("Pair a Home").interfaceFont(.title2, .semibold).accessibilityAddTraits(.isHeader)
@@ -168,11 +174,8 @@ public struct MatterGuide: View {
             } else {
               HStack {
                 SecureField("MT:… or manual code", text: $text).textFieldStyle(.roundedBorder)
-                Button("Show code") {
-                  code = HomeCode.decode(text)
-                  invalid = code == nil
-                  text = ""
-                }.disabled(text.isEmpty)
+                  .onSubmit(show)
+                Button("Show code", action: show).disabled(text.isEmpty)
               }
               if invalid { Text("Check the code or enter all 11 digits.").foregroundStyle(.orange) }
             }
@@ -194,7 +197,7 @@ public struct MatterGuide: View {
       Divider()
       HStack {
         Spacer()
-        Button("Done", action: close).keyboardShortcut(.defaultAction).disabled(busy)
+        Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(busy)
       }.padding(16)
     }
     .interfaceSheet(width: 560, height: 590)

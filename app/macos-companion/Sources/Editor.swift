@@ -143,6 +143,9 @@ struct Editor: View {
     }.pickerStyle(.segmented).labelsHidden()
   }
   func save() async {
+    // A number still being typed counts only once its field ends editing.
+    NSApp.keyWindow?.makeFirstResponder(nil)
+    guard dirty, valid, inputProblem == nil, timingError == nil else { return }
     switch draft {
     case .activity(let a):
       let snapshot = plan

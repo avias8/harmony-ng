@@ -61,7 +61,7 @@ struct HubsMenu: View {
                 }
               }))
         }
-      }.disabled(session.busy || session.draft != nil)
+      }.disabled(session.busy || session.occupied)
     }
   }
 }

@@ -85,7 +85,19 @@ enum Action {
   var help: ActivityHelp?
   /// The device library is open. Nothing else may write meanwhile.
   var library = false
-  var canOpenLibrary: Bool { admin && online && !busy && api != nil && draft == nil }
+  #if HNG_INPUT
+    var shelf: Shelf?
+  #endif
+  /// Sheets that a page opened for itself. See `occupies`.
+  var pageSheets = Set<UUID>()
+  /// A sheet is open. Nothing may replace the page under it or open another one.
+  var occupied: Bool {
+    #if HNG_INPUT
+      if shelf != nil { return true }
+    #endif
+    return draft != nil || library || help != nil || removing != nil || !pageSheets.isEmpty
+  }
+  var canOpenLibrary: Bool { admin && online && !busy && api != nil && !occupied }
   func openLibrary() {
     guard canOpenLibrary else { return }
     busy = true
@@ -93,7 +105,7 @@ enum Action {
   }
   /// What Edit in the menu bar would open.
   var editable: Draft? {
-    guard admin, online, !busy, draft == nil else { return nil }
+    guard admin, online, !busy, !occupied else { return nil }
     switch selection {
     case .device(let id): return devices.first { $0.id == id }.map(Draft.device)
     case .activity(let id): return activities.first { $0.id == id && $0.settings != nil }.map(Draft.activity)
@@ -285,6 +297,12 @@ enum Action {
     online = false
     current = nil
     removing = nil
+    help = nil
+    library = false
+    pageSheets = []
+    #if HNG_INPUT
+      shelf = nil
+    #endif
     activities = []
     devices = []
     remotes = []
@@ -435,7 +453,7 @@ enum Action {
         bluetooth = try await api.bluetooth()
         return
       }
-      selection = .live
+      if !occupied { selection = .live }
       feedback = ""
       try await readActivity(api)
     } catch { if api === self.api { failure(error) } }

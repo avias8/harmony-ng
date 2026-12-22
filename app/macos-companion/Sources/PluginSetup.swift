@@ -713,6 +713,11 @@ struct DevicePluginSettings: View {
     var body: some View {
       if usesPlugin { row }
     }
+    /// Read again after an edit, or the Hub would refuse the next save as outdated.
+    private struct Reading: Hashable {
+      let device: Device
+      let available: Bool
+    }
     private var row: some View {
       Group {
         if let settings, let part = settings.parts.first,
@@ -736,12 +741,13 @@ struct DevicePluginSettings: View {
               }
             }) {
               PluginSettingsSheet(title: device.name, hubName: session.hub?.name ?? "Harmony Hub", settings: settings)
+                .occupies(session)
             }
         } else {
           // Takes no room between its neighbours.
           Color.clear.frame(height: 0).padding(.top, -scale(24))
         }
-      }.task(id: device.id + (available ? "+" : "-")) {
+      }.task(id: Reading(device: device, available: available)) {
         guard !editing else { return }
         guard available, let api = session.api, let unit = session.hub?.identity else {
           settings = nil

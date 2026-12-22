@@ -20,7 +20,7 @@ import SwiftUI
           Button("New Activity…") {
             open(id: "main")
             s.draft = .activity(nil)
-          }.keyboardShortcut("n").disabled(!s.admin || !s.online || s.busy || s.draft != nil)
+          }.keyboardShortcut("n").disabled(!s.admin || !s.online || s.busy || s.occupied)
         }
         CommandGroup(after: .newItem) {
           Button("Add or Manage Devices…") {
@@ -41,19 +41,19 @@ import SwiftUI
           Button("Live Remote") {
             s.selection = .live
             open(id: "main")
-          }.keyboardShortcut("1")
+          }.keyboardShortcut("1").disabled(s.occupied)
           Button("Compact Remote") { app.compact.show() }.keyboardShortcut("2")
           Button("Handsets") {
             s.selection = .handsets
             open(id: "main")
-          }.keyboardShortcut("3").disabled(!s.admin)
+          }.keyboardShortcut("3").disabled(!s.admin || s.occupied)
           Divider()
           Button("Refresh") { Task { await s.refresh() } }.keyboardShortcut("r").disabled(
             s.hub == nil || s.busy || s.draft != nil)
           Button("Switch Hub…") {
             s.leave()
             open(id: "main")
-          }.keyboardShortcut("k").disabled(s.hub == nil || s.draft != nil || s.busy)
+          }.keyboardShortcut("k").disabled(s.hub == nil || s.occupied || s.busy)
         }
       }
     MenuBarExtra("Harmony-NG", systemImage: "av.remote.fill") {
@@ -137,7 +137,6 @@ struct Root: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(\.sidebarRowSize) private var sidebarRowSize
   #if HNG_INPUT
-  @State private var shelf: Shelf?
   #endif
   @Environment(Session.self) var s
   let openCompact: () -> Void
@@ -220,9 +219,9 @@ struct Root: View {
                 Button("Add or Manage Devices…", systemImage: "tv") { s.openLibrary() }
                 #if HNG_INPUT
                 Divider()
-                Button("Device Plugins…", systemImage: "puzzlepiece.extension") { shelf = .devices }
+                Button("Device Plugins…", systemImage: "puzzlepiece.extension") { s.shelf = .devices }
                   .disabled(!s.canControl)
-                Button("Input Plugins…", systemImage: "av.remote") { shelf = .inputs }.disabled(!s.canControl)
+                Button("Input Plugins…", systemImage: "av.remote") { s.shelf = .inputs }.disabled(!s.canControl)
                 #endif
               }.disabled(!s.online || s.busy).help("Add activities, devices and plugins")
             }
@@ -236,7 +235,7 @@ struct Root: View {
       }
     }
     #if HNG_INPUT
-    .sheet(item:$shelf,onDismiss:{Task{await s.refresh()}}) { which in
+    .sheet(item: $s.shelf,onDismiss:{Task{await s.refresh()}}) { which in
       if let api=s.api {PluginShelf(api:api,shelf:which).environment(s)}
     }
     #endif

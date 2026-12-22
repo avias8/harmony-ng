@@ -342,6 +342,8 @@ struct Pad: View {
   let activity: Activity?
   let device: Device?
   @FocusState var focused: Bool
+  /// The key that full keyboard access is on.
+  @FocusState private var keyFocus: String?
   var enabled: Bool { s.canControl && (device != nil || s.current?.id == activity?.id) }
   func binding(_ key: String) -> Command? {
     if let device { return s.map.deviceCommand(for: key, device: device) }
@@ -372,6 +374,11 @@ struct Pad: View {
       }.frame(width: scale(size), height: scale(size)).contentShape(Circle())
     }.buttonStyle(KeyStyle(main: main, plain: plain, lit: lit)).disabled(cmd == nil || !enabled)
       .opacity(cmd == nil ? 0.28 : enabled ? 1 : 0.55)
+      .focused($keyFocus, equals: name)
+      // The pad draws its own focus, which also turns off the system ring on its keys.
+      .overlay {
+        if keyFocus == name { Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-4) }
+      }
       .accessibilityLabel(main ? "OK" : words(name))
       .help(words(name) + "\n" + (target ?? "Not assigned"))
   }

@@ -95,6 +95,18 @@ extension View {
   }
 }
 
+/// Marks what a page shows in its own sheet, so menus and shortcuts leave that page alone.
+private struct Occupies: ViewModifier {
+  let session: Session
+  @State private var id = UUID()
+  func body(content: Content) -> some View {
+    content.onAppear { session.pageSheets.insert(id) }.onDisappear { session.pageSheets.remove(id) }
+  }
+}
+extension View {
+  func occupies(_ session: Session) -> some View { modifier(Occupies(session: session)) }
+}
+
 /// One surface for grouped content, the same in every screen.
 struct Card: ViewModifier {
   @Environment(\.colorScheme) private var scheme
@@ -144,7 +156,7 @@ struct RowStyle: ButtonStyle {
         .background(
           .primary.opacity(configuration.isPressed ? 0.09 : hovered ? 0.045 : 0),
           in: RoundedRectangle(cornerRadius: 10)
-        )
+        ).contentShape(.focusEffect, RoundedRectangle(cornerRadius: 10))
         .onHover { hovered = $0 }
     }
   }
@@ -163,7 +175,7 @@ struct CardStyle: ButtonStyle {
       let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
       configuration.label.contentShape(shape).card(radius, lifted: hovered && enabled)
         .overlay { if configuration.isPressed { shape.fill(.primary.opacity(0.07)) } }
-        .opacity(enabled ? 1 : 0.5).onHover { hovered = $0 }
+        .contentShape(.focusEffect, shape).opacity(enabled ? 1 : 0.5).onHover { hovered = $0 }
         .animation(.easeOut(duration: 0.12), value: hovered)
     }
   }

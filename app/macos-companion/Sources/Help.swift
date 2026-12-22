@@ -14,6 +14,8 @@ struct ActivityHelp: Equatable, Identifiable {
   let activity: Activity
   var stage = Stage.review
   var problem: String?
+  /// The reply to Send Again was lost, not the reply to an answer.
+  var resent = false
   var id: String { activity.id }
 }
 
@@ -30,7 +32,21 @@ extension Session {
       let questions = try await api.sendAgain(activityID: open.id)
       guard api === self.api, help?.id == open.id else { return }
       help?.stage = questions.isEmpty ? .done : .ask(questions)
-    } catch { if api === self.api { helpFailed(error) } }
+    } catch {
+      guard api === self.api else { return }
+      if !refused(error) {
+        help?.stage = .unsure
+        help?.resent = true
+      }
+      helpFailed(error)
+    }
+  }
+  /// Only a refusal from the Hub means that nothing was sent.
+  private func refused(_ error: Error) -> Bool {
+    switch error as? HubError {
+    case .unauthorized, .http, .rejected: true
+    default: false
+    }
   }
 
   func answerHelp(_ question: HelpQuestion, isOn: Bool) async {
@@ -52,11 +68,8 @@ extension Session {
       help?.stage = rest.isEmpty ? .done : .ask(rest)
     } catch {
       guard api === self.api else { return }
-      // A toggle must never be sent twice by accident. Only a refusal from the Hub is a clear no.
-      switch error as? HubError {
-      case .unauthorized, .http, .rejected: break
-      default: help?.stage = .unsure
-      }
+      // A toggle must never be sent twice by accident.
+      if !refused(error) { help?.stage = .unsure }
       helpFailed(error)
     }
   }
@@ -155,7 +168,7 @@ struct HelpSheet: View {
     case .review: "Something not right?"
     case .ask: "Check these devices"
     case .done: "Commands sent"
-    case .unsure: "Check the device before you try again"
+    case .unsure: help.resent ? "Check your devices first" : "Check the device before you try again"
     }
   }
   private func detail(_ help: ActivityHelp) -> String {
@@ -164,6 +177,8 @@ struct HelpSheet: View {
       "The Hub can send the start commands for \(help.activity.name) again. It won’t send power commands that could turn a device off."
     case .ask: "The Hub can’t tell whether these are on."
     case .done: "If a device still isn’t right, use its own remote page."
+    case .unsure where help.resent:
+      "The Hub didn’t answer. It may be sending the start commands now. See what happens before you send them again."
     case .unsure: "The Hub didn’t confirm the last command. The device may have received it."
     }
   }

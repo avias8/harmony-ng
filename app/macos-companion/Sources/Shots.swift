@@ -243,6 +243,16 @@
                 await wait(0.6)
               }
             }
+            let tabs = Int(ProcessInfo.processInfo.environment["HNG_SHOTS_TABS"] ?? "") ?? 0
+            if tabs > 0 {
+              let target = sheet ? window.attachedSheet ?? window : window
+              for _ in 0..<tabs {
+                target.selectNextKeyView(nil)
+                await wait(0.05)
+              }
+              await wait(0.4)
+              print("FOCUS", name, target.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
+            }
             save(sheet ? window.attachedSheet ?? window : window, name + "-" + tone)
           }
           await shot("live") { s.selection = .live }

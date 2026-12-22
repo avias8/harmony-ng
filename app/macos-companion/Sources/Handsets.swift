@@ -176,7 +176,7 @@ struct Handsets: View {
             }
             return try await item.hub.mapperRequest(route, slot: item.id, payload: body)
           }, close: { target = nil }
-        ).interfaceSheet(width: 840, height: 665)
+        ).interfaceSheet(width: 840, height: 665).occupies(s)
       }
     #endif
     .alert("Pair a PS3 remote with this Hub?", isPresented: $confirm) {

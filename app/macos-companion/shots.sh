@@ -16,4 +16,4 @@ python3 Tests/fixture.py "$port" > /dev/null &
 hub=$!
 trap 'kill $hub' EXIT
 sleep 1
-HNG_FIXTURE_PORT="$port" HNG_SHOTS="$out" HNG_SHOTS_ONLY="${2:-}" "$app/Contents/MacOS/HarmonyMac" -fixture -ApplePersistenceIgnoreState YES
+HNG_FIXTURE_PORT="$port" HNG_SHOTS="$out" HNG_SHOTS_ONLY="${2:-}" "$app/Contents/MacOS/HarmonyMac" -fixture -ApplePersistenceIgnoreState YES ${HNG_SHOTS_TABS:+-AppleKeyboardUIMode 2}

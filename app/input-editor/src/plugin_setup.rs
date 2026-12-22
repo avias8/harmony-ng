@@ -44,6 +44,9 @@ fn secret(f: &ConfigField) -> bool {
         ]
         .iter()
         .any(|word| key.contains(word))
+        || ["private_key", "access_key", "auth_key", "pairing_key", "secret_key", "passcode"]
+            .iter()
+            .any(|word| key.contains(word))
 }
 fn on(v: &Value) -> bool {
     match v {
@@ -358,6 +361,10 @@ fn changes(i: &Value, d: &Value, id: &str, def: &DeviceDefinition) -> Result<Con
         check(f, raw)?;
         if is_host(key) && raw.trim().is_empty() {
             return Err(format!("Enter {} to continue.", f.label));
+        }
+        // the Hub would keep the empty text in place of a number
+        if f.kind == "number" && f.default.is_none() && raw.trim().is_empty() {
+            return Err(format!("Enter a number for {}.", f.label));
         }
         let one = DeviceDefinition {
             config_fields: vec![f.clone()],
@@ -751,6 +758,21 @@ mod tests {
         let mut raw = hub();
         raw["plugins"][0]["running"] = json!(false);
         assert!(run(json!({"op":"form","id":"tv","plugins":raw}), json!({})).is_err());
+    }
+
+    #[test]
+    fn keys_that_unlock_something_are_hidden() {
+        for (key, hidden) in [
+            ("private_key", true),
+            ("PAIRING_KEY", true),
+            ("remote_access_key", true),
+            ("keyboard", false),
+            ("key_delay", false),
+        ] {
+            let f: ConfigField =
+                serde_json::from_value(json!({"key":key,"label":key,"type":"text"})).unwrap();
+            assert_eq!(secret(&f), hidden, "{key}");
+        }
     }
 
     #[test]

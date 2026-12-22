@@ -67,6 +67,57 @@ import Testing
   }
 }
 
+@MainActor @Test func helpTellsARefusalFromAnExpiredQuestion() async throws {
+  try await fixture { s, get in
+    s.help = ActivityHelp(activity: try #require(s.active))
+    await s.sendAgain()
+    guard case .ask(let questions) = s.help?.stage, let question = questions.first else {
+      Issue.record("No question")
+      return
+    }
+    _ = try await get("test/nocode")
+    await s.answerHelp(question, isOn: false)
+    #expect(s.help?.stage == .ask(questions))
+    #expect(s.help?.problem?.contains("no infrared code") == true && s.online)
+    _ = try await get("test/expired")
+    await s.answerHelp(question, isOn: false)
+    #expect(s.help?.stage == .review && s.help?.problem?.contains("expired") == true)
+  }
+}
+
+@MainActor @Test func helpDoesNotOfferToRepeatALostSendAgain() async throws {
+  try await fixture { s, get in
+    s.help = ActivityHelp(activity: try #require(s.active))
+    _ = try await get("test/lost")
+    await s.sendAgain()
+    #expect(s.help?.stage == .unsure && s.help?.resent == true)
+    await s.sendAgain()
+    #expect(try await get("log").filter { $0[0] as? String == "activity/help" }.count == 1)
+  }
+}
+
+@MainActor @Test func anOpenSheetKeepsItsPageAndLeavingClosesIt() async throws {
+  try await fixture { s, get in
+    let sheet = UUID()
+    s.selection = .device("1")
+    s.pageSheets.insert(sheet)
+    #expect(s.occupied && !s.canOpenLibrary && s.editable == nil)
+    await s.perform(.start("1"))
+    #expect(s.selection == .device("1"))
+    s.pageSheets.remove(sheet)
+    while s.current?.transitioning == true {
+      try await Task.sleep(for: .milliseconds(50))
+      await s.refresh()
+    }
+    #expect(s.editable != nil)
+    s.openLibrary()
+    #expect(s.library && s.busy && s.occupied)
+    // The Hub ended the sign-in while the library was open.
+    s.failure(HubError.unauthorized)
+    #expect(!s.library && !s.busy && !s.occupied && s.hub == nil)
+  }
+}
+
 @MainActor @Test func helpEndsWithItsActivity() async throws {
   try await fixture { s, get in
     s.help = ActivityHelp(activity: try #require(s.active))
