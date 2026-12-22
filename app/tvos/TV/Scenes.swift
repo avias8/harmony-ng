@@ -110,6 +110,8 @@ enum Place: String, CaseIterable {
     private(set) var place = Place.living
     /// Stays underneath while the new place fades in, so the change never passes through black.
     private(set) var before = Place.living
+    /// While one place gives way to another. The old one is only needed then.
+    private(set) var changing = false
     @ObservationIgnored private var pictures: [String: UIImage] = [:]
 
     /// Unpacks the picture first. Doing that while it fades in would make the fade stutter.
@@ -123,6 +125,11 @@ enum Place: String, CaseIterable {
         guard !Task.isCancelled, next != place else { return }
         before = place
         place = next
+        changing = true
+        Task {
+            try? await Task.sleep(for: .milliseconds(650))
+            if place == next { changing = false }
+        }
     }
 
     private func key(_ place: Place, _ scheme: ColorScheme) -> String { place.rawValue + (scheme == .dark ? "-night" : "-day") }
@@ -145,11 +152,17 @@ struct Backdrop: View {
         ZStack {
             Look.base
             // Drawn out of focus beforehand, so that nothing is blurred while the page moves.
+            // The one underneath changes at once. If it faded too, the place before it would show again.
             Image(decorative: room.before.rawValue + "-soft").resizable().scaledToFill()
+                .transaction(value: room.before) { $0.animation = nil }
             Image(decorative: room.place.rawValue + "-soft").resizable().scaledToFill()
                 .id(room.place).transition(.opacity)
             if sharp {
-                room.picture(room.before, scheme).resizable().scaledToFill().transition(.opacity)
+                if room.changing {
+                    room.picture(room.before, scheme).resizable().scaledToFill()
+                        .transaction(value: room.before) { $0.animation = nil }
+                        .transition(.identity)
+                }
                 room.picture(room.place, scheme).resizable().scaledToFill()
                     .id(room.place)
                     .transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.045)), removal: .opacity))

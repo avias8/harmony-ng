@@ -189,6 +189,8 @@ class TourTests: XCTestCase {
         pause(1.2)
         press(.menu)
         press(.up)
+        // Up from the steps lands on Delete. Its neighbour is Picture.
+        press(.left)
         press(.select)
         pause()
         for _ in 0..<2 { press(.right); pause(1.1) }
@@ -198,6 +200,7 @@ class TourTests: XCTestCase {
         press(.down)
         press(.select)
         pause(1.5)
+        XCTAssertTrue(app.buttons["Listen to music"].hasFocus)
     }
 
     func testRemotesAndMapper() {

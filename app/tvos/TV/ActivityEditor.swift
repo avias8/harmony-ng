@@ -13,7 +13,7 @@ struct ActivityEditor: View {
     enum Section: String, CaseIterable {
         case overview = "Overview", picture = "Picture", devices = "Devices", start = "Turning on", stop = "Turning off"
     }
-    enum Outcome: Equatable { case closed, created(String?), deleted }
+    enum Outcome: Equatable { case closed(asked: Bool), created(String?), deleted }
     enum Spot: Hashable {
         case tab(Section), save, name, delete, summary(Section), place(Place), icon(String), device(String)
         case step(UUID), add, tool(StepTools.Tool)
@@ -140,8 +140,8 @@ struct ActivityEditor: View {
         .onChange(of: spot) { before, now in moved(from: before, to: now) }
         .onExitCommand(perform: back)
         .confirmationDialog("Save your changes?", isPresented: $unsaved, titleVisibility: .visible) {
-            if missing == nil { Button(isNew ? "Create activity" : "Save to Hub") { Task { if await save() { leave(outcome) } } } }
-            Button("Discard changes") { leave(.closed) }
+            if missing == nil { Button(isNew ? "Create activity" : hubDirty ? "Save to Hub" : "Save") { Task { if await save() { leave(isNew ? .created(born) : .closed(asked: true)) } } } }
+            Button("Discard changes") { leave(.closed(asked: true)) }
             Button("Keep editing", role: .cancel) {}
         }
         .confirmationDialog("Delete \(title)?", isPresented: $deleting, titleVisibility: .visible) {
@@ -167,9 +167,9 @@ struct ActivityEditor: View {
         case .picture: picture
         case .devices: devices
         case .start: steps($start, "When \(title) turns on",
-                           about: "The Hub turns the devices on by itself. These steps come right after, such as choosing an input.")
+                           about: "After the Hub has turned its devices on.")
         case .stop: steps($stop, "When \(title) turns off",
-                          about: "The Hub turns the devices off by itself. These steps come just before.")
+                          about: "Before the Hub turns its devices off.")
         }
     }
 
@@ -203,7 +203,7 @@ struct ActivityEditor: View {
             show(.overview)
             focus(from == .picture ? .name : .summary(from))
         } else if dirty { unsaved = true }
-        else { leave(.closed) }
+        else { leave(.closed(asked: false)) }
     }
 
     // MARK: Header
@@ -236,7 +236,7 @@ struct ActivityEditor: View {
                 HStack(spacing: 14) {
                     if model.busy { ProgressView().scaleEffect(0.7) }
                     else if saved { Image(systemName: "checkmark").transition(.scale.combined(with: .opacity)) }
-                    Text(model.busy ? "Saving…" : saved ? "Saved" : !dirty ? (isNew ? "Cancel" : "Done") : isNew ? "Create" : "Save to Hub")
+                    Text(model.busy ? "Saving…" : saved ? "Saved" : !dirty ? (isNew ? "Cancel" : "Done") : isNew ? "Create" : hubDirty ? "Save to Hub" : "Save")
                         .contentTransition(.opacity)
                 }
             }
@@ -251,7 +251,7 @@ struct ActivityEditor: View {
 
     @ViewBuilder private var state: some View {
         if saved {
-            Label("Saved to Hub", systemImage: "checkmark.circle.fill").foregroundStyle(Look.live)
+            Label("Saved", systemImage: "checkmark.circle.fill").foregroundStyle(Look.live)
         } else if let missing, dirty {
             Label(missing, systemImage: "exclamationmark.circle").foregroundStyle(Look.quiet)
         } else if dirty {
@@ -354,7 +354,8 @@ struct ActivityEditor: View {
             Spacer(minLength: 0)
             Text(looking.title).font(.system(size: 84, weight: .bold)).tracking(-2).contentTransition(.opacity)
                 .animation(.easeOut(duration: 0.18), value: looking)
-            Text(chosen == nil ? "Picked to go with the name. Choose another, just for this Apple TV."
+            Text(looking != place ? "Press to show it for \(title) on this Apple TV."
+                 : chosen == nil ? "Picked to go with the name. Choose another, just for this Apple TV."
                                : "Your choice, on this Apple TV. Press it again to go back to the automatic one.")
                 .font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet).padding(.top, 8)
                 .frame(maxWidth: 700, alignment: .leading).fixedSize(horizontal: false, vertical: true)
@@ -420,7 +421,7 @@ struct ActivityEditor: View {
     }
 
     private var devicesHeading: some View {
-        heading("Which devices does it use?", "The Hub turns them on when \(name.isEmpty ? "the activity" : name) starts, and off when it ends.")
+        heading("Which devices does it use?", "The Hub turns them on and off with it.")
     }
 
     private var deviceCards: some View {
@@ -533,11 +534,9 @@ struct ActivityEditor: View {
 
     // MARK: Saving
 
-    private var outcome: Outcome { isNew ? .created(born) : .closed }
-
     private func finish() {
         guard !model.busy else { return }
-        if !dirty { leave(.closed); return }
+        if !dirty { leave(.closed(asked: false)); return }
         if let missing {
             // Take the person to what is missing.
             let target: Section = missing.hasPrefix("Give") ? .overview : .devices
@@ -547,7 +546,7 @@ struct ActivityEditor: View {
         }
         Task {
             guard await save() else { return }
-            if isNew { leave(outcome); return }
+            if isNew { leave(.created(born)); return }
             saved = true
             try? await Task.sleep(for: .seconds(1.6))
             saved = false
@@ -611,7 +610,7 @@ private struct NameButton: View {
             .accessibilityHidden(true)
             .overlay {
                 TextField("Activity name", text: $text).autocorrectionDisabled().submitLabel(.done).onSubmit(submit)
-                    .opacity(0.02)
+                    .opacity(0.02).mask(alignment: .trailing) { Color.black.frame(width: 2) }
             }
     }
 }

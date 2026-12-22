@@ -28,6 +28,8 @@ struct Studio: View {
     /// The open page has too much on it for a sharp picture behind.
     @State private var crowded = false
     @State private var frames = Frames()
+    /// The card that is about to take focus.
+    @State private var landing: Spot?
     @FocusState private var spot: Spot?
 
     private struct Opened: Equatable {
@@ -63,12 +65,14 @@ struct Studio: View {
                                                .init(color: Look.veil(0), location: 0.72)], startPoint: .leading, endPoint: .trailing)
                             .ignoresSafeArea()
                     }
-                    .transition(still || opened.card == nil ? .opacity : .modifier(active: Grow(card: opened.card, open: false),
-                                                                                  identity: Grow(card: opened.card, open: true)))
+                    .transition(still || opened.card == nil ? .opacity : grow(opened.card))
+                    // A view that is leaving goes behind the others unless it says where it is, and the list covers it.
+                    .zIndex(1)
                 ActivityEditor(original: model.shown.first { $0.id == opened.id }, isNew: opened.id == nil, section: $section, crowded: $crowded, leave: leave)
                     .id(opened.id)
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.24).delay(still ? 0 : 0.14)),
                                             removal: .opacity.animation(.easeOut(duration: 0.10))))
+                    .zIndex(2)
             }
         }
         .onAppear {
@@ -97,9 +101,18 @@ struct Studio: View {
 
     // MARK: Opening and closing
 
+    /// The card shows a closer cut of the same picture, so the two blend where they meet.
+    private func grow(_ card: CGRect?) -> AnyTransition {
+        let move = AnyTransition.modifier(active: Grow(card: card, open: false), identity: Grow(card: card, open: true))
+        return .asymmetric(insertion: move.combined(with: .opacity.animation(.easeOut(duration: 0.08))),
+                           removal: move.combined(with: .opacity.animation(.easeOut(duration: 0.16).delay(0.24))))
+    }
+
     private func open(_ id: String?) {
         model.savedMessage = nil
-        let card = frames.of[id ?? "new"]
+        // The card under the thumb is drawn larger than its place in the grid.
+        let lift: CGFloat = still ? 0 : id == nil ? 0.0225 : 0.05
+        let card = frames.of[id ?? "new"].map { $0.insetBy(dx: -$0.width * lift, dy: -$0.height * lift) }
         let place = id.map { model.places[$0] ?? .living } ?? Place.allCases.first { !model.places.values.contains($0) } ?? .living
         Task {
             await room.show(place, scheme)
@@ -120,21 +133,25 @@ struct Studio: View {
             section = .overview
             withAnimation(still ? .easeOut(duration: 0.15) : .spring(response: 0.38, dampingFraction: 0.92)) { opened = nil }
             switch why {
-            case .closed: land(before)
-            case .created(let id): land(id)
-            case .deleted: land(model.shown.first?.id)
+            // A question that is still closing takes focus back, and the system then picks a card itself.
+            case .closed(let asked): land(before, holding: asked ? 450 : 120)
+            case .created(let id): land(id, holding: 450)
+            case .deleted: land(model.shown.first?.id, holding: 450)
             }
         }
     }
 
-    private func land(_ id: String?) {
+    /// Until `holding` milliseconds are over, this card is the only one that focus can go to.
+    private func land(_ id: String?, holding: Int = 0) {
+        let wanted = id.map(Spot.card) ?? .new
+        landing = holding > 0 ? wanted : nil
         // The card takes focus again only after this update.
         Task { @MainActor in
-            let wanted = id.map(Spot.card) ?? .new
             spot = wanted
-            // A question that is still closing takes focus back, and the system then picks the first card.
-            try? await Task.sleep(for: .milliseconds(450))
+            try? await Task.sleep(for: .milliseconds(holding > 0 ? holding : 450))
+            if holding > 0, landing != wanted { return }
             if opened == nil, spot != wanted, atStart { spot = wanted }
+            if holding > 0 { landing = nil }
         }
     }
 
@@ -166,6 +183,7 @@ struct Studio: View {
             }
             .buttonStyle(ActionButton())
             .animation(.easeOut(duration: 0.18), value: order == nil)
+            .disabled(landing != nil)
             .focusSection()
             if model.shown.isEmpty && !canAdd {
                 Notice(symbol: "square.stack.3d.up", title: "No activities yet",
@@ -221,7 +239,7 @@ struct Studio: View {
         .opacity(held == nil || carried ? 1 : 0.55)
         .zIndex(carried ? 1 : 0)
         // With only this card to go to, the remote moves it instead of the focus.
-        .disabled(held != nil && !carried)
+        .disabled((held != nil && !carried) || (landing != nil && landing != .card(item.id)))
         .focused($spot, equals: .card(item.id))
         .onMoveCommand { if carried { carry(item.id, $0) } else if $0 == .down { fall(from: item.id) } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.of[item.id] = $0 }
@@ -237,6 +255,7 @@ struct Studio: View {
             }.frame(width: Self.width, height: (Self.width * 0.624).rounded())
         }
         .buttonStyle(PaneButton())
+        .disabled(landing != nil && landing != .new)
         .focused($spot, equals: .new)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.of["new"] = $0 }
         .accessibilityLabel("New activity")
