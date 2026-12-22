@@ -192,7 +192,7 @@ struct RemoteView: View {
 
     // The whole ring leans and lights toward the pressed edge, like a real rocker.
     private func ring(_ diameter: CGFloat) -> some View {
-        let tilt = pressed?.tilt ?? (0, 0)
+        let tilt = pressed?.tilt ?? (x: 0, y: 0)
         return Color.clear
             .remoteSurface(Circle(), tint: accent.opacity(0.26))
             .overlay {
