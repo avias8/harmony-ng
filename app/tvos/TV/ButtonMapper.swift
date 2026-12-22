@@ -1303,7 +1303,9 @@ struct ButtonMapper: View {
                         }
                         Button("Fill from a device…", systemImage: "wand.and.stars") { showDefaultsPicker = true }
                             .buttonStyle(ActionButton())
-                    }.focusSection()
+                    }
+                    // Full width, so moving down from the arrows on the right lands here.
+                    .frame(maxWidth: .infinity, alignment: .leading).focusSection()
                 }.transition(.opacity)
             }
 
