@@ -54,9 +54,11 @@ final class PadTests: XCTestCase {
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
-        press(.return, sends: "Select", "remote")
-        press(.delete, sends: "Back", "remote")
-        press(.escape, sends: "Back", "remote")
+        // XCTest's plain Return, Delete and Escape never reached this app's `pressesBegan`, while
+        // Return and Delete sent by another simulator tool did. With Shift, which the remote ignores, they may come as key presses.
+        press(.return, .shift, sends: "Select", "remote")
+        press(.delete, .shift, sends: "Back", "remote")
+        press(.escape, .shift, sends: "Back", "remote")
         press(XCUIKeyboardKey("m"), sends: "Mute", "remote")
     }
 
@@ -130,10 +132,11 @@ final class PadTests: XCTestCase {
         icon.tap()
     }
 
-    func press(_ key: XCUIKeyboardKey, sends command: String, _ place: String,
+    func press(_ key: XCUIKeyboardKey, _ flags: XCUIElement.KeyModifierFlags = [],
+               sends command: String, _ place: String,
                file: StaticString = #filePath, line: UInt = #line) {
         let before = sent(command)
-        app.typeKey(key, modifierFlags: [])
+        app.typeKey(key, modifierFlags: flags)
         let deadline = Date().addingTimeInterval(5)
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
