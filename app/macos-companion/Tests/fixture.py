@@ -10,17 +10,57 @@ devices = [
  dict(id="2", name="Receiver", type="Audio", manufacturer="Denon", model="AVR-X2800H", commands=["Mute","VolumeUp","VolumeDown","PowerOn"]),
  dict(id="3", name="Apple TV 4K", type="Bluetooth", manufacturer="Apple", model="A2843", commands=[dict(name=k,id="key_"+k,transport="bt",plugin="player") for k in keys[:15]]),
  dict(id="4", name="Game console", type="Console", manufacturer="Sony", model="PS5", commands=["PowerOn"])]
+# Plugins as GET /api/plugins lists them (plugin_mgr.c): the Hub copies device_definition from the manifest.
+def plugin(id,name,version,definition=None,pairing=None,running=True,**more):
+    manifest=dict(id=id,name=name,version=version,author="Harmony-NG Community",homepage="https://github.com/Harmony-NG/harmony-ng-plugins",**more)
+    row=dict(id=id,name=name,version=version,description=more.pop("description",""),enabled=True,running=running,stopped=not running,
+             restarts=0,compatible=True,kind=more.get("kind","device"),size_bytes=412000,size_formatted="402 KB",manifest=manifest)
+    if running:row.update(pid=600+len(id),rss_kb=1480)
+    if pairing:manifest["pairing"]=dict(supported=True,**pairing)
+    if definition:row["device_definition"]=manifest["device_definition"]=definition
+    return row
+def commands(id,*names):return [dict(name=n,keyCode=f"PLUGIN:{id}:{n}") for n in names]
+nav=("PowerToggle","DirectionUp","DirectionDown","DirectionLeft","DirectionRight","Select","Back","Home")
+plugins=[
+ plugin("android-tv","Android TV","1.4.2",dict(device_type="android-tv",display_name="Android TV",config_fields=[
+   dict(key="host",label="IP address or host name",type="string",placeholder="192.168.1.60"),
+   dict(key="port",label="Remote port",type="number",default=6466),
+   dict(key="cert_token",label="Pairing key (auto-filled by pairing)",type="password"),
+   dict(key="wake",label="Wake on power on",type="boolean",default=True),
+   dict(key="mac",label="MAC address (optional, for wake)",type="string")],default_commands=commands("android-tv",*nav)),
+   dict(type="pin_display",pin_length=6,title="Enter the code on your TV",button_label="Pair TV",
+        description="Turn the TV on. It shows a six-character code.",prompt="Type the six characters shown on the TV."),
+   description="Controls Google TV and Android TV over Wi-Fi."),
+ plugin("lg-webos","LG webOS TV","0.9.1",dict(device_type="lg-webos",display_name="LG TV",config_fields=[
+   dict(key="host",label="IP address or host name",type="string",placeholder="192.168.1.61"),
+   dict(key="client_key",label="Client key (auto-filled by pairing)",type="string"),
+   dict(key="mac",label="MAC address (optional, for wake)",type="string")],default_commands=commands("lg-webos",*nav)),
+   dict(type="confirm",timeout_s=30,title="Accept on your TV",instructions="Choose Allow on the TV’s screen."),
+   description="Controls LG TVs over Wi-Fi."),
+ plugin("roku-ecp","Roku","1.0.3",dict(device_type="roku",display_name="Roku",config_fields=[
+   dict(key="ip_address",label="IP address",type="string",placeholder="192.168.1.62"),
+   dict(key="port",label="Port",type="number",default=8060)],default_commands=commands("roku-ecp",*nav)),
+   description="Controls Roku players and TVs over Wi-Fi."),
+ plugin("ps3-bd-remote","PS3 Blu-ray remote","1.1.0",kind="remote",description="Use the Blu-ray remote to control your devices.")]
+devices.append(dict(id="5",name="Shield",type="plugin:android-tv",manufacturer="Android TV",model="Plugin",plugin="android-tv",
+ config=dict(host="192.168.1.60",port=6466,cert_token="fixture-secret",wake=True,mac="",paired_at=1734800000),
+ commands=[dict(c,id="c_%08x"%i) for i,c in enumerate(plugins[0]["device_definition"]["default_commands"])]))
+installed=copy.deepcopy([plugins,devices[-1]])
+pairs={}
+testing={}
 names=["Watch TV","Apple TV","Movie night","Play games","Listen to music"]
 activities=[dict(id=str(i),name=n,order=i,deviceIds=["1","2",str(i+1)] if i in (2,3) else ["1","2"],
  startSequence=[dict(type="Command",deviceId="1",command="PowerOn",hold=350,custom=42),dict(type="Delay",delay=1500),dict(type="Command",deviceId="2",command="PowerOn"),dict(type="Command",deviceId="1",command="InputHDMI1")],
  stopSequence=[dict(type="Command",deviceId="1",command="PowerOff")],bindings={"extra":"keep"}) for i,n in enumerate(names,1)]
-status={"hub_name":"Living Room","role":"admin","hub_id":"12345678901234-123456",
+status={"hub_name":"Living Room","role":"admin","auth_enabled":True,"hub_id":"12345678901234-123456",
  "capabilities":["input_switching","device_inputs","activity_help_fix"]}
 state={"activity":"2","state":2}
 bt={"enabled":True}
 log=[]
 auth={"required":False,"token":"mock-session"}
-routes={"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
+routes={"plugins":{"ok":True,"platform":"v4","ipv6_available":True,"config_migrations":1,"plugins":plugins,
+  "storage":{"total_bytes":25165824,"free_bytes":11534336},"mem_total_kb":126000,"mem_available_kb":58000},
+ "plugins/marketplace":{"ok":True,"marketplace":[]},"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
  "rf/status":{"slots":[dict(slot=1,active=True,model="companion",name="Harmony Companion",battery={"percent":84}),dict(slot=2,active=True,model="elite",name="Harmony Elite",has_screen=True,battery={"percent":68})]},
  "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
@@ -47,6 +87,60 @@ def send_frame(stream, message):
     size = len(data)
     length = bytes([size]) if size < 126 else b"\x7e" + size.to_bytes(2, "big")
     stream.write(b"\x81" + length + data)
+
+# POST /api/plugins/pair (http_api_plugins.c): a failed step answers 400 with its status.
+def pair(row):
+    p=next((p for p in plugins if p["id"]==row.get("id")),None)
+    spec=p and p["manifest"].get("pairing")
+    act=row.get("action","start")
+    if not spec or (act!="status" and not row.get("host")):
+        return {"ok":False,"error":"Missing or invalid plugin id, host or port"},400
+    failed={"ok":False,"stage":"error","message":"Device did not respond or pairing timed out"},400
+    if spec["type"]=="confirm":
+        if act=="start":
+            pairs[p["id"]]=0
+            return {"ok":True,"stage":"confirm_on_device","timeout_s":spec["timeout_s"]},200
+        pairs[p["id"]]=pairs.get(p["id"],0)+1
+        if testing.get("pair")=="wait" or pairs[p["id"]]<2:return {"ok":True,"stage":"confirm_on_device"},200
+        return {"ok":True,"stage":"done","config":{"client_key":"fixture-key"}},200
+    if act=="status":return {"ok":True,"stage":"waiting"},200
+    if act=="start":return {"ok":True,"action":"start_pair","stage":"pin"},200
+    if row.get("pin")!="12AB34":return failed
+    return {"ok":True,"action":"finish_pair","stage":"done","config":{"cert_token":"fixture-key"}},200
+# POST /api/plugins/action
+def act(row):
+    p=next((p for p in plugins if p["id"]==row.get("id")),None)
+    if not p:return {"ok":False,"error":"Plugin not installed"},404
+    a=row.get("action")
+    if a not in ("start","stop","restart","enable","disable"):return {"ok":False,"error":"Action failed or invalid plugin ID"},400
+    if a in ("enable","disable"):p["enabled"]=a=="enable"
+    p["running"]=a in ("start","restart","enable")
+    p["stopped"]=not p["running"]
+    old=p.pop("pid",700)
+    p.pop("rss_kb",0)
+    if p["running"]:p.update(pid=old+1,rss_kb=1480)
+    return {"ok":True,"id":p["id"],"action":a,"running":p["running"]},200
+def definition(row):
+    return next((p["device_definition"] for p in plugins if p["id"]==row.get("plugin")),{"config_fields":[],"default_commands":[]})
+# A device save with a plugin (http_api_devices.c): config may be JSON text, missing settings get
+# the plugin's defaults, and a declared top-level key changes only that setting.
+def save_plugin(row,device=None):
+    fields=definition(row)["config_fields"]
+    if device is None:
+        device=dict(id=str(next(i for i in range(1,999) if all(d["id"]!=str(i) for d in devices))))
+        for k in ("name","manufacturer","model","type","plugin"):device[k]=row.get(k,"")
+        device["config"]=json.loads(row.get("config") or "{}")
+        device["commands"]=json.loads(row.get("commands") or "[]")
+        devices.append(device)
+    else:
+        expected=row.get("expectedPairHost")
+        if expected is not None and (device["config"].get("host")!=expected or device["plugin"]!=row["plugin"]):
+            return {"ok":False,"error":"Pairing target changed"},400
+        for f in fields:
+            if f["key"] in row:device["config"][f["key"]]=row[f["key"]]
+    for f in fields:
+        device["config"].setdefault(f["key"],f.get("default",False if f["type"]=="boolean" else ""))
+    return {"ok":True,"deviceId":device["id"],"id":device["id"]},200
 
 class Hub(BaseHTTPRequestHandler):
  def log_message(self,*args):pass
@@ -138,6 +232,12 @@ class Hub(BaseHTTPRequestHandler):
         return self.reply({"connections": connections, "writes":log})
     if self.path=="/api/test/reset":
         log.clear();state.update(activity="2",state=2);status.update(role="admin");bt.clear();bt.update(enabled=True)
+        plugins[:]=copy.deepcopy(installed[0]);devices[:]=[d for d in devices if not d.get("plugin")]+[copy.deepcopy(installed[1])]
+        pairs.clear();testing.clear()
+    if self.path=="/api/test/pair-wait":testing.update(pair="wait")
+    if self.path=="/api/test/lose-reply":testing.update(lose=True)
+    if self.path=="/api/test/stale-device":devices[-1]["config"]["port"]=7000
+    if self.path=="/api/test/masked":devices[-1]["config"]["cert_token"]="********"
     if self.path=="/api/test/operator":status.update(role="user")
     if self.path=="/api/test/stale":activities[0]["name"]+="!"
     if self.path.startswith("/api/test/"):return self.reply({})
@@ -178,7 +278,17 @@ class Hub(BaseHTTPRequestHandler):
                 return self.reply({},503)
             if mode["name"]=="ambiguous":return self.reply({})
             return self.reply({"ok":True})
+    if self.path=="/ir/new-device":route="ir/new-device"
     log.append([route,copy.deepcopy(row)])
+    if route in ("plugins/pair","plugins/action","ir/new-device") or (route=="device-save" and row.get("plugin")):
+        if route=="plugins/pair":answer=pair(row)
+        elif route=="plugins/action":answer=act(row)
+        else:answer=save_plugin(row,next((d for d in devices if d["id"]==row.get("deviceId")),None))
+        # The write is done, but its answer never arrives.
+        if testing.pop("lose",False):
+            self.close_connection=True
+            return self.connection.close()
+        return self.reply(*answer)
     if route=="activity-save":
         if "id" in row:next(a for a in activities if a["id"]==row["id"]).update(row)
         else: activities.append(dict(row,id=str(len(activities)+1)))
