@@ -19,7 +19,7 @@ struct Idle: View {
     ScrollView {
       VStack(alignment: .leading, spacing: scale(22)) {
         VStack(alignment: .leading, spacing: 5) {
-          Text(switching ? "Switching activities…" : "Everything’s off")
+          Text(switching ? "Switching activities…" : first ? "Set up this Hub" : "Everything’s off")
             .interfaceFont(.largeTitle, .bold).accessibilityAddTraits(.isHeader)
           if switching {
             Text(s.progress).foregroundStyle(.secondary)

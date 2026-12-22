@@ -80,7 +80,7 @@ enum InputHints {
         && !step.command.isEmpty
         && (used.contains { $0.caseInsensitiveCompare(step.command) == .orderedSame }
           || isDirect(step.command) || isOpener(step.command))
-    }.map { "\($0.offset + 1) (\($0.element.command))" }
+    }.map { "\($0.offset + 1) (\(words($0.element.command)))" }
     guard let first = found.first else { return nil }
     return found.count == 1
       ? "Start step \(first) may change this input too. If it does, remove it so the Hub only switches once."

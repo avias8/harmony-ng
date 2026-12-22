@@ -145,9 +145,13 @@
           main?.endSheet(window)
           await wait(0.5)
         }
-        await show("library", 560, 590, DeviceLibraryView(
+        let shelf = DeviceLibraryView(
           request: { try await api.libraryRequest($0, payload: $1) },
-          readyWare: DeviceLibraryView.sampleCatalog, close: {}))
+          readyWare: DeviceLibraryView.sampleCatalog, close: {})
+        await show("library", 560, 590, shelf)
+        await show("library-finder", 560, 590, shelf.showing(.finder("")))
+        await show("library-devices", 560, 590, shelf.showing(.devices))
+        await show("library-review", 560, 590, shelf.showing(.review("TV")))
         let file = URL(filePath: #filePath).appending(path: "../../../input-editor/fixture.json").standardized
         if let data = try? Data(contentsOf: file),
           let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

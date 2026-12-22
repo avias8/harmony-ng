@@ -46,6 +46,31 @@ public struct DeviceLibraryView: View {
   @State private var updating: Equipment?
   @State private var choosingUpdate = false
 
+  #if DEBUG && os(macOS)
+    /// Opens on Remote Finder with these results, or on the devices of this Hub, for pictures.
+    public enum Preview { case finder(String), devices, review(String) }
+    private var preview: Preview?
+    public func showing(_ preview: Preview) -> Self {
+      var copy = self
+      copy.preview = preview
+      return copy
+    }
+    private func openPreview() async {
+      switch preview {
+      case .finder(let text):
+        openFinder(text)
+        searchFinder()
+      case .devices: browseDevices(forUpdate: false)
+      case .review(let text):
+        guard let readyWare, let match = try? await ReadyWare.matches(text, in: readyWare).first,
+          let record = try? await ReadyWare.profile(for: match, in: readyWare)
+        else { return }
+        try? await prepare(record, match.plan, "Sample · \(match.name)")
+      case nil: break
+      }
+    }
+  #endif
+
   public init(
     request: @escaping LibraryRequest, readyWare: (any ReadyWareCatalog)? = nil,
     close: @escaping () -> Void
@@ -78,6 +103,13 @@ public struct DeviceLibraryView: View {
   #endif
 
   public var body: some View {
+    #if DEBUG && os(macOS)
+      main.task { await openPreview() }
+    #else
+      main
+    #endif
+  }
+  private var main: some View {
     layout.fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       if case .failure(let error) = result, (error as NSError).code == NSUserCancelledError {
         return
@@ -399,7 +431,8 @@ public struct DeviceLibraryView: View {
 
   @ViewBuilder private var finder: some View {
     HStack {
-      Label("READYWARE", systemImage: "waveform").interfaceFont(.headline).foregroundColor(gold)
+      Label("READYWARE", systemImage: "waveform").interfaceFont(.headline)
+        .foregroundColor(Self.quiet ? nil : gold)
       Spacer()
       Link("readyware.net ↗", destination: URL(string: "https://readyware.net/")!)
     }
@@ -435,7 +468,7 @@ public struct DeviceLibraryView: View {
     if let readyWare {
       primary("Search remotes", action: searchFinder)
         .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
-        .opacity(finderQuery.trimmed.isEmpty ? 0.5 : 1)
+        .opacity(finderQuery.trimmed.isEmpty && !Self.quiet ? 0.5 : 1)
       finderResults(readyWare)
       caption("More ways to add a remote")
     }
@@ -564,6 +597,18 @@ public struct DeviceLibraryView: View {
         Label(updating.name, systemImage: "av.remote").interfaceFont(.headline).foregroundColor(accent)
       } else if !eligible.isEmpty {
         caption("Save to")
+        #if os(macOS)
+        Picker(
+          "Save to",
+          selection: Binding(
+            get: { plan.target?.id ?? "" },
+            set: { id in destination(eligible.first { $0.id == id }) })
+        ) {
+          Text("New device").tag("")
+          Divider()
+          ForEach(eligible) { item in Text("\(item.name) · #\(item.id)").tag(item.id) }
+        }.labelsHidden().fixedSize()
+        #else
         Menu {
           Button("New device") { destination(nil) }
           ForEach(eligible) { item in Button("\(item.name) · #\(item.id)") { destination(item) } }
@@ -574,6 +619,7 @@ public struct DeviceLibraryView: View {
             Image(systemName: "chevron.up.chevron.down")
           }.modifier(Box(card: card, radius: 20)).foregroundColor(accent)
         }
+        #endif
       }
       if plan.target == nil {
         field("Device name", $plan.name)
@@ -609,7 +655,7 @@ public struct DeviceLibraryView: View {
         Spacer()
         Button(selected.isEmpty ? "Select all" : "Clear") {
           selected = selected.isEmpty ? Set(choices.map(\.name)) : []
-        }.foregroundColor(accent).frame(minHeight: Self.target)
+        }.foregroundColor(Self.quiet ? nil : accent).frame(minHeight: Self.target)
       }
       if choices.isEmpty { hint("This device already has every button in the profile.") }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
@@ -746,6 +792,7 @@ public struct DeviceLibraryView: View {
 
   #if os(macOS)
     private static let target: CGFloat = 24
+    private static let quiet = true
     private static let rowSpacing: CGFloat = 0
     private static let press: CGFloat = 30
     private static let pressPadding: CGFloat = 5
@@ -773,6 +820,7 @@ public struct DeviceLibraryView: View {
     }
   #else
     private static let target: CGFloat = 44
+    private static let quiet = false
     private static let rowSpacing: CGFloat = 8
     private static let press: CGFloat = 48
     private static let pressPadding: CGFloat = 8

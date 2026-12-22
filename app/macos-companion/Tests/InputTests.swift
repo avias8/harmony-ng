@@ -224,6 +224,6 @@ private struct Rig {
     SequenceStep(deviceID: "1", command: "InputHDMI1"), SequenceStep(deviceID: "2", command: "InputTV"),
     SequenceStep(deviceID: "1", command: "DirectionDown"), SequenceStep(deviceID: "1", command: "Source"),
   ]
-  #expect(InputHints.conflicts(steps, tv, .listed)?.contains("3 (InputHDMI1), 6 (Source)") == true)
+  #expect(InputHints.conflicts(steps, tv, .listed)?.contains("3 (Input HDMI 1), 6 (Source)") == true)
   #expect(InputHints.conflicts([steps[0]], tv, .listed) == nil)
 }
