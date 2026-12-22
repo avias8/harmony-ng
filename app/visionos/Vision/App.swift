@@ -51,6 +51,16 @@ extension Image {
 }
 
 extension Session {
+    /// A preview talks only to the loopback fixture and never looks for Hubs on the network.
+    static func previewing(_ argument: String = "-fixture") -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        let args = ProcessInfo.processInfo.arguments
+        return args.contains("-fixture") && args.contains(argument)
+        #else
+        return false
+        #endif
+    }
+
     static func launched() -> Session {
         #if DEBUG && targetEnvironment(simulator)
         // Preview against app/watchos/Tests/fixture.py without touching saved Hubs.
@@ -58,7 +68,7 @@ extension Session {
         if args.contains("-fixture") {
             let suite = "HarmonyVision.fixture"
             UserDefaults.standard.removePersistentDomain(forName: suite)
-            let hub = Session(defaults: UserDefaults(suiteName: suite)!)
+            let hub = Session(defaults: UserDefaults(suiteName: suite)!, vault: HubKeychain(service: suite))
             if args.contains("-devices") { hub.panel = .devices }
             if args.contains("-remotes") { hub.panel = .remotes }
             if !args.contains("-picker") { hub.connect("http://127.0.0.1:18289") }
@@ -130,6 +140,7 @@ private struct RoomBar: View {
             .buttonStyle(.borderless)
             .accessibilityHint("Show Hub details")
             .popover(isPresented: $details) { HubDetails() }
+            .onAppear { if Session.previewing("-compact") { openWindow(id: "remote", value: "remote") } }
             if hub.working { ProgressView().controlSize(.small) }
             Divider().frame(height: 32)
             Button("Open compact remote", systemImage: "rectangle.portrait.on.rectangle.portrait") {

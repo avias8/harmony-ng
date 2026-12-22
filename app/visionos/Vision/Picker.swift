@@ -45,7 +45,7 @@ struct HubPicker: View {
             }
         }
         .onChange(of: hub.origin) { _, _ in account = HubLogin(); remember = false }
-        .onAppear { discovery.start() }
+        .onAppear { if !Session.previewing() { discovery.start() } }
         .onDisappear { discovery.stop() }
     }
 
