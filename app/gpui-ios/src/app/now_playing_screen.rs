@@ -428,7 +428,17 @@ impl HngApp {
             None => self.idle_view(icon, &activity.name, (inner, h), faded),
         };
         let veil = veil(wall::brightness(), rest);
+        // In a window, iPadOS shows its buttons over the top left corner for a moment after a touch
+        // near them, also without the status bar.
+        #[cfg(target_os = "ios")]
+        let clear = {
+            let inset = f32::from(gpui_platform_ios::ios::window_controls_inset());
+            if inset > 0. { (inset + 16. - pad).max(0.) } else { 0. }
+        };
+        #[cfg(not(target_os = "ios"))]
+        let clear = 0.;
         let header = div()
+            .pl(px(clear))
             .flex()
             .items_center()
             .justify_between()
