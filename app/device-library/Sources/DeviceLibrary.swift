@@ -238,7 +238,7 @@ public struct DeviceLibraryView: View {
     busy = message
     Task { @MainActor in
       defer { busy = "" }
-      do { try await action() } catch { problem = error.localizedDescription }
+      do { try await action() } catch { problem = explain(error) }
     }
   }
   private func refresh() {
@@ -329,7 +329,7 @@ public struct DeviceLibraryView: View {
         browseDevices(forUpdate: false)
       }
       tile(
-        "Check for new buttons", "Compare a saved IR device with a new profile",
+        "Check for new buttons", "Find buttons missing from a device",
         "arrow.triangle.2.circlepath", .purple
       ) {
         browseDevices(forUpdate: true)
@@ -386,7 +386,7 @@ public struct DeviceLibraryView: View {
       Group {
         if items.count > limit { primary("Show more") { limit += 40 } }
         if !items.isEmpty && !isBrand && !query.isEmpty {
-          Button("Search this model in ReadyWare") {
+          Button(Self.quiet ? "Search This Model in ReadyWare" : "Search this model in ReadyWare") {
             let phrase = [brand?.name ?? "", query].joined(separator: " ").trimmed
             openFinder(phrase)
           }.foregroundColor(gold).padding()
@@ -477,12 +477,12 @@ public struct DeviceLibraryView: View {
         openURL(ReadyWare.finder(finderQuery))
       }
     }
-    primary("Import JSON") { importing = true }
+    primary(Self.importTitle) { importing = true }
     DisclosureGroup("How to export from Remote Finder") {
       VStack(alignment: .leading, spacing: 8) {
         hint("1. Choose a remote in Finder and open its builder.")
         hint("2. Download the HarmonyNG batch JSON file. A single HarmonyNG command works too.")
-        hint("3. Return here and choose Import JSON. Leave the device ID as it is.")
+        hint("3. Return here and choose \(Self.importTitle). Leave the device ID as it is.")
       }.padding(.top, 8)
     }
     hint("Only infrared commands can be imported. Saved buttons keep their current codes.")
@@ -565,6 +565,10 @@ public struct DeviceLibraryView: View {
     }
   }
 
+  /// The Hub’s number for a device, only where two share a name.
+  private func tag(_ item: Equipment) -> String {
+    devices.filter { $0.name == item.name }.count > 1 ? " · #\(item.id)" : ""
+  }
   private var existing: some View {
     Group {
       let options = devices.filter { !choosingUpdate || $0.infrared }
@@ -575,7 +579,7 @@ public struct DeviceLibraryView: View {
       }
       rows { ForEach(options) { item in
         let count = scenes.filter { $0.members.contains(item.id) }.count
-        tile(item.name, "\(count) \(count == 1 ? "activity" : "activities") · #\(item.id)", "av.remote", plain) {
+        tile(item.name, "\(count == 0 ? "No" : String(count)) \(count == 1 ? "activity" : "activities")" + tag(item), deviceSymbol(item.name + " " + item.kind), plain) {
           if choosingUpdate {
             updating = item
             go(.update)
@@ -606,7 +610,7 @@ public struct DeviceLibraryView: View {
         ) {
           Text("New device").tag("")
           Divider()
-          ForEach(eligible) { item in Text("\(item.name) · #\(item.id)").tag(item.id) }
+          ForEach(eligible) { item in Text(item.name + tag(item)).tag(item.id) }
         }.labelsHidden().fixedSize()
         #else
         Menu {
@@ -653,7 +657,7 @@ public struct DeviceLibraryView: View {
       HStack {
         caption("\(selected.count) of \(choices.count) new buttons")
         Spacer()
-        Button(selected.isEmpty ? "Select all" : "Clear") {
+        Button(selected.isEmpty ? (Self.quiet ? "Select All" : "Select all") : "Clear") {
           selected = selected.isEmpty ? Set(choices.map(\.name)) : []
         }.foregroundColor(Self.quiet ? nil : accent).frame(minHeight: Self.target)
       }
@@ -773,17 +777,17 @@ public struct DeviceLibraryView: View {
         go(.activities)
       }.disabled(plan.target == nil && (selected.isEmpty || !plan.name.validLabel || duplicate))
     } else if page == .activities {
-      confirm("Review changes") { go(.review) }.disabled(
+      confirm(Self.quiet ? "Review Changes" : "Review changes") { go(.review) }.disabled(
         plan.commands.isEmpty && plan.changes.isEmpty)
     } else if page == .review {
-      confirm(plan.target == nil ? "Add to Hub" : "Save changes") {
+      confirm(plan.target == nil ? "Add to Hub" : Self.quiet ? "Save Changes" : "Save changes") {
         run("Checking your Hub…") {
           do {
             try await hub.apply(plan) { busy = $0 }
             page = .done
           } catch {
             page = .stopped
-            failure = error.localizedDescription
+            failure = explain(error, reaching: "the Hub")
           }
         }
       }
@@ -793,6 +797,7 @@ public struct DeviceLibraryView: View {
   #if os(macOS)
     private static let target: CGFloat = 24
     private static let quiet = true
+    private static let importTitle = "Import Remote File…"
     private static let rowSpacing: CGFloat = 0
     private static let press: CGFloat = 30
     private static let pressPadding: CGFloat = 5
@@ -821,6 +826,7 @@ public struct DeviceLibraryView: View {
   #else
     private static let target: CGFloat = 44
     private static let quiet = false
+    private static let importTitle = "Import JSON"
     private static let rowSpacing: CGFloat = 8
     private static let press: CGFloat = 48
     private static let pressPadding: CGFloat = 8

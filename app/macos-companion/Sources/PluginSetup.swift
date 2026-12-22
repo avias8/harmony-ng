@@ -603,11 +603,14 @@ import SwiftUI
       HStack {
         if setup.stage == .waiting {
           Spacer()
-          Button("Stop waiting") { pairing?.cancel() }.keyboardShortcut(.cancelAction)
+          Button("Stop Waiting") { pairing?.cancel() }.keyboardShortcut(.cancelAction)
         } else {
+          if setup.stage == .code || setup.stage == .ready {
+            Button("Start Over") { setup.startOver() }.disabled(setup.busy)
+          }
+          Spacer()
           Button(setup.stage == .done ? "Done" : "Cancel") { dismiss() }
             .keyboardShortcut(.cancelAction).disabled(setup.busy)
-          Spacer()
           Group {
             switch setup.stage {
             case .fields:
@@ -616,18 +619,16 @@ import SwiftUI
                   .keyboardShortcut(setup.pairing?.must == true ? .defaultAction : nil)
               }
               if setup.pairing?.must != true {
-                Button("Add device") { Task { await setup.save() } }
+                Button("Add Device") { Task { await setup.save() } }
                   .keyboardShortcut(.defaultAction).disabled(!setup.canSave)
               }
             case .code:
-              Button("Start over") { setup.startOver() }
               Button("Continue") { pair() }.keyboardShortcut(.defaultAction).disabled(!setup.canSubmitCode)
             case .ready:
-              Button("Start over") { setup.startOver() }
-              Button("Add device") { Task { await setup.save() } }
+              Button("Add Device") { Task { await setup.save() } }
                 .keyboardShortcut(.defaultAction).disabled(!setup.canSave)
             case .interrupted:
-              Button("Try again") { Task { await setup.load() } }.keyboardShortcut(.defaultAction)
+              Button("Try Again") { Task { await setup.load() } }.keyboardShortcut(.defaultAction)
             default: EmptyView()
             }
           }.disabled(setup.busy)
@@ -673,12 +674,14 @@ import SwiftUI
         }.formStyle(.grouped).scrollContentBackground(.hidden).disabled(settings.busy)
         Divider()
         HStack {
-          Button(settings.changed ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
+          if settings.stage != .interrupted, settings.main != nil {
+            Button("Reload") { Task { await settings.load() } }
+          }
           Spacer()
+          Button(settings.changed ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
           if settings.stage == .interrupted {
             Button("Reload") { Task { await settings.load() } }.keyboardShortcut(.defaultAction)
           } else if settings.main != nil {
-            Button("Reload") { Task { await settings.load() } }
             Button("Save to Hub") { Task { await settings.save() } }
               .keyboardShortcut(.defaultAction).disabled(!settings.changed)
           }

@@ -426,3 +426,29 @@ func startFixture(_ scenario: String) throws -> (Process, Int) {
   await logout.value
   #expect(s.online && s.message == nil && !s.login)
 }
+
+@MainActor @Test func reloadingADraftOpensWhatTheHubHas() async throws {
+  let (server, p) = try startFixture("--lifecycle")
+  defer { server.terminate() }
+  let s = Session(ephemeral: true, fixturePort: p)
+  defer {
+    s.closeDraft()
+    s.leave()
+  }
+  s.login = true
+  await s.connect("http://127.0.0.1:\(p)", user: "alex", password: "demo")
+  let a = try #require(s.active)
+  s.draft = .activity(a)
+  s.message = "This activity changed on the Hub."
+  await s.reloadDraft()
+  guard case .activity(let fresh?) = s.draft else {
+    Issue.record("The activity should be open again")
+    return
+  }
+  #expect(fresh.id == a.id && s.message == nil)
+}
+@Test func stepTimesReadInSeconds() throws {
+  #expect(SequenceStep.time(350) == "0.35 s" && SequenceStep.time(1500) == "1.5 s" && SequenceStep.time(1005) == "1.005 s")
+  let wait = try SequenceStep(delay: 1500)
+  #expect(wait.title == "Wait 1.5 s" && wait.times.isEmpty)
+}

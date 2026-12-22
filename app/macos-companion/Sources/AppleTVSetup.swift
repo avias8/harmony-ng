@@ -227,7 +227,7 @@ struct AppleTVSetup: View {
             }
           }
           Section {
-            TextField("Address", text: $setup.host, prompt: Text("IP address or host name"))
+            TextField("Address", text: $setup.host, prompt: Text("Such as 192.168.1.50"))
             TextField("Port", text: $setup.port, prompt: Text("Automatic"))
           } header: {
             Text("Pair over Wi-Fi")
@@ -279,20 +279,20 @@ struct AppleTVSetup: View {
       }.formStyle(.grouped).scrollContentBackground(.hidden)
       Divider()
       HStack {
-        Button(setup.stage == .done ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Spacer()
+        Button(setup.stage == .done ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Group {
           switch setup.stage {
           case .address:
-            Button("Request code") { Task { await setup.pair() } }
+            Button("Request Code") { Task { await setup.pair() } }
               .disabled(setup.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           case .code:
             Button("Pair") { Task { await setup.pair() } }.disabled(!setup.validCode)
           case .review:
-            Button("Review changes") { confirming = true }
+            Button("Review Changes") { confirming = true }
               .disabled(setup.choice?.kind == "new" && setup.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           case .interrupted:
-            Button("Refresh devices") { Task { await setup.load() } }
+            Button("Refresh Devices") { Task { await setup.load() } }
           default: EmptyView()
           }
         }.keyboardShortcut(.defaultAction)

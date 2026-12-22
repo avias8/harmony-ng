@@ -112,7 +112,7 @@ public struct InputMapper: View {
             Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
               .multilineTextAlignment(.center).padding()
           }
-          Button("Try again") { Task { await session.load() } }
+          Button("Try Again") { Task { await session.load() } }
         }
         Spacer()
       }
@@ -120,16 +120,16 @@ public struct InputMapper: View {
       Divider()
       HStack(spacing: 8) {
         Text("Editing never operates your equipment.").interfaceFont(.callout).foregroundStyle(.secondary)
-          .opacity(session.saved ? 0 : 1)
+          .opacity(session.saved || session.page == nil ? 0 : 1)
         Spacer()
         if session.saved {
           Button("Done", action: exit).keyboardShortcut(.defaultAction)
         } else {
           if review { Button("Keep Editing") { review = false } }
-          Button("Cancel", action: exit).keyboardShortcut(.cancelAction)
+          Button(session.page == nil ? "Close" : "Cancel", action: exit).keyboardShortcut(.cancelAction)
           if review {
             saveButton
-          } else {
+          } else if session.page != nil {
             Button("Review Changes") { review = true }.buttonStyle(.borderedProminent)
               .keyboardShortcut(.defaultAction)
               .disabled(session.page?.dirty != true || session.blocked)
@@ -157,8 +157,8 @@ public struct InputMapper: View {
     .confirmationDialog(
       "Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible
     ) {
-      Button("Discard changes", role: .destructive, action: close)
-      Button("Keep editing", role: .cancel) {}
+      Button("Discard Changes", role: .destructive, action: close)
+      Button("Keep Editing", role: .cancel) {}
     }.task { await session.load() }
   }
 
@@ -285,7 +285,7 @@ public struct InputMapper: View {
             Task { await session.change(context: value) }
           })
       ) {
-        Text("Default").tag("")
+        Text("Everywhere").tag("")
         ForEach(p.activities) { Text("During " + $0.name).tag("a:" + $0.id) }
         ForEach(p.screens) { Text("Browsing " + $0.name).tag("d:" + $0.id) }
       }.pickerStyle(.menu).labelsHidden().accessibilityLabel("Assignment context")
@@ -296,7 +296,7 @@ public struct InputMapper: View {
               ?? "Select a button"
           ).interfaceFont(.title2, .bold)
           Spacer()
-          Menu("All buttons") {
+          Menu("All Buttons") {
             ForEach(p.buttons) { k in
               Button(k.name.capitalized + (k.bound ? " ✓" : "")) { select(k.id) }
             }
@@ -304,7 +304,7 @@ public struct InputMapper: View {
         }
         Text(current?.summary ?? "").foregroundColor(summary)
         HStack {
-          Button("Reset button") { Task { await session.change("clear") } }.disabled(
+          Button("Reset Button") { Task { await session.change("clear") } }.disabled(
             current?.bound != true)
           Spacer()
           Button("Undo") { Task { await session.change("undo") } }.disabled(p.changes.isEmpty)

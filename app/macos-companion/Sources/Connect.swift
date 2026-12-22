@@ -136,7 +136,7 @@ struct Connect: View {
       }.textFieldStyle(.roundedBorder)
       VStack(alignment: .leading, spacing: 3) {
         Toggle("Stay signed in on this Mac", isOn: $remember)
-        Text("Saves a token you can revoke in the Keychain, never your password.")
+        Text("Your password is never saved.")
           .interfaceFont(.callout).foregroundStyle(.secondary)
       }
       HStack {

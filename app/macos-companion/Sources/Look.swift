@@ -28,17 +28,7 @@ struct ActivityLook: Equatable {
 func activityIcon(_ name: String) -> String { ActivityLook(name).symbol }
 
 func deviceIcon(_ device: Device) -> String {
-  let text = "\(device.name) \(device.type)".lowercased()
-  func has(_ words: String...) -> Bool { words.contains(where: text.contains) }
-  if has("audio", "receiver", "sound", "speaker", "amplifier") { return "hifispeaker.fill" }
-  if has("projector") { return "videoprojector.fill" }
-  if has("game", "console", "xbox", "playstation", "nintendo") { return "gamecontroller.fill" }
-  if has("light", "lamp") { return "lightbulb.fill" }
-  if has("apple tv") { return "appletv.fill" }
-  if has("disc", "blu-ray", "dvd") { return "opticaldisc.fill" }
-  if has("media", "stream", "cable") { return "play.rectangle.fill" }
-  if has("tv", "television") { return "tv.fill" }
-  return "av.remote.fill"
+  deviceSymbol("\(device.name) \(device.type)")
 }
 
 /// Hub command names in words: "InputHDMI1" reads "Input HDMI 1". For display only.

@@ -273,7 +273,7 @@ enum Action {
         else { try? keychain.removeLocal(address) }
         message = HubError.unauthorized.localizedDescription
       }
-      if login { message = "Sign-in failed. Check your Hub credentials." }
+      if login { message = "Sign-in failed. Check your username and password." }
       login = true
     } catch { message = HubError.message(for: error) }
   }
@@ -384,6 +384,19 @@ enum Action {
       try await reload(api)
       message = nil
     } catch { if api === self.api { failure(error) } }
+  }
+  /// Throws the draft away and opens what the Hub has now.
+  func reloadDraft() async {
+    guard let old = draft, !busy else { return }
+    draft = nil
+    message = nil
+    await refresh()
+    guard online, admin else { return }
+    switch old {
+    case .activity(let a?): draft = activities.first { $0.id == a.id && $0.settings != nil }.map(Draft.activity)
+    case .device(let d): draft = devices.first { $0.id == d.id }.map(Draft.device)
+    case .activity(nil): break
+    }
   }
   func closeDraft() {
     draft = nil

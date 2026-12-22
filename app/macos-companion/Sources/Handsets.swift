@@ -93,6 +93,10 @@ struct HandsetLayout: Equatable {
     columns = across(Self.card(photo))
   }
 }
+extension Remote {
+  /// "Harmony Elite" for "HARMONY_ELITE", or the name someone gave it.
+  var title: String { name == model ? model.replacingOccurrences(of: "_", with: " ").capitalized : name }
+}
 struct Handsets: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
@@ -109,8 +113,8 @@ struct Handsets: View {
       let layout = HandsetLayout(
         size, count: cards,
         in: CGSize(
-          width: window.size.width - 48,
-          height: window.size.height - 48 - header - footer - 2 * HandsetLayout.spacing),
+          width: window.size.width - 56,
+          height: window.size.height - 56 - header - footer - 2 * HandsetLayout.spacing),
         controls: scale.controlGrowth)
       ScrollView {
         VStack(alignment: .leading, spacing: HandsetLayout.spacing) {
@@ -118,17 +122,18 @@ struct Handsets: View {
           if s.admin {
             LazyVGrid(
               columns: Array(
-                repeating: GridItem(.fixed(layout.card), spacing: HandsetLayout.spacing),
+                repeating: GridItem(
+                  .flexible(minimum: layout.card, maximum: layout.card * 1.7), spacing: HandsetLayout.spacing),
                 count: layout.columns),
+              alignment: .leading,
               spacing: HandsetLayout.spacing
             ) {
               ForEach(s.remotes) { r in
                 card(
                   r.id, r.model,
-                  r.name == r.model
-                    ? r.model.replacingOccurrences(of: "_", with: " ").capitalized : r.name,
+                  r.title,
                   [
-                    "Slot \(r.id)", r.linkSummary == "Link unknown" ? "" : r.linkSummary,
+                    s.remotes.filter { $0.model == r.model }.count > 1 ? "Slot \(r.id)" : "", r.linkSummary == "Link unknown" ? "" : r.linkSummary,
                     r.battery.map { "\($0)% battery" } ?? "",
                   ].filter { !$0.isEmpty }.joined(separator: " · "), layout)
               }
@@ -147,7 +152,7 @@ struct Handsets: View {
             VStack { pairing }
               .onGeometryChange(for: CGFloat.self, of: \.size.height) { footer = $0 }
           }
-        }.padding(24)
+        }.padding(28)
       }
     }
     #if HNG_INPUT
@@ -197,7 +202,7 @@ struct Handsets: View {
             if let api = s.api {
               Button("Add Harmony Remote…") {
                 intent = PairingIntent(title: "Pair a Harmony remote?", action: .radio, hub: api)
-              }.disabled(!s.canControl || s.bluetooth?.pairing == true)
+              }.controlSize(.large).disabled(!s.canControl || s.bluetooth?.pairing == true)
             }
           #endif
         }
@@ -218,7 +223,10 @@ struct Handsets: View {
   @ViewBuilder private var pairing: some View {
     if let bt = s.bluetooth, !bt.paired {
       HStack(spacing: 14) {
-        product("ps3-bd").resizable().scaledToFit().frame(width: 26 * scale.text, height: 46 * scale.text)
+        product("ps3-bd").resizable().scaledToFit().frame(width: 26 * scale.text, height: 42 * scale.text)
+          .padding(.vertical, 5).padding(.horizontal, 8)
+          // The remote is black, so it needs a light ground in the dark too.
+          .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
           .accessibilityHidden(true)
         VStack(alignment: .leading, spacing: 2) {
           Text("PS3 Blu-ray remote")

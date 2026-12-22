@@ -65,9 +65,7 @@ struct Editor: View {
             Section("Devices") {
               ForEach(s.devices) { d in
                 let required = plan.deviceIDs.contains(d.id) && plan.requiresDevice(d.id)
-                HStack {
                   Toggle(
-                    d.name,
                     isOn: Binding(
                       get: { plan.deviceIDs.contains(d.id) },
                       set: { on in
@@ -78,11 +76,10 @@ struct Editor: View {
                           plan.inputTargets[d.id] = nil
                         }
                       })
-                  ).disabled(required)
-                  if required {
-                    Text("Used in steps").interfaceFont(.callout).foregroundStyle(.secondary)
-                  }
-                }
+                  ) {
+                    Text(d.name)
+                    if required { Text("Used in its steps") }
+                  }.disabled(required)
               }
             }
             ActivityInputs(plan: $plan)
@@ -163,14 +160,14 @@ struct Editor: View {
         TextField("Name", text: d.name)
         Toggle("Always on", isOn: d.alwaysOn)
         Toggle("Hide on remotes", isOn: d.hiddenOnRemote)
-        Toggle("Hide in web Devices tab", isOn: d.hiddenOnWeb)
+        Toggle("Hide on the Hub’s web page", isOn: d.hiddenOnWeb)
       }
       if d.wrappedValue.emitterMask != nil {
         let outputs = s.hub?.irOutputs ?? 3
         let allMask = (1 << outputs) - 1
         let items = DeviceSettings.emitterLabels(count: outputs)
         let mask = d.wrappedValue.emitterMask ?? 0
-        Section("Infrared outputs") {
+        Section("Send infrared from") {
           HStack {
             Text(DeviceSettings.emitterSummary(mask: mask, count: outputs))
               .foregroundStyle(.secondary)
@@ -230,6 +227,8 @@ struct Steps: View {
   @Binding var steps: [SequenceStep]
   @Binding var failure: String?
   let devices: [Device]
+  /// The step whose times are open.
+  @State private var open: Int?
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
@@ -263,9 +262,14 @@ struct Steps: View {
           description: Text(
             devices.isEmpty ? "Include devices in Details first." : "Add a command or a wait."))
       } else {
-        ScrollView {
-          RowGroup(Array(steps.enumerated())) { i, item in row(i, item) }
-        }
+        List {
+          ForEach(Array(steps.enumerated()), id: \.offset) { i, item in
+            row(i, item).listRowInsets(EdgeInsets()).contextMenu { moves(i) }
+          }.onMove { from, to in
+            open = nil
+            steps.move(fromOffsets: from, toOffset: to)
+          }
+        }.listStyle(.plain).scrollContentBackground(.hidden).card()
       }
     }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
@@ -274,51 +278,71 @@ struct Steps: View {
       Text("\(i + 1)").interfaceFont(.callout, .medium).monospacedDigit().foregroundStyle(.secondary)
         .frame(width: 26 * scale.text)
       VStack(alignment: .leading, spacing: 1) {
-        Text(item.title).lineLimit(1)
+        Text(item.type == "Delay" ? "Wait" : item.title).lineLimit(1)
         if item.type != "Delay" {
           Text(devices.first { $0.id == item.deviceID }?.name ?? item.deviceID)
             .interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
       }
       Spacer(minLength: 8)
-      if item.type == "Delay" || item.type == "Command" || item.type == "BTCommand" {
-        if item.canHold { timing(i, item, true) }
+      if item.type == "Delay" {
         timing(i, item, false)
-      }
-      HStack(spacing: 4) {
-        Button("Move step \(i + 1) up", systemImage: "arrow.up") { steps.swapAt(i, i - 1) }.disabled(i == 0)
-        Button("Move step \(i + 1) down", systemImage: "arrow.down") { steps.swapAt(i, i + 1) }
-          .disabled(i == steps.count - 1)
-        Button("Remove step \(i + 1)", systemImage: "minus.circle") {
-          steps.remove(at: i)
-          failure = nil
+      } else if item.type == "Command" || item.type == "BTCommand" {
+        if open == i {
+          if item.canHold { timing(i, item, true) }
+          timing(i, item, false)
+        } else if !item.times.isEmpty {
+          Text(item.times).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
         }
-      }.labelStyle(.iconOnly).buttonStyle(.borderless)
-    }.padding(.horizontal, 12).padding(.vertical, 8)
+        Button("Times of step \(i + 1)", systemImage: open == i ? "checkmark" : "timer") {
+          NSApp.keyWindow?.makeFirstResponder(nil)
+          open = open == i ? nil : i
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).help(open == i ? "Done" : "Hold the key, or wait afterwards")
+      }
+      Menu { moves(i) } label: {
+        Label("Change step \(i + 1)", systemImage: "ellipsis").labelStyle(.iconOnly)
+      }.menuStyle(.button).buttonStyle(.borderless).menuIndicator(.hidden).fixedSize()
+    }.padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: 46 * scale.text)
+  }
+  @ViewBuilder private func moves(_ i: Int) -> some View {
+    Button("Move Up", systemImage: "arrow.up") { swap(i, i - 1) }.disabled(i == 0)
+    Button("Move Down", systemImage: "arrow.down") { swap(i, i + 1) }.disabled(i == steps.count - 1)
+    Divider()
+    Button("Remove", systemImage: "trash", role: .destructive) {
+      open = nil
+      steps.remove(at: i)
+      failure = nil
+    }
+  }
+  private func swap(_ a: Int, _ b: Int) {
+    guard steps.indices.contains(a), steps.indices.contains(b) else { return }
+    open = nil
+    steps.swapAt(a, b)
   }
   func timing(_ i: Int, _ item: SequenceStep, _ hold: Bool) -> some View {
     let label = hold ? "Hold" : item.type == "Delay" ? "Wait" : "Then wait"
     return HStack(spacing: 5) {
-      Text(label).interfaceFont(.callout).foregroundStyle(.secondary)
+      if item.type != "Delay" { Text(label).interfaceFont(.callout).foregroundStyle(.secondary) }
       TextField(
         "",
-        value: Binding<Int?>(
+        value: Binding<Double?>(
           get: {
             let v = hold ? item.hold : item.delay ?? 0
-            return v == 0 ? nil : v
+            return v == 0 ? nil : Double(v) / 1000
           },
           set: { entered in
-            let v = entered ?? 0
+            // The Hub counts in milliseconds.
+            let v = Int((min(max(entered ?? 0, 0), 1_000_000) * 1000).rounded())
             guard steps.indices.contains(i) else { return }
             let old = steps[i]
             do {
               steps[i] = try old.timed(delay: hold ? old.delay ?? 0 : v, hold: hold ? v : old.hold)
               failure = nil
             } catch { failure = error.localizedDescription }
-          }), format: .number.grouping(.never), prompt: Text("0")
+          }), format: .number.grouping(.never).precision(.fractionLength(0...3)), prompt: Text("0")
       ).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit()
-        .frame(width: 58 * scale.text).accessibilityLabel("\(label), milliseconds")
-      Text("ms").interfaceFont(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+        .frame(width: 58 * scale.text).accessibilityLabel("\(label), seconds")
+      Text("s").interfaceFont(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
     }
   }
 }

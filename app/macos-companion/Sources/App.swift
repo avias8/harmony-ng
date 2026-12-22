@@ -207,8 +207,10 @@ struct Root: View {
               }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .safeAreaInset(edge: .top, spacing: 0) {
-              if !s.online || s.message != nil { Banner().padding(.horizontal, 16).padding(.top, 8) }
+              if !s.online || (s.message != nil && !s.succeeded) { Banner().padding(.horizontal, 16).padding(.top, 8) }
             }
+            .overlay(alignment: .bottom) { if s.succeeded, s.online { Toast(text: s.message ?? "") } }
+            .animation(.easeOut(duration: 0.2), value: s.succeeded)
           .navigationTitle(hub.name).navigationSubtitle(
             !s.online
               ? "Offline"
@@ -345,25 +347,41 @@ struct HubNotice: ViewModifier {
     }
   }
 }
+/// Says briefly that something worked, without moving the page.
+struct Toast: View {
+  let text: String
+  var body: some View {
+    HStack(spacing: 7) {
+      Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityHidden(true)
+      Text(text)
+    }
+      .padding(.horizontal, 16).padding(.vertical, 9)
+      .background(.regularMaterial, in: Capsule()).edge(Capsule(), 0.1)
+      .shadow(color: .black.opacity(0.18), radius: 12, y: 4).padding(.bottom, 24)
+      .transition(.opacity).onAppear { AccessibilityNotification.Announcement(text).post() }
+  }
+}
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
-    let fine = s.succeeded && s.online && !s.login
     HStack(spacing: 10) {
       Image(
-        systemName: s.login ? "key.fill" : !s.online ? "wifi.slash" : fine ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-        .foregroundStyle(fine ? Color.green : .orange).accessibilityHidden(true)
+        systemName: s.login ? "key.fill" : !s.online ? "wifi.slash" : "exclamationmark.triangle.fill")
+        .foregroundStyle(.orange).accessibilityHidden(true)
       Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
         .modifier(HubNotice()).lineLimit(3)
       Spacer()
       if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
       } else if !s.login {
+        if s.draft != nil, s.message?.contains("changed on the Hub") == true {
+          Button("Discard and Reload") { Task { await s.reloadDraft() } }.disabled(s.busy)
+        }
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)
           .buttonStyle(.borderless)
       }
     }.padding(.horizontal, 14).padding(.vertical, 9)
-      .background((fine ? Color.green : .orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+      .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
       // Pages scroll beneath it.
       .background(.background, in: RoundedRectangle(cornerRadius: 10))
   }

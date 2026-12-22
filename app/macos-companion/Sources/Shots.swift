@@ -332,7 +332,7 @@
             s.address = "http://living-room.local:8089"
             s.login = true
           }
-          await shot("sign-in-error") { s.message = "Sign-in failed. Check your Hub credentials." }
+          await shot("sign-in-error") { s.message = "Sign-in failed. Check your username and password." }
           s.message = nil
           s.login = false
           await s.connect("127.0.0.1:\(s.fixturePort)")

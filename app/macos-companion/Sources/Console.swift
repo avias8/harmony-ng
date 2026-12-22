@@ -83,32 +83,47 @@ struct Console: View {
   let device: Device?
   @State var filter = ""
   @State var showSteps = false
+  @State private var allCommands = false
+  @AppStorage("activitySteps") private var stepsOpen = false
   var running: Bool { activity != nil && activity?.id == s.current?.id }
   var targets: [Device] {
     if let device { return [device] }
     return s.devices.filter { activity?.deviceIDs.contains($0.id) == true }
   }
   var body: some View {
-    ScrollView {
-      VStack(alignment: .leading, spacing: scale(24)) {
-        header
-        HStack(alignment: .top, spacing: scale(28)) {
-          VStack(spacing: scale(14)) {
-            Pad(activity: activity, device: device).padding(scale(20)).card(26)
-            Text(hint).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
-          }.frame(width: scale(344))
-          VStack(alignment: .leading, spacing: scale(24)) {
-            if let device { commands(device) } else if let activity { setup(activity) }
-          }.frame(maxWidth: .infinity, alignment: .leading)
-        }
-      }.padding(scale(28)).frame(maxWidth: scale(1040)).frame(maxWidth: .infinity)
+    GeometryReader { room in
+      let remote = InterfaceScale(scale.factor * growth(room.size), window: scale.window)
+      ScrollView {
+        VStack(alignment: .leading, spacing: scale(24)) {
+          header
+          HStack(alignment: .top, spacing: scale(28)) {
+            VStack(spacing: scale(14)) {
+              Pad(activity: activity, device: device).padding(remote(20)).card(26)
+                .environment(\.interfaceScale, remote)
+              Text(hint).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }.frame(width: remote(344))
+            VStack(alignment: .leading, spacing: scale(24)) {
+              if let device { commands(device) } else if let activity { setup(activity) }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+          }
+        }.padding(scale(28)).frame(maxWidth: remote(344) + scale(84 + 540)).frame(maxWidth: .infinity)
+      }
     }.onAppear { s.feedback = "" }
+  }
+  /// How much larger the remote gets in a window with room to spare, next to a column that stays wide enough.
+  private func growth(_ room: CGSize) -> CGFloat {
+    let height = (room.height - scale(190)) / scale(364)
+    let width = (room.width - scale(84) - max(330, scale(270))) / scale(344)
+    return min(max(1, min(height, width)), 1.35)
   }
   private var hint: String {
     if s.current?.transitioning == true { return s.progress.isEmpty ? "Switching activities…" : s.progress }
     if device == nil && !running { return "Start this activity to use its remote." }
     if !s.feedback.isEmpty { return s.feedback }
-    if device == nil, let slot = s.mappedSlot { return "Same keys as the handset in slot \(slot)" }
+    if device == nil, let slot = s.mappedSlot { 
+      let remote = s.remotes.first { $0.id == slot }
+      return "Matches " + (remote.map { "your " + $0.title } ?? "the handset in slot \(slot)")
+     }
     return "Click a key, or use the arrow keys."
   }
   private var header: some View {
@@ -171,17 +186,26 @@ struct Console: View {
   // MARK: Device
 
   @ViewBuilder private func commands(_ device: Device) -> some View {
-    let shown = device.catalog.filter {
+    // The remote beside the list already has these.
+    let extra = device.catalog.filter { c in
+      !Pad.keys.contains { s.map.deviceCommand(for: $0, device: device)?.name == c.name }
+    }
+    let short = filter.isEmpty && !allCommands && !extra.isEmpty && extra.count < device.catalog.count
+    let shown = short ? extra : device.catalog.filter {
       filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
         || $0.displayName.localizedCaseInsensitiveContains(filter)
     }
     VStack(alignment: .leading, spacing: scale(12)) {
       HStack {
-        title("Commands").fixedSize()
+        title(short ? "More Commands" : "Commands").fixedSize()
         Spacer()
         if device.catalog.count > 8 {
-          TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder)
-            .frame(maxWidth: scale(180))
+          HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").interfaceFont(.callout).foregroundStyle(.secondary)
+              .accessibilityHidden(true)
+            TextField("Find a Command", text: $filter).textFieldStyle(.plain)
+          }.padding(.horizontal, 9).padding(.vertical, 5).background(.primary.opacity(0.06), in: Capsule())
+            .edge(Capsule(), 0.05).frame(maxWidth: scale(190))
         }
       }
       if device.catalog.isEmpty {
@@ -193,6 +217,9 @@ struct Console: View {
         ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
           CommandKey(device: device, command: c)
         }
+      }
+      if filter.isEmpty, !extra.isEmpty, extra.count < device.catalog.count {
+        Button(short ? "Show All \(device.catalog.count) Commands" : "Show Fewer") { allCommands.toggle() }
       }
       if s.admin, shown.contains(where: { $0.transport != "ha" }) {
         Text("Control-click a command to choose what holding its key does.")
@@ -234,14 +261,27 @@ struct Console: View {
       let steps = showSteps ? settings.stop : settings.start
       VStack(alignment: .leading, spacing: scale(12)) {
         HStack {
-          title("Steps")
+          Button {
+            stepsOpen.toggle()
+          } label: {
+            HStack(spacing: 6) {
+              title("What It Does")
+              Image(systemName: "chevron.right").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(stepsOpen ? 90 : 0)).accessibilityHidden(true)
+            }.contentShape(Rectangle())
+          }.buttonStyle(.plain).accessibilityValue(stepsOpen ? "Expanded" : "Collapsed")
+            .help("The steps the Hub runs when this activity starts and stops")
           Spacer()
-          Picker("Steps", selection: $showSteps) {
-            Text("Start").tag(false)
-            Text("Stop").tag(true)
-          }.labelsHidden().pickerStyle(.segmented).fixedSize()
-        }
-        if steps.isEmpty {
+          if stepsOpen {
+            Picker("Steps", selection: $showSteps) {
+              Text("Start").tag(false)
+              Text("Stop").tag(true)
+            }.labelsHidden().pickerStyle(.segmented).fixedSize()
+          }
+        }.frame(minHeight: 24)
+        if !stepsOpen {
+          EmptyView()
+        } else if steps.isEmpty {
           Text("No steps").foregroundStyle(.secondary)
         } else {
           RowGroup(Array(steps.enumerated())) { i, step in
@@ -250,10 +290,8 @@ struct Console: View {
                 .frame(width: 26 * scale.text)
               Text(step.title).lineLimit(1)
               Spacer(minLength: 8)
-              ViewThatFits(in: .horizontal) {
-                Text(step.detail(s.devices)).lineLimit(1)
-                Text(s.devices.first { $0.id == step.deviceID }?.name ?? step.detail(s.devices)).lineLimit(1)
-              }.interfaceFont(.callout).foregroundStyle(.secondary)
+              Text(step.type == "Delay" ? "" : s.devices.first { $0.id == step.deviceID }?.name ?? step.deviceID)
+                .lineLimit(1).interfaceFont(.callout).foregroundStyle(.secondary)
             }.padding(.horizontal, 12).padding(.vertical, 9).accessibilityElement(children: .combine)
           }
         }
@@ -323,21 +361,25 @@ extension SequenceStep {
   var title: String {
     type == "Delay" ? "Wait \(Self.time(delay ?? 0))" : command.isEmpty ? type : words(command)
   }
-  func detail(_ devices: [Device]) -> String {
+  /// "Hold 0.35 s · wait 1 s", or nothing.
+  var times: String {
     guard type != "Delay" else { return "" }
     return [
-      devices.first { $0.id == deviceID }?.name ?? deviceID, transport ?? "", plugin ?? "",
-      hold > 0 ? "hold \(Self.time(hold))" : "",
-      delay.map { "then wait \(Self.time($0))" } ?? "",
+      hold > 0 ? "Hold \(Self.time(hold))" : "",
+      delay.map { $0 > 0 ? "wait \(Self.time($0))" : "" } ?? "",
     ].filter { !$0.isEmpty }.joined(separator: " · ")
   }
-  /// "350 ms" or "1.5 s".
+  /// "0.35 s" or "1.5 s".
   static func time(_ ms: Int) -> String {
-    ms < 1000
-      ? "\(ms) ms" : (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...2))) + " s"
+    (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...3))) + " s"
   }
 }
 struct Pad: View {
+  static let keys = [
+    "Back", "Home", "Menu", "Guide", "Info", "VolumeUp", "VolumeDown", "VolumeMute", "ChannelUp", "ChannelDown", "Exit",
+    "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select", "Rewind", "Pause", "Play",
+    "PlayPause", "Stop", "FastForward",
+  ]
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
   let activity: Activity?

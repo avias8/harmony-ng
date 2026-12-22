@@ -5,6 +5,27 @@ struct LibraryError: LocalizedError {
   init(_ message: String) { errorDescription = message }
 }
 
+/// A network failure in words. The system’s own text can be a bare error code.
+func explain(_ error: Error, reaching place: String? = nil) -> String {
+  guard error is URLError || (error as NSError).domain == NSURLErrorDomain else { return error.localizedDescription }
+  return place.map { "Can’t reach \($0). Check that this device is on the same network, then try again." }
+    ?? "Couldn’t connect. Check your network, then try again."
+}
+/// What a device looks like, judged by its name and type.
+public func deviceSymbol(_ text: String) -> String {
+  let text = text.lowercased()
+  func has(_ words: String...) -> Bool { words.contains(where: text.contains) }
+  if has("audio", "receiver", "sound", "speaker", "amplifier") { return "hifispeaker.fill" }
+  if has("projector") { return "videoprojector.fill" }
+  if has("game", "console", "xbox", "playstation", "nintendo") { return "gamecontroller.fill" }
+  if has("light", "lamp") { return "lightbulb.fill" }
+  if has("apple tv") { return "appletv.fill" }
+  if has("disc", "blu-ray", "dvd") { return "opticaldisc.fill" }
+  if has("media", "stream", "cable", "roku") { return "play.rectangle.fill" }
+  if has("tv", "television") { return "tv.fill" }
+  return "av.remote.fill"
+}
+
 extension String {
   var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
   var validLabel: Bool {

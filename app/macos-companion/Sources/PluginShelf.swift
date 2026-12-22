@@ -176,7 +176,9 @@
       switch row.id {
       case "apple-tv": return "appletv"
       case "harmony-matter": return "house.fill"
-      default: return "puzzlepiece.extension.fill"
+      default:
+        let look = deviceSymbol(row.id + " " + row.name)
+        return look == "av.remote.fill" ? "puzzlepiece.extension.fill" : look
       }
     }
     private func setUp(_ row: PluginRow) {
@@ -202,7 +204,7 @@
                     Circle().fill(row.state.contains("Running") ? Color.green : .secondary)
                       .frame(width: 6 * scale.text).accessibilityHidden(true)
                   }
-                  Text([row.state, row.fit == "Can’t confirm yet" ? "Fit not confirmed" : row.fit ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                  Text([row.state, row.fit == "Can’t confirm yet" ? "May not fit on this Hub" : row.fit ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .foregroundStyle(row.blocked == true ? Color.orange : .secondary)
                 }.interfaceFont(.callout)
               }
@@ -210,14 +212,14 @@
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityHint(open ? "Hide plugin details" : "Show plugin details")
           if row.setupReady == true && !row.input {
-            Button(row.id == "harmony-matter" ? "Pair a home…" : "Set up…") { setUp(row) }
+            Button(row.id == "harmony-matter" ? "Pair a Home…" : "Set Up…") { setUp(row) }
               .accessibilityLabel(row.id == "harmony-matter" ? "Pair a home" : "Set up \(row.name)")
           }
           ForEach(row.actions.filter { $0.title != "Remove" }, id: \.title) { plan in
             Button(plan.title) { pending = Confirm(row: row, plan: plan) }
           }
-          Image(systemName: "chevron.right").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
-            .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+          Image(systemName: "chevron.down").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(open ? 180 : 0)).accessibilityHidden(true)
         }
         if open {
           VStack(alignment: .leading, spacing: 10) {
