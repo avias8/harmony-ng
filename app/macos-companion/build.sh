@@ -58,11 +58,12 @@ cp ../../LICENSE ../gpui-ios/assets/products/*.png "$res/"
 python3 photos.py > "$res/photos.json"
 icons=.build/AppIcon.iconset
 mkdir -p "$icons"
+swift icon.swift ../gpui-ios/ios/Assets.xcassets/AppIcon.appiconset/Harmony-NG.png .build/icon.png
 for size in 16 32 128 256 512; do
  for scale in 1 2; do
   suffix=""
   if [[ $scale == 2 ]]; then suffix=@2x; fi
-  sips -Z $((size*scale)) ../gpui-ios/ios/Assets.xcassets/AppIcon.appiconset/Harmony-NG.png --out "$icons/icon_${size}x${size}$suffix.png" >/dev/null
+  sips -Z $((size*scale)) .build/icon.png --out "$icons/icon_${size}x${size}$suffix.png" >/dev/null
  done
 done
 iconutil -c icns "$icons" -o "$res/AppIcon.icns"
