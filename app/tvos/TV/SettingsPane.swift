@@ -70,8 +70,8 @@ struct SettingsPane: View {
         .background {
             if device == nil {
                 Image(decorative: place.rawValue + "-card").resizable().scaledToFill()
-                    .overlay(LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing))
-            } else { Color.white.opacity(0.10) }
+                    .overlay(LinearGradient(colors: [Look.scrim(0.88), Look.scrim(0.5), Look.scrim(0)], startPoint: .leading, endPoint: .trailing))
+            } else { Look.glass(0.10) }
         }
         .clipShape(RoundedRectangle(cornerRadius: Look.card, style: .continuous))
         .glassEdge(Look.card)

@@ -889,7 +889,7 @@ struct ButtonMapper: View {
 
                     Text("Click a button to map it  ·  Play/Pause to test it  ·  Back to close")
                         .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .foregroundStyle(Look.faint)
                 }
             }
             .padding(.horizontal, 64)
@@ -1017,7 +1017,7 @@ struct ButtonMapper: View {
         let spotlightColor = listening ? Color.mint : focusedStateColor
         return ZStack {
             RoundedRectangle(cornerRadius: 36, style: .continuous)
-                .fill(.white.opacity(0.05))
+                .fill(Look.glass(0.05))
                 .overlay(
                     RadialGradient(
                         colors: [spotlightColor.opacity(0.22), spotlightColor.opacity(0.0)],
@@ -1038,7 +1038,7 @@ struct ButtonMapper: View {
                                     endPoint: .bottom
                                 )
                                 : LinearGradient(
-                                    colors: [Color.white.opacity(0.22), Color.white.opacity(0.06)],
+                                    colors: [Look.glass(0.22), Look.glass(0.06)],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 ),
@@ -1079,7 +1079,7 @@ struct ButtonMapper: View {
                             .resizable()
                             .scaledToFit()
                             .frame(width: innerW, height: innerH)
-                            .shadow(color: .black.opacity(0.75), radius: 26, x: 0, y: 14)
+                            .shadow(color: Look.shadow(0.75), radius: 26, x: 0, y: 14)
                             .position(x: cx, y: cy)
 
                         ForEach(activeButtons, id: \.self) { btn in
@@ -1145,6 +1145,8 @@ struct ButtonMapper: View {
                 }
             }
         }
+        // The picture of the remote is dark by day too.
+        .environment(\.colorScheme, .dark)
         .buttonStyle(BareButton())
         .opacity(matches || isSelected || isFocused ? 1.0 : 0.18)
         .focused($focusedButton, equals: btn)
@@ -1263,17 +1265,17 @@ struct ButtonMapper: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 28, style: .continuous)
-                    .fill(.white.opacity(0.06))
+                    .fill(Look.glass(0.06))
                     .overlay(
                         RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .strokeBorder(.white.opacity(0.12), lineWidth: 1)
+                            .strokeBorder(Look.glass(0.12), lineWidth: 1)
                     )
             )
 
             // Progress, with the rarer tools one press away
             HStack(spacing: 22) {
                 Text("\(stats.mapped) of \(stats.total) buttons set").font(.system(size: 27, weight: .medium)).monospacedDigit()
-                Capsule().fill(.white.opacity(0.16)).frame(width: 220, height: 8)
+                Capsule().fill(Look.ink.opacity(0.16)).frame(width: 220, height: 8)
                     .overlay(alignment: .leading) { Capsule().fill(sky).frame(width: 220 * fraction) }
                     .accessibilityHidden(true)
                 if stats.issues > 0 {
@@ -1495,8 +1497,8 @@ private struct StageButton: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         configuration.label
             .padding(.horizontal, 18).frame(height: 92)
-            .foregroundStyle(focused ? Color.black : .white)
-            .background(focused ? Color.white : selected ? tint.opacity(0.20) : .white.opacity(0.06), in: shape)
+            .foregroundStyle(focused ? Look.onPlate : Look.ink)
+            .background(focused ? Look.plate : selected ? tint.opacity(0.20) : Look.glass(0.06), in: shape)
             .overlay(shape.strokeBorder(selected && !focused ? tint.opacity(0.8) : .clear, lineWidth: 2))
             .scaleEffect(focused ? 1.04 : 1)
             .animation(Look.lift, value: focused)

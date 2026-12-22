@@ -4,11 +4,21 @@ import AppleHubKit
 @main
 struct HarmonyTV: App {
     var body: some Scene {
-        WindowGroup { Root().preferredColorScheme(.dark) }
+        WindowGroup { Root().preferredColorScheme(forced) }
+    }
+
+    /// Nothing in the app chooses: the Apple TV's appearance setting does. Tests ask for one.
+    private var forced: ColorScheme? {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-day") { return .light }
+        if args.contains("-night") { return .dark }
+        #endif
+        return nil
     }
 }
 
-let sky = Color(red: 0.22, green: 0.74, blue: 0.97)
+let sky = Look.adapt(Color(red: 0.00, green: 0.43, blue: 0.70), Color(red: 0.22, green: 0.74, blue: 0.97))
 
 struct Root: View {
     @State private var session: Session = {
@@ -32,13 +42,14 @@ struct Root: View {
         return Session()
     }()
     @State private var room = Room()
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         ZStack {
             Look.base.ignoresSafeArea()
             if let hub = session.hub {
                 Dashboard(hub: hub).transition(.opacity)
             } else {
-                PickerScreen().task { await room.show(.living) }.transition(.opacity.combined(with: .scale(scale: 1.02)))
+                PickerScreen().task { await room.show(.living, scheme) }.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
         }
         .animation(.easeInOut(duration: 0.35), value: session.hub == nil)
@@ -197,16 +208,16 @@ struct PickerScreen: View {
                 Spacer()
                 Text("Harmony-NG").font(.system(size: 100, weight: .bold)).tracking(-2.4).fixedSize()
                 Text("Everything in the room, from one place.").font(.system(size: 32, weight: .medium)).foregroundStyle(Look.quiet)
-                Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.55))
+                Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(Look.faint)
             }
-            .shadow(color: .black.opacity(0.4), radius: 18)
+            .shadow(color: Look.halo(0.4), radius: 18)
             .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 30)
             Group {
                 if model.needsLogin { loginForm } else { hubList }
             }
             .focusScope(loginScope).disabled(model.busy)
             .padding(44).frame(width: 900)
-            .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+            .background(Look.scrim(0.42), in: RoundedRectangle(cornerRadius: 44, style: .continuous))
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
             .glassEdge(44)
             .overlay { if model.busy { connecting } }
@@ -245,8 +256,8 @@ private struct HubRow: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .padding(.horizontal, 22).frame(height: 100)
-            .foregroundStyle(focused ? Color.black : .white)
-            .plate(focused ? .white : Look.surface, radius: Look.row, lifted: focused)
+            .foregroundStyle(focused ? Look.onPlate : Look.ink)
+            .plate(focused ? Look.plate : Look.surface, radius: Look.row, lifted: focused)
             .scaleEffect(configuration.isPressed ? 0.98 : focused ? 1.02 : 1)
             .animation(Look.lift, value: focused)
     }

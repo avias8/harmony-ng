@@ -105,7 +105,7 @@ private struct PluginRow: View {
         }
         .padding(.horizontal, 26).frame(height: 112)
         .panel(radius: Look.row)
-        .overlay(RoundedRectangle(cornerRadius: Look.row, style: .continuous).strokeBorder(.white.opacity(focused ? 0.9 : 0), lineWidth: 4))
+        .overlay(RoundedRectangle(cornerRadius: Look.row, style: .continuous).strokeBorder(Look.plate.opacity(focused ? 0.9 : 0), lineWidth: 4))
         .focusable().focused($focused)
         .animation(Look.lift, value: focused)
         .accessibilityElement(children: .combine)

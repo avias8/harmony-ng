@@ -81,7 +81,7 @@ struct Dashboard: View {
     private var header: some View {
         HStack(spacing: 24) {
             HStack(spacing: 16) {
-                Circle().fill(model.disconnected ? .orange : model.running != nil ? Look.live : .white.opacity(0.4))
+                Circle().fill(model.disconnected ? .orange : model.running != nil ? Look.live : Look.ink.opacity(0.4))
                     .frame(width: 13, height: 13)
                 Text(hub.name).font(.system(size: 31, weight: .semibold)).lineLimit(1)
             }
@@ -106,7 +106,7 @@ struct Dashboard: View {
                     .font(.system(size: 31, weight: .semibold)).monospacedDigit()
             }.frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .shadow(color: .black.opacity(0.3), radius: 12)
+        .shadow(color: Look.halo(0.3), radius: 12)
     }
 
     private var state: String {
@@ -241,7 +241,7 @@ struct Editor: View {
                 Spacer(minLength: 0)
             }
         }
-        .buttonStyle(SetupButton(selected: selected == target, tint: .white))
+        .buttonStyle(SetupButton(selected: selected == target, tint: Look.ink))
         .focused($row, equals: target)
         .accessibilityLabel(name)
     }
@@ -260,7 +260,7 @@ struct SettingsPage: View {
         HStack(alignment: .top, spacing: 56) {
             VStack(alignment: .leading, spacing: 10) {
                 Image("harmony-hub").resizable().scaledToFit().frame(height: 210).frame(maxWidth: .infinity)
-                    .shadow(color: .black.opacity(0.5), radius: 30, y: 18).padding(.bottom, 26)
+                    .shadow(color: Look.shadow(0.5), radius: 30, y: 18).padding(.bottom, 26)
                 Text(hub.name).font(.system(size: 50, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                 Text(model.address).font(.system(size: 26)).foregroundStyle(Look.quiet).lineLimit(1).minimumScaleFactor(0.7)
                 Divider().padding(.vertical, 16)
@@ -276,7 +276,7 @@ struct SettingsPage: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 20)
-                Text("Harmony-NG by iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.55))
+                Text("Harmony-NG by iranl and contributors").font(.system(size: 24)).foregroundStyle(Look.faint)
             }
             .padding(44).frame(width: 680, alignment: .leading).panel()
             VStack(spacing: 14) {

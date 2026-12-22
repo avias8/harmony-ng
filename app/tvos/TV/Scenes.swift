@@ -87,19 +87,25 @@ enum Place: String, CaseIterable {
     private(set) var place = Place.living
     /// Stays underneath while the new place fades in, so the change never passes through black.
     private(set) var before = Place.living
-    @ObservationIgnored private var pictures: [Place: UIImage] = [:]
+    @ObservationIgnored private var pictures: [String: UIImage] = [:]
 
     /// Unpacks the picture first. Doing that while it fades in would make the fade stutter.
-    func show(_ next: Place) async {
+    func show(_ next: Place, _ scheme: ColorScheme) async {
         guard next != place else { return }
-        if pictures[next] == nil { pictures[next] = await UIImage(named: next.rawValue)?.byPreparingForDisplay() }
+        let key = key(next, scheme)
+        if pictures[key] == nil {
+            let look = UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light)
+            pictures[key] = await UIImage(named: next.rawValue, in: nil, compatibleWith: look)?.byPreparingForDisplay()
+        }
         guard !Task.isCancelled, next != place else { return }
         before = place
         place = next
     }
 
-    func picture(_ place: Place) -> Image {
-        pictures[place].map { Image(uiImage: $0) } ?? Image(decorative: place.rawValue)
+    private func key(_ place: Place, _ scheme: ColorScheme) -> String { place.rawValue + (scheme == .dark ? "-night" : "-day") }
+
+    func picture(_ place: Place, _ scheme: ColorScheme) -> Image {
+        pictures[key(place, scheme)].map { Image(uiImage: $0) } ?? Image(decorative: place.rawValue)
     }
 }
 
@@ -109,6 +115,7 @@ struct Backdrop: View {
     /// Sheets and settings pages have more text, so they are darker.
     var dim = 0.0
     @Environment(Room.self) private var room
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
@@ -119,18 +126,18 @@ struct Backdrop: View {
             Image(decorative: room.place.rawValue + "-soft").resizable().scaledToFill()
                 .id(room.place).transition(.opacity)
             if sharp {
-                room.picture(room.before).resizable().scaledToFill().transition(.opacity)
-                room.picture(room.place).resizable().scaledToFill()
+                room.picture(room.before, scheme).resizable().scaledToFill().transition(.opacity)
+                room.picture(room.place, scheme).resizable().scaledToFill()
                     .id(room.place)
                     .transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.045)), removal: .opacity))
                 // Darker where the words and the cards are.
-                LinearGradient(stops: [.init(color: .black.opacity(0.70), location: 0), .init(color: .black.opacity(0.32), location: 0.36),
-                                       .init(color: .clear, location: 0.62)], startPoint: .leading, endPoint: .trailing)
-                LinearGradient(stops: [.init(color: .black.opacity(0.34), location: 0), .init(color: .clear, location: 0.2),
-                                       .init(color: .clear, location: 0.46), .init(color: .black.opacity(0.58), location: 0.74),
-                                       .init(color: .black.opacity(0.90), location: 1)], startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: [.init(color: Look.scrim(0.70), location: 0), .init(color: Look.scrim(0.32), location: 0.36),
+                                       .init(color: Look.scrim(0), location: 0.62)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(stops: [.init(color: Look.scrim(0.34), location: 0), .init(color: Look.scrim(0), location: 0.2),
+                                       .init(color: Look.scrim(0), location: 0.46), .init(color: Look.scrim(0.58), location: 0.74),
+                                       .init(color: Look.scrim(0.90), location: 1)], startPoint: .top, endPoint: .bottom)
             }
-            Color.black.opacity(dim)
+            Look.scrim(dim)
         }
         .animation(.easeInOut(duration: 0.7), value: room.place)
         .animation(.easeInOut(duration: 0.45), value: sharp)
@@ -144,14 +151,19 @@ struct Backdrop: View {
 struct GlassEdge: ViewModifier {
     var radius: CGFloat
     var strength = 1.0
+    @Environment(\.colorScheme) private var scheme
     func body(content: Content) -> some View {
+        let strength = scheme == .dark ? strength : strength * 1.7
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content.overlay(
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
+            shape
                 .strokeBorder(LinearGradient(stops: [.init(color: .white.opacity(0.52 * strength), location: 0),
                                                      .init(color: .white.opacity(0.12 * strength), location: 0.42),
                                                      .init(color: .white.opacity(0.08 * strength), location: 0.72),
                                                      .init(color: .white.opacity(0.30 * strength), location: 1)],
                                              startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1.5))
+        // White on a bright room needs a line around it.
+        .overlay(shape.inset(by: -1).strokeBorder(.black.opacity(scheme == .dark ? 0 : 0.07 * min(strength, 1)), lineWidth: 1))
     }
 }
 

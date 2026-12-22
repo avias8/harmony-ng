@@ -23,13 +23,13 @@ xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
   -derivedDataPath /tmp/harmony-tv-sim CODE_SIGNING_ALLOWED=NO test
 ```
 
-For manual testing launch Debug with the argument `-fixture`. Optionally append `-direct` (the first device), `Devices`, `Remotes`, `Settings`, `EditActivities`, `EditDevices` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
+For manual testing launch Debug with the argument `-fixture`. Optionally append `-direct` (the first device), `Devices`, `Remotes`, `Settings`, `EditActivities`, `EditDevices` or `Picker` to choose the opening screen, and `-day` or `-night` for the look. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
 
 ## Control a Hub
 
 Home opens first. The activity under the thumb fills the television with its place, and the others wait in a row along the bottom. Select a card to start that activity. When it is on, its remote opens. Selecting the running activity, or **Open remote**, opens it again. The keys follow the primary RF layout and the current activity when accessible, and a key without a route is dimmed. Presses are queued, up to four, and sent in order. Power off asks for confirmation.
 
-The pictures are drawn for the app: see [Scenes](Scenes/README.md). An activity gets the picture that fits its name or icon, by the same words as the iPhone app.
+The app follows the Apple TV’s appearance setting: bright rooms by day in light mode, the same rooms at night in dark mode. The pictures are drawn for the app: see [Scenes](Scenes/README.md). An activity gets the picture that fits its name or icon, by the same words as the iPhone app.
 
 Devices shows every device with its own remote, and **All commands** has the rest of its commands. Settings opens the pages that change activities and devices.
 

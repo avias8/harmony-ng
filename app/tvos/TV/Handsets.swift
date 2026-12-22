@@ -66,7 +66,7 @@ struct Handsets: View {
     private func card<Content: View>(_ image: String, tint: Color, @ViewBuilder content: () -> Content) -> some View {
         HStack(spacing: 40) {
             Image(image).resizable().scaledToFit().frame(width: 200, height: 620)
-                .shadow(color: .black.opacity(0.6), radius: 26, y: 16)
+                .shadow(color: Look.shadow(0.6), radius: 26, y: 16)
                 .background(Ellipse().fill(tint.opacity(0.45)).frame(width: 260, height: 460).blur(radius: 70))
             VStack(alignment: .leading, spacing: 16) { content() }
                 .frame(minWidth: 430, maxWidth: .infinity, alignment: .leading)

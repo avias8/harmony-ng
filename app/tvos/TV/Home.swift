@@ -10,6 +10,7 @@ struct Home: View {
     @Binding var remote: Bool
     @Environment(Session.self) private var model
     @Environment(Room.self) private var room
+    @Environment(\.colorScheme) private var scheme
     @State private var looking: String?
     @State private var device: Device?
     @State private var stopping: ActivityState?
@@ -66,7 +67,7 @@ struct Home: View {
         .task(id: unsure ? nil : looked?.id) {
             guard !unsure, let id = looked?.id, let place = places[id], place != room.place else { return }
             if looking != nil { try? await Task.sleep(for: .milliseconds(130)) }
-            if !Task.isCancelled { await room.show(place) }
+            if !Task.isCancelled { await room.show(place, scheme) }
         }
     }
 
@@ -143,7 +144,7 @@ struct Home: View {
                 .buttonStyle(ActionButton(large: true)).padding(.top, 34)
             }.opacity(unsure ? 0 : 1).disabled(unsure)
         }
-        .shadow(color: .black.opacity(0.35), radius: 18)
+        .shadow(color: Look.halo(0.35), radius: 18)
         .animation(.easeOut(duration: 0.22), value: item.id)
     }
 
@@ -217,15 +218,15 @@ struct SceneCard: View {
             .frame(width: 330, height: 206)
             .overlay(alignment: .bottomLeading) {
                 Text(name).font(.system(size: 28, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Look.ink)
                     .padding(.horizontal, 22).padding(.bottom, 18).padding(.top, 54)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .top, endPoint: .bottom))
+                    .background(LinearGradient(colors: [Look.scrim(0), Look.scrim(0.78), Look.scrim(0.95)], startPoint: .top, endPoint: .bottom))
             }
             .overlay(alignment: .topTrailing) {
                 Group {
                     if starting { ProgressView().scaleEffect(0.7) }
-                    else if on { Circle().fill(Look.live).frame(width: 16, height: 16).padding(9).background(.black.opacity(0.45), in: Circle()) }
+                    else if on { Circle().fill(Look.live).frame(width: 16, height: 16).padding(9).background(Look.scrim(0.6), in: Circle()) }
                 }.padding(14)
             }
     }
@@ -239,8 +240,8 @@ struct CardButton: ButtonStyle {
         configuration.label
             .clipShape(shape)
             .glassEdge(30, strength: focused ? 0 : 1)
-            .overlay(shape.inset(by: -5).strokeBorder(.white.opacity(focused ? 1 : 0), lineWidth: 5))
-            .background(shape.fill(.black).shadow(color: .black.opacity(focused ? 0.6 : 0.35), radius: focused ? 34 : 16, y: focused ? 20 : 8))
+            .overlay(shape.inset(by: -5).strokeBorder(Look.plate.opacity(focused ? 1 : 0), lineWidth: 5))
+            .background(shape.fill(Look.base).shadow(color: Look.shadow(focused ? 0.6 : 0.35), radius: focused ? 34 : 16, y: focused ? 20 : 8))
             .scaleEffect(still ? 1 : configuration.isPressed ? 1.04 : focused ? 1.10 : 1)
             .animation(Look.lift, value: focused)
             .animation(Look.lift, value: configuration.isPressed)

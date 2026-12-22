@@ -36,9 +36,11 @@ jobs:
       matrix:
         include:
           - part: tests
-            only: -skip-testing:HarmonyTVUITests/TourTests
-          - part: pictures
+            only: -skip-testing:HarmonyTVUITests/TourTests -skip-testing:HarmonyTVUITests/NightTourTests
+          - part: pictures by day
             only: -only-testing:HarmonyTVUITests/TourTests
+          - part: pictures by night
+            only: -only-testing:HarmonyTVUITests/NightTourTests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

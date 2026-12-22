@@ -2,13 +2,14 @@ import XCTest
 
 /// Walks through every page and keeps a picture of each, for reviewing the look of a change.
 @MainActor
-final class TourTests: XCTestCase {
+class TourTests: XCTestCase {
+    var look: String { "day" }
     private let remote = XCUIRemote.shared
     private let app = XCUIApplication()
 
     private func open(_ arguments: String..., until button: String) {
         app.terminate()
-        app.launchArguments = arguments
+        app.launchArguments = arguments + ["-" + look]
         app.launch()
         XCTAssertTrue(app.buttons[button].waitForExistence(timeout: 15), button)
         settle()
@@ -19,7 +20,7 @@ final class TourTests: XCTestCase {
     private func keep(_ name: String) {
         settle()
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = name
+        shot.name = look + "-" + name
         shot.lifetime = .keepAlways
         add(shot)
     }
@@ -158,4 +159,9 @@ final class TourTests: XCTestCase {
         open("-fixture", "Picker", until: "Connect")
         keep("picker-empty")
     }
+}
+
+/// The same walk with the Apple TV in dark mode.
+final class NightTourTests: TourTests {
+    override var look: String { "night" }
 }

@@ -252,8 +252,8 @@ struct RemoteKeys: View {
     private var pad: some View {
         let reach: CGFloat = 190
         return ZStack {
-            Circle().fill(.white.opacity(0.11))
-            Circle().fill(.white.opacity(0.10)).frame(width: 190, height: 190)
+            Circle().fill(Look.glass(0.11))
+            Circle().fill(Look.glass(0.10)).frame(width: 190, height: 190)
             key("DirectionUp", "chevron.up", "Up", size: 118, bare: true).offset(y: -reach)
             key("DirectionDown", "chevron.down", "Down", size: 118, bare: true).offset(y: reach)
             key("DirectionLeft", "chevron.left", "Left", size: 118, bare: true).offset(x: -reach)
@@ -287,7 +287,7 @@ struct RemoteKeys: View {
             }
         }
         .padding(.vertical, 8).frame(width: 128, height: 520)
-        .background(.white.opacity(0.11), in: Capsule())
+        .background(Look.glass(0.11), in: Capsule())
         .glassEdge(64)
         .focusSection()
         .accessibilityElement(children: .contain)
