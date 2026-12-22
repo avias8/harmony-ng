@@ -423,10 +423,26 @@ fn commands_read_as_words() {
     }
 }
 
+/// Whether a search finds this command: by its name as the Hub or as the app writes it, or by how
+/// it is sent. `query` is in lower case.
+fn found(cmd: &crate::model::Command, query: &str) -> bool {
+    query.is_empty()
+        || format!("{} {} {}", cmd.name, command_words(&cmd.name), cmd.subtitle())
+            .to_lowercase()
+            .contains(query)
+}
+
 /// The sidebar's width.
 const SIDEBAR: f32 = 256.;
 /// The remote's size at scale 1.
 const PAD: (f32, f32) = (420., 540.);
+/// Every key of the remote.
+const PAD_KEYS: [&str; 24] = [
+    "Back", "Home", "Menu", "VolumeUp", "VolumeMute", "VolumeDown", "ChannelUp", "Exit",
+    "ChannelDown", "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select",
+    "Rewind", "Play", "PlayPause", "Pause", "Stop", "FastForward", "SkipBack", "Guide", "Info",
+    "SkipForward",
+];
 
 /// The running activity's state, in the words the web app uses.
 fn phase(hub: &Hub) -> &'static str {
@@ -1364,12 +1380,14 @@ impl Companion {
                     .flex_1()
                     .pl(px(6.))
                     .child(title(name.clone()).text_size(px(22.)).line_height(px(30.)).truncate())
-                    .child(
-                        line()
-                            .gap(px(6.))
-                            .when(on, |v| v.child(dot(theme::live())))
-                            .child(small(sub).truncate()),
-                    ),
+                    .when(!sub.is_empty(), |v| {
+                        v.child(
+                            line()
+                                .gap(px(6.))
+                                .when(on, |v| v.child(dot(theme::live())))
+                                .child(small(sub).truncate()),
+                        )
+                    }),
             );
         if hub.admin {
             head = head.child(icon_button(
@@ -1413,6 +1431,9 @@ impl Companion {
             .px(px(self.gutter()))
             .py(px(if self.compact() { 16. } else { 24. }))
             .child(head);
+        if let Some(d) = device.filter(|_| self.padless(hub)) {
+            return body.child(self.command_tiles(d, cx)).into_any_element();
+        }
         if !split {
             let (aux, label) = if activity.is_some() {
                 (Tab::Details, "Devices & steps")
@@ -1469,6 +1490,71 @@ impl Companion {
             );
         }
         body.child(sections).into_any_element()
+    }
+    /// Whether this is a device with next to nothing for the remote, such as a console that only
+    /// turns on. Its commands get the room instead of keys that do nothing.
+    pub fn padless(&self, hub: &Hub) -> bool {
+        matches!(self.page, Page::Device(_))
+            && PAD_KEYS
+                .iter()
+                .filter(|key| hub.resolve(&self.page, key).is_some())
+                .count()
+                < 3
+    }
+    fn command_tiles(&self, d: &Device, cx: &mut Context<Self>) -> AnyElement {
+        if d.commands.is_empty() {
+            return card()
+                .child(caption("Commands"))
+                .child(small("This device has no commands yet."))
+                .into_any_element();
+        }
+        let query = self.filter.read(cx).text().trim().to_lowercase();
+        let mut tiles = div().flex().flex_wrap().gap(px(10.));
+        let mut none = true;
+        for (i, cmd) in d.commands.iter().enumerate() {
+            if !found(cmd, &query) {
+                continue;
+            }
+            none = false;
+            let enabled = (self.pad_enabled() || self.pending == Some(SENDING)) && d.distinct(cmd);
+            let layout = line()
+                .justify_center()
+                .flex_none()
+                .h(px(52.))
+                .min_w(px(132.))
+                .max_w_full()
+                .px(px(18.))
+                .rounded(px(14.))
+                .bg(theme::pad_key())
+                .font_weight(FontWeight::MEDIUM)
+                .when(enabled, |v| v.hover(|s| s.bg(theme::pad_key_hover())))
+                .child(div().truncate().child(command_words(&cmd.name)));
+            let command = cmd.clone();
+            tiles = tiles.child(control(
+                layout,
+                format!("tile{i}"),
+                cmd.name.clone(),
+                enabled,
+                cx,
+                move |this, _, cx| this.send(command.clone(), cx),
+            ));
+        }
+        card()
+            .gap(px(14.))
+            .child(
+                line()
+                    .justify_between()
+                    .child(caption("Commands"))
+                    .child(small(if self.demo() {
+                        "Demo controls stay on this computer."
+                    } else {
+                        "Click a command to send it at once."
+                    })),
+            )
+            .when(d.commands.len() > 12, |v| v.child(self.filter.clone()))
+            .when(none, |v| v.child(small("No matching commands.")))
+            .child(tiles)
+            .into_any_element()
     }
     /// The width of the panel beside the remote.
     fn side_panel(&self) -> f32 {
@@ -1768,11 +1854,7 @@ impl Companion {
         let mut count = 0;
         for (i, cmd) in d.commands.iter().enumerate() {
             let sub = cmd.subtitle();
-            if !query.is_empty()
-                && !format!("{} {} {sub}", cmd.name, command_words(&cmd.name))
-                    .to_lowercase()
-                    .contains(&query)
-            {
+            if !found(cmd, &query) {
                 continue;
             }
             let group = SharedString::from(format!("cmd{i}"));

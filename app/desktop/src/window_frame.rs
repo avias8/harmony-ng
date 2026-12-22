@@ -60,9 +60,11 @@ pub fn frame(
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod own {
     use super::BAR;
+    #[cfg(target_os = "linux")]
+    use gpui::MouseButton;
     use crate::{icons::glyph, theme};
     use gpui::{
-        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, MouseButton, Role,
+        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, Role,
         SharedString, Stateful, Window, WindowControlArea,
     };
 

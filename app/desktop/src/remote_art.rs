@@ -9,6 +9,7 @@ use gpui::{
 };
 use hng_core::hub::remotes::design::{Decor, DecorKind, Design, Key, Rect, Tone, KEY_RADIUS};
 
+#[cfg(remote_photos)]
 use crate::theme;
 #[cfg(remote_photos)]
 mod photo;

@@ -2,6 +2,8 @@
 use super::*;
 use crate::ui::{button, card, small, Style};
 
+actions!(companion, [Save, Refresh, NewActivity, Find]);
+
 /// Ctrl on Windows and Linux, Command on a Mac.
 #[cfg(target_os = "macos")]
 macro_rules! main_key {

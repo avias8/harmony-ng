@@ -259,6 +259,7 @@ impl Panel {
             .bg(lead());
         if devices {
             let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin."));
+            #[cfg_attr(target_os = "windows", allow(unused_mut))]
             let mut ways = row()
                     .child(self.button(
                         "add-ir",

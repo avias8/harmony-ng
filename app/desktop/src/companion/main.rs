@@ -41,10 +41,7 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-actions!(
-    companion,
-    [Submit, FocusNext, FocusPrevious, Quit, Save, Refresh, NewActivity, Find]
-);
+actions!(companion, [Submit, FocusNext, FocusPrevious, Quit]);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
