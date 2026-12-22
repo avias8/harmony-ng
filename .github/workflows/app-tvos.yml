@@ -27,9 +27,13 @@ defaults:
 jobs:
   test:
     if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
-    name: Apple TV simulator
-    runs-on: macos-26
-    timeout-minutes: 45
+    name: Apple TV simulator (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15-intel]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,6 +41,8 @@ jobs:
 
       - name: Choose a simulator
         run: |
+          newest=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$newest" ]; then echo "DEVELOPER_DIR=$newest" >> "$GITHUB_ENV"; export DEVELOPER_DIR=$newest; fi
           xcodebuild -version
           id=$(xcrun simctl list devices available --json | python3 -c '
           import json, sys
@@ -67,7 +73,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tvOS-screens-${{ github.run_number }}.${{ github.run_attempt }}
+          name: tvOS-screens-${{ matrix.os }}-${{ github.run_number }}.${{ github.run_attempt }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 7
