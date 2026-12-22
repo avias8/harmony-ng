@@ -852,9 +852,7 @@ struct ButtonMapper: View {
     }
 
     var body: some View {
-        ZStack {
-            Backdrop(dim: 0.25)
-
+        Group {
             VStack(spacing: 18) {
                 headerBar
                 if loading {
@@ -897,6 +895,8 @@ struct ButtonMapper: View {
             .padding(.horizontal, 64)
             .padding(.vertical, 28)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Backdrop(dim: 0.25) }
         .onExitCommand { requestClose() }
         .onPlayPauseCommand { Task { await testFocusedButton() } }
         .alert("Discard unsaved changes?", isPresented: $showDiscardAlert) {

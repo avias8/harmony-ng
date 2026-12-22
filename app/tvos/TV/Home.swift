@@ -17,7 +17,7 @@ struct Home: View {
     @State private var line = KeyLine()
     @FocusState private var spot: Spot?
 
-    enum Spot: Hashable { case activity(String), remote, power }
+    enum Spot: Hashable { case activity(String), remote, power, start }
 
     private var activities: [Activity] { model.activities.filter { $0.id != "-1" } }
     private var places: [String: Place] { Place.all(for: activities) }
@@ -53,7 +53,9 @@ struct Home: View {
         } message: { Text("This ends \(model.running?.name ?? "the activity") and turns off its devices.") }
         .onChange(of: model.current) { before, now in settled(from: before, to: now) }
         .onChange(of: model.disconnected) { _, lost in if lost { launching = nil } }
-        .onChange(of: spot) { _, value in
+        .onChange(of: spot) { before, value in
+            // Going up from a card lands on whatever is nearest. The way in is the remote, never the power.
+            if value == .power, case .activity? = before { spot = .remote }
             guard case .activity(let id)? = value else { return }
             looking = id
         }
@@ -121,16 +123,20 @@ struct Home: View {
                 Text(names.joined(separator: " · ")).font(.system(size: 32, weight: .medium)).foregroundStyle(Look.quiet)
                     .lineLimit(1).padding(.top, 14)
             }
-            if on, launching == nil {
-                HStack(spacing: 22) {
+            // One row for every activity, so the name stays where it is on the way along the cards.
+            HStack(spacing: 22) {
+                if on, launching == nil {
                     Button { remote = true } label: { Label("Open remote", systemImage: "av.remote.fill") }
                         .focused($spot, equals: .remote)
                     Button { stopping = model.current } label: { Label("Power off", systemImage: "power") }
                         .focused($spot, equals: .power)
+                } else {
+                    Button { choose(item) } label: { Label("Start", systemImage: "play.fill") }
+                        .focused($spot, equals: .start)
+                        .disabled(launching != nil || model.current?.transitioning == true)
                 }
-                .buttonStyle(ActionButton(large: true)).padding(.top, 34)
-                .transition(.opacity)
             }
+            .buttonStyle(ActionButton(large: true)).padding(.top, 34)
         }
         .shadow(color: .black.opacity(0.35), radius: 18)
         .animation(.easeOut(duration: 0.22), value: item.id)

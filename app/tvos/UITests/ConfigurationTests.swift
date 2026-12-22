@@ -16,7 +16,11 @@ final class ConfigurationTests: XCTestCase {
     private func openSettings(in app: XCUIApplication) {
         let tab = app.buttons["Settings"]
         XCTAssertTrue(tab.waitForExistence(timeout: 10))
+        // The first focus comes with the Hub's first answer.
+        let ready = app.descendants(matching: .button).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(ready.waitForExistence(timeout: 5))
         remote.press(.menu)
+        XCTAssertTrue(app.buttons["Home"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
         for _ in 0..<6 where !tab.hasFocus { remote.press(.right) }
         XCTAssertTrue(tab.hasFocus)
         XCTAssertTrue(app.buttons["Switch Hub"].waitForExistence(timeout: 4))
@@ -119,7 +123,7 @@ final class ConfigurationTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixture"]
         app.launch()
-        let card = app.buttons["Watch TV"]
+        let card = app.buttons["Apple TV"]
         XCTAssertTrue(app.buttons["Open remote"].waitForExistence(timeout: 10))
         XCTAssertTrue(card.wait(for: \.hasFocus, toEqual: true, timeout: 5))
         remote.press(.select)
@@ -134,7 +138,7 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(app.buttons["VolumeUp"].isEnabled)
         XCTAssertTrue(app.buttons["Play"].isEnabled)
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["Watch TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
         remote.press(.menu)
         XCTAssertTrue(app.buttons["Home"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
     }
@@ -146,10 +150,11 @@ final class ConfigurationTests: XCTestCase {
         app.launch()
         let open = app.buttons["Open remote"]
         XCTAssertTrue(open.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["Watch TV"].wait(for: \.hasFocus, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 5))
         remote.press(.right)
-        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        XCTAssertTrue(app.buttons["Movie night"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
         XCTAssertTrue(open.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Start"].exists)
         remote.press(.left)
         XCTAssertTrue(open.waitForExistence(timeout: 4))
         remote.press(.up)
@@ -196,7 +201,8 @@ final class ConfigurationTests: XCTestCase {
         remote.press(.select)
         let all = app.buttons["All commands"]
         XCTAssertTrue(all.waitForExistence(timeout: 4))
-        for _ in 0..<4 where !all.hasFocus { remote.press(.left) }
+        for _ in 0..<3 { remote.press(.left) }
+        for _ in 0..<3 where !all.hasFocus { remote.press(.down) }
         XCTAssertTrue(all.hasFocus)
         remote.press(.select)
         XCTAssertTrue(app.buttons["Input HDMI 1"].waitForExistence(timeout: 4))

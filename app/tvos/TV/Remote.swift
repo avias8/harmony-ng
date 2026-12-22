@@ -265,9 +265,9 @@ struct RemoteKeys: View {
     }
 
     private var transport: some View {
-        HStack(spacing: 22) {
+        HStack(spacing: 20) {
             pill("Rewind", "backward.fill", "Rewind")
-            if has("PlayPause") { pill("PlayPause", "playpause.fill", "Play or pause", width: 190) }
+            if has("PlayPause") { pill("PlayPause", "playpause.fill", "Play or pause", width: 340) }
             else {
                 pill("Play", "play.fill", "Play")
                 pill("Pause", "pause.fill", "Pause")
@@ -298,7 +298,7 @@ struct RemoteKeys: View {
         key(name, symbol, label, size: 128).glassEdge(64, strength: has(name) ? 0.8 : 0.3)
     }
 
-    private func pill(_ name: String, _ symbol: String, _ label: String, width: CGFloat = 144) -> some View {
+    private func pill(_ name: String, _ symbol: String, _ label: String, width: CGFloat = 156) -> some View {
         key(name, symbol, label, size: 104, width: width)
     }
 
@@ -357,7 +357,7 @@ struct DevicesPage: View {
                             .focused($card, equals: item.id)
                             .accessibilityLabel(item.name)
                         }
-                    }.padding(.vertical, 30).padding(.horizontal, 24)
+                    }.padding(.top, 64).padding(.bottom, 40).padding(.horizontal, 24)
                 }
                 .scrollIndicators(.hidden).scrollClipDisabled()
                 .padding(.horizontal, -24)

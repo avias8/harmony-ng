@@ -37,7 +37,7 @@ struct Dashboard: View {
         }
         .background { Backdrop(sharp: tab == .home && !remote, dim: tab == .settings ? 0.18 : 0) }
         // Back climbs to the tabs first. From there the system takes the person out of the app.
-        .onExitCommand(perform: tabFocus == nil ? { tabFocus = tab } : nil)
+        .onExitCommand(perform: tabFocus == nil ? { opening = false; tabFocus = tab } : nil)
         .task(id: phase) { if phase == .active { await model.monitor() } else { model.resetControl() } }
         .onDisappear { model.resetControl() }
         .onAppear {

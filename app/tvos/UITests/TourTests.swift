@@ -70,7 +70,8 @@ final class TourTests: XCTestCase {
         open("-fixture", "-direct", until: "All commands")
         keep("device")
         let all = app.buttons["All commands"]
-        for _ in 0..<4 where !all.hasFocus { press(.left) }
+        press(.left, 3)
+        for _ in 0..<3 where !all.hasFocus { press(.down) }
         press(.select)
         keep("device-commands")
     }
