@@ -9,7 +9,7 @@ use crate::android::TextContentType;
 use gpui::TextContentType;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId,
-    Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, SharedString,
+    Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, ScrollHandle, SharedString,
     Stateful, Subscription, Task, Window, div, ease_out_quint, prelude::*, px,
 };
 
@@ -203,6 +203,8 @@ pub struct HngApp {
     sheet: Option<Sheet>,
     /// How far the open sheet is pulled down, and where the finger on it or the edge started.
     sheet_pull: f32,
+    /// The page last shown and how far it is scrolled, kept while the clock covers it.
+    page_scroll: (SharedString, ScrollHandle),
     pull_from: crate::press::Start,
     snack: Option<Snack>,
     link: Link,
@@ -405,6 +407,7 @@ impl HngApp {
             last_sent: None,
             sheet: None,
             sheet_pull: 0.,
+            page_scroll: Default::default(),
             pull_from: Default::default(),
             snack: None,
             link: Link::Connecting,
@@ -3815,6 +3818,10 @@ impl Render for HngApp {
             ),
             _ => format!("page-{scroll_id}"),
         });
+        if self.page_scroll.0 != page_id {
+            self.page_scroll = (page_id.clone(), ScrollHandle::new());
+        }
+        let page_scroll = self.page_scroll.1.clone();
         let body = match self.screen {
             Screen::Loading => div()
                 .flex()
@@ -4011,7 +4018,7 @@ impl Render for HngApp {
             .child(top_bar)
             .children(self.banner())
             .child(
-                div().id(scroll_id).flex_1().overflow_y_scroll().child(
+                div().id(scroll_id).flex_1().overflow_y_scroll().track_scroll(&page_scroll).child(
                     // At least the screen's height, so the remote can sit at its bottom.
                     div()
                         .min_h_full()
