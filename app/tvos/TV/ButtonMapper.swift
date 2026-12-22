@@ -864,58 +864,31 @@ struct ButtonMapper: View {
 
     var body: some View {
         ZStack {
-            RadialGradient(
-                colors: [
-                    Color(red: 0.06, green: 0.16, blue: 0.26),
-                    Color(red: 0.03, green: 0.04, blue: 0.08)
-                ],
-                center: .topLeading,
-                startRadius: 0,
-                endRadius: 1700
-            )
-            .ignoresSafeArea()
+            Backdrop(tint: activeActivity.map { Mood($0).tint } ?? sky, strength: 0.24)
 
             VStack(spacing: 18) {
                 headerBar
                 if loading {
-                    Spacer()
-                    ProgressView("Loading remote layout…")
-                    Spacer()
+                    Notice(symbol: "", title: "Loading buttons", detail: remoteTitle, working: true)
                 } else if let errorMessage {
-                    Spacer()
-                    VStack(spacing: 18) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.system(size: 46))
-                            .foregroundStyle(.orange)
-                        Text(errorMessage).multilineTextAlignment(.center)
-                        Button("Close") { dismiss() }
+                    Notice(symbol: "exclamationmark.triangle.fill", title: "Couldn’t load the button map",
+                           detail: errorMessage, tint: .orange) {
+                        Button("Try again") { Task { await load() } }.buttonStyle(ActionButton(prominent: true))
+                        Button("Close") { dismiss() }.buttonStyle(ActionButton())
                     }
-                    Spacer()
                 } else {
                     HStack(alignment: .center, spacing: 52) {
                         VStack(spacing: 12) {
-                            HStack(spacing: 12) {
+                            HStack(spacing: 14) {
                                 Button {
-                                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
-                                        focusZoom.toggle()
-                                    }
+                                    withAnimation(Look.settle) { focusZoom.toggle() }
                                 } label: {
-                                    Label(focusZoom ? "Zoom 1.55×" : "Focus zoom",
+                                    Label(focusZoom ? "Zoom out" : "Zoom in",
                                           systemImage: focusZoom ? "minus.magnifyingglass" : "plus.magnifyingglass")
-                                        .font(.caption.weight(.semibold))
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(focusZoom ? sky : .white)
-
-                                Button {
-                                    listening.toggle()
-                                } label: {
-                                    Label(listening ? "Listening…" : "Listen",
-                                          systemImage: "antenna.radiowaves.left.and.right")
-                                        .font(.caption.weight(.semibold))
-                                }
-                                .buttonStyle(.bordered)
-                                .tint(listening ? .mint : .white)
+                                }.buttonStyle(ChipButton(selected: focusZoom))
+                                Button { listening.toggle() } label: {
+                                    Label(listening ? "Listening…" : "Listen", systemImage: "antenna.radiowaves.left.and.right")
+                                }.buttonStyle(ChipButton(selected: listening, tint: .mint))
                             }
                             zoneQuickJumps
                             remoteCanvas
@@ -927,10 +900,9 @@ struct ButtonMapper: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    Text("Move focus to inspect · Click to map · Play/Pause to test · Menu to close")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.45))
-                        .tracking(0.4)
+                    Text("Click a button to map it  ·  Play/Pause to test it  ·  Back to close")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
                 }
             }
             .padding(.horizontal, 64)
@@ -987,24 +959,24 @@ struct ButtonMapper: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 14) {
                     Text(remoteTitle)
-                        .font(.system(size: 36, weight: .bold, design: .rounded))
+                        .font(.system(size: 44, weight: .bold))
                     if listening {
                         Label("Live", systemImage: "dot.radiowaves.left.and.right")
-                            .font(.caption.weight(.bold))
+                            .font(.system(size: 24, weight: .bold))
                             .foregroundStyle(.mint)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(.mint.opacity(0.16), in: Capsule())
                     }
                 }
-                Text("Visual button mapper · Focus any glowing dot, or toggle Listen and press a physical key")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                Text("Move to a dot, or turn on Listen and press a key on the remote")
+                    .font(.system(size: 26))
+                    .foregroundStyle(Look.quiet)
             }
             Spacer()
             if isDirty {
                 Text(diffSummaryText)
-                    .font(.callout.weight(.semibold))
+                    .font(.system(size: 27, weight: .semibold))
                     .foregroundStyle(.yellow)
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
@@ -1015,13 +987,14 @@ struct ButtonMapper: View {
                         statusMessage = "Changes discarded."
                     }
                 }
+                .buttonStyle(ActionButton())
                 Button(saving ? "Saving…" : "Save map") {
                     Task { await save() }
                 }
                 .disabled(saving)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ActionButton(prominent: true))
             }
-            Button("Done") { requestClose() }
+            Button("Done") { requestClose() }.buttonStyle(ActionButton())
         }
     }
 
@@ -1040,18 +1013,14 @@ struct ButtonMapper: View {
                         }
                     } label: {
                         Text(zone.title)
-                            .font(.caption2.weight(isActive ? .bold : .medium))
-                            .foregroundStyle(isActive ? .black : .white.opacity(0.82))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(isActive ? sky : .white.opacity(0.08), in: Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(ChipButton(selected: isActive))
                 }
             }
             .padding(.horizontal, 4)
         }
-        .frame(maxWidth: 520)
+        .scrollClipDisabled()
+        .frame(width: 560, height: 56).clipShape(Rectangle().inset(by: -8))
     }
 
     private var remoteCanvas: some View {
@@ -1161,7 +1130,7 @@ struct ButtonMapper: View {
                     HStack(spacing: 6) {
                         Circle().fill(spotlightColor).frame(width: 6, height: 6)
                         Text("\(remoteModel) · \(activeButtons.count) keys")
-                            .font(.caption2.weight(.semibold))
+                            .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white.opacity(0.85))
                             .lineLimit(1)
                     }
@@ -1175,7 +1144,7 @@ struct ButtonMapper: View {
                     // Active zoom indicator (bottom-center)
                     if focusZoom {
                         Text("1.55× Zoom · \(selectedLabel)")
-                            .font(.caption2.weight(.semibold))
+                            .font(.system(size: 24, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .padding(.horizontal, 14)
@@ -1191,7 +1160,7 @@ struct ButtonMapper: View {
                 .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
             }
         }
-        .frame(width: 520, height: 660)
+        .frame(width: 560, height: 650)
     }
 
     /// Un-scaled elbow leader line + floating frosted pill clamped cleanly within the stage bounds.
@@ -1201,12 +1170,12 @@ struct ButtonMapper: View {
         let summary = shortSummary(for: entry)
         let pillRight = point.x < containerSize.width * 0.52
 
-        let halfW: CGFloat = 128
+        let halfW: CGFloat = 146
         let targetX: CGFloat = pillRight
             ? min(containerSize.width - halfW, max(halfW, containerSize.width - halfW - 6))
             : max(halfW, min(containerSize.width - halfW, halfW + 6))
         let targetY: CGFloat = min(containerSize.height - 68, max(68, point.y))
-        let shelfEdgeX: CGFloat = pillRight ? targetX - 112 : targetX + 112
+        let shelfEdgeX: CGFloat = pillRight ? targetX - 136 : targetX + 136
         let kneeX: CGFloat = pillRight
             ? min(shelfEdgeX, max(point.x + 14, shelfEdgeX - 24))
             : max(shelfEdgeX, min(point.x - 14, shelfEdgeX + 24))
@@ -1229,12 +1198,12 @@ struct ButtonMapper: View {
                 Circle().fill(state.color).frame(width: 7, height: 7)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(displayName(for: btn))
-                        .font(.system(size: 19, weight: .bold, design: .rounded))
+                        .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    Text("→ \(summary)")
-                        .font(.system(size: 17, weight: .medium))
+                    Text(spoken(summary))
+                        .font(.system(size: 24, weight: .medium))
                         .foregroundStyle(state == .stale ? .orange : .white.opacity(0.84))
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -1242,7 +1211,7 @@ struct ButtonMapper: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .frame(maxWidth: 240, alignment: .leading)
+            .frame(maxWidth: 276, alignment: .leading)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -1261,7 +1230,8 @@ struct ButtonMapper: View {
         let matches = matchesFilter(btn)
         let isPulsing = lastPressedButton == btn
         let dotSize: CGFloat = {
-            if isFocused || isSelected { return isPrimary ? 24 : 19 }
+            if isFocused { return isPrimary ? 34 : 30 }
+            if isSelected { return isPrimary ? 26 : 22 }
             return isPrimary ? 18 : 13
         }()
 
@@ -1278,11 +1248,11 @@ struct ButtonMapper: View {
                 }
                 if isFocused || isSelected {
                     Circle()
-                        .fill(state.color.opacity(0.28))
+                        .fill(isFocused ? .white.opacity(0.35) : state.color.opacity(0.28))
                         .frame(width: dotSize + 18, height: dotSize + 18)
                 }
                 Circle()
-                    .fill(state == .mapped ? state.color : .black.opacity(0.62))
+                    .fill(isFocused ? .white : state == .mapped ? state.color : .black.opacity(0.62))
                     .frame(width: dotSize, height: dotSize)
                     .overlay(
                         Circle()
@@ -1296,7 +1266,7 @@ struct ButtonMapper: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(BareButton())
         .opacity(matches || isSelected || isFocused ? 1.0 : 0.18)
         .focused($focusedButton, equals: btn)
         .onChange(of: focusedButton) { _, newValue in
@@ -1316,13 +1286,12 @@ struct ButtonMapper: View {
         return VStack(alignment: .leading, spacing: 18) {
             // Activity scope selector
             VStack(alignment: .leading, spacing: 10) {
-                Text("ACTIVITY SCOPE")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .tracking(1.4)
+                Text("What the buttons do during")
+                    .font(.system(size: 26, weight: .semibold))
+                    .foregroundStyle(Look.quiet)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 12) {
-                        scopeChip(id: "-1", title: "All activities (Default)")
+                        scopeChip(id: "-1", title: "Every activity")
                         ForEach(model.activities) { act in
                             scopeChip(id: act.id, title: act.name)
                         }
@@ -1334,10 +1303,10 @@ struct ButtonMapper: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("\(stats.mapped) / \(stats.total) mapped")
-                        .font(.callout.weight(.semibold).monospacedDigit())
+                        .font(.system(size: 28, weight: .semibold)).monospacedDigit()
                     if stats.issues > 0 {
                         Label("\(stats.issues) issue\(stats.issues == 1 ? "" : "s")", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption.weight(.semibold))
+                            .font(.system(size: 25, weight: .semibold))
                             .foregroundStyle(.orange)
                     }
                     Spacer()
@@ -1347,8 +1316,8 @@ struct ButtonMapper: View {
                         legendDot(color: .orange, label: "Stale")
                         legendDot(color: .white.opacity(0.55), label: "Unmapped")
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 24))
+                    .foregroundStyle(Look.quiet)
                 }
                 GeometryReader { bar in
                     ZStack(alignment: .leading) {
@@ -1371,26 +1340,10 @@ struct ButtonMapper: View {
                     }
                     Spacer(minLength: 8)
                     HStack(spacing: 6) {
-                        Button {
-                            stepFiltered(-1)
-                        } label: {
-                            Label("Prev", systemImage: "chevron.left")
-                                .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(listCount == 0)
-
-                        Button {
-                            stepFiltered(1)
-                        } label: {
-                            HStack(spacing: 4) {
-                                Text("Next")
-                                Image(systemName: "chevron.right")
-                            }
-                            .font(.caption.weight(.semibold))
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(listCount == 0)
+                        Button { stepFiltered(-1) } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Previous button")
+                        Button { stepFiltered(1) } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Next button")
                     }
                 }
             }
@@ -1411,11 +1364,8 @@ struct ButtonMapper: View {
 
                     HStack(alignment: .firstTextBaseline) {
                         Text(selectedLabel)
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
+                            .font(.system(size: 40, weight: .bold))
                         Spacer()
-                        Text(btn)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
                     }
 
                     // 3-Stage Overview Tiles (Short · Hold · Double)
@@ -1427,7 +1377,7 @@ struct ButtonMapper: View {
 
                     if slot == 0 && stage != .short {
                         Text("Saved in map · RF remotes execute Hold & Double natively.")
-                            .font(.caption)
+                            .font(.system(size: 25))
                             .foregroundStyle(.secondary)
                     }
 
@@ -1436,22 +1386,22 @@ struct ButtonMapper: View {
                             stale ? "Stale · \(explicitText)" : explicitText,
                             systemImage: stale ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                         )
-                        .font(.title3.weight(.medium))
+                        .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(stale ? .orange : sky)
                     } else if let inheritedText {
                         Label(
                             stale ? "Inherited (stale) · \(inheritedText)" : "Inherited · \(inheritedText)",
                             systemImage: stale ? "exclamationmark.triangle.fill" : "arrow.turn.down.right"
                         )
-                        .font(.title3)
+                        .font(.system(size: 30))
                         .foregroundStyle(stale ? .orange : .secondary)
                     } else if stage == .short, let candidates = defaultCandidates(for: btn) {
                         Label("Unmapped · Suggests \(candidates.joined(separator: " / "))", systemImage: "sparkles")
-                            .font(.callout)
+                            .font(.system(size: 28))
                             .foregroundStyle(.mint)
                     } else {
                         Label("No \(stage.rawValue.lowercased()) action", systemImage: "circle.dashed")
-                            .font(.title3)
+                            .font(.system(size: 30))
                             .foregroundStyle(.secondary)
                     }
 
@@ -1464,26 +1414,25 @@ struct ButtonMapper: View {
                                 "Quick bind: \(suggestion.device.name) · \(suggestion.entry.label ?? suggestion.entry.name)",
                                 systemImage: "sparkles"
                             )
-                            .font(.callout.weight(.semibold))
+                            .font(.system(size: 28, weight: .semibold))
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.mint)
+                        .buttonStyle(ActionButton(prominent: true, tint: .mint))
                     }
 
                     HStack(spacing: 14) {
                         Button(ctaTitle) { showCommandPicker = true }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(ActionButton(prominent: true))
                         if canTest {
                             Button {
                                 Task { await testFocusedButton() }
                             } label: {
                                 Label(testing ? "Sending…" : "Test", systemImage: "paperplane.fill")
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(ActionButton())
                             .disabled(testing)
                         }
                         if explicitText != nil {
-                            Button("Clear") { setBinding(nil, for: btn, stage: stage) }
+                            Button("Clear") { setBinding(nil, for: btn, stage: stage) }.buttonStyle(ActionButton())
                         }
                     }
                     .padding(.top, 2)
@@ -1511,19 +1460,18 @@ struct ButtonMapper: View {
                     } label: {
                         Label("Smart fill activity", systemImage: "sparkles")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.mint)
+                    .buttonStyle(ActionButton(prominent: true, tint: .mint))
                 }
                 Button {
                     showDefaultsPicker = true
                 } label: {
-                    Label("Apply default mappings…", systemImage: "wand.and.stars")
-                }
+                    Label("Fill with defaults…", systemImage: "wand.and.stars")
+                }.buttonStyle(ActionButton())
             }
 
             if !statusMessage.isEmpty {
                 Text(statusMessage)
-                    .font(.callout.weight(.medium))
+                    .font(.system(size: 27, weight: .medium))
                     .foregroundStyle(sky)
             }
             Spacer()
@@ -1546,37 +1494,19 @@ struct ButtonMapper: View {
         return Button {
             stage = targetStage
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
                     Circle()
-                        .fill(entry == nil ? .white.opacity(0.25) : (stale ? .orange : targetStage.indicatorColor))
-                        .frame(width: 8, height: 8)
-                    Text(targetStage.rawValue)
-                        .font(.caption.weight(isActive ? .bold : .semibold))
-                        .foregroundStyle(isActive ? .white : .white.opacity(0.78))
+                        .fill(entry == nil ? .gray.opacity(0.5) : (stale ? .orange : targetStage.indicatorColor))
+                        .frame(width: 12, height: 12)
+                    Text(targetStage.rawValue).font(.system(size: 26, weight: .semibold))
                 }
-                Text(summaryText)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(stale ? .orange : (entry == nil ? .white.opacity(0.4) : .white.opacity(0.88)))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Text(spoken(summaryText)).font(.system(size: 24)).opacity(entry == nil ? 0.5 : 0.8)
+                    .lineLimit(1).truncationMode(.tail)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(isActive ? targetStage.indicatorColor.opacity(0.18) : .white.opacity(0.05))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(
-                                isActive ? targetStage.indicatorColor.opacity(0.8) : .white.opacity(0.10),
-                                lineWidth: isActive ? 1.5 : 1
-                            )
-                    )
-            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(StageButton(selected: isActive, tint: targetStage.indicatorColor))
     }
 
     private func scopeChip(id: String, title: String) -> some View {
@@ -1585,13 +1515,8 @@ struct ButtonMapper: View {
             scopeID = id
         } label: {
             Text(title)
-                .font(.callout.weight(active ? .bold : .regular))
-                .foregroundStyle(active ? .black : .white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 9)
-                .background(active ? sky : .white.opacity(0.09), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButton(selected: active))
     }
 
     private func filterPill(_ item: ButtonFilter) -> some View {
@@ -1601,28 +1526,12 @@ struct ButtonMapper: View {
         return Button {
             filter = item
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 Text(item.rawValue)
-                Text("\(count)")
-                    .font(.caption2.weight(.bold).monospacedDigit())
-                    .foregroundStyle(
-                        active
-                            ? (isIssuesWarning ? .orange : .black.opacity(0.7))
-                            : (isIssuesWarning ? .orange : .white.opacity(0.6))
-                    )
+                Text("\(count)").monospacedDigit().opacity(0.65)
             }
-            .font(.caption.weight(active ? .bold : .medium))
-            .foregroundStyle(active ? .black : (isIssuesWarning ? .orange : .white.opacity(0.85)))
-            .padding(.horizontal, 13)
-            .padding(.vertical, 6)
-            .background(
-                active
-                    ? Color.white
-                    : (isIssuesWarning ? Color.orange.opacity(0.16) : Color.white.opacity(0.08)),
-                in: Capsule()
-            )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButton(selected: active || isIssuesWarning, tint: isIssuesWarning ? .orange : sky))
     }
 
     private func legendDot(color: Color, label: String) -> some View {
@@ -1745,6 +1654,22 @@ private extension Array {
     }
 }
 
+private struct StageButton: ButtonStyle {
+    let selected: Bool
+    let tint: Color
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        configuration.label
+            .padding(.horizontal, 18).frame(height: 92)
+            .foregroundStyle(focused ? Color.black : .white)
+            .background(focused ? Color.white : selected ? tint.opacity(0.20) : .white.opacity(0.06), in: shape)
+            .overlay(shape.strokeBorder(selected && !focused ? tint.opacity(0.8) : .clear, lineWidth: 2))
+            .scaleEffect(focused ? 1.04 : 1)
+            .animation(Look.lift, value: focused)
+    }
+}
+
 private struct CommandPickerSheet: View {
     private enum PickerTab: Hashable {
         case all
@@ -1820,8 +1745,7 @@ private struct CommandPickerSheet: View {
                                 ])
                                 dismiss()
                             } label: {
-                                Label("Power Off (Stop current activity)", systemImage: "power")
-                                    .foregroundStyle(.red)
+                                Label("Power off and end the activity", systemImage: "power")
                             }
                             ForEach(activities.filter { $0.id != "-1" }) { act in
                                 Button {
@@ -1846,11 +1770,11 @@ private struct CommandPickerSheet: View {
                                     dismiss()
                                 } label: {
                                     HStack(spacing: 10) {
-                                        Text(entry.label ?? entry.name)
+                                        Text(entry.label ?? spoken(entry.name))
                                         Spacer()
                                         if let transport = transportBadge(entry.transport) {
                                             Text(transport)
-                                                .font(.caption2.weight(.semibold))
+                                                .font(.system(size: 24, weight: .semibold))
                                                 .foregroundStyle(sky)
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 3)
@@ -1858,7 +1782,7 @@ private struct CommandPickerSheet: View {
                                         }
                                         if let badge = entry.holdBadge {
                                             Text(badge)
-                                                .font(.caption2.weight(.semibold))
+                                                .font(.system(size: 24, weight: .semibold))
                                                 .foregroundStyle(.white.opacity(0.75))
                                                 .padding(.horizontal, 10)
                                                 .padding(.vertical, 3)
@@ -1887,17 +1811,12 @@ private struct CommandPickerSheet: View {
         } label: {
             HStack(spacing: 6) {
                 if highlightDot {
-                    Circle().fill(active ? .black : sky).frame(width: 7, height: 7)
+                    Circle().fill(sky).frame(width: 7, height: 7)
                 }
                 Text(title)
             }
-            .font(.caption.weight(active ? .bold : .medium))
-            .foregroundStyle(active ? .black : .white.opacity(0.88))
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(active ? Color.white : Color.white.opacity(0.10), in: Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ChipButton(selected: active))
     }
 }
 
@@ -1945,12 +1864,12 @@ private struct DefaultsDeviceSheet: View {
                                 Text(device.name)
                                 if let ids = activity?.deviceIDs, ids.contains(device.id) {
                                     Text("In activity")
-                                        .font(.caption)
+                                        .font(.system(size: 24))
                                         .foregroundStyle(sky)
                                 }
                                 Spacer()
                                 Text("\(matchCount) matching key\(matchCount == 1 ? "" : "s")")
-                                    .font(.callout)
+                                    .font(.system(size: 27))
                                     .foregroundStyle(.secondary)
                             }
                         }

@@ -239,3 +239,30 @@ func spoken(_ command: String) -> String {
     }
     return out.trimmingCharacters(in: .whitespaces)
 }
+
+/// Small choices in a row: scopes, filters, press stages.
+struct ChipButton: ButtonStyle {
+    var selected = false
+    var tint = sky
+    @Environment(\.isFocused) private var focused
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 25, weight: .semibold)).lineLimit(1)
+            .padding(.horizontal, 20).frame(minWidth: 54).frame(height: 52)
+            .foregroundStyle(focused ? Color.black : .white.opacity(selected ? 1 : 0.76))
+            .background(focused ? Color.white : selected ? tint.opacity(0.50) : .white.opacity(0.09), in: Capsule())
+            .shadow(color: .black.opacity(focused ? 0.4 : 0), radius: 14, y: 8)
+            .opacity(enabled ? 1 : 0.36)
+            .scaleEffect(configuration.isPressed ? 0.96 : focused ? 1.06 : 1)
+            .animation(Look.lift, value: focused)
+    }
+}
+
+/// Focus is drawn by the label itself.
+struct BareButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed ? 0.85 : 1)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+    }
+}
