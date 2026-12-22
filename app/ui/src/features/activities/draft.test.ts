@@ -306,6 +306,25 @@ describe('input switching targets', () => {
     expect(saveRequest(withInput(draft, ha, 'InputHdmi2'))).not.toHaveProperty('inputTargets');
   });
 
+  it('replace a step with a listed command of any name, but never a power step', () => {
+    const plain: Device = {
+      ...switching,
+      commands: ['PowerOn', 'HDMI_A', 'HDMI_B'],
+      inputs: [
+        { name: 'A', command: 'HDMI_A' },
+        { name: 'B', command: 'HDMI_B' },
+        { name: 'Odd', command: 'PowerOn' },
+      ],
+      inputSwitching: null,
+    };
+    const draft = { ...newDraft([]), deviceIds: ['3'] };
+    draft.startSequence = [commandStep('3', 'PowerOn'), commandStep('3', 'HDMI_A')];
+    expect(chosenInput(draft, plain)).toBe('A');
+    for (const input of ['B', null]) {
+      expect(withInput(draft, plain, input).startSequence).toEqual([commandStep('3', 'PowerOn')]);
+    }
+  });
+
   it('are never proposed as input steps', () => {
     const draft = { ...newDraft([]), deviceIds: ['3', '1'] };
     expect(proposeInputs(draft, [switching, receiver]).startSequence).toEqual([

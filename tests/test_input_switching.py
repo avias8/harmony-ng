@@ -66,6 +66,12 @@ def main():
         post("device-save", 400, id="tv", inputs=[{"name": "TV"}, {"name": "TV"}])
         post("device-save", 400, id="tv", inputs=[{"name": str(i)} for i in range(33)])
         post("activity-save", 400, id="bad", inputTargets=["TV"])
+        # A target takes every name the device's list takes
+        profile(None, inputs=[{"name": "T\u00e9l\u00e9 <1>", "command": "HDMI1"}])
+        activity("angle", "T\u00e9l\u00e9 <1>")
+        assert commands("angle") == ["HDMI1"]
+        post("activity-save", 400, id="bad", inputTargets={"tv": "TV "})
+        profile(MENU)
         post("input-position", 400, deviceId="tv", input="not present")
         for i, target in enumerate(NAMES):
             activity("act" + str(i), target)

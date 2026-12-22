@@ -64,13 +64,19 @@ int input_profile_valid(const cJSON *p) {
     return 1;
 }
 
+/* A name a device's input list can hold (input_entry_check): it may have '<' and '>' */
+static int input_name_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    return n > 0 && n <= DEVICE_INPUT_NAME_MAX && utf8_text_ok(s) && s[0] != ' ' && s[n - 1] != ' ';
+}
+
 int input_targets_valid(const cJSON *targets) {
     if (!cJSON_IsObject(targets)) return 0;
     int count = 0;
     const cJSON *item;
     cJSON_ArrayForEach(item, targets) {
         if (++count > MAX_INPUT_TARGETS || !input_text(item->string) || strlen(item->string) >= 32 ||
-            !input_text(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
+            !input_name_ok(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
             return 0;
     }
     return 1;
@@ -400,8 +406,7 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
                                      const char **name_out, const char **cmd_out, char *msg, size_t msg_sz) {
     if (!cJSON_IsObject(e)) return "must be an object with name and command";
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
-    size_t nl = name ? strlen(name) : 0;
-    if (nl == 0 || nl > DEVICE_INPUT_NAME_MAX || !utf8_text_ok(name) || name[0] == ' ' || name[nl - 1] == ' ')
+    if (!input_name_ok(name))
         return "name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space";
     const cJSON *o = NULL;
     cJSON_ArrayForEach(o, prev) {

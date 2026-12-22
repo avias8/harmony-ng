@@ -185,9 +185,20 @@ export function withInputTarget(
 const stepButtons = (device: Device): string[] =>
   device.commands.filter(isInputStepButton).map((command) => commandOf(command).name);
 
+const POWER_COMMANDS = Object.values(POWER_NAMES).flat();
+
+/** The commands the device's list selects its inputs with, whatever they are called. */
+const listedCommands = (device: Device): string[] =>
+  listedInputs(device).length === 0
+    ? []
+    : (device.inputs ?? []).flatMap(({ command }) =>
+        command && !POWER_COMMANDS.includes(command.toLowerCase()) ? [command] : [],
+      );
+
 /** The commands that change the device's input when a step sends them, step buttons included. */
 const inputStepCommands = (device: Device): string[] => [
   ...inputCommands(device),
+  ...listedCommands(device),
   ...stepButtons(device),
 ];
 
