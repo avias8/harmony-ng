@@ -17,12 +17,14 @@
     let input, installed: Bool
     let fit, usage: String?
     let blocked, setupReady: Bool?
+    let controls: [Plan]?
 
     // Resource snapshots fluctuate. Only compare the actionable plugin identity.
     static func == (lhs: Self, rhs: Self) -> Bool {
       lhs.id == rhs.id && lhs.name == rhs.name && lhs.detail == rhs.detail &&
         lhs.state == rhs.state && lhs.source == rhs.source && lhs.input == rhs.input &&
-        lhs.installed == rhs.installed && lhs.setupReady == rhs.setupReady && lhs.actions == rhs.actions
+        lhs.installed == rhs.installed && lhs.setupReady == rhs.setupReady && lhs.actions == rhs.actions &&
+        lhs.controls == rhs.controls
     }
     let actions: [Plan]
   }
@@ -45,9 +47,9 @@
     }
     @State private var hubName = "Harmony Hub"
     @State private var expanded: String?
-    @State private var showUsage = false
     @State private var pairingHome = false
     @State private var pairingTV = false
+    @State private var adding: PluginRow?
     @State private var catalog: Catalog?
     // Keep the original inventory in this sheet only, never in preferences or diagnostics.
     @State private var inventorySnapshot: Data?
@@ -55,8 +57,14 @@
     @State private var pending: Confirm?
     @State private var busy = false
     @State private var message: String?
+    @State private var done = false
     @State private var hubID: String?
     @State private var offline = false
+    init(api: HubClient, shelf: Shelf, expanded: String? = nil) {
+      self.api = api
+      self.shelf = shelf
+      _expanded = State(initialValue: expanded)
+    }
     @MainActor private func fetch(_ planned: Confirm? = nil, receipt: Data? = nil) async throws -> [PluginRow] {
       guard api === session.api, session.admin else { throw HubError.unauthorized }
       let status =
@@ -116,6 +124,7 @@
       guard !busy else { return }
       busy = true
       message = nil
+      done = false
       defer { busy = false }
       var sent = false
       do {
@@ -124,7 +133,7 @@
         let bridgeSelected = shelf == .devices && catalog?.bridge == confirmed.row
         guard session.api === api, session.admin, let hubID,
           (rows.contains(confirmed.row) || bridgeSelected),
-          confirmed.row.actions.contains(confirmed.plan)
+          (confirmed.row.actions + (confirmed.row.controls ?? [])).contains(confirmed.plan)
         else {
           throw HubError.rejected("The plugin changed. Review the refreshed list.")
         }
@@ -132,8 +141,20 @@
         sent = true
         let receipt = try await api.writeEquipmentPlugin(
           confirmed.plan.route, unit: hubID, payload: Data(confirmed.plan.body.utf8))
-        rows = try await fetch(confirmed, receipt: receipt)
-        message = "Verified the change to \(confirmed.row.name) on \(hubName)."
+        // A plugin takes a moment to start or stop. Only the reading is repeated.
+        var checks = confirmed.row.controls?.contains(confirmed.plan) == true ? 4 : 1
+        while true {
+          checks -= 1
+          do {
+            rows = try await fetch(confirmed, receipt: receipt)
+            break
+          } catch {
+            guard checks > 0, error is DecodingError else { throw error }
+            try await Task.sleep(for: .seconds(1))
+          }
+        }
+        done = true
+        message = "\(confirmed.row.name) is up to date on \(hubName)."
       } catch {
         rows = []
         catalog = nil
@@ -146,124 +167,139 @@
         if session.api === api, error as? HubError == .unauthorized { session.failure(error) }
       }
     }
+    private func symbol(_ row: PluginRow) -> String {
+      if row.input { return "av.remote" }
+      switch row.id {
+      case "apple-tv": return "appletv"
+      case "harmony-matter": return "house"
+      default: return "puzzlepiece.extension"
+      }
+    }
+    private func setUp(_ row: PluginRow) {
+      switch row.id {
+      case "apple-tv": pairingTV = true
+      case "harmony-matter": pairingHome = true
+      default: adding = row
+      }
+    }
     private func item(_ row: PluginRow) -> some View {
       let open = expanded == row.id
-      let good = row.fit == "Likely to fit"
-      let tint: Color = row.input ? .purple : .cyan
-      let symbol = row.input ? "av.remote" : row.id == "apple-tv" ? "appletv"
-        : row.id == "harmony-matter" ? "house.fill" : "hifispeaker.2"
       return VStack(alignment: .leading, spacing: 10) {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
           Button {
             expanded = open ? nil : row.id
           } label: {
-            HStack(spacing: 12) {
-              Image(systemName: symbol).interfaceFont(.title2).foregroundStyle(tint)
-                .frame(width: 42 * scale.text, height: 42 * scale.text)
-                .background(tint.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-              VStack(alignment: .leading, spacing: 4) {
-                Text(row.name).interfaceFont(.headline)
-                if !row.state.isEmpty { Text(row.state).interfaceFont(.callout).foregroundStyle(.secondary) }
-                if let fit = row.fit, !fit.isEmpty {
-                  Label(fit, systemImage: good ? "checkmark.circle" : row.blocked == true ? "exclamationmark.circle" : "info.circle")
-                    .interfaceFont(.callout, .medium)
-                    .foregroundStyle(good ? Color.green : row.blocked == true ? Color.orange : Color.secondary)
-                }
+            HStack(spacing: 10) {
+              PluginSymbol(name: symbol(row))
+              VStack(alignment: .leading, spacing: 2) {
+                Text(row.name).fontWeight(.medium)
+                HStack(spacing: 5) {
+                  if row.installed {
+                    Circle().fill(row.state.contains("Running") ? Color.green : .secondary)
+                      .frame(width: 6 * scale.text).accessibilityHidden(true)
+                  }
+                  Text([row.state, row.fit ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .foregroundStyle(row.blocked == true ? Color.orange : .secondary)
+                }.interfaceFont(.callout)
               }
               Spacer()
-              Image(systemName: open ? "chevron.up" : "chevron.down").foregroundStyle(.secondary)
             }.contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityHint("Show or hide plugin details")
-          if row.id == "apple-tv" && row.setupReady == true && !row.input {
-            Button("Set up") { pairingTV = true }
-              .accessibilityLabel("Set up Apple TV")
-          }
-          if row.id == "harmony-matter" && row.setupReady == true && !row.input {
-            Button("Pair a home") { pairingHome = true }
+          }.buttonStyle(.plain).accessibilityHint(open ? "Hide plugin details" : "Show plugin details")
+          if row.setupReady == true && !row.input {
+            Button(row.id == "harmony-matter" ? "Pair a home…" : "Set up…") { setUp(row) }
+              .accessibilityLabel(row.id == "harmony-matter" ? "Pair a home" : "Set up \(row.name)")
           }
           ForEach(row.actions.filter { $0.title != "Remove" }, id: \.title) { plan in
             Button(plan.title) { pending = Confirm(row: row, plan: plan) }
-              .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
           }
+          Image(systemName: "chevron.right").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
+            .rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
         }
-        if open && row.installed && row.setupReady != true && ["harmony-matter", "apple-tv"].contains(row.id) {
-          Text("Check the plugin version, source and status in Hub setup before pairing.")
-            .interfaceFont(.callout).foregroundStyle(.secondary)
+        if open {
+          VStack(alignment: .leading, spacing: 10) {
+            if row.installed && row.setupReady != true && ["harmony-matter", "apple-tv"].contains(row.id) {
+              Text("Check the plugin version, source and status in Hub setup before pairing.")
+            }
+            if !row.detail.isEmpty { Text(row.detail).foregroundStyle(.primary) }
+            if let usage = row.usage, !usage.isEmpty { Text(usage) }
+            let remove = row.actions.first { $0.title == "Remove" }
+            if row.controls?.isEmpty == false || remove != nil {
+              HStack {
+                ForEach(row.controls ?? [], id: \.title) { plan in
+                  Button(plan.title) { pending = Confirm(row: row, plan: plan) }
+                }
+                Spacer()
+                if let remove {
+                  Button("Remove…", role: .destructive) { pending = Confirm(row: row, plan: remove) }
+                }
+              }.padding(.top, 2)
+            }
+          }.interfaceFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 42 * scale.text)
         }
-        if open && !row.detail.isEmpty { Text(row.detail).fixedSize(horizontal: false, vertical: true) }
-        if (showUsage || open), let usage = row.usage, !usage.isEmpty {
-          Text(usage).interfaceFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        if open, let plan = row.actions.first(where: { $0.title == "Remove" }) {
-          Button("Remove plugin", role: .destructive) { pending = Confirm(row: row, plan: plan) }
-        }
-      }.padding(14)
+      }.padding(.vertical, 4)
     }
 
     @ViewBuilder private func group(_ installed: Bool) -> some View {
       let items = rows.filter { $0.installed == installed }
       if !items.isEmpty {
-        Text(installed ? "Installed" : "Discover").interfaceFont(.title3, .bold).padding(.top, 4)
-        VStack(spacing: 0) {
-          ForEach(items) { row in
-            if row.id != items.first?.id { Divider().padding(.leading, 68) }
-            item(row)
-          }
-        }.background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
+        Section(installed ? "Installed" : "Available") { ForEach(items) { item($0) } }
       }
     }
 
     var body: some View {
-      VStack(alignment: .leading, spacing: 14) {
+      VStack(spacing: 0) {
+        PluginSheetHeader(
+          symbol: shelf == .inputs ? "av.remote" : "puzzlepiece.extension", title: shelf.rawValue,
+          subtitle: hubName, busy: busy)
+        Form {
+          if let message {
+            Section {
+              PluginNote(
+                text: message, symbol: done ? "checkmark.circle.fill" : "exclamationmark.triangle",
+                tint: done ? .green : .orange)
+            }
+          }
+          if offline {
+            Section {
+              PluginNote(
+                text: "The plugin catalog is offline. Built-in and installed plugins are shown.",
+                symbol: "wifi.slash", tint: .secondary)
+            }
+          }
+          if shelf == .devices, let bridge = catalog?.bridge {
+            Section("Smart home") { item(bridge) }
+          }
+          group(true)
+          group(false)
+          if rows.isEmpty && !busy && message == nil && (shelf == .inputs || catalog?.bridge == nil) {
+            Section { Text("No plugins available for this Hub.").foregroundStyle(.secondary) }
+          }
+          if let catalog {
+            Section {
+              LabeledContent("Storage", value: catalog.storage)
+              LabeledContent("Memory", value: catalog.memory)
+            } header: {
+              Text("Hub")
+            } footer: {
+              Text(shelf == .inputs
+                ? "Open Handsets to pair and map your remote."
+                : "Set up adds a device to your Hub. Change its settings later on the device’s page.")
+                .foregroundStyle(.secondary)
+            }.monospacedDigit()
+          }
+        }.formStyle(.grouped)
+        Divider()
         HStack {
-          Text(shelf.rawValue).interfaceFont(.title, .bold)
+          if let url = URL(string: "/#/setup/plugins", relativeTo: api.origin) {
+            Link("Configure in Hub setup", destination: url.absoluteURL).interfaceFont(.callout)
+          }
           Spacer()
-          if busy { ProgressView().controlSize(.small) }
-          Button("Refresh") { Task { await refresh() } }
+          Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }.labelStyle(.iconOnly)
+            .help("Refresh")
           Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
-        }
-        ScrollView {
-          VStack(alignment: .leading, spacing: 12) {
-            if let message { Text(message).foregroundStyle(.orange) }
-            if offline { Text("Marketplace offline. Showing built-in and installed plugins.").interfaceFont(.callout) }
-            if let catalog {
-              Button { showUsage.toggle() } label: {
-                HStack {
-                  VStack(alignment: .leading, spacing: 8) {
-                    Text(hubName).interfaceFont(.title2, .bold)
-                    Label(showUsage ? "Hide details" : "Hub details", systemImage: showUsage ? "chevron.up" : "chevron.down")
-                      .foregroundStyle(Color.cyan)
-                  }
-                  Spacer()
-                  product("harmony-hub").resizable().scaledToFit().frame(width: 88 * scale.text)
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 5)
-                }.padding(18).foregroundStyle(.white)
-                  .background(LinearGradient(colors: [Color(red: 0.08, green: 0.13, blue: 0.21), Color(red: 0.08, green: 0.34, blue: 0.47)], startPoint: .leading, endPoint: .trailing), in: RoundedRectangle(cornerRadius: 18))
-              }.buttonStyle(.plain)
-              if showUsage {
-                VStack(spacing: 8) {
-                  LabeledContent("Storage", value: catalog.storage)
-                  LabeledContent("Memory", value: catalog.memory)
-                }.monospacedDigit().padding(14).background(.quaternary, in: RoundedRectangle(cornerRadius: 14))
-              }
-            }
-            if shelf == .devices, let bridge = catalog?.bridge {
-              Text("Smart home").interfaceFont(.title3, .bold).padding(.top, 4)
-              item(bridge).background(.quaternary, in: RoundedRectangle(cornerRadius: 16))
-            }
-            if rows.isEmpty && !busy && message == nil && (shelf == .inputs || catalog?.bridge == nil) {
-              Text("No plugins available for this Hub.")
-            }
-            group(true)
-            group(false)
-            Text(shelf == .inputs ? "Open Handsets to pair and map your remote." : "Choose Set up on Apple TV to pair it or combine it with an infrared device.")
-              .foregroundStyle(.secondary)
-            if let url = URL(string: "/#/setup/plugins", relativeTo: api.origin) {
-              Link("Configure in Hub setup ↗", destination: url.absoluteURL)
-            }
-          }.padding(.trailing, 6)
-        }
-      }.padding(24).interfaceSheet(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
+        }.padding(16)
+      }.interfaceSheet(width: 560, height: 620).disabled(busy).interactiveDismissDisabled(busy)
         .task { await refresh() }
         .sheet(isPresented: $pairingTV, onDismiss: {
           Task { await refresh(); if session.api === api { await session.refresh() } }
@@ -279,6 +315,13 @@
               throw error
             }
           }
+        }
+        .sheet(item: $adding, onDismiss: {
+          Task { await refresh(); if session.api === api { await session.refresh() } }
+        }) { row in
+          PluginSetupSheet(
+            title: row.name, hubName: hubName,
+            setup: PluginSetup(id: row.id, exchange: pluginExchange(session, api, unit: hubID ?? "")))
         }
         .sheet(isPresented: $pairingHome, onDismiss: { Task { await refresh() } }) {
           MatterGuide(request: { route, body in
@@ -305,19 +348,26 @@
         .alert(item: $pending) { item in
           let removing = item.plan.title == "Remove"
           let detail =
-            removing
-            ? "This may delete plugin data. Devices using it must be removed first."
-            : (item.plan.body.contains("sha256")
-              ? "Only install plugins you trust. Source\n" + item.row.source
-              : "Use the plugin already on this Hub.")
+            switch item.plan.title {
+            case "Remove": "This may delete plugin data. Devices using it must be removed first."
+            case "Stop": "Its devices won’t respond until you start it. It also starts when the Hub restarts."
+            case "Turn off": "It stops now and won’t start with the Hub. Its settings and pairings stay."
+            case "Turn on": "It starts now and every time the Hub starts."
+            case "Restart": "Its devices won’t respond for a moment."
+            case "Start": "Its devices can be used again."
+            default:
+              item.plan.body.contains("sha256")
+                ? "Only install plugins you trust. Source\n" + item.row.source
+                : "Use the plugin already on this Hub."
+            }
           let run = {
             Task { await refresh(item) }
             return
           }
           return Alert(
-            title: Text(item.plan.title + " · " + item.row.name + "?"), message: Text(detail),
+            title: Text(item.plan.title + " " + item.row.name + "?"), message: Text(detail),
             primaryButton: removing
-              ? .destructive(Text("Remove"), action: run) : .default(Text("Continue"), action: run),
+              ? .destructive(Text("Remove"), action: run) : .default(Text(item.plan.title), action: run),
             secondaryButton: .cancel())
         }
     }

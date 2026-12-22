@@ -112,6 +112,7 @@ struct Console: View {
           ).environment(\.colorScheme, .dark)
           VStack(alignment: .leading, spacing: 16) {
             if let device {
+              DevicePluginSettings(device: device)
               Text("Used in").interfaceFont(.title3, .bold)
               let uses = s.activities.filter {
                 $0.deviceIDs.contains(device.id) || $0.settings?.requiresDevice(device.id) == true
