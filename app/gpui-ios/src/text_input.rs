@@ -97,6 +97,21 @@ pub struct Edited;
 
 impl EventEmitter<Submitted> for TextInput {}
 impl EventEmitter<Edited> for TextInput {}
+
+thread_local! {
+    static EDITED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// When text in any field last changed. The software keyboard sends no touches or keys.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn last_edited() -> Option<std::time::Instant> {
+    EDITED.get()
+}
+
+fn edited(cx: &mut Context<TextInput>) {
+    EDITED.set(Some(std::time::Instant::now()));
+    cx.emit(Edited);
+}
 impl EventEmitter<CompanionFilled> for TextInput {}
 
 impl TextInput {
@@ -483,7 +498,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
     }
 
     fn replace_text_in_range(
@@ -511,7 +526,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
         if submit {
             cx.emit(Submitted);
         }
@@ -552,7 +567,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
     }
 
     fn bounds_for_range(
@@ -819,7 +834,7 @@ impl Render for TextInput {
                             let _ = view.update(cx, |this, cx| {
                                 if this.content == initial {
                                     this.set_text(value, cx);
-                                    cx.emit(Edited);
+                                    edited(cx);
                                 }
                             });
                         }

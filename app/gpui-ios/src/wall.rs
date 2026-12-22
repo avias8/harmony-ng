@@ -5,7 +5,13 @@
 mod imp {
     use objc2::MainThreadMarker;
     use objc2_foundation::{NSDate, NSDateFormatter, NSDateFormatterStyle, NSString};
-    use objc2_ui_kit::{UIApplication, UIScreen};
+    use objc2_ui_kit::{UIApplication, UIDevice, UIScreen, UIUserInterfaceIdiom};
+
+    pub fn is_ipad() -> bool {
+        MainThreadMarker::new().is_some_and(|mtm| {
+            UIDevice::currentDevice(mtm).userInterfaceIdiom() == UIUserInterfaceIdiom::Pad
+        })
+    }
 
     /// Keeps the iPad from locking while `on`. iOS forgets it when the app leaves the front.
     pub fn keep_awake(on: bool) {
@@ -46,6 +52,10 @@ mod imp {
 mod imp {
     use std::ffi::CStr;
 
+    pub fn is_ipad() -> bool {
+        false
+    }
+
     pub fn keep_awake(_: bool) {}
 
     pub fn whole_screen(_: bool) {}
@@ -76,7 +86,7 @@ mod imp {
     }
 }
 
-pub use imp::{brightness, date, keep_awake, time_in, whole_screen};
+pub use imp::{brightness, date, is_ipad, keep_awake, time_in, whole_screen};
 
 pub fn time() -> String {
     time_in(0.)

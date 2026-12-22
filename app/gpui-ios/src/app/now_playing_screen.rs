@@ -28,6 +28,7 @@ use crate::haptics;
 use crate::hub::{NowPlaying, Playback, activity_devices};
 use crate::keypad::Key;
 use crate::platform_actions::{Control, control};
+use crate::text_input::last_edited;
 use crate::theme;
 use crate::ui;
 use crate::wall;
@@ -75,6 +76,8 @@ pub(super) struct NowPlayingScreen {
     turned_at: Instant,
     turning: bool,
     paused: Option<Instant>,
+    /// UIKit's own sheet lies over the app (the Device library).
+    pub(super) native_sheet: bool,
     /// What the Hub last said plays.
     reported: NowPlaying,
     allowed: Option<bool>,
@@ -99,6 +102,7 @@ impl NowPlayingScreen {
             turned_at: Instant::now(),
             turning: false,
             paused: None,
+            native_sheet: false,
             reported: NowPlaying::default(),
             allowed: artwork::allowed(),
             covers: Vec::new(),
@@ -109,9 +113,10 @@ impl NowPlayingScreen {
         }
     }
 
-    /// An iPad's window with room for it; not a phone, nor a narrow window beside another app.
+    /// An iPad's window with room for it; not a phone, even one that unfolds, nor a narrow window
+    /// beside another app.
     fn fits(&self) -> bool {
-        cfg!(target_os = "ios") && self.size.0.min(self.size.1) >= 560.
+        wall::is_ipad() && self.size.0.min(self.size.1) >= 560.
     }
 }
 
@@ -147,6 +152,12 @@ fn wander(minute: u64) -> (f32, f32) {
         1. - 4. * (at - 0.5).abs()
     };
     (path(34, 8), path(21, 5))
+}
+
+/// The height left free at rest for the cover and text to wander in. Upright, the cover stays over
+/// the middle of the screen when it changes places with the text, so it needs more.
+fn resting_room(w: f32, h: f32) -> f32 {
+    if w > h { h * 0.07 } else { h * 0.1 }
 }
 
 /// `wander`, gliding over the first seconds of each minute.
@@ -236,23 +247,26 @@ impl HngApp {
         (self.now.open && self.now_playing_possible()) || self.left_open()
     }
 
-    /// With nothing running the iPad locks as its owner set it. One that never does would show the
-    /// same page for days.
+    /// Any page left open, unless an activity's own screen takes over. The iPad locks as its owner
+    /// set it, and one that never does would show the same page for days.
     fn left_open(&self) -> bool {
         self.now.fits()
-            && (self.screen == Screen::Hubs
-                || self.screen == Screen::Remote && self.running_activity().is_none())
+            && self.screen != Screen::Loading
+            && (self.screen != Screen::Remote || self.running_activity().is_none())
+            && !self.now.native_sheet
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.pending.is_none()
             && self.mode != Mode::Keyboard
             && self.held.is_none()
             && self.now.touched.elapsed() >= LEFT_OPEN
+            && last_edited().is_none_or(|at| at.elapsed() >= LEFT_OPEN)
     }
 
     fn now_playing_possible(&self) -> bool {
         self.now.fits()
             && self.screen == Screen::Remote
+            && !self.now.native_sheet
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.current.state == 2
@@ -298,6 +312,7 @@ impl HngApp {
         self.now.reported = NowPlaying::default();
         // The task that would have finished it goes with the Hub.
         self.now.looking = None;
+        self.now.native_sheet = false;
         self.now_players.clear();
         wall::keep_awake(false);
         wall::whole_screen(false);
@@ -444,7 +459,7 @@ impl HngApp {
         let icon = activity.as_ref().map_or("tv", ui::activity_icon);
         let forgotten = self.now.paused.is_some_and(|at| at.elapsed() >= PAUSED)
             && self.now.touched.elapsed() >= QUIET;
-        let media = self.media().filter(|_| !forgotten);
+        let media = self.media().filter(|_| activity.is_some() && !forgotten);
         let art = media.as_ref().and_then(|m| self.cover(m));
         let quiet = self.now.touched.elapsed() >= QUIET;
         // A frame's worth at a time: the last one may be long ago.
@@ -526,10 +541,15 @@ impl HngApp {
             }
             None => self.idle_view(icon, &name, (inner, h), place, (faded, grown)),
         };
-        // The clock has room of its own to wander in; the cover and text only the margins.
-        let (dx, dy) = match &media {
-            Some(_) => (place.0 * pad * 0.7 * grown, place.1 * 16. * grown),
-            None => (0., 0.),
+        // The clock has room of its own to wander in; the cover and text have the margins, and what
+        // `resting_room` keeps free above and below them.
+        let (dx, dy, further) = match &media {
+            Some(_) => (
+                place.0 * pad * 0.7 * grown,
+                place.1 * 16. * grown,
+                place.1 * (resting_room(inner, h) / 2. - 12.) * grown,
+            ),
+            None => (0., 0., 0.),
         };
         let veil = veil(wall::brightness(), rest);
         // In a window, iPadOS shows its buttons over the top left corner for a moment after a touch
@@ -609,7 +629,7 @@ impl HngApp {
                             .flex()
                             .flex_col()
                             .child(header)
-                            .child(middle.flex_1().min_h_0())
+                            .child(middle.flex_1().min_h_0().relative().top(px(further)))
                             .child(div().flex_none().h(px(keys)))
                             .when(activity.is_some() && faded < 1., |d| {
                                 d.child(
@@ -657,11 +677,12 @@ impl HngApp {
             && self.now.allowed.is_none()
             && !artwork::queries(media).is_empty();
         let question = if asking { QUESTION * (1. - grown) } else { 0. };
+        let room = resting_room(w, h) * grown;
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
-            (w * (0.45 + 0.03 * grown), (h - 150. - keys - 24. * grown).max(180.))
+            (w * (0.45 + 0.03 * grown), (h - 150. - keys - room).max(180.))
         } else {
-            (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question + 24. * grown))
+            (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question + room))
         };
         let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
         let (art_w, art_h) = if box_w / aspect <= box_h {
@@ -682,7 +703,8 @@ impl HngApp {
                     .shadow(vec![
                         // Its own light on the wall behind it.
                         gpui::BoxShadow::new(px(0.), px(0.), accent.opacity(0.2 + 0.16 * grown))
-                            .blur_radius(px(150.)),
+                            // Closer at rest, so that more of the screen is off.
+                            .blur_radius(px(150. - 70. * grown)),
                         gpui::BoxShadow::new(px(0.), px(24.), gpui::hsla(0., 0., 0., 0.5))
                             .blur_radius(px(60.)),
                     ])
