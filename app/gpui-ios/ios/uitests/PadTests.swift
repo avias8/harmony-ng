@@ -6,6 +6,7 @@ final class PadTests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.harmony.hubcontrol.gpui")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let awake = "/tmp/hng-awake"
+    let keys = "/tmp/hng-keys"
 
     override func setUp() {
         continueAfterFailure = true
@@ -14,7 +15,9 @@ final class PadTests: XCTestCase {
         post("now-playing", ["state": "playing", "title": "Big Buck Bunny", "app": "VLC",
                              "elapsed_s": 214, "duration_s": 596])
         try? FileManager.default.removeItem(atPath: awake)
+        try? FileManager.default.removeItem(atPath: keys)
         app.launchEnvironment["HNG_AWAKE_FILE"] = awake
+        app.launchEnvironment["HNG_KEYS_FILE"] = keys
         app.launch()
         pause(4)
     }
@@ -134,8 +137,9 @@ final class PadTests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
+        let seen = (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n").suffix(6).joined(separator: ", ") ?? "none"
         if count == 0 { shot("no \(command), \(place)") }
-        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Hub log: \(get("log").suffix(300))",
+        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Keys the app saw: \(seen). Hub log: \(get("log").suffix(300))",
                              file: file, line: line)
     }
 

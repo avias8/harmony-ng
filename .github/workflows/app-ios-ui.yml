@@ -12,9 +12,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ios-ui-${{ github.ref }}
-  cancel-in-progress: true
+# No run cancels another: a machine can take an hour to come, and a run on it is worth finishing.
 
 jobs:
   ui:
