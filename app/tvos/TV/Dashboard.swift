@@ -18,6 +18,7 @@ struct Dashboard: View {
     @State private var dirty = false
     @State private var initialized = false
     @State private var revision = 0
+    @State private var opening = true
     @FocusState private var tabFocus: SectionTab?
     @FocusState private var row: Selection?
     @FocusState private var firstSetting: Bool
@@ -32,6 +33,7 @@ struct Dashboard: View {
 
     private func show(_ section: SectionTab) {
         guard section != tab else { return }
+        opening = false
         tab = section
         selected = initial
         model.savedMessage = nil
@@ -68,7 +70,7 @@ struct Dashboard: View {
 
     @ViewBuilder private var page: some View {
         switch tab {
-        case .control: Control()
+        case .control: Control(opening: $opening)
         case .remotes:
             Handsets().task { if hub.isAdmin, let api = model.client { await model.loadRemotes(api) } }
         case .hub: HubPage(hub: hub) { selected = initial; revision += 1 }

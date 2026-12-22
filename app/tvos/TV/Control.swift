@@ -4,6 +4,8 @@ import AppleHubKit
 /// The first screen: what is on, its remote, and everything else that can be started.
 /// The three bands never move, so the way to a key can be learned by thumb.
 struct Control: View {
+    /// Only when the app opens here. Coming back along the tabs must leave focus on the tabs.
+    @Binding var opening: Bool
     @Environment(Session.self) private var model
     @State private var chosen: String?
     @State private var stopping: ActivityState?
@@ -55,6 +57,14 @@ struct Control: View {
         } message: { Text("This ends \(model.running?.name ?? "the activity") and turns off its devices.") }
         .onChange(of: model.current) { _, now in
             if now?.state == 0 || now?.state == 2 { launching = nil }
+            if now != nil, opening {
+                opening = false
+                let select = Spot.key("Select")
+                // The remote appears with this update, so ask for focus just after it.
+                Task { @MainActor in
+                    if chosen == nil { spot = model.route("Select") != nil ? select : home }
+                }
+            }
         }
         .onChange(of: model.disconnected) { _, lost in if lost { launching = nil } }
     }
