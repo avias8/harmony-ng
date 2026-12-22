@@ -58,6 +58,10 @@ pub fn muted() -> Hsla {
 pub fn accent() -> Hsla {
     rgb(0x38bdf8).into()
 }
+/// Behind a key while it is down.
+pub fn pressed() -> Hsla {
+    accent().opacity(0.26)
+}
 pub fn on_accent() -> Hsla {
     rgb(0x04263a).into()
 }
