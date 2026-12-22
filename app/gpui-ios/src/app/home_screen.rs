@@ -539,6 +539,7 @@ impl HngApp {
             Some(playing) => format!("{caption} · {playing}").into(),
             None => gpui::SharedString::from(caption),
         };
+        let spoken = format!("{caption}. {title}");
         // Nothing for a remote to work.
         let idle = running.is_none()
             && target.is_none()
@@ -647,6 +648,7 @@ impl HngApp {
                             })
                             .child(
                                 div()
+                                    .children(android_node(&spoken, AndroidRole::Text))
                                     // A long name gets two smaller lines instead of an end cut off.
                                     .map(|d| {
                                         if title.chars().count() > 18 && !compact && !roomy {

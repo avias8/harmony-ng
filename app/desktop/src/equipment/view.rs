@@ -828,6 +828,7 @@ impl Panel {
                         .gap_1()
                         .child(
                             div()
+                                .children(android_node(e.name(), AndroidRole::Heading))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(e.name().to_owned()),
                         )
@@ -841,9 +842,10 @@ impl Panel {
                     p::text::install_button(e).filter(|_| e.can_install() && !advice.blocked)
                 {
                     let entry = e.clone();
-                    actions = actions.child(self.button(
+                    actions = actions.child(self.button_for(
                         format!("install{i}"),
                         label,
+                        Some(e.name()),
                         Style::Main,
                         cx,
                         move |s, cx| s.confirm(Action::Install(entry.clone()), cx),
@@ -873,9 +875,10 @@ impl Panel {
                 }
                 if ready && device && e.device_setup().is_some() {
                     let entry = e.clone();
-                    actions = actions.child(self.button(
+                    actions = actions.child(self.button_for(
                         format!("configure{i}"),
                         "Set up",
+                        Some(e.name()),
                         Style::Selected,
                         cx,
                         move |s, cx| s.configure(&entry, cx),
@@ -883,9 +886,10 @@ impl Panel {
                 }
                 if installed.is_some() {
                     let entry = e.clone();
-                    actions = actions.child(self.button(
+                    actions = actions.child(self.button_for(
                         format!("uninstall{i}"),
                         "Remove plugin",
+                        Some(e.name()),
                         Style::Plain,
                         cx,
                         move |s, cx| s.confirm(Action::Remove(entry.clone()), cx),

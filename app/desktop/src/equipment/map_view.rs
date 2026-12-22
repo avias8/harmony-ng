@@ -39,6 +39,7 @@ impl Panel {
                         .gap_0()
                         .child(
                             div()
+                                .children(android_node(&d.remote.name, AndroidRole::Heading))
                                 .truncate()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(d.remote.name.clone()),
