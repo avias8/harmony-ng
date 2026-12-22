@@ -49,6 +49,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/gpui-android
+          cache-on-failure: true
       - run: command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
       - name: Install the Android SDK packages
         run: |

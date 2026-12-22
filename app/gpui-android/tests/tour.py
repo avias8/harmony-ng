@@ -72,8 +72,19 @@ class Device:
 
     def press(self, label, pause=1.2):
         x, y = self.find(label)
+        size, density = SCREENS[self.layout]
+        width, height = map(int, size.split("x"))
+        # Pages run on behind the navigation bar, which would take the tap.
+        if y > height - 60 * density / 160:
+            self.shell(f"input swipe {width // 4} {height // 2} {width // 4} {height // 5} 300")
+            time.sleep(1)
+            x, y = self.find(label)
         self.shell(f"input tap {x} {y}")
         time.sleep(pause)
+
+    def settle(self):
+        """Emulators draw the opening of a sheet slowly."""
+        time.sleep(1.5)
 
     def back(self):
         self.shell("input keyevent KEYCODE_BACK")
@@ -128,12 +139,17 @@ def sign_in(device):
     device.shot("signed-details")
     device.press("Sign in and remember")
     device.find("Activities")
-    time.sleep(1)
+    (device.dest / "windows.txt").write_text(device.shell("dumpsys window windows"), encoding="utf-8")
+    subprocess.run(device.adb + ["emu", "screenrecord", "screenshot", str(device.dest)], check=False, timeout=30)
+    # The password's window is kept out of captures. Android 15's emulator then leaves the
+    # app's later ones black, until it opens again.
+    device.screen(device.layout)
+    device.launch()
+    device.press("Living Room", 2)
 
 
 def phone(device):
     sign_in(device)
-    time.sleep(5)  # The sign-in message goes away by itself.
     device.shot("home")
     device.press("Devices")
     device.shot("home-devices")
@@ -148,6 +164,7 @@ def phone(device):
     device.find("OK")
     device.shot("remote")
     device.press("More commands")
+    device.settle()
     device.shot("more")
     device.back()
     device.press("Touchpad")
@@ -167,6 +184,8 @@ def library(device):
     device.press("Living Room", 2)
     device.find("Activities")
     device.press("Devices")
+    device.shell("input swipe 540 1800 540 600 300")
+    device.settle()
     device.press("Add or manage devices")
     device.find("Find infrared device")
     device.shot("library")
@@ -195,6 +214,7 @@ def wide(device):
     if device.layout == "phone-wide":
         device.shot("remote")
     device.press("More commands")
+    device.settle()
     device.shot("more")
     device.back()
 
@@ -225,7 +245,8 @@ def main():
             crash = device.shell("logcat -d -b crash")
             assert PACKAGE not in crash, crash[-3000:]
         finally:
-            (args.dest / "logcat.txt").write_text(device.shell("logcat -d -t 3000"), encoding="utf-8")
+            for name, log in (("logcat", "-t 6000"), ("crash", "-b crash")):
+                (args.dest / f"{name}.txt").write_text(device.shell("logcat -d " + log), encoding="utf-8")
             device.shell(f"am force-stop {PACKAGE}; wm size reset; wm density reset")
             device.run("reverse", "--remove", f"tcp:{PORT}")
             service.shutdown()
