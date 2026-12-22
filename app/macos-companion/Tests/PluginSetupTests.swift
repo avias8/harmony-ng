@@ -89,6 +89,25 @@ import Testing
     == ["host": "tv.local", "port": 6467, "cert_token": "fixture-key", "wake": true])
 }
 
+@MainActor @Test func settingsStayPutWhilePairingStarts() async throws {
+  let hub = try await PluginFixture()
+  var lockedDuringStart: [Bool] = []
+  // Weak, or the two would keep the fixture running after the test.
+  weak var pending: PluginSetup?
+  let setup = PluginSetup(id: "android-tv", interval: .milliseconds(20)) { route, body in
+    if route == .pair { lockedDuringStart.append(pending?.stage == .fields && pending?.locked == true) }
+    return try await hub.exchange(route, body)
+  }
+  pending = setup
+  await setup.load()
+  #expect(!setup.locked)
+  setup.values["host"] = "tv.local"
+  await setup.pair()
+  #expect(lockedDuringStart == [true] && setup.stage == .code && setup.locked)
+  setup.startOver()
+  #expect(!setup.locked)
+}
+
 @MainActor @Test func setUpAPluginAcceptedOnTheDevice() async throws {
   let hub = try await PluginFixture()
   let setup = await hub.setup("lg-webos")

@@ -102,7 +102,8 @@ import SwiftUI
     }
 
     /// A device that must be paired is saved with the settings it was paired with.
-    var locked: Bool { stage != .fields }
+    /// The address can’t change while a request for it is on its way either.
+    var locked: Bool { busy || stage != .fields }
     var filled: Bool { !fields.contains { $0.required && blank(values[$0.key]) } }
     var canPair: Bool {
       guard stage == .fields, let pairing else { return false }
