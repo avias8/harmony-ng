@@ -1,4 +1,4 @@
-name: iPad app in the simulator
+name: iPhone and iPad app in the simulator
 
 on:
   push:
@@ -25,9 +25,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ['iPad Pro 11-inch']
-        # Two, as either can lack free machines for a while.
-        runner: [macos-26, macos-15]
+        include:
+          # The iPad on two kinds of runner, as either can lack free machines for a while.
+          - { device: 'iPad Pro 11-inch', runner: macos-26 }
+          - { device: 'iPad Pro 11-inch', runner: macos-15 }
+          - { device: 'iPhone 17 Pro', runner: macos-26 }
     defaults:
       run:
         working-directory: app/gpui-ios

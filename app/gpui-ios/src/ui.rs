@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gpui::{
-    Animation, AnimationExt, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, prelude::*, px, svg,
+    Animation, AnimationExt, Div, ElementId, FontWeight, Hsla, SharedString, Stateful, Svg, div, ease_in_out, prelude::*, px, svg,
 };
 
 use crate::assets;
@@ -241,6 +241,24 @@ pub fn empty(
 }
 
 /// An 8 px status dot, always next to a word.
+/// A switch as the system draws it; its row has the tap. The knob slides to its new side.
+pub fn switch(on: bool) -> impl IntoElement {
+    let (from, to) = if on { (2., 22.) } else { (22., 2.) };
+    div()
+        .flex_none()
+        .w(px(50.))
+        .h(px(30.))
+        .rounded_full()
+        .bg(if on { theme::accent() } else { theme::key_raised() })
+        .child(
+            div().mt(px(2.)).size(px(26.)).rounded_full().bg(gpui::white()).with_animation(
+                ("switch", on as usize),
+                Animation::new(Duration::from_millis(180)).with_easing(ease_in_out),
+                move |el, t| el.ml(px(from + (to - from) * t)),
+            ),
+        )
+}
+
 pub fn dot(color: Hsla) -> Div {
     div().size(px(8.)).flex_none().rounded_full().bg(color)
 }
@@ -289,15 +307,21 @@ pub fn hub_photo(width: f32) -> impl IntoElement {
 
 /// Keep the radio rings behind the product so they never obscure the label.
 pub fn hub_art(width: f32) -> Div {
-    hub_art_with(width, None)
+    hub_art_with(width, None, [1.78, 1.45, 1.15])
+}
+
+/// For a card with round corners. GPUI clips to a rectangle, so a ring that
+/// reaches a corner would show outside it.
+pub fn hub_art_in_card(width: f32) -> Div {
+    hub_art_with(width, None, [1.55, 1.34, 1.14])
 }
 
 /// The rings travel outwards while the app looks for Hubs.
 pub fn hub_art_searching(width: f32) -> Div {
-    hub_art_with(width, Some(Duration::from_millis(2600)))
+    hub_art_with(width, Some(Duration::from_millis(2600)), [1.78, 1.45, 1.15])
 }
 
-fn hub_art_with(width: f32, sweep: Option<Duration>) -> Div {
+fn hub_art_with(width: f32, sweep: Option<Duration>, rings: [f32; 3]) -> Div {
     let mut art = div()
         .relative()
         .flex_none()
@@ -312,7 +336,7 @@ fn hub_art_with(width: f32, sweep: Option<Duration>) -> Div {
             .rounded_full()
             .border_1()
     };
-    for (i, scale) in [1.78, 1.45, 1.15].into_iter().enumerate() {
+    for (i, scale) in rings.into_iter().enumerate() {
         art = match sweep {
             Some(time) => art.child(
                 div().border_color(gpui::rgba(0xbdeaff55)).with_animation(

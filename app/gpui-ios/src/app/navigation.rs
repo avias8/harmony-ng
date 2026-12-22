@@ -292,7 +292,7 @@ impl HngApp {
         };
         if let Some(sender) = &self.sender {
             sender.send(&binding.device_id, &binding.command, KeyAction::Tap);
-            self.note_sent(&button.label, &binding);
+            self.note_sent(&binding);
         }
     }
 

@@ -8,7 +8,7 @@ targets:
   UITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [PadTests.swift]
+    sources: [PadTests.swift, PhoneTests.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.harmony.hubcontrol.uitests

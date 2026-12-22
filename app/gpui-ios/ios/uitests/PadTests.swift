@@ -46,7 +46,8 @@ final class PadTests: XCTestCase {
         press(.rightArrow, sends: "DirectionRight", "full screen")
         toRemote()
         shot("10 remote for keys")
-        press(.upArrow, sends: "DirectionUp", "remote")
+        // The simulated Hub maps this activity's Up arrow to its own command.
+        press(.upArrow, sends: "Up", "remote")
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
@@ -67,7 +68,7 @@ final class PadTests: XCTestCase {
             pause(4)
             shot("11 back, \(way)")
             press(.rightArrow, sends: "DirectionRight", "after coming back, \(way)")
-            press(.upArrow, sends: "DirectionUp", "after coming back, \(way)")
+            press(.upArrow, sends: "Up", "after coming back, \(way)")
         }
     }
 
@@ -134,7 +135,7 @@ final class PadTests: XCTestCase {
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
         if count == 0 { shot("no \(command), \(place)") }
-        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Hub log: \(get("log").suffix(400))",
+        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Hub log: \(get("log").suffix(300))",
                              file: file, line: line)
     }
 

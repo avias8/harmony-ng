@@ -334,15 +334,13 @@ impl HngApp {
                         row("visibility", false)
                             .rounded(px(16.))
                             .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
                             .child(row_text(
                                 "Show on remote",
                                 if hidden { "Hidden" } else { "Visible" },
                             ))
-                            .child(ui::icon(
-                                if hidden { "minus" } else { "check" },
-                                22.,
-                                theme::accent(),
-                            ))
+                            .child(ui::switch(!hidden))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
                                     change: Change::Device { hidden, .. },
@@ -476,7 +474,11 @@ impl HngApp {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(size::BODY))
                         .when(editing, |d| {
-                            d.px_3().bg(theme::accent()).text_color(theme::on_accent())
+                            d.h(px(40.))
+                                .px_4()
+                                .rounded_full()
+                                .bg(theme::action_face())
+                                .text_color(theme::on_accent())
                         })
                         .child(if editing { "Done" } else { "Edit" })
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -588,7 +590,7 @@ impl HngApp {
                     .px_4()
                     .flex_row_reverse()
                     .when(compact, |d| d.py_3())
-                    .child(ui::hub_art(if compact { 76. } else { 88. }))
+                    .child(ui::hub_art_in_card(if compact { 76. } else { 88. }))
                     .child(
                         div()
                             .flex_1()
@@ -899,7 +901,7 @@ impl HngApp {
             body = body.child(if devices {
                 ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
             } else {
-                ui::empty("tv", "No activities yet", "Make one in the full setup and it appears here.")
+                ui::empty("tv", "No activities yet", "Make your first one in the full setup.")
             });
         } else {
             body = body.child(list);

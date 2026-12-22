@@ -242,7 +242,7 @@ impl HngApp {
             .active(|s| s.opacity(0.7))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 haptics::tap();
-                this.send_tap(&label, &binding);
+                this.send_tap(&binding);
                 cx.notify();
             }))
     }
@@ -588,7 +588,7 @@ impl HngApp {
                 .rounded_full()
                 .bg(theme::key_raised())
                 .child(ui::icon(icon, 26., theme::text()));
-            this.wire(el, key, |d| d.bg(theme::outline()), cx)
+            this.wire(el, key, |d| d.bg(theme::pressed()), cx)
         };
         let mute = {
             let el = div()
@@ -622,7 +622,7 @@ impl HngApp {
                         })
                         .child(if muted { "Muted" } else { "Mute" }),
                 );
-            self.wire(el, Key::Mute, |d| d.bg(theme::outline()), cx)
+            self.wire(el, Key::Mute, |d| d.bg(theme::pressed()), cx)
         };
         div()
             .p_2()
@@ -726,7 +726,7 @@ impl HngApp {
                 .justify_center()
                 .rounded_full()
                 .child(ui::icon(icon, 24., theme::text()));
-            this.wire(el, key, |d| d.bg(theme::key_raised()), cx)
+            this.wire(el, key, |d| d.bg(theme::pressed()), cx)
         };
         let chapter = |this: &Self,
                        id: &'static str,
@@ -753,7 +753,7 @@ impl HngApp {
                 .rounded_full()
                 .bg(theme::key_raised())
                 .child(ui::icon("play", 28., theme::text()));
-            self.wire(el, Key::Play, |d| d.bg(theme::outline()), cx)
+            self.wire(el, Key::Play, |d| d.bg(theme::pressed()), cx)
         };
         let (previous, next) = match &panel.chapters {
             Some((p, n)) => (Some(p), Some(n)),
