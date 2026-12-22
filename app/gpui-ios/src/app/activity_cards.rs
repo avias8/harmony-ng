@@ -439,7 +439,7 @@ mod tests {
 
     #[test]
     fn rows_leave_no_holes() {
-        assert_eq!(rows(0, 2), []);
+        assert!(rows(0, 2).is_empty());
         assert_eq!(rows(1, 2), [1]);
         assert_eq!(rows(5, 2), [2, 2, 1]);
         assert_eq!(rows(4, 3), [2, 2]);

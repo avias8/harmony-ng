@@ -165,6 +165,14 @@ mod tests {
     }
 
     #[test]
+    fn activities_have_artwork() {
+        for art in ["tv", "stream", "movie", "game", "vinyl", "speaker"] {
+            assert_eq!(super::activity(art), format!("activities/{art}.webp"));
+        }
+        assert_eq!(super::activity("nope"), "activities/tv.webp");
+    }
+
+    #[test]
     fn icons_are_found() {
         assert_eq!(super::icon("power"), "icons/power.svg");
         assert_eq!(super::icon("nope"), "icons/alert.svg");

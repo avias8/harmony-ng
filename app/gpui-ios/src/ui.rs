@@ -158,20 +158,6 @@ pub fn icon_tile(icon_name: &'static str, running: bool) -> Div {
         .child(icon(icon_name, 22., fg))
 }
 
-/// An activity's icon on its own colour.
-pub fn activity_tile(icon_name: &'static str, side: f32) -> Div {
-    let (tint, accent) = theme::activity_colours(icon_name);
-    div()
-        .size(px(side))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(px(side * 0.3))
-        .bg(gpui::rgb(tint))
-        .child(icon(icon_name, side * 0.52, gpui::rgb(accent).into()))
-}
-
 /// A segmented control's track; `segment` makes what goes in it.
 pub fn segments() -> Div {
     div()
