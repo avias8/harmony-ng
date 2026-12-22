@@ -3,10 +3,12 @@
 use super::*;
 use crate::{
     edit::{self, Draft, Kind, DELAYS, OPTIONS, START, STOP},
+    icons::device_icon,
     model::{number, text},
     ui::{
-        button, caption, card, command_words, control, icon_button, icon_label_button, input_words,
-        line, notice, page_bar, segment, segments, small, stack, step_row, switch, warning, Style,
+        button, caption, card, command_words, control, icon_button, icon_label_button, icon_tile,
+        input_words, line, notice, page_bar, segment, segments, small, stack, step_row, switch,
+        warning, Style,
     },
 };
 use hng_desktop::inputs;
@@ -325,6 +327,7 @@ impl Companion {
                 let key = d.id.clone();
                 members = members.child(toggle_row(
                     format!("member-select{i}"),
+                    Some(device_icon(text(&d.raw, "type"))),
                     &d.name,
                     editor.draft.includes(&key),
                     cx,
@@ -351,12 +354,19 @@ impl Companion {
             let mut options = card().gap(px(6.)).child(caption("Behavior").pb(px(4.)));
             for (k, label) in OPTIONS {
                 let selected = editor.draft.value[k] == true;
-                options = options.child(toggle_row(k, label, selected, cx, move |this, _, cx| {
-                    this.change(cx, |e, _| {
-                        e.draft.value[k] = json!(!selected);
-                        Ok(())
-                    });
-                }));
+                options = options.child(toggle_row(
+                    k,
+                    None,
+                    label,
+                    selected,
+                    cx,
+                    move |this, _, cx| {
+                        this.change(cx, |e, _| {
+                            e.draft.value[k] = json!(!selected);
+                            Ok(())
+                        });
+                    },
+                ));
             }
             left = left.child(options);
         }
@@ -571,6 +581,7 @@ impl Companion {
                         .items_center()
                         .child(div().flex_1().child(toggle_row(
                             format!("ir{bit}"),
+                            None,
                             &label,
                             mask & bit != 0,
                             cx,
@@ -905,6 +916,7 @@ pub fn input_warning(activity: &serde_json::Value, d: &model::Device) -> Option<
 
 fn toggle_row(
     id: impl Into<SharedString>,
+    icon: Option<&'static str>,
     label: &str,
     selected: bool,
     cx: &mut Context<Companion>,
@@ -919,6 +931,7 @@ fn toggle_row(
         .flex_none()
         .rounded(px(11.))
         .hover(|s| s.bg(theme::key()))
+        .children(icon.map(|name| icon_tile(name, 30.)))
         .child(div().flex_1().min_w_0().child(label.to_owned()))
         .child(switch(selected));
     control(
