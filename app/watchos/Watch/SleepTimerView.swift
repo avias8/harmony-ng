@@ -105,10 +105,11 @@ struct SleepTimerView: View {
 
     private func update(_ minutes: Int? = nil) {
         guard !changing else { return }
-        if let minutes { chosen = minutes == 0 ? nil : minutes }
         changing = true
         Task {
             state = await model.sleepTimer(for: activityID, minutes: minutes)
+            if case .running = state { chosen = minutes ?? chosen }
+            else if state == .off { chosen = nil }
             changing = false
         }
     }
