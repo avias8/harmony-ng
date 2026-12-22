@@ -131,6 +131,7 @@ public struct InputMenu: Hashable, Sendable {
             guard names == nil, mode != .direct else { return InputBlock.otherShape(shape).message }
         case .inside:
             guard let names else { return InputBlock.otherShape(shape).message }
+            if names.contains("") { return "Enter a name for each input." }
             if let bad = names.first(where: { !plainInputText($0) }) {
                 return "“\(bad)” can’t be an input name. " + plainRule
             }
