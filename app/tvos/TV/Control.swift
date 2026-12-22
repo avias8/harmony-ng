@@ -57,7 +57,8 @@ struct Control: View {
         } message: { Text("This ends \(model.running?.name ?? "the activity") and turns off its devices.") }
         .onChange(of: model.current) { _, now in
             if now?.state == 0 || now?.state == 2 { launching = nil }
-            if now != nil, opening {
+            // Not while an activity is starting or stopping: the remote isn't there yet.
+            if now?.state == 0 || now?.state == 2, opening {
                 opening = false
                 let select = Spot.key("Select")
                 // The remote appears with this update, so ask for focus just after it.
