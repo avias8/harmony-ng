@@ -33,7 +33,7 @@ pub fn key_name(label: &str) -> Option<String> {
     let key = match label {
         "Create activity" => "N",
         "Refresh" => "R",
-        "Cancel" | "Close" | "Done" | "Back" | "Discard changes" => return Some("Esc".into()),
+        "Cancel" | "Close" | "Done" | "Back" => return Some("Esc".into()),
         _ => return None,
     };
     Some(if cfg!(target_os = "macos") {
