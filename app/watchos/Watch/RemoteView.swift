@@ -224,7 +224,7 @@ struct RemoteView: View {
             let gap: CGFloat = 4
             let space = proxy.size.height - gap * CGFloat(rows.count - 1)
             let share = space / CGFloat(rows.count)
-            let first = min(76, max(share, min(share * 1.2, space - 36 * CGFloat(rows.count - 1))))
+            let first = min(rows.count > 2 ? 76 : 66, max(share, min(share * 1.2, space - 36 * CGFloat(rows.count - 1))))
             let other = rows.count > 1 ? min(56, (space - first) / CGFloat(rows.count - 1)) : 0
             VStack(spacing: gap) {
                 ForEach(Array(rows.enumerated()), id: \.element) { index, row in
@@ -295,6 +295,8 @@ struct RemoteView: View {
                         .offset(y: symbolOffset)
                 }
             }
+            // The keys can't grow, so stop their symbols from outgrowing them.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }

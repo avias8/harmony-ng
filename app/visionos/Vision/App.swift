@@ -170,20 +170,23 @@ private struct RoomBar: View {
 
 private struct HubDetails: View {
     @EnvironmentObject var hub: Session
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(hub.status?.name ?? "Hub").font(.title2.bold())
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
-                row("Address", hub.origin)
-                row("Firmware", hub.status?.firmware ?? "Unknown")
-                row("Memory", hub.status?.ramLabel ?? "Unknown")
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 10) { facts }
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) { facts }
             }
             if let policy = hub.status?.policy {
                 Text(policy.detail).font(.footnote).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+            actions {
                 Button("Refresh", systemImage: "arrow.clockwise") { hub.load() }
                     .disabled(hub.working || hub.pairing)
                 Button("Switch Hubs", systemImage: "arrow.left.arrow.right") { hub.leave() }
@@ -191,7 +194,13 @@ private struct HubDetails: View {
             }
             .padding(.top, 6)
         }
-        .padding(28).frame(width: 420, alignment: .leading)
+        .padding(28).frame(width: typeSize.isAccessibilitySize ? 560 : 420, alignment: .leading)
+    }
+
+    @ViewBuilder private var facts: some View {
+        row("Address", hub.origin)
+        row("Firmware", hub.status?.firmware ?? "Unknown")
+        row("Memory", hub.status?.ramLabel ?? "Unknown")
     }
 
     private func row(_ title: String, _ value: String) -> some View {
@@ -200,6 +209,19 @@ private struct HubDetails: View {
             Text(value).textSelection(.enabled)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Two or more tiles a row, or one when text is too large to share it.
+struct TileGrid<Content: View>: View {
+    let minimum: CGFloat
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let wide = typeSize.isAccessibilitySize
+        LazyVGrid(columns: [wide ? .init(.flexible()) : .init(.adaptive(minimum: minimum), spacing: 18)],
+                  spacing: 18) { content }
     }
 }
 
@@ -223,7 +245,8 @@ struct TileStyle: ButtonStyle {
             .contentShape([.interaction, .hoverEffect], shape)
             .hoverEffect(.highlight, isEnabled: enabled)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(enabled ? 1 : 0.6)
+            // A colored tile is the one in use or starting. Only the others step back.
+            .opacity(enabled || accent != nil ? 1 : 0.6)
             .animation(.snappy(duration: 0.2), value: configuration.isPressed)
     }
 }
@@ -253,7 +276,7 @@ private struct ActivityGrid: View {
             ContentUnavailableView("No activities", systemImage: "tv",
                 description: Text("Add activities in the Hub web interface."))
         }
-        LazyVGrid(columns: [.init(.adaptive(minimum: 210), spacing: 18)], spacing: 18) {
+        TileGrid(minimum: 210) {
             ForEach(hub.activities) { activity in
                 let active = hub.running?.id == activity.id
                 let starting = hub.current?.state == 1 && hub.current?.id == activity.id
@@ -271,19 +294,19 @@ private struct ActivityGrid: View {
                         Text(activity.name).font(.title3.weight(.semibold))
                             .lineLimit(2).minimumScaleFactor(0.8)
                         HStack(spacing: 6) {
-                            if active { Circle().fill(Color.connected).frame(width: 8, height: 8) }
-                            Text(starting ? "Starting…" : active ? "Active" : devices(activity))
+                            if active && !hub.offline { Circle().fill(Color.connected).frame(width: 8, height: 8) }
+                            Text(starting ? "Starting…" : active ? activeText : devices(activity))
                         }
                         .font(.subheadline).foregroundStyle(.secondary)
                     }
                     .padding(20)
                     .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
                 }
-                .buttonStyle(TileStyle(accent: active || starting ? activity.look.color : nil))
+                .buttonStyle(TileStyle(accent: (active || starting) && !hub.offline ? activity.look.color : nil))
                 .offset(z: active ? 10 : 0)
                 .disabled(hub.working || hub.offline || hub.current?.transitioning == true)
                 .accessibilityLabel(active ? "Open \(activity.name) remote" : "Start \(activity.name)")
-                .accessibilityValue(active ? "Active" : "")
+                .accessibilityValue(active ? activeText : "")
                 .contextMenu {
                     if hub.status?.isAdmin == true, hub.status?.identity != nil, activity.settings != nil {
                         Button("Rename activity", systemImage: "pencil") {
@@ -296,6 +319,8 @@ private struct ActivityGrid: View {
         .animation(.smooth, value: hub.current)
     }
 
+    private var activeText: String { hub.offline ? "Last active" : "Active" }
+
     private func devices(_ activity: Activity) -> String {
         activity.deviceIDs.count == 1 ? "1 device" : "\(activity.deviceIDs.count) devices"
     }
@@ -307,7 +332,7 @@ private struct DeviceGrid: View {
 
     var body: some View {
         if hub.devices.isEmpty { ContentUnavailableView("No devices", systemImage: "tv") }
-        LazyVGrid(columns: [.init(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
+        TileGrid(minimum: 250) {
             ForEach(hub.devices) { item in
                 let selected = hub.device?.id == item.id
                 Button { hub.device = item } label: {

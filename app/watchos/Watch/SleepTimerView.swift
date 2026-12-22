@@ -36,6 +36,8 @@ struct SleepTimerView: View {
                                 Button { update(minutes) } label: {
                                     Text(Self.short(minutes))
                                         .font(.system(.title3, design: .rounded, weight: .semibold))
+                                        .lineLimit(1).minimumScaleFactor(0.6)
+                                        .padding(.horizontal, 6)
                                         .frame(maxWidth: .infinity, minHeight: 44)
                                         .background(Self.night.opacity(0.24),
                                                     in: RoundedRectangle(cornerRadius: 18, style: .continuous))

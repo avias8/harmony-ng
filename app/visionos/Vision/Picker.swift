@@ -18,9 +18,11 @@ struct HubPicker: View {
                     .shadow(color: .black.opacity(0.4), radius: 24, y: 16)
                     .offset(z: 24)
                     .accessibilityHidden(true)
-                Text("Harmony-NG").font(.extraLargeTitle2)
+                Text("Harmony-NG").font(.extraLargeTitle2).lineLimit(1).minimumScaleFactor(0.5)
                 Text("By iranl and contributors").foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
+            .padding(.horizontal, 30)
             .frame(width: 380)
             .frame(maxHeight: .infinity)
             .background(.black.opacity(0.16))
@@ -63,13 +65,17 @@ struct HubPicker: View {
             .focused($focus, equals: .password)
             .onSubmit(login)
         Toggle("Remember on this Vision Pro", isOn: $remember)
-        HStack {
-            Button("Back") { account = HubLogin(); hub.leave() }
-            Spacer()
-            HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
-            Button("Sign in", action: login).mainAction()
-                .disabled(!account.isComplete)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { signInActions }
+            VStack(alignment: .leading, spacing: 12) { signInActions }
         }
+    }
+
+    @ViewBuilder private var signInActions: some View {
+        Button("Sign in", action: login).mainAction()
+            .disabled(!account.isComplete)
+        HubPasswordButton(origin: hub.origin, login: $account, onFailure: { hub.problem = $0 })
+        Button("Back") { account = HubLogin(); hub.leave() }
     }
 
     @ViewBuilder private var choose: some View {

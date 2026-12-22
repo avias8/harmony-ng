@@ -50,22 +50,34 @@ struct RemotePad: View {
             ContentUnavailableView("Everything’s off", systemImage: "moon.zzz.fill",
                 description: Text("Start an activity or select a device to open its remote."))
         } else {
-            VStack(spacing: 20) {
-                header
-                Spacer(minLength: 0)
-                if !listening { keys }
-                else if has("Play", "PlayPause", "Pause", "Stop", "VolumeUp", "VolumeDown", "Mute") { player }
-                else { catalog }
-                Spacer(minLength: 0)
-                Button("All commands", systemImage: "square.grid.2x2.fill") { showingCommands = true }
-                    .disabled(hub.targets.isEmpty)
+            // Scroll only if large text needs more height than the window has.
+            ViewThatFits(in: .vertical) {
+                remote
+                ScrollView { remote }
             }
             .disabled(hub.working || hub.offline)
-            .padding(26)
-            // Stay clear of the bar that overlaps the main window's lower edge.
-            .padding(.bottom, compact ? 0 : 24)
             .sheet(isPresented: $showingCommands) { Commands() }
         }
+    }
+
+    private var remote: some View {
+        VStack(spacing: 20) {
+            header
+            Spacer(minLength: 0)
+            if !listening { keys }
+            else if playing { player }
+            else { catalog }
+            Spacer(minLength: 0)
+            Button("All commands", systemImage: "square.grid.2x2.fill") { showingCommands = true }
+                .disabled(hub.targets.isEmpty)
+        }
+        .padding(26)
+        // Stay clear of the bar that overlaps the main window's lower edge.
+        .padding(.bottom, compact ? 0 : 24)
+    }
+
+    private var playing: Bool {
+        listening && has("Play", "PlayPause", "Pause", "Stop", "VolumeUp", "VolumeDown", "Mute")
     }
 
     /// Nothing to steer, such as music on a receiver. A pad of dim arrows would only be in the way.
@@ -78,20 +90,19 @@ struct RemotePad: View {
 
     /// Lights and other devices without remote keys show their own commands instead.
     private var catalog: some View {
-        ScrollView {
-            LazyVGrid(columns: [.init(.adaptive(minimum: 170), spacing: 14)], spacing: 14) {
-                ForEach(hub.targets) { device in
-                    ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
-                        Button { hub.send(device.id, entry.name, entry: entry) } label: {
-                            Text(entry.title).font(.headline).lineLimit(2).multilineTextAlignment(.center)
-                                .padding(12).frame(maxWidth: .infinity, minHeight: 72)
-                        }
-                        .buttonStyle(TileStyle())
+        let few = hub.targets.reduce(0) { $0 + $1.catalog.count } <= 4
+        return LazyVGrid(columns: [few ? .init(.flexible()) : .init(.adaptive(minimum: 170), spacing: 14)],
+                         spacing: 14) {
+            ForEach(hub.targets) { device in
+                ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
+                    Button { hub.send(device.id, entry.name, entry: entry) } label: {
+                        Text(entry.title).font(.headline).multilineTextAlignment(.center)
+                            .padding(12).frame(maxWidth: .infinity, minHeight: 72)
                     }
+                    .buttonStyle(TileStyle())
                 }
             }
         }
-        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var player: some View {
@@ -140,7 +151,8 @@ struct RemotePad: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            if let device = hub.device { LookIcon(symbol: device.symbol, color: accent, size: 44) }
+            if playing { EmptyView() } // The large icon below already says it.
+            else if let device = hub.device { LookIcon(symbol: device.symbol, color: accent, size: 44) }
             else if let activity = hub.running { LookIcon(symbol: activity.look.symbol, color: accent, size: 44) }
             VStack(alignment: .leading, spacing: 0) {
                 Text(hub.device?.name ?? hub.running?.name ?? "").font(.title3.bold()).lineLimit(1)
@@ -195,6 +207,8 @@ struct RemotePad: View {
         VStack(spacing: 0) {
             half(up, upIcon, upLabel)
             mark.font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
+                .opacity(hub.offline || !has(up, down) ? 0.4 : 1)
             half(down, downIcon, downLabel)
         }
         .frame(width: 64)
@@ -223,6 +237,7 @@ private struct PadKeyStyle<S: Shape>: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let solid = fill != nil && fill != .clear
         configuration.label
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge) // Keys have a fixed size.
             .foregroundStyle(solid ? AnyShapeStyle(.black.opacity(0.85)) : AnyShapeStyle(.primary))
             .background {
                 if let fill, solid { shape.fill(fill.gradient) }

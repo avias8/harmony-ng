@@ -9,7 +9,7 @@ struct Handsets: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             if hub.remotes.isEmpty { Text("No RF remotes reported.").foregroundStyle(.secondary) }
-            LazyVGrid(columns: [.init(.adaptive(minimum: 250), spacing: 18)], spacing: 18) {
+            TileGrid(minimum: 250) {
                 ForEach(hub.remotes) { handset($0) }
             }
             HStack(alignment: .top, spacing: 26) {

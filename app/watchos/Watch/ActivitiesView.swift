@@ -430,7 +430,7 @@ private struct HandsetRow: View {
         layout {
             battery
             VStack(alignment: .leading, spacing: 2) {
-                Text(handset.name).font(.headline)
+                Text(handset.name).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
                 Text(contact).font(.caption2).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel(handset.linkSummary)
