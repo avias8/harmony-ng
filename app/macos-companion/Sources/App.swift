@@ -240,6 +240,8 @@ struct Root: View {
         .interfaceSheet(width: 560, height: 590)
       }
     }.sheet(item: $s.draft) { draft in Editor(draft: draft).interactiveDismissDisabled() }
+      .sheet(item: $s.help) { _ in HelpSheet().interactiveDismissDisabled(s.busy) }
+      .modifier(RemoveDevice())
   }
   private var catalog: (any ReadyWareCatalog)? {
     #if DEBUG
@@ -252,6 +254,31 @@ struct Root: View {
 
   func matches(_ name: String) -> Bool {
     s.search.isEmpty || name.localizedCaseInsensitiveContains(s.search)
+  }
+}
+/// Asks before a device is deleted, or says what still needs it.
+private struct RemoveDevice: ViewModifier {
+  @Environment(Session.self) var s
+  func body(content: Content) -> some View {
+    let uses = s.removing.map(s.uses) ?? []
+    content.alert(
+      uses.isEmpty
+        ? "Remove “\(s.removing?.name ?? "")”?" : "“\(s.removing?.name ?? "")” is still in use",
+      isPresented: Binding { s.removing != nil } set: { if !$0 { s.removing = nil } },
+      presenting: s.removing
+    ) { device in
+      if uses.isEmpty {
+        Button("Remove Device", role: .destructive) { Task { await s.remove(device) } }
+        Button("Cancel", role: .cancel) {}
+      } else {
+        Button("OK") {}
+      }
+    } message: { _ in
+      Text(
+        uses.isEmpty
+          ? "This deletes its commands from the Hub, including learned infrared. You can’t undo this."
+          : "Remove it from \(uses.map(\.name).formatted(.list(type: .and))) first.")
+    }
   }
 }
 private struct HubNotice: ViewModifier {

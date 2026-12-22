@@ -28,6 +28,8 @@ reconnect = "--reconnect" in sys.argv
 # Opt-in auth lifecycle shared by Swift and Rust. Never record authorization headers.
 lifecycle = "--lifecycle" in sys.argv
 mode = {"name": "online"}
+# Devices with a power toggle that wait for an answer.
+asking = []
 stats = {"rejected": 0, "attempts": 0, "accepted": 0}
 if lifecycle:
     routes["auth/me"]["lifecycle"] = dict(version=1, session_ttl_seconds=86400, session_sliding=False, pat_expires=False)
@@ -140,6 +142,7 @@ class Hub(BaseHTTPRequestHandler):
         log.clear();state.update(activity="2",state=2);status.update(role="admin");bt.clear();bt.update(enabled=True)
     if self.path=="/api/test/operator":status.update(role="user")
     if self.path=="/api/test/stale":activities[0]["name"]+="!"
+    if self.path=="/api/test/lost":mode["name"]="lost"
     if self.path.startswith("/api/test/"):return self.reply({})
     if self.path[5:] not in routes:return self.reply({},404)
     self.reply(routes[self.path[5:]])
@@ -189,6 +192,22 @@ class Hub(BaseHTTPRequestHandler):
     elif route=="commands-batch":
         next(d for d in devices if d["id"]==row["deviceId"])["commands"].extend(row["commands"])
         return self.reply({"ok":True,"count":len(row["commands"])})
+    elif route=="activity/help":
+        if state["activity"]!=row["activity"]:return self.reply({"ok":False},409)
+        asking.clear()
+        asking.append("4")
+        return self.reply({"ok":True,"activity":row["activity"],"toggleDevices":[{"id":"4","name":"Game console","command":"PowerToggle"}],"devices":[]})
+    elif route=="activity/help/answer":
+        if row["device"] not in asking:return self.reply({"ok":False},404)
+        asking.remove(row["device"])
+        if mode["name"]=="lost":
+            self.close_connection=True
+            return
+        return self.reply({"ok":True,"sent":not row["on"]})
+    elif route=="device-delete":
+        used=[a for a in activities if row["deviceId"] in a["deviceIds"] or any(x.get("deviceId")==row["deviceId"] for x in a["startSequence"]+a["stopSequence"])]
+        if used:return self.reply({"ok":False,"users":[{"id":a["id"]} for a in used]},409)
+        devices[:]=[d for d in devices if d["id"]!=row["deviceId"]]
     elif route=="device-save":next(d for d in devices if d["id"]==row["deviceId"]).update(row)
     elif route=="activity":
         state.update(activity=row["activity"],state=1 if reconnect else 2)

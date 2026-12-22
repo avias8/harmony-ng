@@ -45,6 +45,14 @@ for slice in "${slices[@]}"; do
     *) echo "Missing $slice in $exe" >&2; exit 1 ;;
   esac
 done
+# SwiftPM can record the deployment target as the SDK. macOS then draws the app in its oldest style.
+sdk=$(xcrun --sdk macosx --show-sdk-version)
+for slice in "${slices[@]}"; do
+  vtool -arch "$slice" -set-build-version macos "$(plutil -extract LSMinimumSystemVersion raw Info.plist)" "$sdk" \
+    -replace -output "$exe.sdk" "$exe" 2>/dev/null
+  mv "$exe.sdk" "$exe"
+done
+chmod +x "$exe"
 cp Info.plist "$app/Contents/"
 cp ../../LICENSE ../gpui-ios/assets/products/*.png "$res/"
 python3 photos.py > "$res/photos.json"

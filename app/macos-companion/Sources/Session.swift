@@ -72,6 +72,8 @@ enum Action {
   var current: ActivityState? {
     didSet {
       if oldValue?.id != current?.id || current?.state != 2 { sleepUntil = nil }
+      // Its questions are void once the Hub leaves that activity.
+      if let help, help.id != current?.id { self.help = nil }
       if current?.transitioning != true { progress = "" }
     }
   }
@@ -102,6 +104,9 @@ enum Action {
   var lastButton = [Int: String]()
   var selection: Page? = .live
   var draft: Draft?
+  var help: ActivityHelp?
+  /// The device someone asked to remove, until they confirm.
+  var removing: Device?
   var search = ""
   @ObservationIgnored var liveTask: Task<Void, Never>?
   var active: Activity? { activities.first { $0.id == current?.id } }
@@ -283,6 +288,7 @@ enum Action {
     hub = nil
     online = false
     current = nil
+    removing = nil
     activities = []
     devices = []
     remotes = []
