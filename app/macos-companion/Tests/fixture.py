@@ -1,7 +1,7 @@
 """A loopback-only simulation. No forwarding or hardware access."""
 import sys, base64, hashlib, json, time, copy
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 keys = "DirectionUp DirectionDown DirectionLeft DirectionRight Select Back Menu Guide Home Info Exit Play Pause Stop Rewind FastForward ChannelUp ChannelDown PowerOn PowerOff InputHDMI1".split()
@@ -24,6 +24,8 @@ routes={"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"ac
  "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log,"now-playing":{"state":"stopped"}}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
 reconnect = "--reconnect" in sys.argv
+# Log what a client sends over its WebSocket too, such as the remote's keys.
+socket_log = "--log-socket" in sys.argv
 # Opt-in auth lifecycle shared by Swift and Rust. Never record authorization headers.
 lifecycle = "--lifecycle" in sys.argv
 mode = {"name": "online"}
@@ -46,6 +48,22 @@ def send_frame(stream, message):
     size = len(data)
     length = bytes([size]) if size < 126 else b"\x7e" + size.to_bytes(2, "big")
     stream.write(b"\x81" + length + data)
+
+def log_socket(stream):
+    """Logs each text message of a client as [its action, the rest]. Clients mask theirs."""
+    try:
+        while head := stream.read(2):
+            size = head[1] & 0x7f
+            if size > 125:
+                size = int.from_bytes(stream.read(2 if size == 126 else 8), "big")
+            mask, data = stream.read(4), stream.read(size)
+            if head[0] & 0xf == 8:
+                return
+            if head[0] & 0xf == 1:
+                row = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+                log.append([row.pop("action", "ws"), row])
+    except (OSError, ValueError, IndexError):
+        return
 
 class Hub(BaseHTTPRequestHandler):
  def log_message(self,*args):pass
@@ -125,6 +143,8 @@ class Hub(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return
+        if socket_log:
+            Thread(target=log_socket, args=(self.rfile,), daemon=True).start()
         try:
             told = routes["now-playing"]
             while True:

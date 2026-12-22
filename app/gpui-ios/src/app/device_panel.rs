@@ -268,14 +268,7 @@ impl HngApp {
         }
         let powered = state.and_then(|s| s.power.clone());
         let on = powered.as_deref() == Some("on");
-        let icon = match kind {
-            Kind::Receiver => "volume",
-            Kind::Disc => "movie",
-            Kind::Streamer => "start",
-            Kind::Tuner => "list",
-            Kind::Game => "game",
-            Kind::Display | Kind::Other => "tv",
-        };
+        let icon = super::navigation::device_icon(device);
         Some(
             div()
                 .flex()

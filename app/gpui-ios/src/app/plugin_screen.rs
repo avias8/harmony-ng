@@ -533,6 +533,7 @@ impl HngApp {
                     .when(busy.is_none(), |v| {
                         v.child(
                             ui::button("plugins-refresh", "Refresh", Tone::Tonal)
+                                .bg(gpui::transparent_black())
                                 .text_color(theme::accent())
                                 .px_4()
                                 .h(px(44.))

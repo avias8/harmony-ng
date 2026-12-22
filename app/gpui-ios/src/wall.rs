@@ -17,6 +17,11 @@ mod imp {
     pub fn keep_awake(on: bool) {
         if let Some(mtm) = MainThreadMarker::new() {
             UIApplication::sharedApplication(mtm).setIdleTimerDisabled(on);
+            // For the UI tests, which cannot see an app's idle timer.
+            #[cfg(debug_assertions)]
+            if let Some(path) = std::env::var_os("HNG_AWAKE_FILE") {
+                let _ = std::fs::write(path, if on { "awake" } else { "may lock" });
+            }
         }
     }
 
