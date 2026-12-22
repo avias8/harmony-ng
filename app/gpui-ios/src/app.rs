@@ -1756,6 +1756,14 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) {
         #[cfg(not(target_os = "android"))]
+        if self.sheet.is_some() && keystroke.key == "escape" {
+            if down {
+                self.sheet = None;
+                cx.notify();
+            }
+            return;
+        }
+        #[cfg(not(target_os = "android"))]
         let covered = self.home_open && !self.now_playing_shown();
         #[cfg(target_os = "android")]
         let covered = self.home_open;
