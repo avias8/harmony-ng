@@ -197,7 +197,8 @@ public struct DeviceLibraryView: View {
         if complete {
           Button("Done", action: close).keyboardShortcut(.defaultAction)
         } else {
-          Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(saving)
+          // Only the last steps hold something that can be cancelled.
+          Button(page == .commands || page == .review ? "Cancel" : "Close", action: close).keyboardShortcut(.cancelAction).disabled(saving)
           footer.disabled(!busy.isEmpty)
         }
       }.padding(16)
@@ -457,6 +458,35 @@ public struct DeviceLibraryView: View {
     } else {
       hint("Search READYWARE in your browser, then import the HarmonyNG export here.")
     }
+    #if os(macOS)
+    HStack(spacing: 8) {
+      finderField
+      if readyWare != nil { finderButton }
+    }
+    #else
+    finderField
+    if readyWare != nil { finderButton }
+    #endif
+    if let readyWare {
+      finderResults(readyWare)
+      caption("More ways to add a remote")
+    }
+    rows {
+      tile("Open ReadyWare", "Search in your browser with the text above", "safari", gold) {
+        openURL(ReadyWare.finder(finderQuery))
+      }
+    }
+    primary(Self.importTitle) { importing = true }
+    DisclosureGroup("How to export from Remote Finder") {
+      VStack(alignment: .leading, spacing: 8) {
+        hint("1. Choose a remote in Finder and open its builder.")
+        hint("2. Download the HarmonyNG batch JSON file. A single HarmonyNG command works too.")
+        hint("3. Return here and choose \(Self.importTitle). Leave the device ID as it is.")
+      }.padding(.top, 8)
+    }
+    hint("Only infrared commands can be imported. Saved buttons keep their current codes.")
+  }
+  private var finderField: some View {
     HStack {
       TextField(
         "Brand, model or device type",
@@ -481,27 +511,11 @@ public struct DeviceLibraryView: View {
         .accessibilityLabel("Clear search")
       }
     }.modifier(Box(card: card, radius: 20))
-    if let readyWare {
-      primary(word("Search Remotes", "Search remotes"), action: searchFinder)
-        .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
-        .opacity(finderQuery.trimmed.isEmpty && !Self.quiet ? 0.5 : 1)
-      finderResults(readyWare)
-      caption("More ways to add a remote")
-    }
-    rows {
-      tile("Open ReadyWare", "Search in your browser with the text above", "safari", gold) {
-        openURL(ReadyWare.finder(finderQuery))
-      }
-    }
-    primary(Self.importTitle) { importing = true }
-    DisclosureGroup("How to export from Remote Finder") {
-      VStack(alignment: .leading, spacing: 8) {
-        hint("1. Choose a remote in Finder and open its builder.")
-        hint("2. Download the HarmonyNG batch JSON file. A single HarmonyNG command works too.")
-        hint("3. Return here and choose \(Self.importTitle). Leave the device ID as it is.")
-      }.padding(.top, 8)
-    }
-    hint("Only infrared commands can be imported. Saved buttons keep their current codes.")
+  }
+  private var finderButton: some View {
+    primary(word("Search", "Search remotes"), action: searchFinder)
+      .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
+      .opacity(finderQuery.trimmed.isEmpty && !Self.quiet ? 0.5 : 1)
   }
 
   @ViewBuilder private func finderResults(_ catalog: any ReadyWareCatalog) -> some View {

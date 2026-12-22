@@ -79,7 +79,7 @@ struct Mini: View {
     VStack(spacing: scale(14)) {
       // This row shares the title bar with the close button.
       HStack(spacing: 10) {
-        Text(s.active?.name ?? "Harmony-NG").interfaceFont(.headline).lineLimit(1).padding(.leading, 26)
+        Text(s.active?.name ?? s.hub?.name ?? "Harmony-NG").interfaceFont(.headline).lineLimit(1).padding(.leading, 22)
           .layoutPriority(1)
         Text(status).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
         Spacer(minLength: 4)
@@ -107,7 +107,7 @@ struct Mini: View {
         }
         Button("Open Harmony-NG") { openMain() }
       }
-    }.padding(EdgeInsets(top: 6, leading: 14, bottom: 14, trailing: 14)).frame(width: scale(330))
+    }.padding(EdgeInsets(top: 4, leading: 14, bottom: 14, trailing: 14)).frame(width: scale(330))
       .background(WindowLevel(pinned: pinned))
   }
   private var choices: some View {
@@ -170,6 +170,8 @@ struct Root: View {
             Menu {
               if let policy = hub.policy { Text(policy.detail) }
               if hub.ramLabel != "RAM unknown" { Text(hub.ramLabel) }
+              Button("Refresh", systemImage: "arrow.clockwise") { Task { await s.refresh() } }
+              Divider()
               Button("Switch Hub…") { s.leave() }
               Button("Sign Out and Forget") { s.leave(signOut: true) }
             } label: {
@@ -190,6 +192,7 @@ struct Root: View {
           }
           .navigationSplitViewColumnWidth(
             min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
+          .controlSize(scale.control)
         } detail: {
             Group {
               switch s.selection {
@@ -211,16 +214,15 @@ struct Root: View {
             }
             .overlay(alignment: .bottom) { if s.succeeded, s.online { Toast(text: s.message ?? "") } }
             .animation(.easeOut(duration: 0.2), value: s.succeeded)
+            .controlSize(scale.control)
           .navigationTitle(hub.name).navigationSubtitle(
             !s.online
               ? "Offline"
               : s.current?.transitioning == true
                 ? "Switching activities…"
-                : s.active.map { "On now: " + $0.name + s.sleepSummary } ?? "Everything’s off"
+                : onNow
           )
           .toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await s.refresh() } }
-              .disabled(s.busy).help("Read everything from the Hub again")
             if s.admin {
               Menu("Add", systemImage: "plus") {
                 Button("New Activity…", systemImage: "square.grid.2x2") { s.draft = .activity(nil) }
@@ -233,11 +235,12 @@ struct Root: View {
                 #endif
               }.disabled(!s.online || s.busy).help("Add activities, devices and plugins")
             }
-            Menu("Size", systemImage: "textformat.size") { SizePicker().pickerStyle(.inline) }
-              .help("Choose how large everything appears.")
             Button("Compact Remote", systemImage: "pip.enter") { openCompact() }
+              .help("Open a small remote that stays above other windows")
           }
         }
+        // The toolbar takes its size from here. At the regular size its round buttons are ovals.
+        .controlSize(scale.text >= 1.3 ? .extraLarge : .large)
       } else {
         Connect()
       }
@@ -275,6 +278,14 @@ struct Root: View {
     }.sheet(item: $s.draft) { draft in DraftSheet(opened: draft).interactiveDismissDisabled() }
       .sheet(item: $s.help) { _ in HelpSheet().interactiveDismissDisabled(s.busy) }
       .modifier(RemoveDevice())
+  }
+  /// What is on, unless the page says so itself.
+  private var onNow: String {
+    guard let active = s.active else { return s.selection == .live ? "" : "Everything’s off" }
+    guard s.selection == .live || s.selection == .activity(active.id) else {
+      return "On now: " + active.name + s.sleepSummary
+    }
+    return s.sleepSummary.trimmingCharacters(in: CharacterSet(charactersIn: " •"))
   }
   private var catalog: (any ReadyWareCatalog)? {
     #if DEBUG

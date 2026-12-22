@@ -24,7 +24,7 @@ struct Idle: View {
           if switching {
             Text(s.progress).foregroundStyle(.secondary)
           } else if !s.activities.isEmpty {
-            Text("Choose an activity to start.").foregroundStyle(.secondary)
+            Text("Press play to start an activity.").foregroundStyle(.secondary)
           }
         }
         if s.activities.isEmpty {
@@ -67,13 +67,32 @@ struct Idle: View {
     }.buttonStyle(CardStyle(radius: 16))
       .overlay(alignment: .topTrailing) {
         Button("Start \(a.name)", systemImage: "play.fill") { Task { await s.perform(.start(a.id)) } }
-          .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
-          .disabled(!s.canControl).help("Start \(a.name)").padding(scale(16))
+          .labelStyle(.iconOnly).buttonStyle(PlayStyle()).disabled(!s.canControl).help("Start \(a.name)").padding(scale(16))
       }
   }
   private func devices(_ a: Activity) -> String {
     let names = s.devices.filter { a.deviceIDs.contains($0.id) }.map(\.name)
     return names.isEmpty ? "No devices" : names.joined(separator: ", ")
+  }
+}
+/// The round play button of an activity.
+private struct PlayStyle: ButtonStyle {
+  func makeBody(configuration: Configuration) -> some View { Face(configuration: configuration) }
+  private struct Face: View {
+    @Environment(\.interfaceScale) private var scale
+    @Environment(\.isEnabled) private var enabled
+    let configuration: Configuration
+    @State private var hovered = false
+    var body: some View {
+      let filled = enabled && (hovered || configuration.isPressed)
+      configuration.label.font(.system(size: scale(13), weight: .semibold))
+        .foregroundStyle(filled ? Color.white : .accentColor)
+        .frame(width: scale(32), height: scale(32)).contentShape(Circle())
+        .background(filled ? Color.accentColor : .accentColor.opacity(0.13), in: Circle())
+        .overlay { if configuration.isPressed { Circle().fill(.black.opacity(0.15)) } }
+        .contentShape(.focusEffect, Circle()).opacity(enabled ? 1 : 0.4).onHover { hovered = $0 }
+        .animation(.easeOut(duration: 0.12), value: filled)
+    }
   }
 }
 struct Console: View {
@@ -217,11 +236,9 @@ struct Console: View {
         }
       }
       if filter.isEmpty, !extra.isEmpty, extra.count < device.catalog.count {
+        // Plain, so it doesn’t look like one more command.
         Button(short ? "Show All \(device.catalog.count) Commands" : "Show Fewer") { allCommands.toggle() }
-      }
-      if s.admin, shown.contains(where: { $0.transport != "ha" }) {
-        Text("Control-click a command to choose what holding its key does.")
-          .interfaceFont(.callout).foregroundStyle(.secondary)
+          .buttonStyle(.link)
       }
     }
     DevicePluginSettings(device: device)
@@ -337,7 +354,9 @@ private struct CommandKey: View {
         }
       }.padding(.horizontal, 11).frame(height: 32 * scale.text)
     }.buttonStyle(CardStyle(radius: 8)).disabled(!s.canControl)
-      .help([command.name, command.detail].filter { !$0.isEmpty }.joined(separator: "\n"))
+      .help(
+        [command.name, command.detail, s.admin && command.transport != "ha" ? "Control-click to choose what holding it does" : ""]
+          .filter { !$0.isEmpty }.joined(separator: "\n"))
       .contextMenu {
         if s.admin && command.transport != "ha" {
           Picker("When Held", selection: hold) {
@@ -424,6 +443,12 @@ struct Pad: View {
     focused = true
     Task { await s.perform(.key(c)) }
   }
+  private func ringed(_ name: String) -> Bool {
+    #if DEBUG
+      if Shots.focus.key == name { return true }
+    #endif
+    return keyFocus == name
+  }
   func key(_ name: String, _ icon: String, _ size: CGFloat = 44, plain: Bool = false) -> some View {
     let cmd = binding(name)
     let lit = s.pressed.values.contains { $0.lowercased() == name.lowercased() }
@@ -437,6 +462,9 @@ struct Pad: View {
       Group {
         if main {
           Text("OK").font(.system(size: scale(14), weight: .semibold))
+        } else if name == "Exit" {
+          // Symbols for leaving look like signing out.
+          Text("Exit").font(.system(size: scale(12), weight: .semibold))
         } else {
           Image(systemName: icon).font(.system(size: scale(16), weight: .medium))
         }
@@ -446,7 +474,7 @@ struct Pad: View {
       .focused($keyFocus, equals: name)
       // The pad draws its own focus, which also turns off the system ring on its keys.
       .overlay {
-        if keyFocus == name { Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-4) }
+        if ringed(name) { Circle().strokeBorder(Color.accentColor, lineWidth: 3).padding(-5) }
       }
       .accessibilityLabel(main ? "OK" : words(name))
       .help(words(name) + "\n" + (target ?? "Not assigned"))

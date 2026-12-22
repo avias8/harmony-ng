@@ -574,7 +574,7 @@ import SwiftUI
         }.formStyle(.grouped).scrollContentBackground(.hidden)
         Divider()
         buttons.padding(16)
-      }.interfaceSheet(width: 500, height: [.waiting, .code, .done].contains(setup.stage) ? 300 : 480)
+      }.interfaceSheet(width: 500, height: [.waiting, .code, .done].contains(setup.stage) ? 270 : 400)
         .interactiveDismissDisabled(setup.busy)
         .onDisappear { pairing?.cancel() }
         .task { if setup.stage == .loading { await setup.load() } }

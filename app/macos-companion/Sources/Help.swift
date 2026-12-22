@@ -137,7 +137,7 @@ struct HelpSheet: View {
           }.background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
         }
         if let problem = help.problem {
-          Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+          Trouble(problem)
             .interfaceFont(.callout)
         }
         HStack {

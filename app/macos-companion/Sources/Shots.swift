@@ -14,6 +14,9 @@
     }
     /// The section an editor opens with.
     static var editorTab = 0
+    /// The remote key that is drawn as if it had the keyboard focus.
+    @Observable @MainActor final class Focus { var key: String? }
+    static let focus = Focus()
     static let contrast = ProcessInfo.processInfo.environment["HNG_SHOTS_CONTRAST"] == "1"
     private static func scrollToEnd(_ view: NSView?) {
       if let scroll = view as? NSScrollView, let content = scroll.documentView {
@@ -21,6 +24,22 @@
         content.scroll(NSPoint(x: 0, y: max(0, end)))
       }
       view?.subviews.forEach { scrollToEnd($0) }
+    }
+    /// Windows in the background draw without colour. This gives the pictures the look of a window in
+    /// use, without taking the keyboard from the app in front.
+    private static func drawActive() {
+      always(NSWindow.self, [
+        "hasKeyAppearance", "hasMainAppearance", "_hasActiveAppearance", "_hasActiveControls", "_hasKeyAppearance",
+      ])
+    }
+    /// Makes these questions about a window or the app answer yes in this process.
+    private static func always(_ type: AnyClass, _ names: [String]) {
+      let yes = imp_implementationWithBlock({ _ in true } as @convention(block) (AnyObject) -> Bool)
+      for name in names {
+        if let method = class_getInstanceMethod(type, NSSelectorFromString(name)) {
+          method_setImplementation(method, yes)
+        }
+      }
     }
     private typealias WindowImage = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
     /// The compositor’s picture has the materials and the title bar. It can be unavailable, for
@@ -210,6 +229,7 @@
     static func run(_ s: Session, main: @escaping () -> NSWindow?, compact: CompactRemote) {
       guard folder != nil, !MenuCheck.wanted else { return }
       // Windows behind others would otherwise be slowed down by App Nap.
+      drawActive()
       let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Pictures")
       Task {
         defer { ProcessInfo.processInfo.endActivity(awake) }
@@ -309,6 +329,20 @@
             s.message = nil
           }
           s.online = true
+          if only?.contains("focus") == true {
+            // Behind the lock screen no window takes the Tab key, so this shows only how the rings look.
+            compact.show()
+            await wait()
+            if let panel = NSApp.windows.first(where: { $0.title == "Compact Remote" }) {
+              for key in ["Home", "Select", "DirectionUp", "VolumeUp", "Exit", "Play"] {
+                focus.key = key
+                await wait()
+                save(panel, "focus-\(key)-\(tone)")
+              }
+              focus.key = nil
+              panel.orderOut(nil)
+            }
+          }
           if only?.contains("compact") ?? true {
             compact.show()
             await wait()

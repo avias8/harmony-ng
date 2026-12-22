@@ -218,7 +218,7 @@ struct Handsets: View {
     }
   }
   private func trouble(_ text: String) -> some View {
-    Label(text, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+    Trouble(text)
   }
   @ViewBuilder private var pairing: some View {
     if let bt = s.bluetooth, !bt.paired {

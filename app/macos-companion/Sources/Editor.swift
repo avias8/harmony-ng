@@ -63,7 +63,11 @@ struct Editor: View {
             Section {
               TextField("Name", text: $plan.name, prompt: Text("Watch TV"))
               LabeledContent("Position in the list") {
-                Stepper(value: $plan.order, in: 1...99) { Text("\(plan.order)").monospacedDigit() }
+                HStack(spacing: 8) {
+                  Text("\(plan.order)").monospacedDigit().foregroundStyle(.primary).accessibilityHidden(true)
+                  Stepper("Position in the list", value: $plan.order, in: 1...99).labelsHidden()
+                    .accessibilityValue("\(plan.order)")
+                }
               }
             }
             Section("Devices") {
@@ -262,7 +266,7 @@ struct Steps: View {
         Text("Editing doesn’t run the steps.").interfaceFont(.callout).foregroundStyle(.secondary)
       }
       if let failure {
-        Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        Trouble(failure)
       }
       if steps.isEmpty {
         ContentUnavailableView(

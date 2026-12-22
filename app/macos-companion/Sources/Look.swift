@@ -66,6 +66,19 @@ extension View {
   }
 }
 
+/// Something that needs attention. Only the symbol is orange, as orange text is hard to read.
+struct Trouble: View {
+  let text: String
+  init(_ text: String) { self.text = text }
+  var body: some View {
+    Label {
+      Text(text).fixedSize(horizontal: false, vertical: true)
+    } icon: {
+      Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+    }
+  }
+}
+
 /// Marks what a page shows in its own sheet, so menus and shortcuts leave that page alone.
 private struct Occupies: ViewModifier {
   let session: Session
@@ -109,7 +122,7 @@ struct RowGroup<Item, Row: View>: View {
   var body: some View {
     VStack(spacing: 0) {
       ForEach(Array(items.enumerated()), id: \.offset) { index, item in
-        if index > 0 { Divider().padding(.leading, 50 * scale.text) }
+        if index > 0 { Divider().padding(.leading, 24 + 26 * scale.text) }
         row(item)
       }
     }.card()

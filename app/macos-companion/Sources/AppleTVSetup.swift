@@ -297,7 +297,7 @@ struct AppleTVSetup: View {
           }
         }.keyboardShortcut(.defaultAction)
       }.padding(16)
-    }.interfaceSheet(width: 500, height: 480).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
+    }.interfaceSheet(width: 500, height: 420).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
       .task { await setup.load() }
       .alert(setup.choice?.title ?? "Save Apple TV", isPresented: $confirming) {
         Button("Cancel", role: .cancel) {}

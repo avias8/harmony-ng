@@ -88,7 +88,7 @@ struct RowCard: ViewModifier {
         }
       }.padding(.horizontal, 12).padding(.vertical, 8)
         // Above every row, so the card’s edge hides the first one.
-        .overlay(alignment: .top) { Divider().padding(.leading, 50 * scale.text).offset(y: -1) }
+        .overlay(alignment: .top) { Divider().padding(.leading, 24 + 26 * scale.text).offset(y: -1) }
     }
   }
   struct LibraryRowStyle: ButtonStyle {

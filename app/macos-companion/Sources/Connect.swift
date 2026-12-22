@@ -39,7 +39,7 @@ struct Connect: View {
     GeometryReader { window in
       ScrollView {
         VStack(spacing: scale(26)) {
-          VStack(spacing: scale(12)) {
+          VStack(spacing: scale(22)) {
             product("harmony-hub").resizable().scaledToFit().frame(width: scale(s.login ? 110 : 150))
               .shadow(color: .black.opacity(0.28), radius: 14, y: 8).accessibilityHidden(true)
             VStack(spacing: 4) {
@@ -52,8 +52,7 @@ struct Connect: View {
           }
           if s.login { signIn } else { choose }
           if let message = s.message {
-            Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-              .modifier(HubNotice()).fixedSize(horizontal: false, vertical: true)
+            Trouble(message).modifier(HubNotice())
           }
           if !s.address.lowercased().hasPrefix("https://") {
             Label("The connection isn’t encrypted. Use it only on a network you trust.", systemImage: "lock.open")
@@ -126,7 +125,7 @@ struct Connect: View {
           .textContentType(.username).autocorrectionDisabled()
           .onSubmit { passwordFocused = true }
         if !HubLogin.validUsername(account.username) {
-          Text("Use 1–63 letters, digits or _.@+-").interfaceFont(.callout).foregroundStyle(.orange)
+          Trouble("Use 1–63 letters, digits or _.@+-").interfaceFont(.callout)
         }
         HStack(spacing: 8) {
           SecureField("Password", text: $account.password)
