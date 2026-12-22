@@ -23,13 +23,15 @@ xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
   -derivedDataPath /tmp/harmony-tv-sim CODE_SIGNING_ALLOWED=NO test
 ```
 
-For manual testing launch Debug with the argument `-fixture`. Optionally append `Control`, `Control -direct`, `Devices`, `Remotes` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
+For manual testing launch Debug with the argument `-fixture`. Optionally append `Control`, `Control -direct`, `Devices`, `Remotes`, `Hub` or `Picker` to choose the opening screen. Fixture mode bypasses discovery and does not save the test address. On the simulator, launch Debug with `-loginFixture -resetFixture` to test the sign-in screen. Select the loopback Hub. The mock expects the synthetic username `admin` and password `test123`. Open the focused password field with Select, enter the fixture password and dismiss the keyboard. Choose **Sign in and remember**, terminate the app and relaunch with only `-loginFixture`. Verify that the dashboard opens. Sign out and relaunch again to verify that the picker returns. These tests use a separate Keychain service and preferences suite. Stop the fixture with Control-C.
 
 ## Control a Hub
 
-Control opens first. Administrators can scroll past Devices to Plugin status, then check current memory, storage and installed device or input plugins. Refresh samples the Hub once. Older Hubs may omit some readings. Move focus to browse, then select an activity to start it. Selecting the running activity returns to its remote. The controls follow the primary RF layout and current activity when accessible. Disabled buttons have no available route. For a combined device, select its explicit command in Devices if an automatic route is ambiguous. Power off asks for confirmation.
+Control opens first and keeps three bands in the same place: the running activity with its remote, the activities, and the devices. Select an activity to start it. Selecting the running activity moves to its remote. The keys follow the primary RF layout and the current activity when accessible, and a key without a route is dimmed. Presses are queued, up to four, and sent in order. Power off asks for confirmation.
 
-Choose a device in the Control list for direct commands. Plugin status appears below the devices when reported. Remotes shows handset status. The Activities and Devices tabs remain configuration tools.
+Select a device for all of its commands in groups. Back returns to its tile. For a combined device, use its explicit command here if an automatic route is ambiguous.
+
+Moving along the tabs opens each page, and Back returns to the tabs. Remotes shows handset status and the button mapper. Hub shows access, firmware and memory, and holds Refresh, Plugin status (administrators, one sample per visit), Switch Hub and Sign Out. The Activities and Devices tabs remain configuration tools.
 
 ## Configure a Hub
 
@@ -46,7 +48,7 @@ See [Apple Password AutoFill](../apple-passwords/README.md) for the dedicated Bi
 - **Sign in and remember** opens the last remembered Hub on launch. Anyone using this Apple TV can then use your account’s permissions. The app saves a revocable device token in the local Keychain for the exact scheme, host and port. It never saves your password.
 - **Sign in once** keeps the login in memory. Use this option on a shared TV. Switching Hubs ends this temporary session.
 - **Switch Hub** returns to the picker and stops automatic reopening until you select a remembered Hub again. Other remembered logins stay available.
-- **Sign Out** (the exit icon beside Switch Hub) clears this Hub’s saved login. The minus button in the picker also forgets the address. Both request revocation on the Hub. If the Hub is offline, check its access tokens and remove the corresponding **Harmony-NG · Apple TV** entry when it is reachable.
+- **Sign Out** (below Switch Hub in the Hub tab) clears this Hub’s saved login. The trash button in the picker also forgets the address. Both request revocation on the Hub. If the Hub is offline, check its access tokens and remove the corresponding **Harmony-NG · Apple TV** entry when it is reachable.
 - If the Hub rejects access, the app asks for a new login. An ordinary network outage preserves the saved token. Older Hubs without device tokens can remember only the current login session, typically 24 hours.
 
 ### Edit your setup
@@ -54,7 +56,7 @@ See [Apple Password AutoFill](../apple-passwords/README.md) for the dedicated Bi
 - Move focus down the left list to inspect activities or devices. Select a row to move to its settings.
 - Administrators can create activities, change names and display order, select devices and arrange start and stop sequences. Add commands from included devices or insert delays. Remove dependent steps before excluding a device. Editing a sequence never runs it.
 - For existing devices, edit names, power management, warmup and command delays, and visibility on remotes and in the web Devices tab. Use desktop Setup to provision devices, learn commands and push remote configurations.
-- Done or Back closes a settings page and keeps the draft. Save to Hub writes it and reloads the lists. Discard or Back from the main editor asks before throwing changes away. Use Refresh to pick up changes made elsewhere.
+- Done or Back closes a settings page and keeps the draft. Save to Hub writes it and reloads the lists. Discard or Back from the main editor asks before throwing changes away. Use Refresh in the Hub tab to pick up changes made elsewhere.
 - Activity writes require complete start and stop sequences. The app checks for conflicting edits before saving and preserves unknown step fields. Device saves send only changed fields. The Hub has no atomic compare-and-save, so avoid simultaneous edits in Setup.
 - Remotes retains RF and Bluetooth status and PS3 Blu-ray remote registration. Pair starts registration immediately. Hold START and ENTER until the Hub reports the paired address. Compatible firmware and Bluetooth are required.
 
