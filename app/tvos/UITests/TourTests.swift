@@ -127,8 +127,8 @@ class TourTests: XCTestCase {
     func testActivityPicture() {
         open("-fixture", "EditActivity", until: "Overview")
         keep("activity-from-home")
+        // Up from the devices lands on Picture, the closest one.
         press(.up)
-        press(.right)
         press(.select)
         keep("activity-picture")
         press(.right)
@@ -153,6 +153,51 @@ class TourTests: XCTestCase {
         for _ in 0..<3 where !new.hasFocus { press(.left) }
         press(.select)
         keep("activity-new")
+    }
+
+    /// At the pace of a person, for recording how the pages follow each other.
+    func testActivityFilm() {
+        func pause(_ time: TimeInterval = 0.9) { Thread.sleep(forTimeInterval: time) }
+        open("-fixture", "EditActivities", until: "Change order")
+        pause()
+        for _ in 0..<2 { press(.right); pause(0.5) }
+        press(.select)
+        pause(1.4)
+        press(.select)
+        pause()
+        for _ in 0..<2 { press(.right); pause(0.4) }
+        press(.select)
+        pause()
+        press(.menu)
+        press(.right)
+        pause(0.4)
+        press(.select)
+        pause()
+        press(.down)
+        pause()
+        let later = app.buttons["Move later"]
+        for _ in 0..<6 where !later.hasFocus { press(.left) }
+        for _ in 0..<2 where !later.hasFocus { press(.right) }
+        press(.select)
+        pause()
+        press(.right)
+        press(.select)
+        pause()
+        press(.right)
+        pause(0.5)
+        press(.select)
+        pause(1.2)
+        press(.menu)
+        press(.up)
+        press(.select)
+        pause()
+        for _ in 0..<2 { press(.right); pause(1.1) }
+        press(.menu)
+        pause()
+        press(.menu)
+        press(.down)
+        press(.select)
+        pause(1.5)
     }
 
     func testRemotesAndMapper() {

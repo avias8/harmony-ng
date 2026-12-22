@@ -17,7 +17,8 @@ extension SequenceStep {
 private func commandSymbol(_ command: String) -> String {
     let text = command.lowercased()
     let signs: [(String, String)] = [
-        ("power", "power"), ("input", "cable.connector"), ("hdmi", "cable.connector"), ("mute", "speaker.slash.fill"),
+        ("power", "power"), ("input", "cable.connector"), ("hdmi", "cable.connector"), ("rewind", "backward.fill"), ("fastforward", "forward.fill"),
+        ("info", "info.circle.fill"), ("record", "record.circle"), ("mute", "speaker.slash.fill"),
         ("volume", "speaker.wave.2.fill"), ("pause", "pause.fill"), ("play", "play.fill"), ("stop", "stop.fill"), ("home", "house.fill"),
         ("menu", "line.3.horizontal"), ("back", "arrow.uturn.backward"), ("channel", "number"), ("direction", "dpad.fill"),
         ("select", "circle.inset.filled"), ("guide", "list.bullet.rectangle.fill"),
@@ -126,6 +127,8 @@ private struct TightLabel: LabelStyle {
 struct StepTools: View {
     enum Tool: Hashable { case earlier, later, insert, holdLess, holdMore, waitLess, waitMore, send, remove }
 
+    static let height: CGFloat = 112
+
     let step: Step
     let first, last: Bool
     @FocusState.Binding var spot: ActivityEditor.Spot?
@@ -177,7 +180,7 @@ struct StepTools: View {
             }
         }
         .buttonStyle(ActionButton())
-        .padding(.horizontal, 22).frame(height: 112).panel(radius: 56)
+        .padding(.horizontal, 22).frame(height: Self.height).panel(radius: Self.height / 2)
         .focusSection()
     }
 

@@ -4,6 +4,13 @@ import XCTest
 final class ConfigurationTests: XCTestCase {
     private let remote = XCUIRemote.shared
 
+    override func setUp() async throws {
+        var reset = URLRequest(url: URL(string: "http://127.0.0.1:18089/api/fixture-reset")!)
+        reset.httpMethod = "POST"
+        reset.httpBody = Data("{}".utf8)
+        _ = try await URLSession.shared.data(for: reset)
+    }
+
     private func launch(_ section: String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-fixture", section]
@@ -282,7 +289,9 @@ final class ConfigurationTests: XCTestCase {
         Thread.sleep(forTimeInterval: 0.6)
         remote.press(.menu)
         XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 4))
-        press(.up, until: app.buttons["Save to Hub"].firstMatch, 1)
+        // The question starts on its own Save to Hub. The page behind it has a button of that name too.
+        let answer = app.buttons.matching(NSPredicate(format: "label == 'Save to Hub' AND hasFocus == true")).firstMatch
+        XCTAssertTrue(answer.waitForExistence(timeout: 4))
         remote.press(.select)
         XCTAssertTrue(app.buttons["Movie night"].wait(for: \.hasFocus, toEqual: true, timeout: 6))
     }
@@ -303,7 +312,8 @@ final class ConfigurationTests: XCTestCase {
     func testActivitySteps() {
         continueAfterFailure = false
         let app = openActivity()
-        press(.right, until: app.buttons["Turning on"].firstMatch, 1)
+        // The pane, not the tab of the same name.
+        press(.right, until: app.buttons.matching(NSPredicate(format: "label == 'Turning on' AND value != ''")).firstMatch, 1)
         remote.press(.select)
         XCTAssertTrue(app.buttons["Step 1, Power On"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
         // The tools of the step are below it.
@@ -354,8 +364,9 @@ final class ConfigurationTests: XCTestCase {
         continueAfterFailure = false
         let app = launch("EditActivities")
         let new = app.buttons["New activity"]
-        for _ in 0..<3 where !new.hasFocus { remote.press(.down) }
-        press(.left, until: new, 4)
+        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        // Alone in the last row, but down reaches it from every column.
+        press(.down, until: new, 3)
         remote.press(.select)
         let field = app.textFields.firstMatch
         XCTAssertTrue(field.wait(for: \.hasFocus, toEqual: true, timeout: 4))

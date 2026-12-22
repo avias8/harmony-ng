@@ -12,8 +12,6 @@ struct Step: Identifiable, Equatable {
 struct ActivityEditor: View {
     enum Section: String, CaseIterable {
         case overview = "Overview", picture = "Picture", devices = "Devices", start = "Turning on", stop = "Turning off"
-        /// The other pages have too much to read on top of a sharp picture.
-        var showsRoom: Bool { self == .overview || self == .picture }
     }
     enum Outcome: Equatable { case closed, created(String?), deleted }
     enum Spot: Hashable {
@@ -24,6 +22,8 @@ struct ActivityEditor: View {
     let original: Activity?
     let isNew: Bool
     @Binding var section: Section
+    /// Tells the picture behind to step back.
+    @Binding var crowded: Bool
     let leave: (Outcome) -> Void
     @Environment(Session.self) private var model
     @Environment(Room.self) private var room
@@ -136,6 +136,7 @@ struct ActivityEditor: View {
             if section == .picture { try? await Task.sleep(for: .milliseconds(110)) }
             if !Task.isCancelled { await room.show(looking, scheme) }
         }
+        .onChange(of: picking != nil || (section == .devices && model.devices.count > 8), initial: true) { _, now in crowded = now }
         .onChange(of: spot) { before, now in moved(from: before, to: now) }
         .onExitCommand(perform: back)
         .confirmationDialog("Save your changes?", isPresented: $unsaved, titleVisibility: .visible) {
@@ -165,9 +166,9 @@ struct ActivityEditor: View {
         case .overview: overview
         case .picture: picture
         case .devices: devices
-        case .start: steps($start, empty: "Nothing more to send",
+        case .start: steps($start, "When \(title) turns on",
                            about: "The Hub turns the devices on by itself. These steps come right after, such as choosing an input.")
-        case .stop: steps($stop, empty: "Nothing more to send",
+        case .stop: steps($stop, "When \(title) turns off",
                           about: "The Hub turns the devices off by itself. These steps come just before.")
         }
     }
@@ -272,7 +273,7 @@ struct ActivityEditor: View {
                 state.font(.system(size: 29, weight: .semibold)).frame(height: 40).padding(.bottom, 8)
                 Text(name.isEmpty ? "What’s it called?" : name).font(.system(size: 108, weight: .bold)).tracking(-2.5)
                     .lineLimit(2).minimumScaleFactor(0.55).fixedSize(horizontal: false, vertical: true)
-                    .opacity(name.isEmpty ? 0.55 : 1).contentTransition(.opacity)
+                    .opacity(name.isEmpty ? 0.72 : 1).contentTransition(.opacity)
                 if admin {
                     HStack(spacing: 22) {
                         NameButton(title: isNew && name.isEmpty ? "Name" : "Rename", text: $name, focused: spot == .name) {
@@ -356,6 +357,7 @@ struct ActivityEditor: View {
             Text(chosen == nil ? "Picked to go with the name. Choose another, just for this Apple TV."
                                : "Your choice, on this Apple TV. Press it again to go back to the automatic one.")
                 .font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet).padding(.top, 8)
+                .frame(maxWidth: 700, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             ScrollView(.horizontal) {
                 HStack(spacing: 34) {
                     ForEach(Place.allCases, id: \.self) { item in
@@ -400,37 +402,51 @@ struct ActivityEditor: View {
     // MARK: Devices
 
     private var devices: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            heading("Which devices does it use?", "The Hub turns them on when \(name.isEmpty ? "the activity" : name) starts, and off when it ends.")
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 28), count: 4), spacing: 28) {
-                    ForEach(model.devices) { device in
-                        let on = deviceIDs.contains(device.id), steps = uses(device.id)
-                        Button { toggle(device) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(alignment: .top) {
-                                    Image(systemName: deviceIcon(device.type + " " + device.name)).font(.system(size: 48, weight: .medium))
-                                    Spacer()
-                                    Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 38, weight: .medium))
-                                        .contentTransition(.symbolEffect(.replace)).opacity(on ? 1 : 0.45)
-                                }
-                                Spacer(minLength: 0)
-                                Text(device.name).font(.system(size: 31, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
-                                Text(on && steps > 0 ? count(steps) : device.type.isEmpty ? count(device.commands.count, "command") : device.type)
-                                    .font(.system(size: 25)).opacity(0.7).lineLimit(1)
-                            }
-                            .padding(30).frame(height: 214).opacity(on || spot == .device(device.id) ? 1 : 0.62)
-                        }
-                        .buttonStyle(PaneButton())
-                        .focused($spot, equals: .device(device.id))
-                        .accessibilityLabel(device.name)
-                        .accessibilityValue(on ? "Included" : "Not included")
-                    }
-                }.padding(40)
+        // Low on the page like the cards elsewhere, as long as they fit.
+        ViewThatFits(in: .vertical) {
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+                devicesHeading
+                deviceCards.padding(.top, 38).padding(.bottom, 14)
             }
-            .scrollIndicators(.hidden).padding(.horizontal, -40)
-            .animation(Look.lift, value: deviceIDs)
-            .focusSection()
+            VStack(alignment: .leading, spacing: 0) {
+                devicesHeading.padding(.top, 40)
+                ScrollView { deviceCards.padding(.horizontal, 80).padding(.vertical, 38) }
+                    .scrollIndicators(.hidden).padding(.horizontal, -80)
+            }
+        }
+        .animation(Look.lift, value: deviceIDs)
+        .focusSection()
+    }
+
+    private var devicesHeading: some View {
+        heading("Which devices does it use?", "The Hub turns them on when \(name.isEmpty ? "the activity" : name) starts, and off when it ends.")
+    }
+
+    private var deviceCards: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 28), count: 4), spacing: 28) {
+            ForEach(model.devices) { device in
+                let on = deviceIDs.contains(device.id), steps = uses(device.id)
+                Button { toggle(device) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top) {
+                            Image(systemName: deviceIcon(device.type + " " + device.name)).font(.system(size: 48, weight: .medium))
+                            Spacer()
+                            Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.system(size: 38, weight: .medium))
+                                .contentTransition(.symbolEffect(.replace)).opacity(on ? 1 : 0.45)
+                        }
+                        Spacer(minLength: 0)
+                        Text(device.name).font(.system(size: 31, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                        Text(on && steps > 0 ? count(steps) : device.type.isEmpty ? count(device.commands.count, "command") : device.type)
+                            .font(.system(size: 25)).opacity(0.7).lineLimit(1)
+                    }
+                    .padding(30).frame(height: 214).opacity(on || spot == .device(device.id) ? 1 : 0.62)
+                }
+                .buttonStyle(PaneButton())
+                .focused($spot, equals: .device(device.id))
+                .accessibilityLabel(device.name)
+                .accessibilityValue(on ? "Included" : "Not included")
+            }
         }
     }
 
@@ -443,13 +459,17 @@ struct ActivityEditor: View {
 
     // MARK: Steps
 
-    private func steps(_ list: Binding<[Step]>, empty: String, about: String) -> some View {
+    private func steps(_ list: Binding<[Step]>, _ title: String, about: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            heading(list.wrappedValue.isEmpty ? empty : outline(list.wrappedValue), about)
+            Spacer(minLength: 0)
+            heading(title, about)
+            Text(members.isEmpty ? "Choose devices first. Their buttons can then be used as steps." : outline(list.wrappedValue))
+                .font(.system(size: 29, weight: .semibold)).contentTransition(.numericText())
+                .animation(Look.lift, value: list.wrappedValue).padding(.top, 14)
             Timeline(steps: list.wrappedValue, devices: model.devices, at: at, spot: $spot, canAdd: admin && members.contains { !$0.commands.isEmpty }) {
                 picking = list.wrappedValue.count
             }
-            .padding(.top, 34)
+            .padding(.top, 34).padding(.bottom, 40)
             if admin, let at, let index = list.wrappedValue.firstIndex(where: { $0.id == at }) {
                 StepTools(step: list.wrappedValue[index], first: index == 0, last: index == list.wrappedValue.count - 1, spot: $spot,
                           change: { list.wrappedValue[index].step = $0 },
@@ -459,11 +479,10 @@ struct ActivityEditor: View {
                     spot = next.map(Spot.step) ?? .add
                     withAnimation(Look.settle) { _ = list.wrappedValue.remove(at: index) }
                 }
-                .padding(.top, 40)
                 .transition(.opacity.combined(with: .offset(y: still ? 0 : 24)))
-            } else if members.isEmpty {
-                Text("Choose devices first. Their buttons can then be used as steps.")
-                    .font(.system(size: 29)).foregroundStyle(Look.quiet).padding(.top, 44)
+            } else {
+                // Holds the place of the tools, so that the steps stay where they are.
+                Color.clear.frame(height: StepTools.height)
             }
         }
         .animation(Look.lift, value: at == nil)
@@ -495,19 +514,20 @@ struct ActivityEditor: View {
 
     private func heading(_ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 56, weight: .bold)).tracking(-0.8).contentTransition(.numericText())
-                .lineLimit(1).minimumScaleFactor(0.7)
-            Text(detail).font(.system(size: 29, weight: .medium)).foregroundStyle(Look.quiet).lineLimit(2)
+            Text(title).font(.system(size: 56, weight: .bold)).tracking(-0.8).lineLimit(2).minimumScaleFactor(0.7)
+            Text(detail).font(.system(size: 29, weight: .medium)).foregroundStyle(Look.quiet).lineLimit(3)
         }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.top, 48)
-        .animation(Look.lift, value: title)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: 860, alignment: .leading)
+        .shadow(color: Look.halo(0.35), radius: 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func uses(_ id: String) -> Int { (start + stop).filter { $0.step.deviceID == id }.count }
     private func count(_ n: Int, _ what: String = "step") -> String { n == 1 ? "1 \(what)" : "\(n) \(what)s" }
     private func outline(_ list: [Step]) -> String {
         guard !list.isEmpty else { return "No steps" }
-        let wait = list.reduce(0) { $0 + ($1.step.type == "Delay" ? $1.step.pause : ($1.step.delay ?? 0) + $1.step.hold) }
+        let wait = list.reduce(0) { $0 + ($1.step.type == "Delay" ? $1.step.pause : $1.step.delay ?? 0) }
         return count(list.count) + (wait > 0 ? ", \(seconds(wait)) of waiting" : "")
     }
 

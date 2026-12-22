@@ -23,6 +23,10 @@ struct Studio: View {
     @State private var order: [String]?
     /// The card that moves with the remote.
     @State private var held: String?
+    /// Opened before the Hub has said what is on.
+    @State private var unsure = false
+    /// The open page has too much on it for a sharp picture behind.
+    @State private var crowded = false
     @State private var frames = Frames()
     @FocusState private var spot: Spot?
 
@@ -52,10 +56,16 @@ struct Studio: View {
                 list.opacity(opened == nil ? 1 : 0).disabled(opened != nil).accessibilityHidden(opened != nil)
             }
             if let opened {
-                Backdrop(sharp: section.showsRoom, dim: section.showsRoom ? 0 : 0.14)
+                Backdrop(sharp: !crowded, dim: crowded ? 0.14 : 0)
+                    .overlay {
+                        // By day the words need more help than on the home screen: there are more of them.
+                        LinearGradient(stops: [.init(color: Look.veil(0.62), location: 0), .init(color: Look.veil(0.5), location: 0.36),
+                                               .init(color: Look.veil(0), location: 0.72)], startPoint: .leading, endPoint: .trailing)
+                            .ignoresSafeArea()
+                    }
                     .transition(still || opened.card == nil ? .opacity : .modifier(active: Grow(card: opened.card, open: false),
                                                                                   identity: Grow(card: opened.card, open: true)))
-                ActivityEditor(original: model.shown.first { $0.id == opened.id }, isNew: opened.id == nil, section: $section, leave: leave)
+                ActivityEditor(original: model.shown.first { $0.id == opened.id }, isNew: opened.id == nil, section: $section, crowded: $crowded, leave: leave)
                     .id(opened.id)
                     .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.24).delay(still ? 0 : 0.14)),
                                             removal: .opacity.animation(.easeOut(duration: 0.10))))
@@ -65,8 +75,17 @@ struct Studio: View {
             guard opened == nil else { return }
             switch entry {
             case .one(let id): opened = Opened(id: id)
-            case .all: land(model.running?.id ?? model.shown.first?.id)
+            case .all:
+                unsure = model.current == nil
+                land(model.running?.id ?? model.shown.first?.id)
             }
+        }
+        // Go to the running one when the Hub names it, unless the person has moved.
+        .onChange(of: model.current == nil) { _, unknown in
+            guard unsure, !unknown else { return }
+            unsure = false
+            guard opened == nil, order == nil, let running = model.running?.id, atStart else { return }
+            land(running)
         }
         // The room follows the card under the thumb, so its picture is ready when it opens.
         .task(id: spot) {
@@ -85,6 +104,7 @@ struct Studio: View {
         Task {
             await room.show(place, scheme)
             section = .overview
+            crowded = false
             withAnimation(still ? .easeOut(duration: 0.15) : .spring(response: 0.42, dampingFraction: 0.90)) {
                 opened = Opened(id: id, card: card)
             }
@@ -109,8 +129,17 @@ struct Studio: View {
 
     private func land(_ id: String?) {
         // The card takes focus again only after this update.
-        Task { @MainActor in spot = id.map(Spot.card) ?? .new }
+        Task { @MainActor in
+            let wanted = id.map(Spot.card) ?? .new
+            spot = wanted
+            // A question that is still closing takes focus back, and the system then picks the first card.
+            try? await Task.sleep(for: .milliseconds(450))
+            if opened == nil, spot != wanted, atStart { spot = wanted }
+        }
     }
+
+    /// Where the system puts focus by itself.
+    private var atStart: Bool { spot == nil || spot == activities.first.map { .card($0.id) } }
 
     // MARK: List
 
@@ -149,13 +178,13 @@ struct Studio: View {
                         ForEach(activities) { card($0) }
                         if canAdd, order == nil { newCard.transition(.opacity) }
                     }
-                    .padding(.vertical, 28).padding(.horizontal, 40)
+                    .padding(.vertical, 28).padding(.horizontal, 80)
                     .animation(Look.settle, value: activities.map(\.id))
                 }
                 .scrollIndicators(.hidden)
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.02)],
                                      startPoint: .top, endPoint: .bottom).padding(.bottom, -60))
-                .padding(.horizontal, -40)
+                .padding(.horizontal, -80)
                 .focusSection()
             }
         }
@@ -194,7 +223,7 @@ struct Studio: View {
         // With only this card to go to, the remote moves it instead of the focus.
         .disabled(held != nil && !carried)
         .focused($spot, equals: .card(item.id))
-        .onMoveCommand(perform: carried ? { carry(item.id, $0) } : nil)
+        .onMoveCommand { if carried { carry(item.id, $0) } else if $0 == .down { fall(from: item.id) } }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.of[item.id] = $0 }
         .accessibilityLabel(item.name)
         .accessibilityValue(carried ? "Picked up" : model.running?.id == item.id ? "On" : "")
@@ -211,6 +240,13 @@ struct Studio: View {
         .focused($spot, equals: .new)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames.of["new"] = $0 }
         .accessibilityLabel("New activity")
+    }
+
+    /// The last row can be short, and the focus doesn't go down where nothing is right below.
+    private func fall(from id: String) {
+        guard order == nil, canAdd, let index = activities.firstIndex(where: { $0.id == id }) else { return }
+        let last = activities.count
+        if index + Self.columns > last, index / Self.columns < last / Self.columns { spot = .new }
     }
 
     // MARK: Order

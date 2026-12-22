@@ -1,4 +1,5 @@
 """Loopback-only demo Hub for Debug simulator launches with -fixture."""
+import copy
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,6 +31,8 @@ data = {
     "bt-status": {"enabled": True}, "rf-mapping?slot=1": {"activities": {}},
 }
 
+fresh = copy.deepcopy(data)
+
 class Hub(BaseHTTPRequestHandler):
     def reply(self, value, status=200):
         payload = json.dumps(value).encode()
@@ -48,6 +51,9 @@ class Hub(BaseHTTPRequestHandler):
             data["activity"] = {"activity":body["activity"],"state":2}
         elif self.path == "/api/poweroff":
             data["activity"] = {"activity":"-1","state":0}
+        elif self.path == "/api/fixture-reset":
+            # Every test starts from the same Hub, whatever the one before it saved.
+            data.update(copy.deepcopy(fresh))
         elif self.path == "/api/ir-send":
             pass
         elif self.path == "/api/activity-save":

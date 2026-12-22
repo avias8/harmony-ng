@@ -30,6 +30,8 @@ enum Look {
     static func scrim(_ strength: Double) -> Color {
         adapt(Color(red: 0.97, green: 0.965, blue: 0.96).opacity(strength * 0.86), .black.opacity(strength))
     }
+    /// The same by day only.
+    static func veil(_ strength: Double) -> Color { adapt(Color(red: 0.97, green: 0.965, blue: 0.96).opacity(strength), .clear) }
     static func shadow(_ strength: Double) -> Color { adapt(.black.opacity(strength * 0.42), .black.opacity(strength)) }
     /// Behind words. Dark words need none.
     static func halo(_ strength: Double) -> Color { adapt(.clear, .black.opacity(strength)) }
