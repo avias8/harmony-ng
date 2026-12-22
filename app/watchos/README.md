@@ -24,9 +24,10 @@ The [Apple password manager guide](../apple-passwords/README.md) describes how t
 ## Control a room
 
 - If an activity is already running, the watch opens its remote. Go back to **Activities** to see what’s active or start another one. Tap the signal icon for Hub details. When the Hub is offline, **Last active** shows the last known activity and **Retry Hub** checks the connection.
-- Tap the arrows around **OK** to navigate. The corner buttons are Back, Home, Menu and Mute. Unavailable keys stay dimmed in place.
+- Tap the arrows around **OK** to navigate, or hold one to repeat it. The remote takes the color of its activity. The corner buttons are Back, Home, Menu and Mute. Unavailable keys stay dimmed in place.
 - Swipe between navigation, playback and additional controls. Playback shows only mapped or available commands. Pages without applicable controls are skipped.
-- Turn the Digital Crown on a page marked **Crown volume**. The caption briefly shows the direction of the adjustment. The Hub does not report a volume level here. Turning the Crown on the page with **All commands** does not change the volume.
+- Turn the Digital Crown on the navigation or playback page to change the volume. A **Crown volume** caption shows until you have used it three times. A label briefly confirms the direction. The Hub does not report a volume level here. Turning the Crown on the page with **All commands** does not change the volume.
+- On Apple Watch models with Double Tap and watchOS 11 or later, Double Tap presses OK on the navigation page and Play on the playback page.
 - Open **All commands** to search by name. On a combined device, the route below the command helps distinguish entries. Use **Devices** from the activity list to control a visible device independently, even with no activity running.
 - **Sleep timer** lets the Hub turn off the current activity after 15 minutes to 4 hours. The timer keeps running when the watch sleeps. Changing activities clears it. Older firmware may lack this feature. **Power off** asks for confirmation before stopping the current activity.
 - Tap the gear beside the Hub name to refresh the device list and mappings, switch Hubs, or sign out. Swipe left on a Hub in the picker to forget it.

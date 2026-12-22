@@ -186,6 +186,20 @@ final class SessionTests: XCTestCase {
         XCTAssertNil(hub.feedback)
     }
 
+    func testHeldKeyNeverBuildsABacklog() async throws {
+        let hub = makeSession()
+        hub.connect("open.local")
+        try await waitUntil { !hub.working }
+        Fixture.lock.withLock { Fixture.routes = [] }
+        for _ in 0..<10 { hub.send("2", "OK") }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(Fixture.lock.withLock { Fixture.routes.filter { $0 == "POST /api/ir-send" }.count }, 3)
+        // Once those are delivered, the next press goes through.
+        hub.send("2", "OK")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(Fixture.lock.withLock { Fixture.routes.filter { $0 == "POST /api/ir-send" }.count }, 4)
+    }
+
     func testRejectsEmbeddedCredentials() {
         let hub = makeSession()
         hub.connect("http://u:p@host.local")

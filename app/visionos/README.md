@@ -42,10 +42,16 @@ live sends, first-time PS3 registration, logout and recent Hub management.
   This stores a revocable token in the local Keychain for that exact Hub origin.
   Switch Hubs ends temporary sessions. Use Forget on a recent Hub to remove
   its saved access and request revocation.
-- Select a tile to start an activity. The browser scrolls independently of the remote.
-  Choose Devices to control one device directly, even when no activity is running.
-  Choose Activity on the pad to return to the running activity. All commands searches
-  the selected devices. Power off stops the current activity.
+- Use the tabs beside the window for **Activities**, **Devices** and **Remotes**. The remote
+  stays on the right. Select a tile to start an activity, or a device to control it
+  directly, even when no activity is running. Choose **Activity** on the remote to return to
+  the running activity. **All commands** searches the selected devices.
+- The direction ring has four separate targets around OK. Hold a direction, volume or
+  channel key to repeat it. At most three presses wait at a time, so a held key stops soon
+  after you let go.
+- The bar below the window shows the Hub and the running activity. Select the Hub name for
+  its address, firmware and memory, to refresh, or to switch Hubs. The next button opens a
+  compact remote in its own window. The last one powers off the current activity.
 - Remotes shows RF handsets and PS3 Blu-ray remote status. Pairing requires Hub
   Bluetooth, the BD input bridge and admin access if authentication is enabled.
   Hold START and ENTER until the light blinks, select Pair and keep holding until
@@ -53,7 +59,10 @@ live sends, first-time PS3 registration, logout and recent Hub management.
 
 ## Scope and verification
 
-Both SDK builds were checked with Xcode 27.2. No visionOS runtime was installed.
+To preview the window with a fictional Hub, run `python3 -B ../watchos/Tests/fixture.py`
+and add `-fixture` to the Debug simulator scheme. Add `-devices`, `-remotes` or `-picker`
+to open that page first.
+
 Window layout, gaze targeting, network permission prompts, discovery and physical
 Hub responses still need validation on Vision Pro. No signing or provisioning is included.
 
