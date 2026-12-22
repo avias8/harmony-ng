@@ -122,6 +122,22 @@ fn title_size(width: f32, title: &str) -> f32 {
     (full * by_length).max(28.)
 }
 
+/// Room for the cover in portrait: what the header, keys and text leave, the text's lines guessed
+/// from its length.
+fn portrait_cover(h: f32, text_w: f32, title: &str, second: &str, asking: bool) -> f32 {
+    let size = title_size(text_w, title);
+    let lines = |text: &str, size: f32, most: f32| {
+        (text.chars().count() as f32 * size * 0.58 / text_w).ceil().min(most)
+    };
+    let second_size = (size * 0.48).clamp(22., 32.);
+    let text = 36. + lines(title, size, 3.) * size * 1.12
+        + 12. + lines(second, second_size, 2.) * second_size * 1.25
+        + 28. // the third line
+        + 72. // the progress line
+        + if asking { 122. } else { 0. };
+    (h - 340. - text).min(h * 0.46).max(140.)
+}
+
 /// A few points of drift, another each minute.
 fn drift(minute: u64) -> (f32, f32) {
     const STEPS: [(f32, f32); 8] = [
@@ -344,10 +360,19 @@ impl HngApp {
         let (dx, dy) = drift(minute);
 
         let middle = match &media {
-            Some(media) => self.media_view(media, art.as_deref(), icon, w - pad * 2., h, cx),
+            Some(media) => self.media_view(media, art.as_deref(), icon, (w - pad * 2., h), quiet, cx),
             None => self.idle_view(icon, &activity.name, w, h),
         };
+        // In a window, iPadOS draws its buttons over the top left corner.
+        #[cfg(target_os = "ios")]
+        let clear = {
+            let inset = f32::from(gpui_platform_ios::ios::window_controls_inset());
+            if inset > 0. { (inset + 16. - pad).max(0.) } else { 0. }
+        };
+        #[cfg(not(target_os = "ios"))]
+        let clear = 0.;
         let header = div()
+            .pl(px(clear))
             .flex()
             .items_center()
             .justify_between()
@@ -436,16 +461,20 @@ impl HngApp {
         media: &NowPlaying,
         art: Option<&Art>,
         icon: &'static str,
-        w: f32,
-        h: f32,
+        (w, h): (f32, f32),
+        quiet: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         let wide = w > h;
+        let (title, second, third) = lines(media);
+        let asking = art.is_none()
+            && self.now.allowed.is_none()
+            && !artwork::queries(media).is_empty();
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
             (w * 0.45, (h - 250.).max(180.))
         } else {
-            (w * 0.78, h * 0.46)
+            (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, asking))
         };
         let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
         let (art_w, art_h) = if box_w / aspect <= box_h {
@@ -490,7 +519,6 @@ impl HngApp {
                 .into_any_element(),
         };
 
-        let (title, second, third) = lines(media);
         let accent = art.map_or_else(theme::accent, |a| a.accent);
         let text_w = if wide { w - art_w - 56. } else { w * 0.9 };
         let state = match media.state {
@@ -553,12 +581,8 @@ impl HngApp {
                 )
             })
             .child(self.progress(media, accent))
-            .when(
-                art.is_none()
-                    && self.now.allowed.is_none()
-                    && !artwork::queries(media).is_empty(),
-                |d| d.child(self.ask_for_covers(wide, cx)),
-            );
+            // It fades with the keys but keeps its place, so nothing jumps when they come back.
+            .when(asking, |d| d.child(fading("ask", quiet, self.ask_for_covers(wide, cx))));
         div()
             .flex()
             .items_center()
@@ -743,14 +767,7 @@ impl HngApp {
                 .child(transport)
                 .child(div().w_full().flex().justify_between().child(places).child(volume))
         };
-        let (id, from, to) = if quiet { ("keys-out", 1., 0.) } else { ("keys-in", 0., 1.) };
-        row.min_h(px(76.))
-            .with_animation(
-                id,
-                Animation::new(Duration::from_millis(if quiet { 1500 } else { 250 })),
-                move |el, t| el.opacity(from + (to - from) * t),
-            )
-            .into_any_element()
+        fading("keys", quiet, row.min_h(px(76.)))
     }
 
     fn glass_key(
@@ -770,6 +787,17 @@ impl HngApp {
             .child(ui::icon(icon, size * 0.42, gpui::white()));
         self.wire(el, key, |d| d.bg(faint(0x48)), cx)
     }
+}
+
+/// Out slowly once nobody touches the screen, and back in at once.
+fn fading(name: &'static str, quiet: bool, el: Div) -> AnyElement {
+    let (from, to) = if quiet { (1., 0.) } else { (0., 1.) };
+    el.with_animation(
+        (name, usize::from(quiet)),
+        Animation::new(Duration::from_millis(if quiet { 1500 } else { 250 })),
+        move |el, t| el.opacity(from + (to - from) * t),
+    )
+    .into_any_element()
 }
 
 fn glass(id: &'static str, label: &'static str) -> Stateful<Div> {
@@ -820,6 +848,10 @@ mod tests {
         let (title, second, third) = lines(&n);
         assert_eq!((title.as_str(), second.as_str()), ("Severance", "Woe's Hollow"));
         assert_eq!(third, "Season 2, Episode 4");
+        let plain = portrait_cover(1150., 680., "Severance", "Woe's Hollow", false);
+        assert!(plain > 480., "{plain}");
+        let asking = portrait_cover(1150., 680., "Severance", "Woe's Hollow", true);
+        assert!((300. ..plain).contains(&asking), "{asking}");
         assert!(title_size(500., "Dune") > title_size(500., "A much longer title than that one"));
     }
 }
