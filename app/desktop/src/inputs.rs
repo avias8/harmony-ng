@@ -1,10 +1,16 @@
 //! Input settings as the Hub stores them: one profile per device and one
 //! target per device in each activity. The Hub plans and sends every switch.
 //! This module only checks and describes settings, it never works out key presses.
+//!
+//! Hubs store the names of a device's inputs in one of two places (`Shape`).
+//! `settings` reads both into one form, and `save_body` writes it back.
 use crate::model::{id, text};
 use serde_json::{json, Value};
 
 pub const CAPABILITY: &str = "input_switching";
+pub const LIST_CAPABILITY: &str = "input_switching_list";
+/// The last firmware that keeps the names inside the profile.
+const LAST_WITH_NAMES_INSIDE: [u32; 3] = [4, 1, 9];
 pub const MAX_INPUTS: usize = 32;
 pub const MAX_TARGETS: usize = 8;
 pub const MENU_DELAY: i64 = 600;
@@ -60,10 +66,108 @@ impl Method {
     }
 }
 
-pub fn supported(status: &Value) -> bool {
+fn has(status: &Value, capability: &str) -> bool {
     status["capabilities"]
         .as_array()
-        .is_some_and(|list| list.iter().any(|c| c == CAPABILITY))
+        .is_some_and(|list| list.iter().any(|c| c == capability))
+}
+pub fn supported(status: &Value) -> bool {
+    has(status, CAPABILITY)
+}
+
+/// Where a Hub keeps the names of a device's inputs. Each kind of firmware
+/// refuses the other's settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shape {
+    /// Up to 4.1.9: in the profile, which can also list direct commands.
+    #[default]
+    Inside,
+    /// Later: in the device's own `inputs`, each with an optional command.
+    /// The profile only says how to reach an input without one.
+    Listed,
+}
+impl Shape {
+    /// The Hub says so itself. Builds from before it did are told apart by a
+    /// profile they stored, then by their version.
+    pub fn of(status: &Value, devices: &[Value]) -> Self {
+        let says = has(status, LIST_CAPABILITY);
+        Self::pick(says, text(status, "version"), devices)
+    }
+    pub fn pick<'a>(
+        says: bool,
+        firmware: &str,
+        devices: impl IntoIterator<Item = &'a Value>,
+    ) -> Self {
+        let mut stored = devices
+            .into_iter()
+            .filter_map(|d| d["inputSwitching"].as_object());
+        let listed = says
+            || match stored.next() {
+                Some(profile) => !profile.contains_key("inputs"),
+                None => version(firmware) > Some(LAST_WITH_NAMES_INSIDE),
+            };
+        if listed {
+            Self::Listed
+        } else {
+            Self::Inside
+        }
+    }
+}
+fn version(s: &str) -> Option<[u32; 3]> {
+    let mut parts = s.trim_start_matches('v').split(['.', '-', '+']);
+    let mut next = || parts.next()?.parse().ok();
+    Some([next()?, next()?, next()?])
+}
+/// The input settings of a device in one form for both shapes: the profile
+/// with its `inputs`, which are names, or on a Hub that lists them objects with
+/// a name and an optional command. A list without a profile reads as `direct`.
+pub fn settings(device: &Value, shape: Shape) -> Value {
+    let stored = &device["inputSwitching"];
+    let inside = stored
+        .as_object()
+        .map_or(shape == Shape::Inside, |p| p.contains_key("inputs"));
+    if inside || !offered(device) {
+        return stored.clone();
+    }
+    let list = device["inputs"].as_array().cloned().unwrap_or_default();
+    if stored.is_object() {
+        let mut p = stored.clone();
+        p["inputs"] = json!(list);
+        p
+    } else if list.is_empty() {
+        Value::Null
+    } else {
+        json!({"mode":Method::Direct.key(),"inputs":list})
+    }
+}
+/// The fields of a device save that store these settings.
+pub fn save_body(settings: &Value, shape: Shape) -> Value {
+    if shape == Shape::Inside {
+        return json!({"inputSwitching":settings});
+    }
+    let mut p = settings.clone();
+    let list = p.as_object_mut().and_then(|p| p.remove("inputs"));
+    if Method::read(&p) == Some(Method::Direct) {
+        p = Value::Null;
+    }
+    json!({"inputSwitching":p,"inputs":list.unwrap_or_else(|| json!([]))})
+}
+pub fn input_name(input: &Value) -> Option<&str> {
+    input.as_str().or_else(|| input["name"].as_str())
+}
+/// The command that selects this input by itself.
+pub fn input_command(input: &Value, method: Option<Method>) -> Option<&str> {
+    input["command"]
+        .as_str()
+        .or_else(|| input.as_str().filter(|_| method == Some(Method::Direct)))
+}
+fn input_commands(profile: &Value) -> impl Iterator<Item = &str> {
+    let method = Method::read(profile);
+    profile["inputs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(move |v| input_command(v, method))
 }
 /// Home Assistant entities are switched by Home Assistant, not by commands.
 pub fn offered(device: &Value) -> bool {
@@ -124,7 +228,9 @@ pub fn listed(device: &Value) -> bool {
     let hdmi = commands(device)
         .filter(|c| looks_direct(c) && plain(c).contains("hdmi"))
         .count();
-    if device["inputSwitching"].is_object() || (own && hdmi >= 2) {
+    let set_up = device["inputSwitching"].is_object()
+        || device["inputs"].as_array().is_some_and(|l| !l.is_empty());
+    if set_up || (own && hdmi >= 2) {
         return true;
     }
     let kind = text(device, "type");
@@ -169,19 +275,31 @@ pub fn valid_name(s: &str) -> bool {
             .bytes()
             .any(|b| b < 32 || b == 127 || b == b'<' || b == b'>')
 }
-/// The Hub's acceptance rule for a whole profile.
+/// The Hub's acceptance rule for whole settings, as `settings` gives them.
 pub fn valid_profile(p: &Value) -> bool {
     let (Some(fields), Some(method), Some(inputs)) =
         (p.as_object(), Method::read(p), p["inputs"].as_array())
     else {
         return false;
     };
-    let least = if method == Method::Direct { 1 } else { 2 };
+    let listed = inputs.iter().any(Value::is_object);
+    let least = if method == Method::Direct || listed {
+        1
+    } else {
+        2
+    };
+    let known = |v: &Value| match v {
+        // The Hub checked the names of its list by a wider rule.
+        Value::Object(_) => {
+            v["name"].is_string() && (method != Method::Direct || v["command"].is_string())
+        }
+        _ => !listed && v.as_str().is_some_and(valid_name),
+    };
     (least..=MAX_INPUTS).contains(&inputs.len())
         && inputs
             .iter()
             .enumerate()
-            .all(|(i, v)| v.as_str().is_some_and(valid_name) && !inputs[..i].contains(v))
+            .all(|(i, v)| known(v) && !inputs[..i].contains(v))
         && (method == Method::Direct || fields.contains_key("next"))
         && (!method.menu() || fields.contains_key("open"))
         && fields.iter().all(|(k, v)| match k.as_str() {
@@ -193,17 +311,21 @@ pub fn valid_profile(p: &Value) -> bool {
             _ => false,
         })
 }
-pub fn profile(device: &Value) -> Option<&Value> {
-    device
-        .get("inputSwitching")
-        .filter(|p| offered(device) && valid_profile(p))
+pub fn profile(device: &Value, shape: Shape) -> Option<Value> {
+    Some(settings(device, shape)).filter(|p| offered(device) && valid_profile(p))
 }
-pub fn names(device: &Value) -> Vec<&str> {
-    profile(device)
-        .and_then(|p| p["inputs"].as_array())
+/// The inputs an activity can ask for.
+pub fn names(device: &Value, shape: Shape) -> Vec<&str> {
+    if profile(device, shape).is_none() {
+        return vec![];
+    }
+    let inside = device["inputSwitching"]["inputs"].as_array();
+    inside
+        .or_else(|| device["inputs"].as_array())
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
+        .filter_map(input_name)
+        .filter(|name| valid_name(name))
         .collect()
 }
 
@@ -250,22 +372,13 @@ pub fn usable(device: &Value) -> Vec<String> {
         .map(str::to_owned)
         .collect()
 }
-/// The commands a profile sends, other than its navigation settings.
+/// What is wrong with the commands these settings send.
 pub fn check_profile(device: &Value, profile: &Value) -> Vec<String> {
-    let direct = Method::read(profile) == Some(Method::Direct);
     let mut keys: Vec<&str> = ["open", "next", "previous", "confirm"]
         .iter()
         .filter_map(|k| profile[*k].as_str())
         .collect();
-    if direct {
-        keys.extend(
-            profile["inputs"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str),
-        );
-    }
+    keys.extend(input_commands(profile));
     let mut problems: Vec<String> = keys
         .into_iter()
         .filter_map(|k| check_command(device, k).err())
@@ -449,11 +562,13 @@ pub fn conflicts(activity: &Value, device: &str, profile: Option<&Value>) -> Vec
     let used = |command: &str| {
         let Some(p) = profile else { return false };
         let is = |v: &Value| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case(command));
+        if input_commands(p).any(|c| c.eq_ignore_ascii_case(command)) {
+            return true;
+        }
         match Method::read(p) {
-            Some(Method::Direct) => p["inputs"].as_array().is_some_and(|l| l.iter().any(is)),
+            Some(Method::Direct) | None => false,
             Some(Method::Cycle) => is(&p["next"]),
             Some(_) => is(&p["open"]),
-            None => false,
         }
     };
     activity["startSequence"]
@@ -541,6 +656,65 @@ mod tests {
             "inputs",
             json!(["tv", "TV", "é".repeat(31)])
         )));
+    }
+    #[test]
+    fn tells_the_two_kinds_of_hub_apart() {
+        let hub = |version: &str, more: &[&str]| {
+            let list: Vec<_> = [CAPABILITY].iter().chain(more).collect();
+            json!({"version":version,"capabilities":list})
+        };
+        let old = json!({"inputSwitching":{"mode":"cycle","inputs":["A","B"],"next":"Source"}});
+        let new =
+            json!({"inputSwitching":{"mode":"cycle","next":"Source"},"inputs":[{"name":"A"}]});
+        for (status, devices, want) in [
+            (hub("4.1.9", &[]), vec![], Shape::Inside),
+            (hub("4.0.2", &[]), vec![tv()], Shape::Inside),
+            (hub("4.1.9", &[LIST_CAPABILITY]), vec![], Shape::Listed),
+            (hub("4.1.10", &[]), vec![], Shape::Listed),
+            (hub("v4.2.0-beta", &[]), vec![], Shape::Listed),
+            (hub("", &[]), vec![], Shape::Inside),
+            (hub("4.1.9", &[]), vec![tv(), new], Shape::Listed),
+            (hub("5.0.0", &[]), vec![old], Shape::Inside),
+        ] {
+            assert_eq!(Shape::of(&status, &devices), want, "{status}");
+        }
+    }
+    #[test]
+    fn reads_and_writes_both_shapes() {
+        use Shape::{Inside, Listed};
+        let list = json!([{"name":"TV"},{"name":"HDMI 1","command":"InputHDMI1"}]);
+        let walk = json!({"mode":"cycle","next":"Source"});
+        let mut device = tv();
+        device["inputs"] = list.clone();
+        // An old Hub has such a list too, but activities can't use it there.
+        assert!(names(&device, Inside).is_empty() && listed(&device));
+        device["inputSwitching"] = walk.clone();
+        let read = settings(&device, Listed);
+        assert!(valid_profile(&read) && check_profile(&device, &read).is_empty());
+        assert_eq!(names(&device, Listed), ["TV", "HDMI 1"]);
+        assert_eq!(
+            save_body(&read, Listed),
+            json!({"inputSwitching":walk,"inputs":list})
+        );
+        let direct = json!([{"name":"HDMI 1","command":"InputHDMI1"}]);
+        device["inputSwitching"] = Value::Null;
+        device["inputs"] = direct.clone();
+        let read = settings(&device, Listed);
+        assert_eq!(Method::read(&read), Some(Method::Direct));
+        assert_eq!(names(&device, Listed), ["HDMI 1"]);
+        let body = json!({"inputSwitching":null,"inputs":direct});
+        assert_eq!(save_body(&read, Listed), body);
+        let step = json!({"startSequence":[{"deviceId":"1","command":"inputhdmi1"}]});
+        assert_eq!(conflicts(&step, "1", Some(&read)).len(), 1);
+        assert_eq!(
+            save_body(&Value::Null, Listed),
+            json!({"inputSwitching":null,"inputs":[]})
+        );
+        assert_eq!(save_body(&menu(), Inside), json!({"inputSwitching":menu()}));
+        device["inputSwitching"] = menu();
+        assert_eq!(settings(&device, Listed), menu());
+        device["type"] = json!("HomeAssistant");
+        assert!(names(&device, Listed).is_empty());
     }
     #[test]
     fn suggests_names_without_treating_navigation_as_an_input() {

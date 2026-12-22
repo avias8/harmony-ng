@@ -558,11 +558,12 @@ impl Client {
             let inputs = draft.inputs_changed();
             if !draft.new_inputs().is_empty() {
                 // Older firmware ignores inputs without an error.
-                if !hng_desktop::inputs::supported(&self.request("status", None)?) {
+                let status = self.request("status", None)?;
+                if !hng_desktop::inputs::supported(&status) {
                     return Err(Error::Validation(hng_desktop::inputs::UNSUPPORTED));
                 }
                 draft
-                    .check_inputs(&self.request("inventory", None)?["devices"])
+                    .check_inputs(&status, &self.request("inventory", None)?["devices"])
                     .map_err(Error::Validation)?;
             }
             let sent = inputs.then(|| body.clone());
@@ -928,6 +929,8 @@ pub(crate) mod tests {
         const CANNOT: &str = r#"{"hub_id":"desk","role":"admin"}"#;
         const USER: &str = r#"{"hub_id":"desk","role":"user","capabilities":["input_switching"]}"#;
         const TV: &str = r#"{"devices":[{"id":"1","name":"TV","inputSwitching":{"mode":"direct","inputs":["HDMI1"]}}]}"#;
+        const LISTS: &str = r#"{"hub_id":"desk","role":"admin","capabilities":["input_switching","input_switching_list"]}"#;
+        const LISTED: &str = r#"{"devices":[{"id":"1","name":"TV","inputs":[{"name":"HDMI1","command":"InputHdmi1"}]}]}"#;
         const PLAIN: &str = r#"{"devices":[{"id":"1","name":"TV"}]}"#;
         const ACK: &str = r#"{"ok":true}"#;
         let unsupported = Err(Error::Validation(hng_desktop::inputs::UNSUPPORTED));
@@ -938,6 +941,12 @@ pub(crate) mod tests {
                 1,
                 Some(Err(Error::SaveUnconfirmed)),
             ),
+            (
+                vec![OLD, LISTS, LISTED, LISTS, ACK, LISTS, NEW],
+                1,
+                Some(Ok(())),
+            ),
+            (vec![OLD, CAN, LISTED], 0, None),
             (vec![OLD, CANNOT], 0, Some(unsupported)),
             (vec![OLD, CAN, PLAIN], 0, None),
             (vec![OLD, CAN, TV, USER], 0, Some(Err(Error::Rejected))),

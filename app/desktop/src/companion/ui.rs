@@ -1193,8 +1193,10 @@ impl Companion {
                         )
                         .child(small(d.detail()).text_size(px(12.)).truncate())
                         .when_some(
-                            hng_desktop::inputs::target(&a.raw, k)
-                                .filter(|_| !hng_desktop::inputs::names(&d.raw).is_empty()),
+                            hng_desktop::inputs::target(&a.raw, k).filter(|_| {
+                                !hng_desktop::inputs::names(&d.raw, editor::input_shape(hub))
+                                    .is_empty()
+                            }),
                             |v, input| {
                                 v.child(
                                     small(format!("Input · {input}"))
@@ -1206,7 +1208,9 @@ impl Companion {
                         ),
                 )
                 .child(glyph("DirectionRight", MUTED, 15.));
-            if let Some(message) = editor::input_warning(&a.raw, d).filter(|_| hub.admin) {
+            if let Some(message) =
+                editor::input_warning(&a.raw, d, editor::input_shape(hub)).filter(|_| hub.admin)
+            {
                 warnings = warnings.child(warning(&format!("{}: {message}", d.name)));
             }
             let key = k.clone();
