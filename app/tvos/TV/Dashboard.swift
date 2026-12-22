@@ -63,7 +63,8 @@ struct Dashboard: View {
         }
         .onChange(of: tabFocus) { before, value in
             guard let value else { return }
-            opening = false
+            // The first focus is the system's own choice. Only a move by the person cancels the one Control asks for.
+            if before != nil { opening = false }
             // Coming up from the page lands on whichever tab is above. That must not change the page.
             if before == nil && value != tab { tabFocus = tab } else { show(value) }
         }
