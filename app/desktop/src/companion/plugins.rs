@@ -2,7 +2,9 @@
 //! confirmed POST bracketed by fresh inventory and administrator checks.
 use super::*;
 use hng_core::hub::plugins::{self as p, api as calls, matter, text, Entry, OnHub};
-use ui::{button, card, line, small, stack, title, Style};
+use ui::{
+    button, card, icon_button, icon_tile, line, numbered, page_bar, segment, segments, small, stack, title, Style,
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
@@ -232,73 +234,71 @@ impl Companion {
         cx.notify();
     }
     pub(super) fn plugins_view(&self, page: &Plugins, cx: &mut Context<Self>) -> AnyElement {
+        let back = icon_button(
+            "plugins-close",
+            "DirectionLeft",
+            "Back",
+            !page.busy,
+            cx,
+            |this, _, cx| {
+                this.plugins = None;
+                if !this.demo() {
+                    this.refresh(cx)
+                }
+                cx.notify()
+            },
+        );
+        let usage = page
+            .catalog
+            .as_ref()
+            .filter(|_| !page.busy)
+            .map(|c| {
+                format!(
+                    "Storage {}  ·  RAM {}",
+                    c.installed.storage_usage(),
+                    c.installed.resources.memory_usage()
+                )
+            })
+            .unwrap_or_default();
+        let mut choice = segments();
+        for (full, label) in [(true, "All plugins"), (false, "Matter")] {
+            choice = choice.child(segment(
+                format!("plugins-{full}"),
+                label,
+                page.full == full,
+                !page.busy,
+                cx,
+                move |this, _, cx| {
+                    if let Some(p) = this.plugins.as_mut() {
+                        p.full = full;
+                        p.confirm = None;
+                        p.reveal = false;
+                        cx.notify()
+                    }
+                },
+            ));
+        }
+        let bar = page_bar(back, "Plugins", usage)
+            .child(choice)
+            .child(icon_button(
+                "plugins-refresh",
+                "refresh",
+                "Refresh",
+                !page.busy,
+                cx,
+                |this, _, cx| this.fetch_plugins(false, cx),
+            ));
         let mut body = stack()
-            .p_5()
+            .p(px(if self.width < 760. { 16. } else { 24. }))
             .gap_3()
             .w_full()
-            .max_w(px(720.))
-            .child(
-                line()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(button(
-                        "plugins-close",
-                        "Back",
-                        Style::Normal,
-                        !page.busy,
-                        cx,
-                        |this, _, cx| {
-                            this.plugins = None;
-                            if !this.demo() {
-                                this.refresh(cx)
-                            }
-                            cx.notify()
-                        },
-                    ))
-                    .child(button(
-                        "plugins-refresh",
-                        "Refresh",
-                        Style::Normal,
-                        !page.busy,
-                        cx,
-                        |this, _, cx| this.fetch_plugins(false, cx),
-                    ))
-                    .child(button(
-                        "plugins-toggle",
-                        if page.full {
-                            "Matter"
-                        } else {
-                            "Full plugin library"
-                        },
-                        Style::Normal,
-                        !page.busy,
-                        cx,
-                        |this, _, cx| {
-                            if let Some(p) = this.plugins.as_mut() {
-                                p.full = !p.full;
-                                p.confirm = None;
-                                p.reveal = false;
-                                cx.notify()
-                            }
-                        },
-                    )),
-            )
-            .child(title(if page.full {
-                "Plugin library"
-            } else {
-                "Add Matter support"
-            }));
+            .max_w(px(820.));
         if let Some(note) = &page.note {
             body = body.child(small(note.clone()))
         }
         if page.busy {
             body = body.child(small("Checking the Hub… Keep Companion open."))
         } else if let Some(c) = &page.catalog {
-            body = body.child(small(format!(
-                "Plugin storage · {}     RAM · {}",
-                c.installed.storage_usage(),
-                c.installed.resources.memory_usage()
-            )));
             if c.offline && !self.demo() {
                 body = body.child(small(
                     "Marketplace unavailable. Showing built-in and installed plugins.",
@@ -353,18 +353,35 @@ impl Companion {
                     .filter(|(_, e)| page.full || e.id() == matter::MATTER_ID)
                 {
                     let advice = c.installed.advice(e);
-                    let mut row = card()
-                        .child(title(e.name().to_owned()))
-                        .child(small(text::row_line(e)))
-                        .child(small(e.description().to_owned()));
+                    let icon = if e.id() == matter::MATTER_ID {
+                        "matter"
+                    } else {
+                        "plugin"
+                    };
+                    let mut line_two = text::row_line(e);
                     if let Some(kind) = e.kind() {
-                        row = row.child(small(text::kind_label(kind)))
+                        line_two = format!("{} · {line_two}", text::kind_label(kind));
                     }
+                    let mut row = card()
+                        .child(
+                            line()
+                                .gap_3()
+                                .child(icon_tile(icon, 42.))
+                                .child(
+                                    stack()
+                                        .flex_1()
+                                        .child(title(e.name().to_owned()).text_size(px(16.)).line_height(px(22.)))
+                                        .child(small(line_two)),
+                                ),
+                        )
+                        .child(small(e.description().to_owned()).text_color(theme::text()));
                     if let Some(why) = text::incompatible(e) {
                         row = row.child(small(why))
                     }
                     if !advice.detail.is_empty() {
-                        row = row.child(small(format!("{} · {}", advice.label, advice.detail)))
+                        let note = [advice.label, advice.detail.as_str()].map(str::trim);
+                        let note: Vec<_> = note.into_iter().filter(|s| !s.is_empty()).collect();
+                        row = row.child(small(note.join(" · ").trim_start_matches(" · ").to_owned()))
                     }
                     let mut buttons = line().flex_wrap().gap_2();
                     for (j, action) in c.choices(e).into_iter().enumerate() {
@@ -377,10 +394,10 @@ impl Companion {
                         buttons = buttons.child(button(
                             format!("plugin-{i}-{j}"),
                             label,
-                            if action == Change::Remove {
-                                Style::Danger
-                            } else {
-                                Style::Accent
+                            match action {
+                                Change::Remove => Style::Danger,
+                                Change::Install => Style::Accent,
+                                _ => Style::Normal,
                             },
                             self.online && !self.demo(),
                             cx,
@@ -398,11 +415,17 @@ impl Companion {
                 }
             }
         }
-        div()
-            .id("plugins-scroll")
+        stack()
             .size_full()
-            .overflow_y_scroll()
-            .child(body.mx_auto())
+            .child(bar)
+            .child(
+                div()
+                    .id("plugins-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(body.mx_auto()),
+            )
             .into_any_element()
     }
 }
@@ -418,16 +441,12 @@ impl Plugins {
         }
         guide=guide.child(small("The bridge accepts its first home for 15 minutes after starting. Choose Reopen pairing if needed. For another home, use sharing in the paired home app."))
             .child(small("Use the code from Setup → Matter or the bridge log. Companion displays it locally and clears it when you leave."));
-        let mut choices = line().flex_wrap().gap_2();
+        let mut choices = segments();
         for app in [text::HomeApp::Apple, text::HomeApp::Google] {
-            choices = choices.child(button(
+            choices = choices.child(segment(
                 app.name(),
                 app.name(),
-                if self.home == app {
-                    Style::Selected
-                } else {
-                    Style::Normal
-                },
+                self.home == app,
                 true,
                 cx,
                 move |this, _, cx| {
@@ -436,22 +455,27 @@ impl Plugins {
                 },
             ));
         }
-        guide = guide.child(choices).child(self.code.clone()).child(button(
-            "show-code",
-            if self.reveal {
-                "Hide code"
-            } else {
-                "Show code"
-            },
-            Style::Normal,
-            true,
-            cx,
-            |this, _, cx| {
-                let p = this.plugins.as_mut().unwrap();
-                p.reveal = !p.reveal;
-                cx.notify()
-            },
-        ));
+        guide = guide.child(line().child(choices)).child(
+            line()
+                .gap_2()
+                .child(div().flex_1().min_w_0().child(self.code.clone()))
+                .child(button(
+                    "show-code",
+                    if self.reveal {
+                        "Hide code"
+                    } else {
+                        "Show code"
+                    },
+                    Style::Normal,
+                    true,
+                    cx,
+                    |this, _, cx| {
+                        let p = this.plugins.as_mut().unwrap();
+                        p.reveal = !p.reveal;
+                        cx.notify()
+                    },
+                )),
+        );
         if self.reveal {
             let raw = self.code.read(cx).text().trim();
             if let Some(manual) = matter::manual_code(raw) {
@@ -468,7 +492,7 @@ impl Plugins {
             .into_iter()
             .enumerate()
         {
-            guide = guide.child(div().child(format!("{}. {step}", i + 1)));
+            guide = guide.child(numbered(i, step));
         }
         guide
     }

@@ -170,7 +170,7 @@ impl Companion {
             return None;
         }
         let free = self.may_operate();
-        let mut out = card().child(caption("SOMETHING NOT RIGHT?"));
+        let mut out = card().child(caption("Something not right?"));
         let Some(help) = open else {
             let key = a.id.clone();
             return Some(

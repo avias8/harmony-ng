@@ -437,8 +437,9 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.height = window.viewport_size().height.into();
-        self.wide = window.viewport_size().width >= gpui::px(780.);
+        let room = crate::window_frame::content_size(window);
+        self.height = room.height.into();
+        self.wide = room.width >= gpui::px(780.);
         self.view(cx)
     }
 }

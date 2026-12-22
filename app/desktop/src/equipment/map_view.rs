@@ -10,10 +10,10 @@ impl Panel {
     pub(super) fn input_view(&self, e: &Editor, cx: &mut Context<Self>) -> Div {
         let d = &e.draft;
         let compact = cfg!(target_os = "android") && !self.wide;
-        let device = matches!(d.scope, Scope::Device(_));
-        let mut header = row()
+        let mut header = self
+            .bar()
             .child(
-                self.button("input-back", "‹  Remotes", Style::Plain, cx, |s, cx| {
+                self.icon_button("input-back", "DirectionLeft", "Back to remotes", cx, |s, cx| {
                     if let Screen::Input(e) = &mut s.screen {
                         if e.draft.dirty() && !e.blocked {
                             e.discard = true;
@@ -59,14 +59,25 @@ impl Panel {
         } else if !e.blocked && !e.discard {
             header = header.child(tag(if d.saved { "Saved" } else { "No changes" }, true))
         }
-        let mut root = col()
+        col()
             .size_full()
             .min_h_0()
+            .gap_0()
             .bg(theme::canvas())
             .text_color(theme::text())
-            .p_4()
-            .gap_3()
             .child(header)
+            .child(self.input_body(e, cx))
+    }
+    fn input_body(&self, e: &Editor, cx: &mut Context<Self>) -> Div {
+        let d = &e.draft;
+        let compact = cfg!(target_os = "android") && !self.wide;
+        let device = matches!(d.scope, Scope::Device(_));
+        let mut root = col()
+            .flex_1()
+            .min_h_0()
+            .px_4()
+            .pt_4()
+            .gap_3()
             .when(compact, |v| {
                 v.child(note(format!("{} · {}", d.remote.name, self.hub)).truncate())
             });
@@ -236,19 +247,19 @@ impl Panel {
                 .rounded(px(6.))
                 .border_2()
                 .border_color(if selected { theme::primary() } else { rgba(0) })
-                .when(selected, |s| s.bg(rgba(0x22b8ff4c)))
+                .when(selected, |s| s.bg(theme::alpha(theme::primary(), 0.3)))
                 .when(self.busy.is_none() && !e.blocked, |s| {
                     s.cursor_pointer()
                         .focusable()
                         .tab_stop(true)
                         .focus(|s| s.border_color(theme::primary()))
-                        .hover(|s| s.bg(rgba(0x22b8ff55)).border_color(theme::primary()))
+                        .hover(|s| s.bg(theme::alpha(theme::primary(), 0.34)).border_color(theme::primary()))
                         .on_click(cx.listener(move |s, _, _, cx| {
                             if s.busy.is_none() {
                                 s.input_change(cx, |e| e.select(key))
                             }
                         }))
-                        .tooltip(move |_, cx| cx.new(|_| Hint(name.clone())).into())
+                        .tooltip(move |_, cx| cx.new(|_| Tip(name.clone().into())).into())
                 });
             if d.binding(key).is_object() {
                 spot = spot.child(
@@ -280,7 +291,7 @@ impl Panel {
                     ),
             );
         }
-        let mut info=col().w_full().gap_3().pb_5().child(card().bg(linear_gradient(115.,linear_color_stop(rgb(0x173b55),0.),linear_color_stop(rgb(0x102035),1.)))
+        let mut info=col().w_full().gap_3().pb_5().child(card().bg(lead())
         .child(row().child(title(e.label(&d.selected))).child(div().flex_1())
             .when(d.binding(&d.selected).is_object(),|v|v.child(self.button("reset","Reset button",Style::Plain,cx,|s,cx|s.input_edit(Edit::Clear,cx)))))
         .child(div().text_color(theme::primary()).child(e.describe(&d.selected)))
@@ -589,11 +600,5 @@ impl Panel {
                     .child(info),
             )
         }
-    }
-}
-struct Hint(String);
-impl Render for Hint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        card().p_2().text_color(theme::text()).child(self.0.clone())
     }
 }

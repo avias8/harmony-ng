@@ -11,6 +11,7 @@ use hng_desktop::icons;
 mod map_view;
 use hng_desktop::{mapper, model};
 mod plugins;
+mod prefs;
 mod ui;
 
 use api::{Client, Error, Event, Listener, Origin};
@@ -31,8 +32,9 @@ use hng_desktop::equipment::{self, Area, Link, Panel};
 use hng_desktop::{
     remote_art,
     text_field::{self, TextField},
-    theme,
+    theme, window_frame,
 };
+use prefs::Look;
 use model::{Command, Hub, Page, State};
 use serde_json::Value;
 use std::sync::Arc;
@@ -165,6 +167,10 @@ struct Companion {
     follow: bool,
     tab: Tab,
     sidebar: bool,
+    /// The Hub menu is open.
+    menu: bool,
+    look: Look,
+    font: SharedString,
     editor: Option<Editor>,
     library: Option<Entity<Panel>>,
     plugins: Option<plugins::Plugins>,
@@ -218,6 +224,8 @@ enum OpenResult {
     Connected(Box<(Client, Hub)>),
 }
 
+/// What `pending` says while one command is on its way.
+const SENDING: &str = "Sending…";
 const CLIENT: account::App = account::App::Companion;
 
 fn open_hub(
@@ -313,6 +321,9 @@ impl Companion {
             follow: true,
             tab: Tab::Pad,
             sidebar: false,
+            menu: false,
+            look: Look::load(),
+            font: hng_desktop::ui_font::family(cx),
             editor: None,
             library: None,
             plugins: None,
@@ -328,6 +339,12 @@ impl Companion {
             width: 1100.,
             height: 780.,
         };
+        app.look.apply(window);
+        cx.observe_window_appearance(window, |this, window, cx| {
+            this.look.apply(window);
+            cx.notify()
+        })
+        .detach();
         if preview_only {
             app.open_demo(window, cx);
         } else if let Some(address) = address {
@@ -442,6 +459,14 @@ impl Companion {
         .detach();
         self.sidebar = false;
         self.library = Some(panel);
+        cx.notify()
+    }
+    fn set_look(&mut self, look: Look, window: &mut Window, cx: &mut Context<Self>) {
+        self.look = look;
+        look.save();
+        look.apply(window);
+        // The text fields draw themselves.
+        window.refresh();
         cx.notify()
     }
     fn demo(&self) -> bool {
@@ -738,6 +763,7 @@ impl Companion {
         self.feedback = None;
         self.remote_feedback = RemoteFeedback::default();
         self.sidebar = false;
+        self.menu = false;
         self.login = None;
         self.page = Page::Home;
         self.follow = true;
@@ -1083,7 +1109,7 @@ impl Companion {
             cx.notify();
             return;
         };
-        self.pending = Some("Sending…");
+        self.pending = Some(SENDING);
         let session = self.session;
         cx.spawn(async move |this, cx| {
             let result = cx
@@ -1203,6 +1229,13 @@ impl Companion {
     }
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let stroke = &event.keystroke;
+        if stroke.key == "escape" && (self.menu || self.sidebar) {
+            self.menu = false;
+            self.sidebar = false;
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         if !self.pad.is_focused(window)
             || self.sidebar
             || self.tab != Tab::Pad
@@ -1259,8 +1292,14 @@ impl Companion {
 
 impl Render for Companion {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.width = window.viewport_size().width.into();
-        self.height = window.viewport_size().height.into();
+        let room = window_frame::content_size(window);
+        self.width = room.width.into();
+        self.height = room.height.into();
+        let title = if self.preview_only {
+            "Harmony-NG Companion Preview"
+        } else {
+            "Harmony-NG Companion"
+        };
         let content = if let Some(hub) = &self.hub {
             if let Some(page) = &self.plugins {
                 self.plugins_view(page, cx)
@@ -1280,9 +1319,9 @@ impl Render for Companion {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(14.))
+            .font_family(self.font.clone())
             .key_context("Companion")
             .track_focus(&self.root)
             .on_action(cx.listener(|this, _: &Submit, window, cx| {
@@ -1295,7 +1334,7 @@ impl Render for Companion {
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_key_down(cx.listener(Self::key_down))
-            .child(content)
+            .child(window_frame::frame(title, true, content, window))
     }
 }
 
@@ -1461,6 +1500,7 @@ fn main() {
                         }
                         .into(),
                     ),
+                    appears_transparent: window_frame::OWN_BAR,
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

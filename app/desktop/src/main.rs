@@ -41,7 +41,7 @@ mod screens;
 mod stock_backup;
 mod stock_fw_ui;
 use hng_desktop::platform_actions::{control as android_node, Control as AndroidRole};
-use hng_desktop::{remote_art, text_field, theme};
+use hng_desktop::{remote_art, text_field, theme, ui_font, window_frame};
 mod upgrade;
 mod wifi_scan;
 
@@ -971,9 +971,32 @@ impl Setup {
 }
 impl Render for Setup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.window_page(window, cx).into_any_element();
+        #[cfg(target_os = "linux")]
+        let can_close = self.backend != Backend::Usb || self.can_close();
+        #[cfg(not(target_os = "linux"))]
+        let can_close = true;
+        div()
+            .size_full()
+            .text_color(theme::text())
+            .font_family(ui_font::family(cx))
+            .child(window_frame::frame(self.window_title(), can_close, page, window))
+    }
+}
+impl Setup {
+    fn window_title(&self) -> &'static str {
+        if self.backend == Backend::Simulated {
+            "Harmony-NG Setup Preview"
+        } else {
+            "Harmony-NG Setup"
+        }
+    }
+
+    fn window_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let room = window_frame::content_size(window);
         #[cfg(target_os = "android")]
         self.refresh_awake();
-        self.narrow = window.viewport_size().width < px(NARROW_BELOW);
+        self.narrow = room.width < px(NARROW_BELOW);
         self.check_expiry(cx);
         // The Hub picker focuses its address field. Once that field leaves
         // the tree its handle can still be alive, swallowing the first Tab.
@@ -988,7 +1011,7 @@ impl Render for Setup {
         {
             window.focus(&self.focus, cx);
         }
-        self.remotes.viewport_h = f32::from(window.viewport_size().height);
+        self.remotes.viewport_h = f32::from(room.height);
         if self.gear_session().is_none() {
             self.gear = None
         } else if self.gear_start {
@@ -1009,7 +1032,7 @@ impl Render for Setup {
             (Some(Flow::Install), CONNECT) => self.connect_step(cx).into_any_element(),
             (Some(Flow::Install), WIFI) => self.wifi_step(window, cx).into_any_element(),
             (Some(Flow::Install), INSTALL) => self
-                .install_step(window.viewport_size().width < px(900.), cx)
+                .install_step(room.width < px(900.), cx)
                 .into_any_element(),
             (Some(Flow::Install), MATTER_STEP | DEVICE_STEP) => self.optional_step(cx),
             (Some(Flow::Install), _) => self.done_step(cx).into_any_element(),
@@ -1017,7 +1040,7 @@ impl Render for Setup {
             (Some(Flow::Plugins), flows::WORK) => self.plugins_step(cx),
             (Some(Flow::Plugins), _) => self.plugins_done(cx).into_any_element(),
             (Some(Flow::Remotes), _) => {
-                self.remotes_step(f32::from(window.viewport_size().width), cx)
+                self.remotes_step(f32::from(room.width), cx)
             }
             (Some(flow), flows::WORK) => self.work_step(flow, cx),
             (Some(_), _) => self.finished_step(cx).into_any_element(),
@@ -3848,6 +3871,7 @@ fn main() {
                         }
                         .into(),
                     ),
+                    appears_transparent: window_frame::OWN_BAR,
                     ..Default::default()
                 }),
                 ..Default::default()
