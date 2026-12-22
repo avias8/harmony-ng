@@ -58,12 +58,13 @@ struct RemotePad: View {
                     DirectionPad(accent: accent, command: command, send: send)
                     rocker("ChannelUp", "chevron.up", "Channel up", "ChannelDown", "chevron.down", "Channel down", "number")
                 }
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     key("Back", "arrow.uturn.backward")
                     key("Home", "house.fill")
                     key("Mute", "speaker.slash.fill")
                     key("Guide", "list.bullet.rectangle.fill")
                     key("Menu", "line.3.horizontal")
+                    key("Exit", "rectangle.portrait.and.arrow.right")
                 }
                 transport
                 Spacer(minLength: 0)
@@ -120,7 +121,7 @@ struct RemotePad: View {
     private func key(_ name: String, _ icon: String, _ label: String? = nil, prominent: Bool = false) -> some View {
         let command = command(name)
         return Button { if let command { send(command) } } label: {
-            Image(systemName: icon).font(.title3.weight(.medium)).frame(width: 64, height: 60)
+            Image(systemName: icon).font(.title3.weight(.medium)).frame(width: 60, height: 60)
         }
         .buttonStyle(PadKeyStyle(shape: Capsule(), fill: prominent ? accent : nil))
         .accessibilityLabel(label ?? name)
