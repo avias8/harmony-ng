@@ -109,6 +109,13 @@ impl Render for Tip {
             .child(self.0.clone())
     }
 }
+/// Android draws its buttons as pills. The desktop apps use small corners.
+fn corner() -> gpui::Pixels {
+    px(if cfg!(target_os = "android") { 24. } else { 10. })
+}
+fn plural(count: usize, one: &str) -> String {
+    format!("{count} {one}{}", if count == 1 { "" } else { "s" })
+}
 #[derive(Clone, Copy)]
 enum Style {
     Main,
@@ -168,8 +175,8 @@ impl Panel {
             .min_h(px(if cfg!(target_os = "android") { 48. } else { 36. }))
             .flex_none()
             .justify_center()
-            .rounded(px(10.))
-            .px_3()
+            .rounded(corner())
+            .px(px(if cfg!(target_os = "android") { 16. } else { 12. }))
             .py_1()
             .bg(bg)
             .text_color(fg)
@@ -208,14 +215,72 @@ impl Panel {
             row().px_4().pt_4()
         }
     }
+    /// Choices of which one is always on, as one strip across a narrow panel.
+    fn segments<T: Copy + PartialEq + 'static>(
+        &self,
+        choices: &[(T, &'static str)],
+        current: T,
+        cx: &mut Context<Self>,
+        act: fn(&mut Self, T, &mut Context<Self>),
+    ) -> Div {
+        let idle = self.busy.is_none();
+        let mut strip = div()
+            .flex()
+            .flex_none()
+            .w_full()
+            .gap(px(2.))
+            .p(px(4.))
+            .rounded(px(24.))
+            .bg(theme::key());
+        for &(value, label) in choices {
+            let on = value == current;
+            let role = match (idle, on) {
+                (false, _) => AndroidRole::Disabled,
+                (_, true) => AndroidRole::Selected,
+                _ => AndroidRole::Button,
+            };
+            strip = strip.child(
+                line()
+                    .id(label)
+                    .role(Role::Button)
+                    .aria_label(label)
+                    .children(android_node(label, role))
+                    .flex_1()
+                    .h(px(40.))
+                    .justify_center()
+                    .rounded(px(20.))
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if on {
+                        theme::on_primary_container()
+                    } else {
+                        theme::text_variant()
+                    })
+                    .when(on, |v| v.bg(theme::primary_container()))
+                    .when(idle, |v| {
+                        v.focusable()
+                            .tab_stop(true)
+                            .cursor_pointer()
+                            .focus_visible(|s| s.border_color(theme::text()))
+                            .on_click(cx.listener(move |this, _, _, cx| act(this, value, cx)))
+                    })
+                    .when(!idle, |v| v.opacity(0.5))
+                    .child(label),
+            )
+        }
+        strip
+    }
     fn icon_button(
         &self,
-        key: &'static str,
+        key: impl Into<SharedString>,
         art: &'static str,
-        label: &'static str,
+        label: impl Into<SharedString>,
         cx: &mut Context<Self>,
         act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
+        let label: SharedString = label.into();
         let idle = self.busy.is_none();
         let role = if idle {
             AndroidRole::Button
@@ -225,12 +290,12 @@ impl Panel {
         line()
             .id(ElementId::Name(key.into()))
             .role(Role::Button)
-            .aria_label(label)
-            .children(android_node(label, role))
+            .aria_label(label.clone())
+            .children(android_node(&label, role))
             .flex_none()
             .justify_center()
             .size(px(if cfg!(target_os = "android") { 48. } else { 36. }))
-            .rounded(px(10.))
+            .rounded(corner())
             .border_1()
             .border_color(gpui::transparent_black())
             .when(idle, |v| {
@@ -242,7 +307,7 @@ impl Panel {
                     .on_click(cx.listener(move |this, _, _, cx| act(this, cx)))
             })
             .when(!idle, |v| v.opacity(0.5))
-            .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
+            .tooltip(move |_, cx| cx.new(|_| Tip(label.clone())).into())
             .child(glyph(art, MUTED, 17.))
             .into_any_element()
     }
@@ -259,15 +324,16 @@ impl Panel {
             .bg(lead());
         if devices {
             let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin."));
-            let mut ways = row()
-                    .child(self.button(
-                        "add-ir",
-                        "Find infrared device",
-                        Style::Main,
-                        cx,
-                        |s, cx| s.browse(None, cx),
-                    ))
-                    .child(
+            let find = self.button("add-ir", "Find infrared device", Style::Main, cx, |s, cx| {
+                s.browse(None, cx)
+            });
+            let mut ways = row();
+            if self.wide {
+                ways = ways.child(find)
+            } else {
+                intro = intro.child(col().pt_2().child(find))
+            }
+            ways = ways.child(
                         self.button("network", "Network plugins", Style::Plain, cx, |s, cx| {
                             s.go(Screen::Plugins, cx)
                         }),
@@ -292,7 +358,7 @@ impl Panel {
                     |s, cx| s.import_readyware(cx),
                 ));
             }
-            intro = intro.child(ways.pt_2());
+            intro = intro.child(ways.when(self.wide, |v| v.pt_2()));
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
                     line()
@@ -304,7 +370,7 @@ impl Panel {
             });
         } else {
             let intro=col().flex_1().child(title("Pair a remote")).child(note("Harmony handsets pair directly. Other inputs, like the PS3 Blu-ray remote, use a remote plugin."))
-        .child(row().child(self.button("rf","Pair Harmony",Style::Main,cx,|s,cx|s.confirm(Action::Pair(false),cx)))
+        .child(row().pt_2().child(self.button("rf","Pair Harmony",Style::Main,cx,|s,cx|s.confirm(Action::Pair(false),cx)))
         .child(self.button("input","Remote plugins",Style::Plain,cx,|s,cx|s.go(Screen::Plugins,cx))));
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
@@ -352,7 +418,7 @@ impl Panel {
                     if !detail.is_empty() {
                         detail.push_str("   ·   ")
                     }
-                    detail.push_str(&format!("{count} commands"));
+                    detail.push_str(&plural(count, "command"));
                     let kind = d["type"].as_str().unwrap_or("");
                     let plugin = d["plugin"]
                         .as_str()
@@ -422,7 +488,7 @@ impl Panel {
                     if let Some(key) = io::id(d).ok().filter(|_| crate::inputs::listed(d)) {
                         let inputs = crate::inputs::names(d).len();
                         if inputs > 0 {
-                            tags = tags.child(tag(format!("{inputs} inputs"), true));
+                            tags = tags.child(tag(plural(inputs, "input"), true));
                         }
                         actions = actions.child(self.button_for(
                             format!("inputs{i}"),
@@ -433,18 +499,30 @@ impl Panel {
                             move |s, cx| s.switching(key.clone(), false, cx),
                         ));
                     }
-                    actions = actions.child(self.button_for(
-                        format!("remove{i}"),
-                        "Remove",
-                        Some(&name),
-                        Style::Plain,
-                        cx,
-                        move |s, cx| s.confirm(Action::Delete(device.clone()), cx),
-                    ));
+                    let extra = needs || crate::inputs::listed(d) && io::id(d).is_ok();
+                    let mut bin = None;
+                    if self.wide {
+                        actions = actions.child(self.button_for(
+                            format!("remove{i}"),
+                            "Remove",
+                            Some(&name),
+                            Style::Plain,
+                            cx,
+                            move |s, cx| s.confirm(Action::Delete(device.clone()), cx),
+                        ));
+                    } else {
+                        bin = Some(self.icon_button(
+                            format!("remove{i}"),
+                            "trash",
+                            format!("Remove {name}"),
+                            cx,
+                            move |s, cx| s.confirm(Action::Delete(device.clone()), cx),
+                        ));
+                    }
                     let leading = line().flex_1().child(icon(device_icon(kind))).child(
                         col()
                             .flex_1()
-                            .gap_1()
+                            .gap(px(2.))
                             .child(
                                 div()
                                     .children(android_node(&name, AndroidRole::Heading))
@@ -457,7 +535,17 @@ impl Panel {
                     body = body.child(card().child(if self.wide {
                         line().child(leading).child(tags).child(actions)
                     } else {
-                        col().child(leading).child(tags).child(actions)
+                        // The tags and buttons line up with the name.
+                        col()
+                            .gap_3()
+                            .child(leading.gap_3().children(bin))
+                            .child(
+                                row()
+                                    .pl(px(54.))
+                                    .justify_between()
+                                    .child(tags)
+                                    .when(extra, |v| v.child(actions)),
+                            )
                     }));
                 }
             } else if self.busy.is_none() {
@@ -762,17 +850,25 @@ impl Panel {
                     ));
                 }
             }
+            let has_actions = !e.protected_apple_tv()
+                && (installed.is_some()
+                    || !advice.blocked
+                        && e.can_install()
+                        && p::text::install_button(e).is_some());
             let detail = if e.protected_apple_tv() {
                 "Keep this installation to preserve its private pairing."
             } else {
                 e.description()
             };
+            // A narrow card says what the plugin does before it offers its buttons.
+            let mut below = None;
             list = list.child(
                 card()
                     .child(if self.wide {
                         line().child(head.flex_1()).child(actions)
                     } else {
-                        col().child(head).child(actions)
+                        below = Some(actions);
+                        col().child(head)
                     })
                     .when(!advice.label.is_empty(), |v| {
                         v.child(
@@ -794,7 +890,8 @@ impl Panel {
                         installed
                             .and_then(|i| i.output_hint())
                             .map(|hint| note(hint.to_owned())),
-                    ),
+                    )
+                    .children(below.filter(|_| has_actions).map(|v| v.pt_1())),
             );
         }
         if !device
@@ -971,6 +1068,7 @@ impl Panel {
             ))
             .child(self.query.clone());
         let mut options = row();
+        let mut list = card().p_0().gap_0().overflow_hidden();
         let mut n = 0;
         for (i, item) in items
             .iter()
@@ -988,6 +1086,22 @@ impl Panel {
                 format!("{}   ·   {}", item.title, item.number)
             };
             let b = brand.cloned();
+            if !self.wide {
+                let (name, count) = (item.title.clone(), item.number.to_string());
+                list = list.child(self.pick(
+                    format!("result{i}"),
+                    label,
+                    name,
+                    brand.is_none().then_some(count),
+                    n > 1,
+                    cx,
+                    move |s, cx| match b.clone() {
+                        Some(brand) => s.select(brand, item.clone(), cx),
+                        None => s.browse(Some(item.clone()), cx),
+                    },
+                ));
+                continue;
+            }
             options = options.child(self.button(
                 format!("result{i}"),
                 label,
@@ -1010,7 +1124,61 @@ impl Panel {
                 "Showing the first 60 results. Type more to narrow the list.",
             ))
         }
-        out.child(options)
+        if self.wide {
+            out.child(options)
+        } else {
+            out.when(n > 0, |v| v.child(list))
+        }
+    }
+    /// One line of a list to choose from.
+    #[allow(clippy::too_many_arguments)]
+    fn pick(
+        &self,
+        key: String,
+        label: String,
+        name: String,
+        detail: Option<String>,
+        divided: bool,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let idle = self.busy.is_none();
+        let role = if idle {
+            AndroidRole::Button
+        } else {
+            AndroidRole::Disabled
+        };
+        line()
+            .id(ElementId::Name(key.into()))
+            .role(Role::Button)
+            .aria_label(label.clone())
+            .children(android_node(&label, role))
+            .min_h(px(52.))
+            .px_4()
+            .when(divided, |v| {
+                v.border_t_1().border_color(theme::divider())
+            })
+            .when(idle, |v| {
+                v.focusable()
+                    .tab_stop(true)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme::key()))
+                    .active(|s| s.bg(theme::key_raised()))
+                    .focus_visible(|s| s.bg(theme::key_raised()))
+                    .on_click(cx.listener(move |this, _, _, cx| act(this, cx)))
+            })
+            .when(!idle, |v| v.opacity(0.5))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .py_2()
+                    .text_size(px(15.))
+                    .child(name),
+            )
+            .children(detail.map(note))
+            .child(glyph("DirectionRight", MUTED, 15.))
+            .into_any_element()
     }
     fn review(&self, p: &Profile, selected: &[bool], cx: &mut Context<Self>) -> Div {
         let count = selected.iter().filter(|v| **v).count();
@@ -1113,26 +1281,12 @@ impl Panel {
     }
     pub(super) fn view(&self, cx: &mut Context<Self>) -> Div {
         let overview = matches!(self.screen, Screen::Overview);
-        let mut areas = line()
-            .flex_none()
-            .gap(px(2.))
-            .p(px(3.))
-            .rounded(px(12.))
-            .bg(theme::key());
-        for (a, label) in [(Area::Devices, "Devices"), (Area::Remotes, "Remotes")] {
-            areas = areas.child(self.button(
-                label,
-                label,
-                if self.area == a {
-                    Style::Selected
-                } else {
-                    Style::Plain
-                },
-                cx,
-                move |s, cx| s.leave(Exit::Area(a), cx),
-            ))
-        }
-        let mut top = self.bar();
+        const AREAS: [(Area, &str); 2] = [(Area::Devices, "Devices"), (Area::Remotes, "Remotes")];
+        let mut top = if self.wide {
+            self.bar()
+        } else {
+            line().flex_none().gap_2().px_4().pt_3()
+        };
         if !overview {
             top = top.child(self.icon_button(
                 "back",
@@ -1153,7 +1307,28 @@ impl Panel {
                 },
             ))
         }
-        top = top.child(areas);
+        if self.wide {
+            let mut areas = line()
+                .flex_none()
+                .gap(px(2.))
+                .p(px(3.))
+                .rounded(px(12.))
+                .bg(theme::key());
+            for (a, label) in AREAS {
+                areas = areas.child(self.button(
+                    label,
+                    label,
+                    if self.area == a {
+                        Style::Selected
+                    } else {
+                        Style::Plain
+                    },
+                    cx,
+                    move |s, cx| s.leave(Exit::Area(a), cx),
+                ))
+            }
+            top = top.child(areas);
+        }
         if self.link.demo {
             let label = if self.wide {
                 "Preview · Simulated Hub"
@@ -1161,8 +1336,10 @@ impl Panel {
                 "Preview"
             };
             top = top.child(tag(label, false))
-        } else if self.wide {
+        } else if self.wide || !overview {
             top = top.child(note(self.hub.clone()).truncate())
+        } else {
+            top = top.child(title(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
         if overview {
@@ -1198,8 +1375,10 @@ impl Panel {
             .px_4()
             .pt_4()
             .gap_3()
-            .when(!self.wide && !self.link.demo, |v| {
-                v.child(note(self.hub.clone()).truncate())
+            .when(!self.wide && overview, |v| {
+                v.child(self.segments(&AREAS, self.area, cx, |s, area, cx| {
+                    s.leave(Exit::Area(area), cx)
+                }))
             });
         if let Some(msg) = self.busy {
             frame = frame.child(note(msg).text_color(theme::primary()))
