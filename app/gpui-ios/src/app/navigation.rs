@@ -199,7 +199,7 @@ impl HngApp {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .when(is_running, |d| d.child(ui::dot(theme::live())))
+                            .when(is_running, |d| d.child(div().pt_2().child(ui::dot(theme::live()))))
                             .child(ui::section_label(activity.name.clone())),
                     )
                     .child(grid),
@@ -210,7 +210,7 @@ impl HngApp {
                 "star",
                 "No favorites yet",
                 if self.remote_map.is_none() {
-                    "This Hub has no remote setup for this phone to read yet."
+                    "This Hub has no remote setup to read yet."
                 } else {
                     "Add channels and shortcuts to an activity on the Hub's web page."
                 },

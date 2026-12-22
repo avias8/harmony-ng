@@ -9,7 +9,7 @@ use crate::android::TextContentType;
 use gpui::TextContentType;
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, ElementId,
-    Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, SharedString,
+    Entity, FocusHandle, Focusable, FontWeight, Hsla, KeyDownEvent, KeyUpEvent, ScrollHandle, SharedString,
     Stateful, Subscription, Task, Window, div, ease_out_quint, prelude::*, px,
 };
 
@@ -205,6 +205,8 @@ pub struct HngApp {
     sheet: Option<Sheet>,
     /// How far the open sheet is pulled down, and where the finger on it or the edge started.
     sheet_pull: f32,
+    /// The page last shown and how far it is scrolled, kept while the clock covers it.
+    page_scroll: (SharedString, ScrollHandle),
     pull_from: crate::press::Start,
     snack: Option<Snack>,
     link: Link,
@@ -410,6 +412,7 @@ impl HngApp {
             last_sent: None,
             sheet: None,
             sheet_pull: 0.,
+            page_scroll: Default::default(),
             pull_from: Default::default(),
             snack: None,
             link: Link::Connecting,
@@ -2514,7 +2517,16 @@ impl HngApp {
                         .child(keypad),
                 },
                 Mode::Keyboard => d.child(self.keyboard_view(cx)),
-                Mode::Touchpad => d.child(self.touchpad_view(width, cx)),
+                Mode::Touchpad => d
+                    .map(|d| {
+                        #[cfg(not(target_os = "android"))]
+                        if let Some(room) = self.over_pad(width) {
+                            return d.child(div().flex_1().flex().items_center().child(
+                                self.now_card(width - 32., room, cx)));
+                        }
+                        d
+                    })
+                    .child(self.touchpad_view(width, cx)),
                 Mode::Gestures => d.child(self.gestures_view(width, cx)),
             })
             .when(!in_room, |d| d.child(status))
@@ -2788,6 +2800,10 @@ impl HngApp {
     fn pad_height(&self, width: f32, below: f32) -> f32 {
         if self.short_panel() {
             return 146.;
+        }
+        #[cfg(not(target_os = "android"))]
+        if self.over_pad(width).is_some() {
+            return self.now.size.1 * ipad::PAD_SHARE;
         }
         let least = (width - 32.) * 0.9;
         #[cfg(target_os = "ios")]
@@ -3506,9 +3522,9 @@ impl HngApp {
             .items_center()
             .gap_2()
             .child(div().flex_1().min_w_0().child(ui::subtitle(match n {
-                0 => "No problems kept on this phone".to_string(),
-                1 => "1 problem kept on this phone".to_string(),
-                n => format!("{n} problems kept on this phone"),
+                0 => "No problems kept in this app".to_string(),
+                1 => "1 problem kept in this app".to_string(),
+                n => format!("{n} problems kept in this app"),
             })))
             .child(
                 copy_chip("copy-report")
@@ -3595,9 +3611,10 @@ impl HngApp {
             .bg(theme::nav())
             .border_t_1()
             .border_color(theme::border())
-            .child(
-                grabber,
-            )
+            // A card in the middle is not pulled down, and closes by a tap beside it.
+            .child(if dialog { div().h(px(14.)).flex_none().into_any_element() } else {
+                grabber.into_any_element()
+            })
             .child(
                 div()
                     .id("sheet-body")
@@ -3887,6 +3904,10 @@ impl Render for HngApp {
             ),
             _ => format!("page-{scroll_id}"),
         });
+        if self.page_scroll.0 != page_id {
+            self.page_scroll = (page_id.clone(), ScrollHandle::new());
+        }
+        let page_scroll = self.page_scroll.1.clone();
         let body = match self.screen {
             Screen::Loading => div()
                 .flex()
@@ -4040,7 +4061,7 @@ impl Render for HngApp {
         };
         // The page takes a little of the running activity's colour.
         #[cfg(not(target_os = "android"))]
-        let glow = (self.screen == Screen::Remote && !now).then(|| self.page_glow());
+        let glow = ((self.screen == Screen::Remote || sidebar > 0.) && !now).then(|| self.page_glow());
         #[cfg(target_os = "android")]
         let (side, glow) = (None::<Div>, None::<Div>);
 
@@ -4092,7 +4113,7 @@ impl Render for HngApp {
             .child(top_bar)
             .children(self.banner())
             .child(
-                div().id(scroll_id).flex_1().overflow_y_scroll().child(
+                div().id(scroll_id).flex_1().overflow_y_scroll().track_scroll(&page_scroll).child(
                     // At least the screen's height, so the remote can sit at its bottom.
                     div()
                         .min_h_full()
