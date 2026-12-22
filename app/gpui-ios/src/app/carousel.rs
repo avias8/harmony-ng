@@ -306,7 +306,8 @@ impl HngApp {
             return;
         }
         c.touched = now;
-        let from = c.grabbed.take();
+        // A slow device can lift the finger before it has told of all its way there.
+        let from = c.grabbed.take().or((by.0 != 0.).then_some(c.at));
         if by.0.abs() < 8. && by.1.abs() < 8. {
             c.speed = 0.;
             if let Some(at) = at {
@@ -316,6 +317,8 @@ impl HngApp {
             if now - c.last_pull.1 > 0.1 {
                 c.speed = 0.;
             }
+            let at = from - by.0 / room.step;
+            c.at = if goes_round(count) { at } else { held(at, count.saturating_sub(1) as f32) };
             c.speed = c.speed.clamp(-14., 14.);
             c.target = settles(from, c.at, c.speed, count);
         }

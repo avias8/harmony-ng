@@ -164,7 +164,7 @@ def phone(device):
     device.press("Show Movie night")
     device.find("Movie night")
     device.shot("carousel")
-    device.shell("input swipe 300 1200 800 1200 250")
+    device.shell("input swipe 250 1200 850 1200 400")
     device.find("Apple TV")
     device.press("Devices")
     device.shot("home-devices")
