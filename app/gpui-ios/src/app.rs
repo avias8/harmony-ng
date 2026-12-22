@@ -3756,6 +3756,16 @@ impl HngApp {
                     .pb(if dialog { px(24.) } else { bottom + px(16.) })
                     .child(body),
             )
+            // What scrolls on behind Android's navigation buttons fades out below them.
+            .when(cfg!(target_os = "android") && bottom > px(0.), |d| {
+                d.child(div().absolute().bottom_0().left_0().right_0().h(bottom + px(20.)).bg(
+                    gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(theme::nav().opacity(0.), 0.),
+                        gpui::linear_color_stop(theme::nav(), 0.5),
+                    ),
+                ))
+            })
             .with_animation(
                 ("sheet-in", sheet as usize),
                 Animation::new(Duration::from_millis(250)).with_easing(ease_out_quint()),

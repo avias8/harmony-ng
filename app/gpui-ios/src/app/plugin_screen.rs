@@ -535,7 +535,7 @@ impl HngApp {
                             ui::button("plugins-refresh", "Refresh", Tone::Tonal)
                                 .bg(gpui::transparent_black())
                                 .text_color(theme::accent())
-                                .px_4()
+                                .px_2()
                                 .h(px(44.))
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.look_for_plugins(cx)
