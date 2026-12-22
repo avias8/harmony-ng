@@ -352,6 +352,10 @@ impl Companion {
             cx.notify()
         })
         .detach();
+        // Keys work wherever the focused control goes away, such as when a page opens over it.
+        // Not the remote: there the next key would go to the Hub.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.root, cx))
+            .detach();
         if preview_only {
             app.open_demo(window, cx);
         } else if let Some(address) = address {

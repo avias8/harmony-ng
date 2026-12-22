@@ -42,7 +42,7 @@ pub fn title(label: impl Into<SharedString>) -> Div {
 }
 /// The name of the whole page, once at its top.
 pub fn heading(label: impl Into<SharedString>) -> Div {
-    title(label).text_size(px(26.)).line_height(px(34.))
+    title(label).text_size(px(26.)).line_height(px(36.))
 }
 pub fn caption(label: impl Into<SharedString>) -> Div {
     div()
@@ -380,8 +380,13 @@ pub fn command_words(name: &str) -> String {
     for (i, &c) in chars.iter().enumerate() {
         let before = i.checked_sub(1).map(|n| chars[n]);
         let after = chars.get(i + 1);
+        // HDMI1, but not F1: a letter alone and its number are one name.
+        let words = i >= 2 && chars[i - 1].is_ascii_alphabetic() && chars[i - 2].is_ascii_alphabetic();
         if c == '_' {
             out.push(' ');
+        } else if c.is_ascii_digit() && words {
+            out.push(' ');
+            out.push(c);
         } else if c.is_ascii_uppercase()
             && before.is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
         {
@@ -406,7 +411,9 @@ fn commands_read_as_words() {
     for (name, words) in [
         ("PowerOn", "Power on"),
         ("DirectionUp", "Direction up"),
-        ("InputHDMI2", "Input HDMI2"),
+        ("InputHDMI2", "Input HDMI 2"),
+        ("Number10", "Number 10"),
+        ("F1", "F1"),
         ("vol_up", "Vol up"),
         ("HDMI 1", "HDMI 1"),
         ("Netflix", "Netflix"),
@@ -766,7 +773,7 @@ impl Companion {
                         div()
                             .truncate()
                             .text_size(px(15.))
-                            .line_height(px(20.))
+                            .line_height(px(21.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(hub.name.clone()),
                     )
@@ -794,6 +801,11 @@ impl Companion {
     }
     fn hub_menu(&self, hub: &Hub, cx: &mut Context<Self>) -> Div {
         let can_leave = self.pending.is_none();
+        let about = match hub.ram_mb {
+            None if hub.version.is_empty() => "Version unknown".into(),
+            None => format!("v{}", hub.version),
+            Some(_) => hub.subtitle(true),
+        };
         let item = |id: &'static str,
                     icon: &'static str,
                     label: &'static str,
@@ -848,7 +860,7 @@ impl Companion {
                     .px(px(10.))
                     .py(px(6.))
                     .child(div().font_weight(FontWeight::MEDIUM).child("Harmony-NG Hub"))
-                    .child(small(hub.subtitle(true)).text_size(px(12.))),
+                    .child(small(about).text_size(px(12.))),
             )
             .child(rule())
             .when(!self.demo(), |v| {
@@ -1351,7 +1363,7 @@ impl Companion {
                 stack()
                     .flex_1()
                     .pl(px(6.))
-                    .child(title(name.clone()).text_size(px(22.)).truncate())
+                    .child(title(name.clone()).text_size(px(22.)).line_height(px(30.)).truncate())
                     .child(
                         line()
                             .gap(px(6.))
@@ -1734,8 +1746,8 @@ impl Companion {
             if rows.is_empty() {
                 list = list.child(small("Nothing extra."));
             }
-            for (i, row) in rows.iter().enumerate() {
-                list = list.child(step_row(i, row, hub));
+            for i in 0..rows.len() {
+                list = list.child(step_row(rows, i, hub));
             }
             steps = steps.child(list);
         }
@@ -2022,13 +2034,14 @@ fn listed(bullet: Div, text: impl Into<SharedString>) -> Div {
             .child(text.into()),
     )
 }
-/// One step of a sequence: a number, or a clock when it only waits.
-pub fn step_row(i: usize, row: &Value, hub: &Hub) -> Div {
-    let text = step_text(row, hub);
-    if row["type"] == "Delay" {
+/// One step of a sequence: its number among the commands, or a clock when it only waits.
+pub fn step_row(rows: &[Value], i: usize, hub: &Hub) -> Div {
+    let waits = |row: &Value| row["type"] == "Delay";
+    let text = step_text(&rows[i], hub);
+    if waits(&rows[i]) {
         listed(bullet().child(glyph("clock", MUTED, 13.)), text)
     } else {
-        numbered(i, text)
+        numbered(rows[..i].iter().filter(|row| !waits(row)).count(), text)
     }
 }
 

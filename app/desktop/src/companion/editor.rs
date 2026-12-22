@@ -722,7 +722,7 @@ impl Companion {
                     .rounded(px(12.))
                     .bg(theme::key())
                     .child(
-                        step_row(i, row, hub).when(!compact, |v| v.flex_1()),
+                        step_row(steps, i, hub).when(!compact, |v| v.flex_1()),
                     )
                     .child(buttons),
             );
