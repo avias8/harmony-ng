@@ -323,7 +323,7 @@ impl HngApp {
 
     fn short_panel(&self) -> bool {
         #[cfg(target_os = "android")]
-        { self.wide_panel() && self.viewport.1 <= 400. }
+        { self.wide_panel() && self.viewport.1 <= 440. }
         #[cfg(not(target_os = "android"))]
         { false }
     }
