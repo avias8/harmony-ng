@@ -97,8 +97,8 @@ struct SleepTimerView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Power off in")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("Power off in \(Text(timerInterval: Date.now...max(.now, end), countsDown: true))"))
     }
 
     private func update(_ minutes: Int? = nil) {
