@@ -83,7 +83,8 @@ struct SettingsPane: View {
                             TextField(device == nil ? "Activity name" : "Device name", text: Binding(get: { name }, set: {
                                 if device != nil { equipment?.name = $0 } else { plan.name = $0 }
                             })).autocorrectionDisabled().focused($first)
-                        }.font(.system(size: 31, weight: .medium)).padding(.leading, 26).frame(height: 84)
+                        }.font(.system(size: 31, weight: .medium)).padding(.leading, 26).padding(.trailing, 10).frame(height: 84)
+                            .background(Look.surface, in: RoundedRectangle(cornerRadius: Look.row, style: .continuous))
                         if let settings = Binding($equipment) {
                             deviceRows(settings)
                         } else {

@@ -59,7 +59,7 @@ enum Mood {
         case .radio: Color(red: 0.92, green: 0.51, blue: 0.17)
         case .sport: Color(red: 0.10, green: 0.64, blue: 0.66)
         case .disc: Color(red: 0.31, green: 0.42, blue: 0.92)
-        case .apple: Color(red: 0.46, green: 0.52, blue: 0.62)
+        case .apple: Color(red: 0.40, green: 0.48, blue: 0.86)
         }
     }
 }

@@ -230,6 +230,10 @@ private struct HubPage: View {
             }
             .padding(44).frame(width: 680, alignment: .leading).panel(tint: sky.opacity(0.7))
             VStack(spacing: 14) {
+                HStack(spacing: 18) {
+                    count(model.activities.filter { $0.id != "-1" }.count, "Activities", "square.stack.3d.up.fill")
+                    count(model.devices.count, "Devices", "tv.fill")
+                }.padding(.bottom, 16)
                 setting("Refresh", "arrow.clockwise", note ?? "Activities and devices", chevron: false) {
                     Task {
                         await model.refresh()
@@ -255,6 +259,19 @@ private struct HubPage: View {
         .fullScreenCover(isPresented: $plugins) {
             PluginPage().id(model.hub?.identity)
         }
+    }
+
+    private func count(_ amount: Int, _ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 24) {
+            Glyph(symbol: symbol, size: 72)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("\(amount)").font(.system(size: 50, weight: .bold)).monospacedDigit().contentTransition(.numericText())
+                Text(title).font(.system(size: 26)).foregroundStyle(Look.quiet)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(28).frame(maxWidth: .infinity).panel()
+        .accessibilityElement(children: .combine)
     }
 
     private func fact(_ title: String, _ value: String) -> some View {

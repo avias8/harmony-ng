@@ -136,13 +136,21 @@ struct Control: View {
                        detail: model.hub?.isAdmin == true ? "Create one in the Activities tab, then start it from here."
                                                           : "Ask the Hub’s administrator to add one.")
             } else {
-                Notice(symbol: "moon.stars.fill", title: "Everything is off", detail: "Choose an activity to begin.")
+                Notice(symbol: "moon.stars.fill", title: greeting, detail: "Everything is off. Choose an activity to begin.")
             }
         }
         .panel(tint: model.disconnected ? .orange.opacity(0.6) : mood?.tint)
         .animation(Look.settle, value: model.running?.id)
         .animation(Look.settle, value: launching)
         .animation(Look.settle, value: model.disconnected)
+    }
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<12: "Good morning"
+        case 12..<18: "Good afternoon"
+        default: "Good evening"
+        }
     }
 
     private func remote(_ running: Activity) -> some View {
@@ -168,13 +176,13 @@ struct Control: View {
 
     private var keys: some View {
         HStack(spacing: 40) {
-            column([("VolumeUp", "plus", "Volume up"), (muteKey, "speaker.slash.fill", "Mute"), ("VolumeDown", "minus", "Volume down")],
+            column([("VolumeUp", "speaker.plus.fill", "Volume up"), (muteKey, "speaker.slash.fill", "Mute"), ("VolumeDown", "speaker.minus.fill", "Volume down")],
                    caption: "VOL")
             DirectionPad { name, symbol, label in key(name, symbol, label, bare: true) }
             column([("Home", "house.fill", "Home"), ("Menu", "line.3.horizontal", "Menu"), ("Back", "arrow.uturn.backward", "Back")])
             if model.route("ChannelUp") != nil || model.route("ChannelDown") != nil {
-                column([("ChannelUp", "chevron.up", "Channel up"), ("Guide", "list.bullet.rectangle", "Guide"),
-                        ("ChannelDown", "chevron.down", "Channel down")], caption: "CH")
+                column([("ChannelUp", "CH+", "Channel up"), ("Guide", "list.bullet.rectangle", "Guide"),
+                        ("ChannelDown", "CH−", "Channel down")], caption: "CH")
             }
             transport
         }
@@ -211,7 +219,10 @@ struct Control: View {
     }
 
     private func key(_ name: String, _ symbol: String, _ label: String, bare: Bool = false) -> some View {
-        Button { send(.key(name)) } label: { Image(systemName: symbol) }
+        Button { send(.key(name)) } label: {
+            // Channel keys are words: arrows there look like the direction pad.
+            if symbol.hasPrefix("CH") { Text(symbol).font(.system(size: 28, weight: .bold)) } else { Image(systemName: symbol) }
+        }
             .buttonStyle(KeyButton(bare: bare))
             .buttonRepeatBehavior(["VolumeUp", "VolumeDown"].contains(name) || name.hasPrefix("Direction") ? .enabled : .disabled)
             .focused($spot, equals: .key(name))
