@@ -25,6 +25,7 @@ import {
   type ButtonEvent,
   type ConfigChangedEvent,
   type ConfigFileName,
+  type HaBridgeEvent,
   type HubAck,
   type HubEvent,
   type HubSnapshot,
@@ -89,6 +90,7 @@ export class HubStore {
   btStatus = $state<BtStatusEvent | null>(null);
   rfStatus = $state<RfStatusEvent | null>(null);
   mqttStatus = $state<MqttStatusEvent | null>(null);
+  haBridge = $state<HaBridgeEvent | null>(null);
   irReceived = $state<IrReceivedEvent | null>(null);
   irCapture = $state<IrCaptureEvent | null>(null);
   /** The network device pairing session at its last change (docs/API.md 10.13g). */
@@ -170,6 +172,7 @@ export class HubStore {
     ws.on('bt_status', (event) => this.applyEvent(event));
     ws.on('rf_status', (event) => this.applyEvent(event));
     ws.on('mqtt_status', (event) => this.applyEvent(event));
+    ws.on('ha_bridge', (event) => this.applyEvent(event));
     ws.on('ir_received', (event) => this.applyEvent(event));
     ws.on('ir_capture', (event) => this.applyEvent(event));
     ws.on('device_state', (event) => this.applyEvent(event));
@@ -260,6 +263,7 @@ export class HubStore {
     this.btStatus = null;
     this.rfStatus = null;
     this.mqttStatus = null;
+    this.haBridge = null;
     this.irReceived = null;
     this.irCapture = null;
     this.pairSession = null;
@@ -427,6 +431,8 @@ export class HubStore {
     this.btStatus = snapshot.bt_status;
     this.rfStatus = snapshot.rf_status;
     this.mqttStatus = snapshot.mqtt_status;
+    // The snapshot carries the Home Assistant bridge state (docs/API.md 12.6, 10.14).
+    this.haBridge = snapshot.ha_bridge ? { type: 'ha_bridge', ...snapshot.ha_bridge } : null;
     this.deviceStates = deviceStatesFromSnapshot(snapshot);
     if (snapshot.activity_state?.state !== 1 && snapshot.activity_state?.state !== 3) {
       this.activityProgress = null;
@@ -553,6 +559,9 @@ export class HubStore {
         break;
       case 'mqtt_status':
         this.mqttStatus = event;
+        break;
+      case 'ha_bridge':
+        this.haBridge = event;
         break;
       case 'ir_received':
         this.irReceived = event;
