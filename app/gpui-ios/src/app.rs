@@ -52,6 +52,8 @@ mod navigation;
 mod ipad;
 #[cfg(not(target_os = "android"))]
 mod now_playing_screen;
+#[cfg(not(target_os = "android"))]
+mod phone_now;
 mod playing;
 mod plugin_screen;
 mod remotes_screen;
@@ -209,6 +211,9 @@ pub struct HngApp {
     last_sent: Option<SharedString>,
     /// When it went, as the line gives way to what plays a little later.
     sent_at: Instant,
+    /// The free height above a phone's keys, as last drawn (`phone_now.rs`).
+    #[cfg(not(target_os = "android"))]
+    phone_room: f32,
     sheet: Option<Sheet>,
     /// How far the open sheet is pulled down, and where the finger on it or the edge started.
     sheet_pull: f32,
@@ -447,6 +452,8 @@ impl HngApp {
             held: None,
             last_sent: None,
             sent_at: Instant::now(),
+            #[cfg(not(target_os = "android"))]
+            phone_room: 0.,
             sheet: None,
             sheet_pull: 0.,
             page_scroll: Default::default(),
@@ -507,6 +514,9 @@ impl HngApp {
                     cx.set_reduce_motion(crate::haptics::reduce_motion());
                     if this.last_sent.is_some() && this.sent_at.elapsed() >= Duration::from_secs(5) {
                         this.last_sent = None;
+                        cx.notify();
+                    }
+                    if this.phone_card_moves() {
                         cx.notify();
                     }
                     this.now_playing_tick(cx)
@@ -1828,6 +1838,14 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
+        // For the UI tests, to tell a key that never came from one the Hub never got.
+        #[cfg(all(debug_assertions, target_os = "ios"))]
+        if let Some(path) = std::env::var_os("HNG_KEYS_FILE") {
+            use std::io::Write as _;
+            if let Ok(mut file) = std::fs::File::options().create(true).append(true).open(path) {
+                let _ = writeln!(file, "{} {}", keystroke.key, if down { "down" } else { "up" });
+            }
+        }
         #[cfg(not(target_os = "android"))]
         if self.sheet.is_some() && keystroke.key == "escape" {
             if down {
@@ -2616,6 +2634,10 @@ impl HngApp {
                                     .child(div().flex_1().min_h_0().flex().items_center().child(card))
                                     .child(self.sent_line().justify_center()));
                             }
+                            #[cfg(not(target_os = "android"))]
+                            if self.phone_remote() {
+                                return d.child(self.phone_room(cx));
+                            }
                             d.child(self.sent_room())
                         })
                         .child(transport)
@@ -2747,6 +2769,11 @@ impl HngApp {
             && !self.roomy()
             // The bar on a tablet belongs to the Hub, beside the remote.
             && !self.dual_pane()
+    }
+
+    /// A phone's remote, or an app window as small as one; an upright iPad has its own.
+    fn phone_remote(&self) -> bool {
+        self.modes_in_bar() && !crate::wall::is_ipad()
     }
 
     fn mode_icons(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -3393,6 +3420,26 @@ impl HngApp {
                     row = row.child(button.w(px(tile)).px_2());
                     any = true;
                 }
+            }
+        }
+        // A phone's activity without any still has the keys that menus and guides need.
+        if !any && self.phone_remote() {
+            let keys = [Key::Guide, Key::Info, Key::Menu]
+                .into_iter()
+                .filter(|k| self.keymap.binding(*k).is_some())
+                .collect::<Vec<_>>();
+            if keys.len() > 1 {
+                let n = keys.len() as f32;
+                let tile = ((width - 32. - 8. * (n - 1.)) / n).floor();
+                for key in keys {
+                    row = row.with_key(
+                        self.sheet_key(key, tile, strip_h)
+                            .text_size(px(size::SUBTITLE))
+                            .child(key.label()),
+                        cx,
+                    );
+                }
+                any = true;
             }
         }
         any.then(|| row.into_any_element())

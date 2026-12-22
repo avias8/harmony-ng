@@ -6,6 +6,7 @@ final class PadTests: XCTestCase {
     let app = XCUIApplication(bundleIdentifier: "com.harmony.hubcontrol.gpui")
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     let awake = "/tmp/hng-awake"
+    let keys = "/tmp/hng-keys"
 
     override func setUp() {
         continueAfterFailure = true
@@ -14,7 +15,9 @@ final class PadTests: XCTestCase {
         post("now-playing", ["state": "playing", "title": "Big Buck Bunny", "app": "VLC",
                              "elapsed_s": 214, "duration_s": 596])
         try? FileManager.default.removeItem(atPath: awake)
+        try? FileManager.default.removeItem(atPath: keys)
         app.launchEnvironment["HNG_AWAKE_FILE"] = awake
+        app.launchEnvironment["HNG_KEYS_FILE"] = keys
         app.launch()
         pause(4)
     }
@@ -46,7 +49,8 @@ final class PadTests: XCTestCase {
         press(.rightArrow, sends: "DirectionRight", "full screen")
         toRemote()
         shot("10 remote for keys")
-        press(.upArrow, sends: "DirectionUp", "remote")
+        // The simulated Hub maps this activity's Up arrow to its own command.
+        press(.upArrow, sends: "Up", "remote")
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
@@ -67,7 +71,7 @@ final class PadTests: XCTestCase {
             pause(4)
             shot("11 back, \(way)")
             press(.rightArrow, sends: "DirectionRight", "after coming back, \(way)")
-            press(.upArrow, sends: "DirectionUp", "after coming back, \(way)")
+            press(.upArrow, sends: "Up", "after coming back, \(way)")
         }
     }
 
@@ -133,8 +137,9 @@ final class PadTests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
+        let seen = (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n").suffix(6).joined(separator: ", ") ?? "none"
         if count == 0 { shot("no \(command), \(place)") }
-        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Hub log: \(get("log").suffix(400))",
+        XCTAssertGreaterThan(count, 0, "\(command) on \(place). Keys the app saw: \(seen). Hub log: \(get("log").suffix(300))",
                              file: file, line: line)
     }
 
