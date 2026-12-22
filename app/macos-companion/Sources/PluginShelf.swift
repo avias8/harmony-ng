@@ -172,11 +172,11 @@
       }
     }
     private func symbol(_ row: PluginRow) -> String {
-      if row.input { return "av.remote" }
+      if row.input { return "av.remote.fill" }
       switch row.id {
       case "apple-tv": return "appletv"
-      case "harmony-matter": return "house"
-      default: return "puzzlepiece.extension"
+      case "harmony-matter": return "house.fill"
+      default: return "puzzlepiece.extension.fill"
       }
     }
     private func setUp(_ row: PluginRow) {
@@ -194,7 +194,7 @@
             expanded = open ? nil : row.id
           } label: {
             HStack(spacing: 10) {
-              PluginSymbol(name: symbol(row))
+              Tile(symbol: symbol(row), tint: .gray)
               VStack(alignment: .leading, spacing: 2) {
                 Text(row.name).fontWeight(.medium)
                 HStack(spacing: 5) {
@@ -254,7 +254,7 @@
     var body: some View {
       VStack(spacing: 0) {
         PluginSheetHeader(
-          symbol: shelf == .inputs ? "av.remote" : "puzzlepiece.extension", title: shelf.rawValue,
+          symbol: shelf == .inputs ? "av.remote.fill" : "puzzlepiece.extension.fill", title: shelf.rawValue,
           subtitle: hubName, busy: busy)
         Form {
           if let message {

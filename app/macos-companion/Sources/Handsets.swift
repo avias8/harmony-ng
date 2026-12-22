@@ -288,8 +288,8 @@ struct Handsets: View {
               !s.canControl
                 || (slot > 0 && !s.remotes.contains(where: { $0.id == slot && $0.removable })))
             } label: {
-              Label("More for \(title)", systemImage: "ellipsis").labelStyle(.iconOnly)
-            }.menuStyle(.button).menuIndicator(.hidden).fixedSize()
+              Label("More for \(title)", systemImage: "ellipsis").labelStyle(.iconOnly).frame(height: 16 * scale.text)
+            }.menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
           }
         }
       #endif

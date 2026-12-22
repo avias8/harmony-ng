@@ -431,7 +431,7 @@ import SwiftUI
     var busy = false
     var body: some View {
       HStack(spacing: 12) {
-        PluginSymbol(name: symbol, size: 40)
+        Tile(symbol: symbol, tint: .gray, size: 36)
         VStack(alignment: .leading, spacing: 2) {
           Text(title).interfaceFont(.title2, .semibold)
           Text(subtitle).interfaceFont(.callout).foregroundStyle(.secondary)
@@ -439,17 +439,6 @@ import SwiftUI
         Spacer()
         if busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
       }.padding(.horizontal, 20).padding(.top, 20)
-    }
-  }
-  struct PluginSymbol: View {
-    @Environment(\.interfaceScale) private var scale
-    let name: String
-    var size: CGFloat = 32
-    var body: some View {
-      Image(systemName: name).font(.system(size: size * 0.5 * scale.text)).foregroundStyle(.tint)
-        .frame(width: size * scale.text, height: size * scale.text)
-        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
-        .accessibilityHidden(true)
     }
   }
   struct PluginNote: View {
@@ -544,7 +533,7 @@ import SwiftUI
     var body: some View {
       VStack(spacing: 0) {
         PluginSheetHeader(
-          symbol: "puzzlepiece.extension", title: "Set up \(title)", subtitle: hubName,
+          symbol: "puzzlepiece.extension.fill", title: "Set up \(title)", subtitle: hubName,
           busy: setup.busy && setup.stage != .waiting)
         Form {
           if let error = setup.error { Section { PluginNote(text: error) } }
@@ -655,7 +644,7 @@ import SwiftUI
       @Bindable var settings = settings
       VStack(spacing: 0) {
         PluginSheetHeader(
-          symbol: "puzzlepiece.extension", title: "Plugin settings", subtitle: "\(title) on \(hubName)",
+          symbol: "puzzlepiece.extension.fill", title: "Plugin Settings", subtitle: "\(title) on \(hubName)",
           busy: settings.busy)
         Form {
           if let error = settings.error { Section { PluginNote(text: error) } }

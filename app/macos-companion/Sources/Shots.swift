@@ -1,5 +1,6 @@
 #if DEBUG
   import AppKit
+  import DeviceLibrary
   import SwiftUI
 
   /// Saves pictures of every screen for review. Only with the loopback fixture: set HNG_SHOTS to a
@@ -128,6 +129,69 @@
         return try JSONSerialization.data(withJSONObject: reply)
       }
     #endif
+    #if HNG_INPUT
+      /// Sheets from the shared device library package.
+      private static func library(_ s: Session, _ tone: String, _ only: [String]?, _ main: NSWindow?) async {
+        guard let api = s.api else { return }
+        func show(_ name: String, _ width: CGFloat, _ height: CGFloat, _ view: some View) async {
+          guard only?.contains(name) ?? true else { return }
+          let window = NSWindow(contentViewController: NSHostingController(
+            rootView: view.interfaceSheet(width: width, height: height)))
+          window.isReleasedWhenClosed = false
+          main?.beginSheet(window, completionHandler: nil)
+          await wait(1.8)
+          save(window, name + "-" + tone)
+          main?.endSheet(window)
+          await wait(0.5)
+        }
+        await show("library", 560, 590, DeviceLibraryView(
+          request: { try await api.libraryRequest($0, payload: $1) },
+          readyWare: DeviceLibraryView.sampleCatalog, close: {}))
+        let file = URL(filePath: #filePath).appending(path: "../../../input-editor/fixture.json").standardized
+        if let data = try? Data(contentsOf: file),
+          let values = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+          await show("mapper", 840, 665, InputMapper(
+            slot: 0,
+            request: { route, body in
+              if route == "input-preview", let body {
+                return try await Task.detached { try renderInput(body) }.value
+              }
+              let reply: Any? =
+                switch route {
+                case "activities": ["activities": values["activities"]]
+                case "inventory": ["devices": values["devices"]]
+                default: values[["bt-status": "remote", "remote-mapping": "map"][route] ?? route]
+                }
+              guard let reply else { throw URLError(.fileDoesNotExist) }
+              return try JSONSerialization.data(withJSONObject: reply)
+            }, close: {}))
+        }
+        await show("mapper-error", 840, 665, InputMapper(
+          slot: 2, request: { _, _ in throw URLError(.notConnectedToInternet) }, close: {}))
+        await show("matter", 560, 590, MatterGuide(
+          request: { route, _ in
+            Data((route == "status"
+              ? #"{"hub_id":"1","role":"admin","auth_enabled":true}"#
+              : #"{"plugins":[{"id":"harmony-matter","version":"0.3.1","running":true,"enabled":true}]}"#).utf8)
+          }, close: {}))
+      }
+    #endif
+    /// The main window at its smallest and at a large size.
+    private static func sizes(_ s: Session, _ tone: String, _ only: [String]?, _ main: NSWindow?) async {
+      guard let main, tone == "light" else { return }
+      let old = main.frame
+      for (name, size) in [("small", NSSize(width: 920, height: 620)), ("large", NSSize(width: 1660, height: 1010))]
+      where only?.contains(name) ?? true {
+        main.setFrame(NSRect(origin: old.origin, size: size), display: true)
+        for (page, label) in [(Page.live, "live"), (.device("1"), "device"), (.handsets, "handsets")] {
+          s.selection = page
+          await wait()
+          save(main, name + "-" + label)
+        }
+      }
+      main.setFrame(old, display: true)
+      await wait()
+    }
     static func run(_ s: Session, main: @escaping () -> NSWindow?, compact: CompactRemote) {
       guard folder != nil else { return }
       // Windows behind others would otherwise be slowed down by App Nap.
@@ -169,10 +233,12 @@
           await shot("activity") { s.selection = .activity("3") }
           #if HNG_INPUT
             await plugins(s, tone, only, main())
+            await library(s, tone, only, main())
           #endif
           await shot("device-plugin") { s.selection = .device("5") }
           await shot("device") { s.selection = .device("1") }
           await shot("handsets") { s.selection = .handsets }
+          await sizes(s, tone, only, main())
           await shot("editor-activity", sheet: true) { s.draft = .activity(s.activities.first) }
           s.closeDraft()
           await wait()

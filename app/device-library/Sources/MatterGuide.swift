@@ -134,12 +134,9 @@ public struct MatterGuide: View {
   }
 
   public var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Pair a home", systemImage: "house.fill").interfaceFont(.title2, .bold)
-        Spacer()
-        Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(busy)
-      }
+    VStack(alignment: .leading, spacing: 0) {
+      Text("Pair a Home").interfaceFont(.title2, .semibold).accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
       ScrollView {
         VStack(alignment: .leading, spacing: 15) {
           Picker("Home app", selection: $home) {
@@ -148,8 +145,8 @@ public struct MatterGuide: View {
           }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Home app")
           ForEach(steps.indices, id: \.self) { i in
             HStack(alignment: .top, spacing: 10) {
-              Text(String(i + 1)).interfaceFont(.callout, .bold).foregroundStyle(.white)
-                .frame(width: 22 * scale.text, height: 22 * scale.text).background(Color.accentColor, in: Circle())
+              Text(String(i + 1)).interfaceFont(.callout, .medium).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 22 * scale.text, height: 22 * scale.text).background(.primary.opacity(0.07), in: Circle())
               Text(steps[i]).fixedSize(horizontal: false, vertical: true)
             }
           }
@@ -179,10 +176,9 @@ public struct MatterGuide: View {
               }
               if invalid { Text("Check the code or enter all 11 digits.").foregroundStyle(.orange) }
             }
-          }.padding(14).background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+          }.padding(14).modifier(RowCard())
           Text("Already paired?").interfaceFont(.headline)
           Text("Use pairing mode in your existing home app to add another home. Restarting won’t reopen the initial code for a paired bridge.")
-          Divider()
           Text("An unpaired bridge accepts its first home for 15 minutes after startup.")
           if let notice { Text(notice).foregroundStyle(.secondary) }
           if busy { ProgressView().controlSize(.small) }
@@ -193,10 +189,15 @@ public struct MatterGuide: View {
               Button("Restart bridge…") { confirm = true }
             }
           } else { Button("Check bridge") { Task { await check() } } }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 20)
       }
+      Divider()
+      HStack {
+        Spacer()
+        Button("Done", action: close).keyboardShortcut(.defaultAction).disabled(busy)
+      }.padding(16)
     }
-    .padding(22).interfaceSheet(width: 560, height: 590)
+    .interfaceSheet(width: 560, height: 590)
     .interactiveDismissDisabled(busy)
     .task { await check() }
     .onDisappear { code = nil; text = "" }

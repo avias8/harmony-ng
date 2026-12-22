@@ -60,64 +60,24 @@ public struct DeviceLibraryView: View {
   private var available: [Signal] {
     profile?.missing(from: plan.target) ?? []
   }
-  private var accent: Color { Color(red: 0.34, green: 0.86, blue: 0.93) }
-  private let gold = Color(red: 1, green: 0.77, blue: 0.36)
-  private let ink = Color(red: 0.042, green: 0.073, blue: 0.13)
-  private let card = Color.white.opacity(0.065)
+  #if os(macOS)
+    // The Mac app follows the system’s appearance and accent.
+    private var accent: Color { .accentColor }
+    private let gold = Color.orange
+    private let plain = Color.gray
+    private let green = Color.green
+    private let card = Color.primary.opacity(0.045)
+  #else
+    private var accent: Color { Color(red: 0.34, green: 0.86, blue: 0.93) }
+    private var plain: Color { accent }
+    private let gold = Color(red: 1, green: 0.77, blue: 0.36)
+    private let green = Color.mint
+    private let ink = Color(red: 0.042, green: 0.073, blue: 0.13)
+    private let card = Color.white.opacity(0.065)
+  #endif
 
   public var body: some View {
-    VStack(spacing: 0) {
-      HStack {
-        if !history.isEmpty && !complete {
-          Button {
-            page = history.removeLast()
-            resetSearch()
-          } label: {
-            Label("Back", systemImage: "chevron.left")
-          }.disabled(!busy.isEmpty)
-        }
-        Spacer()
-        Button(complete ? "Done" : "Cancel", action: close).disabled(saving)
-      }.foregroundColor(accent).padding(.horizontal, 22).frame(minHeight: 46)
-      ScrollView {
-        VStack(alignment: .leading, spacing: 16) {
-          Text(page.rawValue).interfaceFont(.largeTitle, .bold)
-          if cached && [.brands, .models, .commands, .review].contains(page) {
-            Label(
-              "Using cached archive data. Reopen the archive online to check for newer codes.",
-              systemImage: "wifi.slash"
-            )
-            .interfaceFont(.callout).foregroundColor(gold)
-          }
-          switch page {
-          case .start: landing
-          case .brands, .models: catalog
-          case .finder: finder
-          case .commands: commands
-          case .existing: existing
-          case .update: update
-          case .activities: activities
-          case .review, .done, .stopped: summary
-          }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
-          .bottom, 24)
-      }.id(page).disabled(!busy.isEmpty)
-      if !busy.isEmpty {
-        HStack {
-          ProgressView()
-          Text(busy)
-        }.padding()
-      } else if !complete {
-        footer.padding(.horizontal, 20).padding(.bottom, 14)
-      }
-    }
-    .frame(maxWidth: scale(680), maxHeight: .infinity)
-    .frame(maxWidth: .infinity)
-    .background(ink.ignoresSafeArea())
-    .foregroundColor(.white).tint(accent).buttonStyle(.plain)
-    .environment(\.colorScheme, .dark)
-    .interactiveDismissDisabled()
-    .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+    layout.fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
       if case .failure(let error) = result, (error as NSError).code == NSUserCancelledError {
         return
       }
@@ -140,6 +100,96 @@ public struct DeviceLibraryView: View {
       Text(problem)
     }
   }
+  private func back() {
+    page = history.removeLast()
+    resetSearch()
+  }
+  @ViewBuilder private var content: some View {
+    if cached && [.brands, .models, .commands, .review].contains(page) {
+      Label(
+        "Using cached archive data. Reopen the archive online to check for newer codes.",
+        systemImage: "wifi.slash"
+      )
+      .interfaceFont(.callout).foregroundColor(gold)
+    }
+    switch page {
+    case .start: landing
+    case .brands, .models: catalog
+    case .finder: finder
+    case .commands: commands
+    case .existing: existing
+    case .update: update
+    case .activities: activities
+    case .review, .done, .stopped: summary
+    }
+  }
+  #if os(macOS)
+  private var layout: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        if !history.isEmpty && !complete {
+          Button("Back", systemImage: "chevron.left", action: back).labelStyle(.iconOnly)
+            .disabled(!busy.isEmpty).keyboardShortcut("[")
+        }
+        Text(page.rawValue).interfaceFont(.title2, .semibold).accessibilityAddTraits(.isHeader)
+        Spacer()
+      }.frame(minHeight: 28).padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 12)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) { content }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 20)
+      }.id(page).disabled(!busy.isEmpty)
+      Divider()
+      HStack(spacing: 8) {
+        if !busy.isEmpty {
+          ProgressView().controlSize(.small)
+          Text(busy).foregroundStyle(.secondary).lineLimit(1)
+        }
+        Spacer()
+        if complete {
+          Button("Done", action: close).keyboardShortcut(.defaultAction)
+        } else {
+          Button("Cancel", action: close).keyboardShortcut(.cancelAction).disabled(saving)
+          footer.disabled(!busy.isEmpty)
+        }
+      }.padding(16)
+    }.interactiveDismissDisabled()
+  }
+  #else
+  private var layout: some View {
+    VStack(spacing: 0) {
+      HStack {
+        if !history.isEmpty && !complete {
+          Button(action: back) {
+            Label("Back", systemImage: "chevron.left")
+          }.disabled(!busy.isEmpty)
+        }
+        Spacer()
+        Button(complete ? "Done" : "Cancel", action: close).disabled(saving)
+      }.foregroundColor(accent).padding(.horizontal, 22).frame(minHeight: 46)
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          Text(page.rawValue).interfaceFont(.largeTitle, .bold)
+          content
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
+          .bottom, 24)
+      }.id(page).disabled(!busy.isEmpty)
+      if !busy.isEmpty {
+        HStack {
+          ProgressView()
+          Text(busy)
+        }.padding()
+      } else if !complete {
+        footer.padding(.horizontal, 20).padding(.bottom, 14)
+      }
+    }
+    .frame(maxWidth: scale(680), maxHeight: .infinity)
+    .frame(maxWidth: .infinity)
+    .background(ink.ignoresSafeArea())
+    .foregroundColor(.white).tint(accent).buttonStyle(.plain)
+    .environment(\.colorScheme, .dark)
+    .interactiveDismissDisabled()
+  }
+  #endif
 
   private func resetSearch() {
     query = ""
@@ -204,6 +254,9 @@ public struct DeviceLibraryView: View {
 
   private var landing: some View {
     Group {
+      #if os(macOS)
+      hint("Choose a source, preview its infrared buttons and decide where to use them.")
+      #else
       VStack(alignment: .leading, spacing: 14) {
         HStack(spacing: 10) {
           Image(systemName: "tv")
@@ -220,7 +273,9 @@ public struct DeviceLibraryView: View {
             Color(red: 0.07, green: 0.31, blue: 0.39), Color(red: 0.12, green: 0.16, blue: 0.30),
           ], startPoint: .topLeading, endPoint: .bottomTrailing),
         in: RoundedRectangle(cornerRadius: 22))
-      caption("ADD OR UPDATE")
+      #endif
+      caption("Add or update")
+      rows {
       tile("Harmony IR Archive", "Browse by brand and model", "books.vertical.fill", accent) {
         updating = nil
         refresh()
@@ -234,8 +289,10 @@ public struct DeviceLibraryView: View {
         updating = nil
         openFinder()
       }
-      caption("ON THIS HUB")
-      tile("Manage activities", "Change where a device appears", "square.stack.3d.up.fill", .mint) {
+      }
+      caption("On this Hub")
+      rows {
+      tile("Manage activities", "Change where a device appears", "square.stack.3d.up.fill", green) {
         browseDevices(forUpdate: false)
       }
       tile(
@@ -243,6 +300,7 @@ public struct DeviceLibraryView: View {
         "arrow.triangle.2.circlepath", .purple
       ) {
         browseDevices(forUpdate: true)
+      }
       }
       hint(
         "Updates are optional. Import a newer profile into an existing IR device to add missing buttons and keep your learned commands."
@@ -253,7 +311,7 @@ public struct DeviceLibraryView: View {
   private var catalog: some View {
     let isBrand = page == .brands
     let items = Entry.matches(isBrand ? brands : models, query)
-    let kind = isBrand ? "BRAND" : "MODEL"
+    let kind = isBrand ? "brand" : "model"
     return Group {
       HStack {
         hint(isBrand ? "Harmony archive · \(edition)" : "\(brand?.name ?? "") · \(edition)")
@@ -261,20 +319,23 @@ public struct DeviceLibraryView: View {
         Button {
           if isBrand { refresh() } else if let brand { load(brand) }
         } label: {
-          Image(systemName: "arrow.clockwise").foregroundColor(accent).frame(width: 44, height: 44)
+          Image(systemName: "arrow.clockwise").foregroundColor(accent)
+            .frame(width: Self.target, height: Self.target)
         }.accessibilityLabel("Refresh")
       }
       search(isBrand ? "Search brands" : "Enter model number")
-      caption("\(items.count.formatted()) \(kind)\(items.count == 1 ? "" : "S")")
+      caption("\(items.count.formatted()) \(kind)\(items.count == 1 ? "" : "s")")
       if items.isEmpty {
-        tile("Try ReadyWare", "Search for this device online", "magnifyingglass", gold) {
-          let phrase = [isBrand ? "" : brand?.name ?? "", query].joined(separator: " ").trimmed
-          openFinder(phrase)
+        rows {
+          tile("Try ReadyWare", "Search for this device online", "magnifyingglass", gold) {
+            let phrase = [isBrand ? "" : brand?.name ?? "", query].joined(separator: " ").trimmed
+            openFinder(phrase)
+          }
         }
       }
-      LazyVStack(spacing: 8) {
+      LazyVStack(spacing: Self.rowSpacing) {
         ForEach(items.prefix(limit)) { item in
-          tile(item.name, item.detail, isBrand ? "building.2" : "av.remote", accent) {
+          tile(item.name, item.detail, isBrand ? "building.2" : "av.remote", plain) {
             if isBrand {
               load(item)
             } else if let brand {
@@ -288,6 +349,8 @@ public struct DeviceLibraryView: View {
             }
           }
         }
+      }.modifier(RowCard())
+      Group {
         if items.count > limit { primary("Show more") { limit += 40 } }
         if !items.isEmpty && !isBrand && !query.isEmpty {
           Button("Search this model in ReadyWare") {
@@ -367,23 +430,25 @@ public struct DeviceLibraryView: View {
         }
         .accessibilityLabel("Clear search")
       }
-    }.padding().background(card, in: RoundedRectangle(cornerRadius: 14))
+    }.modifier(Box(card: card, radius: 14))
     if let readyWare {
       primary("Search remotes", action: searchFinder)
         .disabled(finderQuery.trimmed.isEmpty || results.requestID != nil)
         .opacity(finderQuery.trimmed.isEmpty ? 0.5 : 1)
       finderResults(readyWare)
-      caption("MORE WAYS TO ADD A REMOTE")
+      caption("More ways to add a remote")
     }
-    tile("Open ReadyWare", "Search in your browser with the text above", "safari", gold) {
-      openURL(ReadyWare.finder(finderQuery))
+    rows {
+      tile("Open ReadyWare", "Search in your browser with the text above", "safari", gold) {
+        openURL(ReadyWare.finder(finderQuery))
+      }
     }
     primary("Import JSON") { importing = true }
     DisclosureGroup("How to export from Remote Finder") {
       VStack(alignment: .leading, spacing: 8) {
         hint("1. Choose a remote in Finder and open its builder.")
         hint("2. Download the HarmonyNG batch JSON file. A single HarmonyNG command works too.")
-        hint("3. Return here and tap Import JSON. Leave the device ID as it is.")
+        hint("3. Return here and choose Import JSON. Leave the device ID as it is.")
       }.padding(.top, 8)
     }
     hint("Only infrared commands can be imported. Saved buttons keep their current codes.")
@@ -406,16 +471,18 @@ public struct DeviceLibraryView: View {
           }
         }
     case .failed:
-      tile(
-        "Try again", "Search unavailable. Retry or import a JSON file.", "arrow.clockwise", gold,
-        action: searchFinder)
+      rows {
+        tile(
+          "Try again", "Search unavailable. Retry or import a JSON file.", "arrow.clockwise", gold,
+          action: searchFinder)
+      }
     case .found(let matches):
       if matches.isEmpty {
         Label("No matching IR remotes", systemImage: "magnifyingglass").interfaceFont(.headline)
         hint("Check the model number or try just the brand.")
       } else {
-        caption("\(matches.count) \(matches.count == 1 ? "MATCH" : "MATCHES") · INFRARED")
-        ForEach(matches) { item in
+        caption("\(matches.count) \(matches.count == 1 ? "match" : "matches") · infrared")
+        rows { ForEach(matches) { item in
           tile(item.name, item.category + " · Preview buttons", "av.remote", gold) {
             run("Loading \(item.name)…") {
               let record: Profile
@@ -431,7 +498,7 @@ public struct DeviceLibraryView: View {
                 record, item.plan, "\(provider) · \(item.name) · \(item.category)")
             }
           }
-        }
+        } }
       }
     }
   }
@@ -447,6 +514,7 @@ public struct DeviceLibraryView: View {
     if let item = updating {
       Text(item.name).interfaceFont(.title2, .bold).foregroundColor(accent)
       hint("\(item.codes.count) saved buttons · Device #\(item.id)")
+      rows {
       tile(
         "Check Harmony archive", "Search the latest index by brand and model",
         "books.vertical.fill", accent
@@ -455,6 +523,7 @@ public struct DeviceLibraryView: View {
       }
       tile("Check ReadyWare", "Open Finder or choose a new export", "magnifyingglass", gold) {
         openFinder([item.brand, item.model].joined(separator: " ").trimmed)
+      }
       }
       hint(
         "Choose the right model before adding new commands. Existing buttons, including learned codes, are protected."
@@ -470,9 +539,9 @@ public struct DeviceLibraryView: View {
           choosingUpdate
             ? "No standalone IR devices to update." : "Add a device first to use it in activities.")
       }
-      ForEach(options) { item in
+      rows { ForEach(options) { item in
         let count = scenes.filter { $0.members.contains(item.id) }.count
-        tile(item.name, "\(count) activities · #\(item.id)", "av.remote", accent) {
+        tile(item.name, "\(count) \(count == 1 ? "activity" : "activities") · #\(item.id)", "av.remote", plain) {
           if choosingUpdate {
             updating = item
             go(.update)
@@ -481,7 +550,7 @@ public struct DeviceLibraryView: View {
             go(.activities)
           }
         }
-      }
+      } }
     }
   }
 
@@ -493,7 +562,7 @@ public struct DeviceLibraryView: View {
       if let updating {
         Label(updating.name, systemImage: "av.remote").interfaceFont(.headline).foregroundColor(accent)
       } else if !eligible.isEmpty {
-        caption("SAVE TO")
+        caption("Save to")
         Menu {
           Button("New device") { destination(nil) }
           ForEach(eligible) { item in Button("\(item.name) · #\(item.id)") { destination(item) } }
@@ -502,8 +571,7 @@ public struct DeviceLibraryView: View {
             Text(plan.target.map { "\($0.name) · #\($0.id)" } ?? "New device")
             Spacer()
             Image(systemName: "chevron.up.chevron.down")
-          }.padding().background(card, in: RoundedRectangle(cornerRadius: 14)).foregroundColor(
-            accent)
+          }.modifier(Box(card: card, radius: 14)).foregroundColor(accent)
         }
       }
       if plan.target == nil {
@@ -536,11 +604,11 @@ public struct DeviceLibraryView: View {
         hint("\(skipped) duplicate or unsupported entries skipped.")
       }
       HStack {
-        caption("\(selected.count) OF \(choices.count) NEW BUTTONS")
+        caption("\(selected.count) of \(choices.count) new buttons")
         Spacer()
         Button(selected.isEmpty ? "Select all" : "Clear") {
           selected = selected.isEmpty ? Set(choices.map(\.name)) : []
-        }.foregroundColor(accent).frame(minHeight: 44)
+        }.foregroundColor(accent).frame(minHeight: Self.target)
       }
       if choices.isEmpty { hint("This device already has every button in the profile.") }
       LazyVGrid(columns: [GridItem(.adaptive(minimum: 132), spacing: 8)], spacing: 8) {
@@ -552,9 +620,10 @@ public struct DeviceLibraryView: View {
               mark(selected.contains(signal.name))
               Text(signal.name).interfaceFont(.callout).fixedSize(horizontal: false, vertical: true)
               Spacer(minLength: 0)
-            }.padding(.horizontal, 10).padding(.vertical, 8).frame(minHeight: 48).background(
-              card, in: RoundedRectangle(cornerRadius: 12))
-          }
+            }.padding(.horizontal, 10).padding(.vertical, Self.pressPadding).frame(minHeight: Self.press)
+              .background(card, in: RoundedRectangle(cornerRadius: Self.corner))
+              .contentShape(Rectangle())
+          }.buttonStyle(.plain)
           .accessibilityLabel(signal.name)
           .accessibilityValue(selected.contains(signal.name) ? "Included" : "Excluded")
         }
@@ -602,8 +671,8 @@ public struct DeviceLibraryView: View {
             }
             Spacer()
             if locked { Image(systemName: "lock.fill") } else { mark(member(scene) != changed) }
-          }.padding().background(card, in: RoundedRectangle(cornerRadius: 16))
-        }.disabled(locked)
+          }.modifier(Box(card: card, radius: 16)).contentShape(Rectangle())
+        }.buttonStyle(.plain).disabled(locked)
       }
     }
   }
@@ -652,15 +721,15 @@ public struct DeviceLibraryView: View {
       let duplicate = devices.contains {
         $0.name.trimmed.lowercased() == plan.name.trimmed.lowercased()
       }
-      primary("Activities  →") {
+      confirm("Continue", "Activities  →") {
         plan.commands = available.filter { selected.contains($0.name) }
         go(.activities)
       }.disabled(plan.target == nil && (selected.isEmpty || !plan.name.validLabel || duplicate))
     } else if page == .activities {
-      primary("Review changes") { go(.review) }.disabled(
+      confirm("Review changes") { go(.review) }.disabled(
         plan.commands.isEmpty && plan.changes.isEmpty)
     } else if page == .review {
-      primary(plan.target == nil ? "Add to Hub" : "Save changes") {
+      confirm(plan.target == nil ? "Add to Hub" : "Save changes") {
         run("Checking your Hub…") {
           do {
             try await hub.apply(plan) { busy = $0 }
@@ -674,40 +743,78 @@ public struct DeviceLibraryView: View {
     }
   }
 
-  private func hint(_ text: String) -> some View {
-    Text(text).interfaceFont(.subheadline).foregroundColor(.white.opacity(0.74)).fixedSize(
-      horizontal: false, vertical: true)
-  }
-  private func caption(_ text: String) -> some View {
-    Text(text).tracking(1.3).interfaceFont(.caption, .bold).foregroundColor(accent)
-  }
+  #if os(macOS)
+    private static let target: CGFloat = 24
+    private static let rowSpacing: CGFloat = 0
+    private static let press: CGFloat = 30
+    private static let pressPadding: CGFloat = 5
+    private static let corner: CGFloat = 8
+    private func hint(_ text: String) -> some View {
+      Text(text).interfaceFont(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+    private func caption(_ text: String) -> some View {
+      Text(text).interfaceFont(.headline).padding(.top, 4).accessibilityAddTraits(.isHeader)
+    }
+    private func rows(@ViewBuilder _ content: () -> some View) -> some View {
+      VStack(spacing: 0, content: content).modifier(RowCard())
+    }
+    private func confirm(_ text: String, _: String = "", action: @escaping () -> Void) -> some View {
+      Button(text, action: action).buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+    }
+    private func primary(_ text: String, action: @escaping () -> Void) -> some View {
+      Button(text, action: action)
+    }
+    private func tile(
+      _ title: String, _ info: String, _ symbol: String, _ color: Color, action: @escaping () -> Void
+    ) -> some View {
+      Button(action: action) { LibraryRow(title: title, info: info, symbol: symbol, tint: color) }
+        .buttonStyle(LibraryRowStyle())
+    }
+  #else
+    private static let target: CGFloat = 44
+    private static let rowSpacing: CGFloat = 8
+    private static let press: CGFloat = 48
+    private static let pressPadding: CGFloat = 8
+    private static let corner: CGFloat = 12
+    private func hint(_ text: String) -> some View {
+      Text(text).interfaceFont(.subheadline).foregroundColor(.white.opacity(0.74)).fixedSize(
+        horizontal: false, vertical: true)
+    }
+    private func caption(_ text: String) -> some View {
+      Text(text.uppercased()).tracking(1.3).interfaceFont(.caption, .bold).foregroundColor(accent)
+    }
+    private func rows<Rows: View>(@ViewBuilder _ content: () -> Rows) -> some View { content() }
+    private func confirm(_ text: String, _ touch: String = "", action: @escaping () -> Void) -> some View {
+      primary(touch.isEmpty ? text : touch, action: action)
+    }
+    private func tile(
+    _ title: String, _ info: String, _ symbol: String, _ color: Color, action: @escaping () -> Void
+    ) -> some View {
+      Button(action: action) {
+        HStack(spacing: 14) {
+          Image(systemName: symbol).interfaceFont(.title3).foregroundColor(color).frame(width: 44, height: 44)
+            .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+          VStack(alignment: .leading, spacing: 5) {
+            Text(title).interfaceFont(.headline)
+            hint(info)
+          }
+          Spacer(minLength: 1)
+          Image(systemName: "chevron.right").foregroundColor(.secondary)
+        }.multilineTextAlignment(.leading).padding(14).background(
+          card, in: RoundedRectangle(cornerRadius: 18))
+      }
+    }
+    private func primary(_ text: String, action: @escaping () -> Void) -> some View {
+      Button(action: action) {
+        Text(text).interfaceFont(.headline).foregroundColor(ink).frame(maxWidth: .infinity, minHeight: 50)
+          .background(accent, in: RoundedRectangle(cornerRadius: 16))
+      }
+    }
+  #endif
   private func mark(_ checked: Bool) -> some View {
     Image(systemName: checked ? "checkmark.circle.fill" : "circle")
       .interfaceFont(.title3).foregroundColor(checked ? accent : .secondary).accessibilityLabel(
         checked ? "Included" : "Excluded")
-  }
-  private func tile(
-    _ title: String, _ info: String, _ symbol: String, _ color: Color, action: @escaping () -> Void
-  ) -> some View {
-    Button(action: action) {
-      HStack(spacing: 14) {
-        Image(systemName: symbol).interfaceFont(.title3).foregroundColor(color).frame(width: 44, height: 44)
-          .background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
-        VStack(alignment: .leading, spacing: 5) {
-          Text(title).interfaceFont(.headline)
-          hint(info)
-        }
-        Spacer(minLength: 1)
-        Image(systemName: "chevron.right").foregroundColor(.secondary)
-      }.multilineTextAlignment(.leading).padding(14).background(
-        card, in: RoundedRectangle(cornerRadius: 18))
-    }
-  }
-  private func primary(_ text: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Text(text).interfaceFont(.headline).foregroundColor(ink).frame(maxWidth: .infinity, minHeight: 50)
-        .background(accent, in: RoundedRectangle(cornerRadius: 16))
-    }
   }
   private func search(_ title: String) -> some View {
     HStack {
@@ -728,13 +835,17 @@ public struct DeviceLibraryView: View {
           Image(systemName: "xmark.circle.fill")
         }.accessibilityLabel("Clear search")
       }
-    }.padding().background(card, in: RoundedRectangle(cornerRadius: 14))
+    }.modifier(Box(card: card, radius: 14))
   }
   private func field(_ title: String, _ binding: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       hint(title)
-      TextField(title, text: binding).textFieldStyle(.plain).padding(12).background(
-        card, in: RoundedRectangle(cornerRadius: 12))
+      #if os(macOS)
+        TextField(title, text: binding).textFieldStyle(.roundedBorder).labelsHidden()
+      #else
+        TextField(title, text: binding).textFieldStyle(.plain).padding(12).background(
+          card, in: RoundedRectangle(cornerRadius: 12))
+      #endif
     }
   }
 }

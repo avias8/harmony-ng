@@ -116,7 +116,7 @@ struct Console: View {
           .accessibilityAddTraits(.isHeader)
         if let d = device {
           Text(
-            [d.manufacturer, d.model, d.type, s.reported[d.id] ?? ""].filter { !$0.isEmpty }
+            [d.manufacturer, d.model, d.type.hasPrefix("plugin:") ? "" : d.type, s.reported[d.id] ?? ""].filter { !$0.isEmpty }
               .joined(separator: " · ")
           ).foregroundStyle(.secondary).lineLimit(1)
         } else {
@@ -145,8 +145,8 @@ struct Console: View {
           Menu {
             Button("Remove Device…", systemImage: "trash", role: .destructive) { s.removing = device }
           } label: {
-            Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
-          }.menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(s.busy || !s.online)
+            Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).frame(height: 16 * scale.text)
+          }.menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize().disabled(s.busy || !s.online)
         }
       }
       if let activity, !running {
@@ -181,7 +181,7 @@ struct Console: View {
       } else if shown.isEmpty {
         Text("No command matches “\(filter)”.").foregroundStyle(.secondary)
       }
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(138)), spacing: 8)], spacing: 8) {
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(124)), spacing: 8)], spacing: 8) {
         ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
           CommandKey(device: device, command: c)
         }
@@ -242,7 +242,10 @@ struct Console: View {
                 .frame(width: 26 * scale.text)
               Text(step.title).lineLimit(1)
               Spacer(minLength: 8)
-              Text(step.detail(s.devices)).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+              ViewThatFits(in: .horizontal) {
+                Text(step.detail(s.devices)).lineLimit(1)
+                Text(s.devices.first { $0.id == step.deviceID }?.name ?? step.detail(s.devices)).lineLimit(1)
+              }.interfaceFont(.callout).foregroundStyle(.secondary)
             }.padding(.horizontal, 12).padding(.vertical, 9).accessibilityElement(children: .combine)
           }
         }

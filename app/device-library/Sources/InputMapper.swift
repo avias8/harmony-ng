@@ -8,8 +8,16 @@ public struct InputMapper: View {
   @State private var zoom = false
   @State private var device = ""
   private let close: () -> Void
-  private let mint = Color(red: 0.32, green: 0.92, blue: 0.72)
-  private let blue = Color(red: 0.35, green: 0.81, blue: 1)
+  #if os(macOS)
+    // The Mac app follows the system’s appearance and accent.
+    private let mint = Color.green
+    private let blue = Color.accentColor
+    private let summary = Color.secondary
+  #else
+    private let mint = Color(red: 0.32, green: 0.92, blue: 0.72)
+    private let blue = Color(red: 0.35, green: 0.81, blue: 1)
+    private var summary: Color { mint }
+  #endif
 
   public init(slot: Int, request: @escaping LibraryRequest, close: @escaping () -> Void) {
     _session = StateObject(wrappedValue: InputSession(slot: slot, request: request))
@@ -25,6 +33,16 @@ public struct InputMapper: View {
   }
   public var body: some View {
     VStack(spacing: 0) {
+      #if os(macOS)
+      HStack {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(review ? "Review Changes" : "Map Buttons").interfaceFont(.title2, .semibold)
+            .accessibilityAddTraits(.isHeader)
+          Text(session.page?.name ?? " ").interfaceFont(.callout).foregroundStyle(.secondary)
+        }
+        Spacer()
+      }.padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 14)
+      #else
       HStack {
         Button(session.saved ? "Done" : "Close", action: exit).keyboardShortcut(.cancelAction)
         Spacer()
@@ -33,8 +51,9 @@ public struct InputMapper: View {
         Button(review ? "Edit" : "Review") { review.toggle() }
           .disabled(session.page?.dirty != true || session.saved || session.blocked)
       }.padding().disabled(session.busy)
+      #endif
       Divider()
-      if let message = session.problem {
+      if let message = session.problem, !unread {
         Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
           .padding().accessibilityAddTraits(.isStaticText)
       }
@@ -50,24 +69,26 @@ public struct InputMapper: View {
         if review {
           ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+              #if !os(macOS)
               Text("Review changes").interfaceFont(.title, .bold)
               Text(p.name).foregroundColor(blue)
+              #endif
               ForEach(p.changes.indices, id: \.self) { i in
-                Text(p.changes[i]).padding().frame(maxWidth: .infinity, alignment: .leading)
-                  .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+                Text(p.changes[i]).frame(maxWidth: .infinity, alignment: .leading)
+                  .modifier(Box(card: .primary.opacity(0.07), radius: 14))
               }
               Text("Only this button map will be saved. Editing never operates your equipment.")
                 .foregroundColor(.secondary)
-              Button("Save to Hub") { Task { await session.save() } }
-                .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
-                .disabled(session.blocked || session.busy)
-            }.padding()
+              #if !os(macOS)
+              saveButton
+              #endif
+            }.padding().frame(maxWidth: .infinity, alignment: .leading)
           }
         } else {
           GeometryReader { g in
             if g.size.width >= 680 {
               HStack(spacing: 0) {
-                ScrollView { handset(p, height: max(635, g.size.height - 100)) }.frame(
+                ScrollView { handset(p, height: Self.fit(g.size.height)) }.frame(
                   width: g.size.width * 0.39)
                 Divider()
                 ScrollView { controls(p) }
@@ -87,16 +108,42 @@ public struct InputMapper: View {
         if session.busy {
           ProgressView("Reading assignments…")
         } else {
+          if unread, let message = session.problem {
+            Label(message, systemImage: "exclamationmark.triangle").foregroundColor(.orange)
+              .multilineTextAlignment(.center).padding()
+          }
           Button("Try again") { Task { await session.load() } }
         }
         Spacer()
       }
+      #if os(macOS)
+      Divider()
+      HStack(spacing: 8) {
+        Text("Editing never operates your equipment.").interfaceFont(.callout).foregroundStyle(.secondary)
+          .opacity(session.saved ? 0 : 1)
+        Spacer()
+        if session.saved {
+          Button("Done", action: exit).keyboardShortcut(.defaultAction)
+        } else {
+          if review { Button("Keep Editing") { review = false } }
+          Button("Cancel", action: exit).keyboardShortcut(.cancelAction)
+          if review {
+            saveButton
+          } else {
+            Button("Review Changes") { review = true }.buttonStyle(.borderedProminent)
+              .keyboardShortcut(.defaultAction)
+              .disabled(session.page?.dirty != true || session.blocked)
+          }
+        }
+      }.padding(16).disabled(session.busy)
+      #endif
     }
     .overlay {
       if session.busy && session.page != nil {
         ProgressView().padding().background(.regularMaterial, in: Capsule())
       }
     }
+    #if !os(macOS)
     .background(
       LinearGradient(
         colors: [
@@ -104,7 +151,9 @@ public struct InputMapper: View {
         ], startPoint: .topLeading, endPoint: .bottomTrailing
       ).ignoresSafeArea()
     )
-    .tint(blue).environment(\.colorScheme, .dark).interactiveDismissDisabled()
+    .tint(blue).environment(\.colorScheme, .dark)
+    #endif
+    .interactiveDismissDisabled()
     .confirmationDialog(
       "Discard unsaved changes?", isPresented: $discard, titleVisibility: .visible
     ) {
@@ -113,6 +162,19 @@ public struct InputMapper: View {
     }.task { await session.load() }
   }
 
+  /// Nothing to show but the reason. Phones keep it at the top.
+  private var unread: Bool {
+    #if os(macOS)
+      session.page == nil
+    #else
+      false
+    #endif
+  }
+  private var saveButton: some View {
+    Button("Save to Hub") { Task { await session.save() } }
+      .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
+      .disabled(session.blocked || session.busy)
+  }
   private func select(_ key: String) {
     session.selected = key
     #if os(iOS)
@@ -125,26 +187,36 @@ public struct InputMapper: View {
     let colors = ["red": Color.red, "green": .green, "blue": .blue, "yellow": .yellow]
     if let label = k.label {
       RoundedRectangle(cornerRadius: 3.5 * scale)
-        .fill(chosen ? blue.opacity(0.35) : (colors[k.id] ?? Color.white).opacity(colors[k.id] == nil ? 0.12 : 0.7))
+        .fill(chosen ? blue.opacity(0.35) : (colors[k.id] ?? Color.primary).opacity(colors[k.id] == nil ? 0.12 : 0.7))
         .overlay(
           RoundedRectangle(cornerRadius: 3.5 * scale).stroke(chosen ? blue : Color.clear, lineWidth: 2)
         )
         .overlay(
           Text(label).font(.system(size: 5 * scale)).lineLimit(1).minimumScaleFactor(0.4)
-            .foregroundColor(.white).padding(1))
+            .foregroundColor(.primary).padding(1))
     } else {
       Circle().fill(chosen ? blue.opacity(0.25) : Color.clear)
         .overlay(Circle().stroke(chosen ? blue : Color.clear, lineWidth: 2))
     }
   }
 
+  /// A Mac sheet shows the whole remote at once.
+  private static func fit(_ room: CGFloat) -> CGFloat {
+    #if os(macOS)
+      max(440, room - 74)
+    #else
+      max(635, room - 100)
+    #endif
+  }
   private func handset(_ p: InputPage, height: CGFloat, compact: Bool = false) -> some View {
     let scale = zoom ? max(2.15, height / p.height) : height / p.height
     let visibleHeight =
       compact
       ? min(p.height, (p.buttons.map(\.y).max() ?? p.height) + 32) * scale : p.height * scale
     return VStack(spacing: 10) {
+      #if !os(macOS)
       Text(p.name).interfaceFont(.headline)
+      #endif
       HStack {
         Label("Assigned", systemImage: "circle.fill").foregroundColor(mint).interfaceFont(.caption)
         Spacer()
@@ -159,9 +231,9 @@ public struct InputMapper: View {
       ScrollView(.horizontal, showsIndicators: false) {
         ZStack(alignment: .topLeading) {
           if session.photo == nil {
-            RoundedRectangle(cornerRadius: 16 * scale).fill(Color.white.opacity(0.08))
+            RoundedRectangle(cornerRadius: 16 * scale).fill(Color.primary.opacity(0.08))
               .overlay(
-                RoundedRectangle(cornerRadius: 16 * scale).stroke(Color.white.opacity(0.2)))
+                RoundedRectangle(cornerRadius: 16 * scale).stroke(Color.primary.opacity(0.2)))
           }
           if let data = session.photo {
             #if os(macOS)
@@ -230,14 +302,14 @@ public struct InputMapper: View {
             }
           }
         }
-        Text(current?.summary ?? "").foregroundColor(mint)
+        Text(current?.summary ?? "").foregroundColor(summary)
         HStack {
           Button("Reset button") { Task { await session.change("clear") } }.disabled(
             current?.bound != true)
           Spacer()
           Button("Undo") { Task { await session.change("undo") } }.disabled(p.changes.isEmpty)
         }.interfaceFont(.callout)
-      }.padding().background(blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 16))
+      }.padding().background(panel, in: RoundedRectangle(cornerRadius: 16))
       if p.legacy {
         Label(
           "Legacy Bluetooth map. Another Bluetooth input would share these assignments.",
@@ -252,17 +324,36 @@ public struct InputMapper: View {
         }.pickerStyle(.segmented)
       }
       if category == 0 && !browsing {
-        ForEach(p.activities) { a in
-          choice("Start " + a.name, "play.circle") {
-            Task { await session.change("start", id: a.id) }
+        rows {
+          ForEach(p.activities) { a in
+            choice("Start " + a.name, "play.circle") {
+              Task { await session.change("start", id: a.id) }
+            }
           }
+          choice("Stop current activity", "stop.circle") { Task { await session.change("stop") } }
         }
-        choice("Stop current activity", "stop.circle") { Task { await session.change("stop") } }
       } else {
         commands(p, browsing: browsing)
       }
     }.padding(20)
   }
+  #if os(macOS)
+  private let panel = Color.primary.opacity(0.035)
+  private let commandSpacing: CGFloat = 0
+  private let trailing: CGFloat = 12
+  private func rows(@ViewBuilder _ content: () -> some View) -> some View {
+    VStack(spacing: 0, content: content).modifier(RowCard())
+  }
+  private func choice(_ title: String, _ icon: String, run: @escaping () -> Void) -> some View {
+    Button(action: run) {
+      LibraryRow(title: title, symbol: icon.replacingOccurrences(of: ".circle", with: "") + ".fill", tint: .gray, opens: false)
+    }.buttonStyle(LibraryRowStyle())
+  }
+  #else
+  private var panel: Color { blue.opacity(0.1) }
+  private let commandSpacing: CGFloat = 10
+  private let trailing: CGFloat = 0
+  private func rows<Rows: View>(@ViewBuilder _ content: () -> Rows) -> some View { content() }
   private func choice(_ title: String, _ icon: String, run: @escaping () -> Void) -> some View {
     Button(action: run) {
       HStack(spacing: 12) {
@@ -274,6 +365,7 @@ public struct InputMapper: View {
         .background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
     }.buttonStyle(.plain)
   }
+  #endif
   @ViewBuilder private func commands(_ p: InputPage, browsing: Bool) -> some View {
     let matter = !browsing && category == 2
     let available = p.commands.filter { $0.matter == matter }
@@ -296,7 +388,7 @@ public struct InputMapper: View {
     if browsing {
       Text("Commands assigned to physical buttons stay off the touchscreen.").interfaceFont(.callout)
     }
-    LazyVStack(spacing: 10) {
+    LazyVStack(spacing: commandSpacing) {
       ForEach(available.indices, id: \.self) { i in
         let c = available[i]
         if matter || c.id == chosen {
@@ -312,11 +404,12 @@ public struct InputMapper: View {
                   Task { await session.change("toggle", id: c.id, index: c.index) }
                 }
                 .disabled(!c.enabled)
+                .padding(.trailing, trailing)
               }
             }
           }
         }
       }
-    }
+    }.modifier(RowCard())
   }
 }

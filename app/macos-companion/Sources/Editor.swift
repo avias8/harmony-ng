@@ -298,16 +298,20 @@ struct Steps: View {
       Text(label).interfaceFont(.callout).foregroundStyle(.secondary)
       TextField(
         "",
-        value: Binding(
-          get: { hold ? item.hold : item.delay ?? 0 },
-          set: { v in
+        value: Binding<Int?>(
+          get: {
+            let v = hold ? item.hold : item.delay ?? 0
+            return v == 0 ? nil : v
+          },
+          set: { entered in
+            let v = entered ?? 0
             guard steps.indices.contains(i) else { return }
             let old = steps[i]
             do {
               steps[i] = try old.timed(delay: hold ? old.delay ?? 0 : v, hold: hold ? v : old.hold)
               failure = nil
             } catch { failure = error.localizedDescription }
-          }), format: .number.grouping(.never)
+          }), format: .number.grouping(.never), prompt: Text("0")
       ).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit()
         .frame(width: 58 * scale.text).accessibilityLabel("\(label), milliseconds")
       Text("ms").interfaceFont(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
