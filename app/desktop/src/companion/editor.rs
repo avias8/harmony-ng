@@ -5,8 +5,8 @@ use crate::{
     edit::{self, Draft, Kind, DELAYS, OPTIONS, START, STOP},
     model::{number, text},
     ui::{
-        button, caption, card, command_words, control, icon_button, icon_label_button, line,
-        notice, page_bar, segment, segments, small, stack, step_row, switch, warning, Style,
+        button, caption, card, command_words, control, icon_button, icon_label_button, input_words,
+        line, notice, page_bar, segment, segments, small, stack, step_row, switch, warning, Style,
     },
 };
 use hng_desktop::inputs;
@@ -420,7 +420,10 @@ impl Companion {
         }
         let open = editor.input.as_ref() == Some(&d.id);
         let key = d.id.clone();
-        let label = format!("Input · {}", chosen.unwrap_or("Leave unchanged"));
+        let label = format!(
+            "Input · {}",
+            chosen.map_or("Leave unchanged".into(), input_words)
+        );
         let head = line()
             .px_2()
             .py_2()
@@ -460,7 +463,7 @@ impl Companion {
                 let value = option.map(str::to_owned);
                 options = options.child(button(
                     format!("input-{i}-{n}"),
-                    option.unwrap_or("Leave unchanged").to_owned(),
+                    option.map_or("Leave unchanged".into(), input_words),
                     if option == chosen {
                         Style::Selected
                     } else {

@@ -437,6 +437,22 @@ fn commands_read_as_words() {
     }
 }
 
+/// An input after the word "Input", which many of their commands start with.
+pub fn input_words(name: &str) -> String {
+    let words = command_words(name);
+    match words.strip_prefix("Input ") {
+        Some(rest) => command_words(rest),
+        None => words,
+    }
+}
+#[test]
+fn an_input_is_not_called_input_twice() {
+    assert_eq!(input_words("InputMedia"), "Media");
+    assert_eq!(input_words("InputHDMI1"), "HDMI 1");
+    assert_eq!(input_words("HDMI 1"), "HDMI 1");
+    assert_eq!(input_words("Input"), "Input");
+}
+
 /// Whether a search finds this command: by its name as the Hub or as the app writes it, or by how
 /// it is sent. `query` is in lower case.
 fn found(cmd: &crate::model::Command, query: &str) -> bool {
@@ -1845,7 +1861,7 @@ impl Companion {
                                 .filter(|_| !hng_desktop::inputs::names(&d.raw).is_empty()),
                             |v, input| {
                                 v.child(
-                                    small(format!("Input · {input}"))
+                                    small(format!("Input · {}", input_words(input)))
                                         .text_size(px(12.))
                                         .text_color(theme::live())
                                         .truncate(),
