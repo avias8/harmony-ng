@@ -52,6 +52,7 @@ mod navigation;
 mod ipad;
 #[cfg(not(target_os = "android"))]
 mod now_playing_screen;
+mod playing;
 mod plugin_screen;
 mod remotes_screen;
 mod sign_in_screen;
@@ -184,8 +185,9 @@ pub struct HngApp {
     sleep_until: Option<Instant>,
     device_states: HashMap<String, DeviceState>,
     /// What each device's state says it plays (Home Assistant media players), by device id.
-    #[cfg(not(target_os = "android"))]
     now_players: HashMap<String, hub::NowPlaying>,
+    /// What the Hub last said plays.
+    reported: hub::NowPlaying,
     #[cfg(not(target_os = "android"))]
     now: now_playing_screen::NowPlayingScreen,
     loaded: bool,
@@ -279,7 +281,7 @@ impl HngApp {
             }
             w >= 600. && (h <= 520. || w >= 760. && w > h) && !self.dual_pane()
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         { false }
     }
 
@@ -292,7 +294,7 @@ impl HngApp {
             self.screen == Screen::Remote
                 && (w >= 820. && h >= 600. && w > h || tablet::stacked(self.viewport))
         }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(target_os = "android"))]
         { false }
     }
 
@@ -417,8 +419,8 @@ impl HngApp {
             activity_revision: 0,
             sleep_until: None,
             device_states: HashMap::new(),
-            #[cfg(not(target_os = "android"))]
             now_players: HashMap::new(),
+            reported: hub::NowPlaying::default(),
             #[cfg(not(target_os = "android"))]
             now: now_playing_screen::NowPlayingScreen::new(),
             loaded: false,
@@ -509,6 +511,8 @@ impl HngApp {
         // Another Hub may come next, and its activities are its own.
         #[cfg(not(target_os = "android"))]
         self.leave_now_playing();
+        self.reported = hub::NowPlaying::default();
+        self.now_players.clear();
         self.sleep_until = None;
         self.after_start = None;
         self.pending = None;
@@ -1058,7 +1062,6 @@ impl HngApp {
         match event {
             Event::Connected => {
                 self.link = Link::Live;
-                #[cfg(not(target_os = "android"))]
                 self.read_now_playing(cx);
             }
             Event::Disconnected => {
@@ -1129,18 +1132,13 @@ impl HngApp {
                     .map(|seconds| Instant::now() + Duration::from_secs(seconds));
             }
             Event::Progress(step) => self.on_progress(step),
-            #[cfg(not(target_os = "android"))]
             Event::NowPlaying(n) => self.now_playing_reported(n, cx),
-            #[cfg(target_os = "android")]
-            Event::NowPlaying(_) => return,
             Event::Devices { states, full } => {
                 if full {
                     self.device_states.clear();
-                    #[cfg(not(target_os = "android"))]
                     self.now_players.clear();
                 }
                 for s in states {
-                    #[cfg(not(target_os = "android"))]
                     match hub::NowPlaying::from_device(&s).filter(|_| !s.removed) {
                         Some(n) => self.now_players.insert(s.device.clone(), n),
                         None => self.now_players.remove(&s.device),
@@ -2605,10 +2603,7 @@ impl HngApp {
     fn sent_line(&self) -> Div {
         // A device's own page has no other line for it.
         let lost = self.tab == Tab::Devices && self.hub_lost();
-        #[cfg(not(target_os = "android"))]
         let playing = (self.tab == Tab::Activity).then(|| self.playing_line()).flatten();
-        #[cfg(target_os = "android")]
-        let playing = None::<SharedString>;
         let line = div()
             .h(px(20.))
             .max_w_full()

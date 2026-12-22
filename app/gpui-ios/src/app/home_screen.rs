@@ -533,7 +533,6 @@ impl HngApp {
                 None => ("Standby", "Everything’s off".into()),
             },
         };
-        #[cfg(not(target_os = "android"))]
         let caption = match self.playing_line().filter(|_| running.is_some() && target.is_none()) {
             Some(playing) => format!("{caption} · {playing}").into(),
             None => gpui::SharedString::from(caption),

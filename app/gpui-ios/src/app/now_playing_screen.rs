@@ -82,8 +82,6 @@ pub(super) struct NowPlayingScreen {
     paused: Option<Instant>,
     /// UIKit's own sheet lies over the app (the Device library).
     pub(super) native_sheet: bool,
-    /// What the Hub last said plays.
-    reported: NowPlaying,
     allowed: Option<bool>,
     /// What was looked up, the newest last. `None`: there is no cover.
     covers: Vec<(Vec<Query>, Option<Arc<Art>>)>,
@@ -108,7 +106,6 @@ impl NowPlayingScreen {
             turning: false,
             paused: None,
             native_sheet: false,
-            reported: NowPlaying::default(),
             allowed: artwork::allowed(),
             covers: Vec::new(),
             looking: None,
@@ -207,24 +204,6 @@ fn clock(seconds: f64) -> String {
     }
 }
 
-/// Title, line under it and a quieter third, whichever way round an episode was reported.
-fn lines(n: &NowPlaying) -> (String, String, String) {
-    match n.episode() {
-        Some(e) => {
-            let number = format!("Season {}, Episode {}", e.season, e.number);
-            if e.name.is_empty() {
-                (e.series, number, String::new())
-            } else {
-                (e.series, e.name, number)
-            }
-        }
-        None => {
-            let album = if n.album == n.title { String::new() } else { n.album.clone() };
-            (n.title.clone(), n.artist.clone(), album)
-        }
-    }
-}
-
 /// A large title that still fits when it is long.
 fn title_size(width: f32, title: &str) -> f32 {
     let full = (width / 8.2).clamp(34., 88.);
@@ -307,46 +286,15 @@ impl HngApp {
             && self.running_activity().is_some()
     }
 
-    /// What the running activity plays: what the Hub resolved, else a Home Assistant player's.
-    fn media(&self) -> Option<NowPlaying> {
-        if self.now.reported.has_media() {
-            return Some(self.now.reported.clone());
-        }
-        let activity = self.running_activity()?;
-        activity.device_ids.iter().find_map(|id| self.now_players.get(id)).cloned()
-    }
-
-    pub(super) fn now_playing_reported(&mut self, n: NowPlaying, cx: &mut Context<Self>) {
-        self.now.reported = n;
-        self.find_cover(cx);
-    }
-
-    /// Asks the Hub once, when the event stream comes up: the stream only says what changes.
-    pub(super) fn read_now_playing(&mut self, cx: &mut Context<Self>) {
-        let Some(hub) = self.hub.clone() else { return };
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            let asked = cx.background_spawn(async move { hub.now_playing() }).await;
-            // An older Hub has no answer, and the screen then shows the clock.
-            let n = asked.unwrap_or_default();
-            this.update(cx, |this, cx| {
-                this.now_playing_reported(n, cx);
-                cx.notify();
-            })
-            .ok();
-        }));
-    }
-
     pub(super) fn now_playing_touched(&mut self) {
         self.now.touched = Instant::now();
     }
 
     pub(super) fn leave_now_playing(&mut self) {
         self.now.open = false;
-        self.now.reported = NowPlaying::default();
         // The task that would have finished it goes with the Hub.
         self.now.looking = None;
         self.now.native_sheet = false;
-        self.now_players.clear();
         wall::keep_awake(false);
         wall::whole_screen(false);
     }
@@ -418,7 +366,7 @@ impl HngApp {
         }
     }
 
-    fn find_cover(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn find_cover(&mut self, cx: &mut Context<Self>) {
         if self.now.allowed != Some(true) || !(self.now_playing_shown() || self.card_shown()) || self.now.looking.is_some() {
             return;
         }
@@ -491,7 +439,7 @@ impl HngApp {
     pub(super) fn now_summary(&self) -> Option<Summary> {
         let media = self.media()?;
         let art = self.cover(&media);
-        let (title, second, third) = lines(&media);
+        let (title, second, third) = media.lines();
         let detail = [second, third, media.app.clone()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -506,13 +454,6 @@ impl HngApp {
             accent: art.as_ref().map(|a| a.accent),
             art: art.map(|a| (a.cover.clone(), a.aspect.clamp(0.5, 1.9))),
         })
-    }
-
-    /// What plays, in one line for a phone's remote and overview.
-    pub(super) fn playing_line(&self) -> Option<SharedString> {
-        let media = self.media().filter(|m| m.state == Playback::Playing)?;
-        let (title, second, _) = lines(&media);
-        Some(if second.is_empty() { title } else { format!("{title} · {second}") }.into())
     }
 
     // ---- View -----------------------------------------------------------------------------------
@@ -736,7 +677,7 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let wide = w > h;
-        let (title, second, third) = lines(media);
+        let (title, second, third) = media.lines();
         let asking = art.is_none()
             && self.now.allowed.is_none()
             && !artwork::queries(media).is_empty();
@@ -1160,7 +1101,7 @@ mod tests {
             artist: "Severance S2E4".into(),
             ..Default::default()
         };
-        let (title, second, third) = lines(&n);
+        let (title, second, third) = n.lines();
         assert_eq!((title.as_str(), second.as_str()), ("Severance", "Woe's Hollow"));
         assert_eq!(third, "Season 2, Episode 4");
         let plain = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1);

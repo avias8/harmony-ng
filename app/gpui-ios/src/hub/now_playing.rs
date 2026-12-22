@@ -130,6 +130,24 @@ impl NowPlaying {
         if self.duration > 0. { at.min(self.duration) } else { at }
     }
 
+    /// Title, line under it and a quieter third, whichever way round an episode was reported.
+    pub fn lines(&self) -> (String, String, String) {
+        match self.episode() {
+            Some(e) => {
+                let number = format!("Season {}, Episode {}", e.season, e.number);
+                if e.name.is_empty() {
+                    (e.series, number, String::new())
+                } else {
+                    (e.series, e.name, number)
+                }
+            }
+            None => {
+                let album = if self.album == self.title { String::new() } else { self.album.clone() };
+                (self.title.clone(), self.artist.clone(), album)
+            }
+        }
+    }
+
     /// The series and episode, when this is one. The Apple TV plugin sends the episode as the
     /// title and `Severance S2E4` as the artist; others send the series and `S2E4 · Woe's Hollow`.
     pub fn episode(&self) -> Option<Episode> {

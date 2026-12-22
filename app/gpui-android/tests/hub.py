@@ -21,6 +21,8 @@ model.status.update(auth_enabled=True, role="admin", version="4.0.2", ram_mb=64)
 model.routes["auth/me"].update(role="admin", username="alex",
     lifecycle=dict(version=1, session_ttl_seconds=86400, session_sliding=False, pat_expires=False))
 model.bt.update(snapshot["remote"])
+model.routes["now-playing"] = dict(state="playing", app="Apple TV", title="Woe\u2019s Hollow",
+    artist="Severance S2E4", album="", duration_s=3000, elapsed_s=1260)
 model.routes["update-status"] = dict(current_version="4.0.2", remote_version="4.0.2",
     update_available=False, ota_installable=True, state="idle", channel="stable")
 offers = json.loads((APP / "plugins/plugins.json").read_text(encoding="utf-8"))
