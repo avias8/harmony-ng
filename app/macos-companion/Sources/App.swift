@@ -282,7 +282,8 @@ struct Root: View {
       Label(a.name, systemImage: activityIcon(a.name)).interfaceFont(.body)
       Spacer()
       if s.active?.id == a.id {
-        Circle().fill(.green).frame(width: 7 * scale.text).accessibilityLabel("On now")
+        Circle().fill(s.online ? Color.green : .secondary).frame(width: 7 * scale.text)
+          .accessibilityLabel(s.online ? "On now" : "On when last seen")
       }
     }.tag(Page.activity(a.id)).contextMenu {
       Button("Start") { Task { await s.perform(.start(a.id)) } }

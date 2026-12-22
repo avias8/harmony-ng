@@ -132,9 +132,9 @@ struct Console: View {
               ProgressView().controlSize(.mini)
               Text("Switching activities…")
             } else {
-              Circle().fill(running ? Color.green : .secondary.opacity(0.5)).frame(width: 7, height: 7)
+              Circle().fill(running && s.online ? Color.green : .secondary.opacity(0.5)).frame(width: 7, height: 7)
                 .accessibilityHidden(true)
-              Text(running ? "On now" : "Off")
+              Text(!running ? "Off" : s.online ? "On now" : "On when last seen")
             }
           }.foregroundStyle(.secondary)
         }
@@ -177,10 +177,11 @@ struct Console: View {
     }
     VStack(alignment: .leading, spacing: scale(12)) {
       HStack {
-        title("Commands")
+        title("Commands").fixedSize()
         Spacer()
         if device.catalog.count > 8 {
-          TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder).frame(width: scale(180))
+          TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder)
+            .frame(maxWidth: scale(180))
         }
       }
       if device.catalog.isEmpty {
@@ -188,7 +189,7 @@ struct Console: View {
       } else if shown.isEmpty {
         Text("No command matches “\(filter)”.").foregroundStyle(.secondary)
       }
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(124)), spacing: 8)], spacing: 8) {
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: max(124, 112 * scale.text)), spacing: 8)], spacing: 8) {
         ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
           CommandKey(device: device, command: c)
         }
