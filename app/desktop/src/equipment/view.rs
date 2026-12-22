@@ -90,6 +90,14 @@ fn lead() -> gpui::Background {
         linear_color_stop(theme::mix(theme::card(), tint, 0.03), 1.),
     )
 }
+/// Android's other pages are a little lighter at the top. The desktop apps have a plain page.
+fn page() -> gpui::Background {
+    if !cfg!(target_os = "android") {
+        return theme::canvas().into();
+    }
+    let top = theme::mix(theme::canvas(), theme::tone(theme::Tone::Sky), 0.13);
+    linear_gradient(180., linear_color_stop(top, 0.), linear_color_stop(theme::canvas(), 0.7))
+}
 /// The words of a button that shows only an icon.
 struct Tip(SharedString);
 impl Render for Tip {
@@ -1422,7 +1430,7 @@ impl Panel {
             .size_full()
             .min_h_0()
             .gap_0()
-            .bg(theme::canvas())
+            .bg(page())
             .text_color(theme::text())
             .child(top)
             .child(frame)

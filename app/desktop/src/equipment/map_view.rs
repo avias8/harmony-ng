@@ -81,7 +81,7 @@ impl Panel {
             .size_full()
             .min_h_0()
             .gap_0()
-            .bg(theme::canvas())
+            .bg(page())
             .text_color(theme::text())
             .child(header)
             .child(self.input_body(e, cx))
