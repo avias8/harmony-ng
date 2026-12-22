@@ -34,6 +34,8 @@ import SwiftUI
       // macOS may have reopened the window from last time, and macOS 14 always opens it.
       main?.close()
     } else {
+      // macOS 27 doesn’t always open it by itself.
+      if main == nil { openWindow() }
       NSApp.activate(ignoringOtherApps: true)
     }
     options.dockChanged = { [weak self] in self?.applyDock() }

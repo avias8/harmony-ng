@@ -55,6 +55,16 @@
         defer { ProcessInfo.processInfo.endActivity(awake) }
         let only = ProcessInfo.processInfo.environment["HNG_SHOTS_ONLY"].flatMap { $0.isEmpty ? nil : $0 }?.split(separator: ",").map(String.init)
         for _ in 0..<200 where s.hub == nil || main() == nil { await wait(0.1) }
+        guard let window = main() else {
+          print("No main window. Open:", NSApp.windows.map { "\($0.identifier?.rawValue ?? "-") \($0.title) \($0.frame) \($0.isVisible)" })
+          exit(1)
+        }
+        guard s.hub != nil else {
+          print("The fixture did not answer.")
+          exit(1)
+        }
+        // Behind other windows, a window that never came to the front may not draw.
+        window.orderFrontRegardless()
         await wait(1.5)
         for look in [NSAppearance.Name.aqua, .darkAqua] {
           NSApp.appearance = NSAppearance(named: look)

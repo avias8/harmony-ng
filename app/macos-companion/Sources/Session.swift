@@ -4,28 +4,6 @@ import HNGInput
 #endif
 import SwiftUI
 
-func activityIcon(_ name: String) -> String {
-  for (key, symbol) in [
-    ("game", "gamecontroller.fill"), ("music", "music.note"), ("movie", "film"),
-    ("apple", "appletv.fill"), ("radio", "radio.fill"), ("listen", "headphones"),
-    ("sport", "soccerball"), ("blu-ray", "opticaldisc"),
-  ] {
-    if name.lowercased().contains(key) { return symbol }
-  }
-  return "tv.fill"
-}
-
-func deviceIcon(_ name: String) -> String {
-  let text = name.lowercased()
-  if ["audio", "receiver", "sound", "speaker"].contains(where: text.contains) {
-    return "hifispeaker.2.fill"
-  }
-  if text.contains("apple") { return "appletv.fill" }
-  if text.contains("tv") || text.contains("television") { return "tv.fill" }
-  if text.contains("bluetooth") { return "dot.radiowaves.left.and.right" }
-  return "cpu"
-}
-
 enum Page: Hashable {
   case live
   case activity(String)
@@ -408,11 +386,11 @@ enum Action {
         try await api.powerOff()
       case .key(let k):
         try await api.send(mapped: k)
-        feedback = k.name
+        feedback = "Sent \(words(k.name))"
         return
       case .direct(let id, let entry):
         try await api.send(deviceID: id, entry: entry)
-        feedback = entry.name
+        feedback = "Sent \(entry.displayName)"
         return
       #if HNG_INPUT
       case .radio, .removeRadio, .removePS3:
@@ -471,7 +449,7 @@ enum Action {
       try await api.saveCommandClass(deviceID: deviceID, command: command, commandClass: commandClass)
       if api === self.api {
         try await reload(api)
-        feedback = "Hold behavior updated for \(command.name)."
+        feedback = "Updated \(command.displayName)"
       }
     } catch {
       if api === self.api { failure(error) }

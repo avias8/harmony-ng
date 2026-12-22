@@ -5,40 +5,68 @@ import SwiftUI
 struct Off: View {
   @Environment(Session.self) var s
   var body: some View {
-    Button("All Off", systemImage: "power") { Task { await s.perform(.off) } }.tint(.red).disabled(
+    Button("All Off", systemImage: "power") { Task { await s.perform(.off) } }.disabled(
       !s.canControl || s.active == nil)
   }
 }
 struct Idle: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
+  private var switching: Bool { s.current?.transitioning == true }
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 20) {
-        Text(s.current?.transitioning == true ? "Switching activities…" : "Everything’s off").interfaceFont(.largeTitle, .bold)
-        Text(
-          s.current?.transitioning == true
-            ? s.progress : "Choose an activity to see its remote and setup."
-        ).foregroundStyle(.secondary)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(206)), spacing: 16)], spacing: 16) {
-          ForEach(s.activities) { a in
-            Button {
-              s.selection = .activity(a.id)
-            } label: {
-              VStack(alignment: .leading, spacing: 14) {
-                Image(systemName: activityIcon(a.name)).interfaceFont(.largeTitle).foregroundStyle(ice)
-                HStack {
-                  Text(a.name).interfaceFont(.title3, .bold)
-                  Spacer()
-                  Image(systemName: "chevron.right")
-                }
-              }.padding(scale(22)).foregroundStyle(.white).background(
-                ink.gradient, in: RoundedRectangle(cornerRadius: 18))
-            }.buttonStyle(.plain)
+      VStack(alignment: .leading, spacing: scale(22)) {
+        VStack(alignment: .leading, spacing: 5) {
+          Text(switching ? "Switching activities…" : "Everything’s off")
+            .interfaceFont(.largeTitle, .bold).accessibilityAddTraits(.isHeader)
+          if switching {
+            Text(s.progress).foregroundStyle(.secondary)
+          } else if !s.activities.isEmpty {
+            Text("Choose an activity to start.").foregroundStyle(.secondary)
           }
         }
-      }.padding(30)
+        if s.activities.isEmpty {
+          ContentUnavailableView {
+            Label("No Activities", systemImage: "square.grid.2x2")
+          } description: {
+            Text(
+              s.admin
+                ? "An activity turns on the right devices and sets up their remote."
+                : "Ask an administrator of this Hub to create one.")
+          } actions: {
+            if s.admin {
+              Button("New Activity…") { s.draft = .activity(nil) }.disabled(!s.online || s.busy)
+            }
+          }.frame(maxWidth: .infinity, minHeight: scale(300))
+        }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(216)), spacing: 14)], spacing: 14) {
+          ForEach(s.activities) { a in tile(a) }
+        }
+      }.padding(scale(30)).frame(maxWidth: scale(1040), alignment: .leading).frame(maxWidth: .infinity)
     }
+  }
+  private func tile(_ a: Activity) -> some View {
+    let look = ActivityLook(a.name)
+    return Button {
+      s.selection = .activity(a.id)
+    } label: {
+      VStack(alignment: .leading, spacing: scale(16)) {
+        Tile(symbol: look.symbol, tint: look.tint, size: 42)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(a.name).interfaceFont(.title3, .semibold).lineLimit(1)
+          Text(devices(a)).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }.padding(scale(16)).frame(maxWidth: .infinity, alignment: .leading)
+    }.buttonStyle(CardStyle(radius: 16))
+      .overlay(alignment: .topTrailing) {
+        Button("Start \(a.name)", systemImage: "play.fill") { Task { await s.perform(.start(a.id)) } }
+          .labelStyle(.iconOnly).buttonStyle(.bordered).buttonBorderShape(.circle).controlSize(.large)
+          .disabled(!s.canControl).help("Start \(a.name)").padding(scale(16))
+      }
+  }
+  private func devices(_ a: Activity) -> String {
+    let names = s.devices.filter { a.deviceIDs.contains($0.id) }.map(\.name)
+    return names.isEmpty ? "No devices" : names.joined(separator: ", ")
   }
 }
 struct Console: View {
@@ -55,189 +83,246 @@ struct Console: View {
   }
   var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: 24) {
-        HStack(spacing: 12) {
-          VStack(alignment: .leading, spacing: 6) {
-            Text(device?.name ?? activity?.name ?? "").interfaceFont(.largeTitle, .bold)
-            if let d = device {
-              Text(
-                [d.manufacturer, d.model, d.type, s.reported[d.id] ?? ""].filter { !$0.isEmpty }
-                  .joined(separator: " • ")
-              ).foregroundStyle(.secondary)
-            } else {
-              Label(running ? "Active now" : "Preview", systemImage: running ? "waveform" : "eye")
-                .foregroundStyle(running ? Color.green : .secondary)
-            }
-          }
-          Spacer()
-          if s.admin {
-            Button("Edit", systemImage: "slider.horizontal.3") {
-              if let device { s.draft = .device(device) } else { s.draft = .activity(activity) }
-            }.disabled(s.busy || !s.online || (device == nil && activity?.settings == nil))
-          }
-          if let activity, !running {
-            Button("Start", systemImage: "play.fill") {
-              Task { await s.perform(.start(activity.id)) }
-            }.buttonStyle(.borderedProminent).disabled(!s.canControl)
-          } else if running {
-            Off()
-          }
-        }.controlSize(scale.text >= 1.3 ? .extraLarge : .large)
-        if s.current?.transitioning == true {
-          HStack {
-            ProgressView().controlSize(.small)
-            Text(s.progress)
-          }
-        }
-        HStack(alignment: .top, spacing: 22) {
-          VStack(spacing: 18) {
-            HStack {
-              Text("Remote").interfaceFont(.title3, .bold)
-              Spacer()
-              Text(
-                device != nil ? "Direct" : s.mappedSlot.map { "Handset slot \($0)" } ?? "Automatic"
-              )
-              .foregroundStyle(ice)
-            }
-            Pad(activity: activity, device: device)
-            Text(
-              device == nil && !running
-                ? "Start this activity to enable controls."
-                : s.feedback.isEmpty ? "Click a key or focus the pad to use arrows." : s.feedback
-            ).interfaceFont(.callout).foregroundStyle(ice).lineLimit(1)
-          }.padding(scale(22)).frame(width: scale(358)).background(
-            LinearGradient(
-              colors: [Color(red: 0.12, green: 0.19, blue: 0.29), ink], startPoint: .topLeading,
-              endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 24)
-          ).environment(\.colorScheme, .dark)
-          VStack(alignment: .leading, spacing: 16) {
-            if let device {
-              Text("Used in").interfaceFont(.title3, .bold)
-              let uses = s.activities.filter {
-                $0.deviceIDs.contains(device.id) || $0.settings?.requiresDevice(device.id) == true
-              }
-              if uses.isEmpty { Text("No activities").foregroundStyle(.secondary) }
-              ForEach(uses) { a in link(a.name, activityIcon(a.name), "", .activity(a.id)) }
-              Divider()
-              Text("Send a command").interfaceFont(.title3, .bold)
-              TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder)
-              LazyVStack(spacing: 6) {
-                ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, c in
-                  if filter.isEmpty || c.name.localizedCaseInsensitiveContains(filter) {
-                    HStack(spacing: 8) {
-                      Button {
-                        Task { await s.perform(.direct(device.id, c)) }
-                      } label: {
-                        HStack {
-                          VStack(alignment: .leading) {
-                            HStack(spacing: 6) {
-                              Text(c.name)
-                              if let badge = c.holdBadge {
-                                Text(badge)
-                                  .interfaceFont(.caption2, .semibold)
-                                  .padding(.horizontal, 6)
-                                  .padding(.vertical, 2)
-                                  .background(
-                                    (badge == "Repeats" ? Color.green : Color.secondary).opacity(0.2),
-                                    in: Capsule())
-                              }
-                            }
-                            if !c.detail.isEmpty {
-                              Text(c.detail).interfaceFont(.caption).foregroundStyle(.secondary)
-                            }
-                          }
-                          Spacer()
-                          Image(systemName: "paperplane")
-                        }.frame(maxWidth: .infinity).padding(5)
-                      }.disabled(!s.canControl)
-                      if s.admin && c.transport != "ha" {
-                        Menu {
-                          let current = c.commandClass ?? "auto"
-                          Button(current == "auto" ? "Auto ✓" : "Auto") {
-                            Task { await s.setCommandHold(device.id, c, "auto") }
-                          }
-                          Button(current == "repeatable" ? "Repeat while held ✓" : "Repeat while held") {
-                            Task { await s.setCommandHold(device.id, c, "repeatable") }
-                          }
-                          Button(current == "fire_once" ? "Fire once ✓" : "Fire once") {
-                            Task { await s.setCommandHold(device.id, c, "fire_once") }
-                          }
-                        } label: {
-                          Image(systemName: "hand.tap")
-                            .help("Hold behavior")
-                        }
-                        .menuStyle(.borderlessButton)
-                        .frame(width: 28)
-                        .disabled(!s.online || s.busy)
-                      }
-                    }
-                  }
-                }
-              }
-            } else if let activity {
-              Text("Devices").interfaceFont(.title3, .bold)
-              ForEach(targets) { d in
-                link(
-                  d.name, deviceIcon(d.name + d.type),
-                  [d.manufacturer, d.model, s.reported[d.id] ?? ""].filter { !$0.isEmpty }.joined(
-                    separator: " "), .device(d.id))
-              }
-              Divider()
-              if let settings = activity.settings {
-                Text("Sequence preview").interfaceFont(.title3, .bold)
-                Picker("Sequence", selection: $showSteps) {
-                  Text("Start").tag(false)
-                  Text("Stop").tag(true)
-                }.labelsHidden().pickerStyle(.segmented)
-                let steps = showSteps ? settings.stop : settings.start
-                if steps.isEmpty { Text("No steps").foregroundStyle(.secondary) }
-                ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
-                  HStack(spacing: 12) {
-                    Text("\(i+1)").monospacedDigit().foregroundStyle(.secondary).frame(
-                      width: 24 * scale.text, height: 24 * scale.text
-                    ).background(.quaternary, in: Circle())
-                    VStack(alignment: .leading, spacing: 3) {
-                      Text(step.title).fontWeight(.medium)
-                      if !step.detail(s.devices).isEmpty {
-                        Text(step.detail(s.devices)).interfaceFont(.callout).foregroundStyle(.secondary)
-                      }
-                    }
-                  }
-                }
-              }
-            }
+      VStack(alignment: .leading, spacing: scale(24)) {
+        header
+        HStack(alignment: .top, spacing: scale(28)) {
+          VStack(spacing: scale(14)) {
+            Pad(activity: activity, device: device).padding(scale(20)).card(26)
+            Text(hint).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+          }.frame(width: scale(344))
+          VStack(alignment: .leading, spacing: scale(24)) {
+            if let device { commands(device) } else if let activity { setup(activity) }
           }.frame(maxWidth: .infinity, alignment: .leading)
         }
-      }.padding(28).frame(maxWidth: scale(990))
+      }.padding(scale(28)).frame(maxWidth: scale(1040)).frame(maxWidth: .infinity)
     }.onAppear { s.feedback = "" }
   }
-  func link(_ name: String, _ icon: String, _ sub: String, _ page: Page) -> some View {
+  private var hint: String {
+    if s.current?.transitioning == true { return s.progress.isEmpty ? "Switching activities…" : s.progress }
+    if device == nil && !running { return "Start this activity to use its remote." }
+    if !s.feedback.isEmpty { return s.feedback }
+    if device == nil, let slot = s.mappedSlot { return "Same keys as the handset in slot \(slot)" }
+    return "Click a key, or use the arrow keys."
+  }
+  private var header: some View {
+    HStack(spacing: scale(14)) {
+      if let device {
+        Tile(symbol: deviceIcon(device), tint: .gray, size: 48)
+      } else if let activity {
+        Tile(symbol: activityIcon(activity.name), tint: ActivityLook(activity.name).tint, size: 48)
+      }
+      VStack(alignment: .leading, spacing: 3) {
+        Text(device?.name ?? activity?.name ?? "").interfaceFont(.title, .bold).lineLimit(1)
+          .accessibilityAddTraits(.isHeader)
+        if let d = device {
+          Text(
+            [d.manufacturer, d.model, d.type, s.reported[d.id] ?? ""].filter { !$0.isEmpty }
+              .joined(separator: " · ")
+          ).foregroundStyle(.secondary).lineLimit(1)
+        } else {
+          HStack(spacing: 6) {
+            if s.current?.transitioning == true {
+              ProgressView().controlSize(.mini)
+              Text("Switching activities…")
+            } else {
+              Circle().fill(running ? Color.green : .secondary.opacity(0.5)).frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+              Text(running ? "On now" : "Off")
+            }
+          }.foregroundStyle(.secondary)
+        }
+      }
+      Spacer(minLength: 12)
+      if s.admin {
+        if running, let activity {
+          Button("Help") { s.help = ActivityHelp(activity: activity) }.disabled(!s.canHelp)
+            .help("Send the start commands again if something isn’t right.")
+        }
+        Button("Edit") {
+          if let device { s.draft = .device(device) } else { s.draft = .activity(activity) }
+        }.disabled(s.busy || !s.online || (device == nil && activity?.settings == nil))
+        if let device {
+          Menu {
+            Button("Remove Device…", systemImage: "trash", role: .destructive) { s.removing = device }
+          } label: {
+            Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+          }.menuStyle(.button).menuIndicator(.hidden).fixedSize().disabled(s.busy || !s.online)
+        }
+      }
+      if let activity, !running {
+        Button("Start", systemImage: "play.fill") { Task { await s.perform(.start(activity.id)) } }
+          .buttonStyle(.borderedProminent).disabled(!s.canControl)
+      } else if running {
+        Off()
+      }
+    }.controlSize(scale.text >= 1.3 ? .extraLarge : .large)
+  }
+  private func title(_ text: String) -> some View {
+    Text(text).interfaceFont(.headline).accessibilityAddTraits(.isHeader)
+  }
+
+  // MARK: Device
+
+  @ViewBuilder private func commands(_ device: Device) -> some View {
+    let shown = device.catalog.filter {
+      filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
+        || $0.displayName.localizedCaseInsensitiveContains(filter)
+    }
+    VStack(alignment: .leading, spacing: scale(12)) {
+      HStack {
+        title("Commands")
+        Spacer()
+        if device.catalog.count > 8 {
+          TextField("Find a command", text: $filter).textFieldStyle(.roundedBorder).frame(width: scale(180))
+        }
+      }
+      if device.catalog.isEmpty {
+        Text("This device has no commands yet.").foregroundStyle(.secondary)
+      } else if shown.isEmpty {
+        Text("No command matches “\(filter)”.").foregroundStyle(.secondary)
+      }
+      LazyVGrid(columns: [GridItem(.adaptive(minimum: scale(138)), spacing: 8)], spacing: 8) {
+        ForEach(Array(shown.enumerated()), id: \.offset) { _, c in
+          CommandKey(device: device, command: c)
+        }
+      }
+      if s.admin, shown.contains(where: { $0.transport != "ha" }) {
+        Text("Control-click a command to choose what holding its key does.")
+          .interfaceFont(.callout).foregroundStyle(.secondary)
+      }
+    }
+    let uses = s.uses(of: device)
+    VStack(alignment: .leading, spacing: scale(12)) {
+      title("Used In")
+      if uses.isEmpty {
+        Text("No activities").foregroundStyle(.secondary)
+      } else {
+        RowGroup(uses) { a in
+          link(a.name, "", .activity(a.id)) {
+            Tile(symbol: activityIcon(a.name), tint: ActivityLook(a.name).tint)
+          }
+        }
+      }
+    }
+  }
+
+  // MARK: Activity
+
+  @ViewBuilder private func setup(_ activity: Activity) -> some View {
+    VStack(alignment: .leading, spacing: scale(12)) {
+      title("Devices")
+      if targets.isEmpty {
+        Text("No devices").foregroundStyle(.secondary)
+      } else {
+        RowGroup(targets) { d in
+          let maker = [d.manufacturer, d.model].filter { !$0.isEmpty }.joined(separator: " ")
+          let sub = [maker, s.reported[d.id] ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+          link(d.name, sub, .device(d.id)) { Tile(symbol: deviceIcon(d), tint: .gray) }
+        }
+      }
+    }
+    if let settings = activity.settings {
+      let steps = showSteps ? settings.stop : settings.start
+      VStack(alignment: .leading, spacing: scale(12)) {
+        HStack {
+          title("Steps")
+          Spacer()
+          Picker("Steps", selection: $showSteps) {
+            Text("Start").tag(false)
+            Text("Stop").tag(true)
+          }.labelsHidden().pickerStyle(.segmented).fixedSize()
+        }
+        if steps.isEmpty {
+          Text("No steps").foregroundStyle(.secondary)
+        } else {
+          RowGroup(Array(steps.enumerated())) { i, step in
+            HStack(spacing: 12) {
+              Text("\(i + 1)").interfaceFont(.callout, .medium).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 26 * scale.text)
+              Text(step.title).lineLimit(1)
+              Spacer(minLength: 8)
+              Text(step.detail(s.devices)).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }.padding(.horizontal, 12).padding(.vertical, 9).accessibilityElement(children: .combine)
+          }
+        }
+      }
+    }
+  }
+  private func link(
+    _ name: String, _ sub: String, _ page: Page, @ViewBuilder icon: () -> some View
+  ) -> some View {
     Button {
       s.selection = page
     } label: {
       HStack(spacing: 12) {
-        Image(systemName: icon).foregroundStyle(Color.accentColor).interfaceFont(.title2).frame(width: 28 * scale.text)
-        VStack(alignment: .leading, spacing: 3) {
-          Text(name).fontWeight(.medium)
-          if !sub.isEmpty { Text(sub).interfaceFont(.callout).foregroundStyle(.secondary) }
+        icon()
+        VStack(alignment: .leading, spacing: 1) {
+          Text(name)
+          if !sub.isEmpty { Text(sub).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1) }
         }
         Spacer()
-        Image(systemName: "chevron.right").foregroundStyle(.secondary)
-      }.padding(12).background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-    }.buttonStyle(.plain)
+        Image(systemName: "chevron.right").interfaceFont(.callout, .semibold).foregroundStyle(.tertiary)
+          .accessibilityHidden(true)
+      }.padding(.horizontal, 12).padding(.vertical, 9)
+    }.buttonStyle(RowStyle())
+  }
+}
+/// One command of a device. Its context menu sets what holding the key does.
+private struct CommandKey: View {
+  @Environment(\.interfaceScale) private var scale
+  @Environment(Session.self) private var s
+  let device: Device
+  let command: DeviceCommand
+  private static let holds = [
+    ("auto", "Automatic"), ("repeatable", "Repeat While Held"), ("fire_once", "Send Once"),
+  ]
+  var body: some View {
+    Button {
+      Task { await s.perform(.direct(device.id, command)) }
+    } label: {
+      HStack(spacing: 6) {
+        Text(command.displayName).lineLimit(1)
+        Spacer(minLength: 0)
+        if let badge = command.holdBadge {
+          Image(systemName: badge == "Repeats" ? "repeat" : "1.circle").interfaceFont(.callout)
+            .foregroundStyle(.secondary).accessibilityLabel(badge)
+        }
+      }.padding(.horizontal, 11).frame(height: 32 * scale.text)
+    }.buttonStyle(CardStyle(radius: 8)).disabled(!s.canControl)
+      .help([command.name, command.detail].filter { !$0.isEmpty }.joined(separator: "\n"))
+      .contextMenu {
+        if s.admin && command.transport != "ha" {
+          Picker("When Held", selection: hold) {
+            ForEach(Self.holds, id: \.0) { Text($0.1).tag($0.0) }
+          }.pickerStyle(.inline).disabled(!s.online || s.busy)
+        }
+      }
+  }
+  private var hold: Binding<String> {
+    Binding { command.commandClass ?? "auto" } set: { value in
+      Task { await s.setCommandHold(device.id, command, value) }
+    }
   }
 }
 extension DeviceCommand {
-  var detail: String { [transport, plugin, id].compactMap { $0 }.joined(separator: " • ") }
+  var detail: String { [transport, plugin, id].compactMap { $0 }.joined(separator: " · ") }
 }
 extension SequenceStep {
-  var title: String { type == "Delay" ? "Wait \(delay ?? 0) ms" : command.isEmpty ? type : command }
+  var title: String {
+    type == "Delay" ? "Wait \(Self.time(delay ?? 0))" : command.isEmpty ? type : words(command)
+  }
   func detail(_ devices: [Device]) -> String {
-    [
+    guard type != "Delay" else { return "" }
+    return [
       devices.first { $0.id == deviceID }?.name ?? deviceID, transport ?? "", plugin ?? "",
-      hold > 0 ? "Hold \(hold) ms" : "",
-      type != "Delay" && delay != nil ? "Delay \(delay!) ms" : "",
-    ].filter { !$0.isEmpty }.joined(separator: " • ")
+      hold > 0 ? "hold \(Self.time(hold))" : "",
+      delay.map { "then wait \(Self.time($0))" } ?? "",
+    ].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+  /// "350 ms" or "1.5 s".
+  static func time(_ ms: Int) -> String {
+    ms < 1000
+      ? "\(ms) ms" : (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...2))) + " s"
   }
 }
 struct Pad: View {
@@ -257,67 +342,50 @@ struct Pad: View {
     focused = true
     Task { await s.perform(.key(c)) }
   }
-  func key(_ name: String, _ icon: String, _ size: CGFloat = 44) -> some View {
+  func key(_ name: String, _ icon: String, _ size: CGFloat = 44, plain: Bool = false) -> some View {
     let cmd = binding(name)
     let lit = s.pressed.values.contains { $0.lowercased() == name.lowercased() }
+    let main = icon == "OK"
+    let target = cmd.map { c in
+      (s.devices.first { $0.id == c.deviceID }?.name ?? c.deviceID) + " · " + words(c.name)
+    }
     return Button {
       press(name)
     } label: {
       Group {
-        if icon == "OK" {
-          Text("OK").font(.system(size: scale(13), weight: .bold))
+        if main {
+          Text("OK").font(.system(size: scale(14), weight: .semibold))
         } else {
-          Image(systemName: icon).font(.system(size: scale(17), weight: .medium))
+          Image(systemName: icon).font(.system(size: scale(16), weight: .medium))
         }
-      }
-      .frame(width: scale(size), height: scale(size)).foregroundStyle(icon == "OK" ? ink : Color.white)
-      .background(icon == "OK" || lit ? ice : Color.white.opacity(0.07), in: Circle())
-    }.buttonStyle(KeyStyle()).disabled(cmd == nil || !enabled).opacity(
-      cmd == nil ? 0.26 : enabled ? 1 : 0.6
-    ).accessibilityLabel(name)
-      .help(
-        cmd.map { c in
-          (s.devices.first { $0.id == c.deviceID }?.name ?? c.deviceID) + " • " + c.name
-        } ?? "Unassigned")
+      }.frame(width: scale(size), height: scale(size)).contentShape(Circle())
+    }.buttonStyle(KeyStyle(main: main, plain: plain, lit: lit)).disabled(cmd == nil || !enabled)
+      .opacity(cmd == nil ? 0.28 : enabled ? 1 : 0.55)
+      .accessibilityLabel(main ? "OK" : words(name))
+      .help(words(name) + "\n" + (target ?? "Not assigned"))
   }
   var body: some View {
-    VStack(spacing: scale(22)) {
-      HStack(spacing: scale(18)) {
+    VStack(spacing: scale(20)) {
+      row {
         key("Back", "arrow.uturn.left")
         key("Home", "house")
         key("Menu", "line.3.horizontal")
         key("Guide", "list.bullet.rectangle")
         key("Info", "info")
       }
-      HStack(spacing: scale(13)) {
+      row {
         rocker(true)
-        ZStack {
-          Circle().fill(.white.opacity(0.055)).overlay(Circle().stroke(.white.opacity(0.12)))
-          VStack {
-            key("DirectionUp", "chevron.up")
-            Spacer()
-            key("DirectionDown", "chevron.down")
-          }
-          HStack {
-            key("DirectionLeft", "chevron.left")
-            Spacer()
-            key("DirectionRight", "chevron.right")
-          }
-          key("Select", "OK", 58)
-        }.frame(width: scale(166), height: scale(166))
+        ring
         rocker(false)
       }
-      HStack(spacing: scale(10)) {
+      row {
         key("Rewind", "backward.fill")
         key("Pause", "pause.fill")
-        key(binding("Play") == nil ? "PlayPause" : "Play", "play.fill", 54)
+        key(binding("Play") == nil ? "PlayPause" : "Play", "play.fill", 52)
         key("Stop", "stop.fill")
         key("FastForward", "forward.fill")
-      }.padding(scale(7)).background(.black.opacity(0.19), in: Capsule())
-    }.focusable().focusEffectDisabled().focused($focused).overlay {
-      RoundedRectangle(cornerRadius: 18).stroke(ice.opacity(focused ? 0.35 : 0), lineWidth: 1)
-        .padding(-6).allowsHitTesting(false)
-    }.onKeyPress { p in
+      }
+    }.focusable().focusEffectDisabled().focused($focused).onKeyPress { p in
       let keys: [KeyEquivalent: String] = [
         .upArrow: "DirectionUp", .downArrow: "DirectionDown", .leftArrow: "DirectionLeft",
         .rightArrow: "DirectionRight", .return: "Select",
@@ -331,18 +399,86 @@ struct Pad: View {
       return .handled
     }
   }
+  private func row(@ViewBuilder _ keys: () -> some View) -> some View {
+    EvenRow { keys() }
+  }
+  private var ring: some View {
+    ZStack {
+      Circle().fill(.primary.opacity(0.055))
+        .overlay { Circle().strokeBorder(Color.accentColor.opacity(focused ? 0.55 : 0), lineWidth: 2) }
+      VStack {
+        key("DirectionUp", "chevron.up", plain: true)
+        Spacer()
+        key("DirectionDown", "chevron.down", plain: true)
+      }.padding(scale(5))
+      HStack {
+        key("DirectionLeft", "chevron.left", plain: true)
+        Spacer()
+        key("DirectionRight", "chevron.right", plain: true)
+      }.padding(scale(5))
+      key("Select", "OK", 64)
+    }.frame(width: scale(176), height: scale(176))
+  }
   func rocker(_ vol: Bool) -> some View {
-    VStack(spacing: scale(5)) {
-      key(vol ? "VolumeUp" : "ChannelUp", "plus")
-      Text(vol ? "VOL" : "CH").interfaceFont(.caption, .bold).foregroundStyle(ice)
-      key(vol ? "VolumeMute" : "Exit", vol ? "speaker.slash" : "rectangle.portrait.and.arrow.right")
-      key(vol ? "VolumeDown" : "ChannelDown", "minus")
-    }.padding(scale(5)).background(.black.opacity(0.18), in: Capsule())
+    VStack(spacing: 0) {
+      key(vol ? "VolumeUp" : "ChannelUp", vol ? "plus" : "chevron.up", plain: true)
+      Spacer(minLength: 0)
+      key(
+        vol ? "VolumeMute" : "Exit", vol ? "speaker.slash.fill" : "rectangle.portrait.and.arrow.right",
+        plain: true)
+      Spacer(minLength: 0)
+      key(vol ? "VolumeDown" : "ChannelDown", vol ? "minus" : "chevron.down", plain: true)
+    }.padding(.vertical, scale(3)).frame(width: scale(46), height: scale(176))
+      .background(.primary.opacity(0.055), in: Capsule())
   }
 }
+/// Spreads its views over the full width, the first and last at the edges.
+private struct EvenRow: Layout {
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let least = sizes.map(\.width).reduce(0, +)
+    return CGSize(
+      width: max(least, proposal.replacingUnspecifiedDimensions(by: CGSize(width: least, height: 0)).width),
+      height: sizes.map(\.height).max() ?? 0)
+  }
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+    let gap = (bounds.width - sizes.map(\.width).reduce(0, +)) / CGFloat(max(1, sizes.count - 1))
+    var x = bounds.minX
+    for (view, size) in zip(subviews, sizes) {
+      view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified)
+      x += size.width + gap
+    }
+  }
+}
+/// A round key. `plain` keys sit on a shared surface, `main` is the one in the middle.
 struct KeyStyle: ButtonStyle {
-  func makeBody(configuration: Configuration) -> some View {
-    configuration.label.scaleEffect(configuration.isPressed ? 0.9 : 1).background(
-      configuration.isPressed ? ice.opacity(0.6) : .clear, in: Circle())
+  var main = false
+  var plain = false
+  /// Held on a real handset right now.
+  var lit = false
+  func makeBody(configuration: Configuration) -> some View { Face(style: self, configuration: configuration) }
+  private struct Face: View {
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var still
+    let style: KeyStyle
+    let configuration: Configuration
+    @State private var hovered = false
+    var body: some View {
+      let down = configuration.isPressed || style.lit
+      let hover = hovered && enabled
+      configuration.label.foregroundStyle(style.main || down ? Color.white : .primary)
+        .background {
+          Circle().fill(
+            style.main || down
+              ? Color.accentColor : .primary.opacity((style.plain ? 0 : 0.06) + (hover ? 0.07 : 0)))
+          if style.main && (down || hover) {
+            Circle().fill(down ? Color.black.opacity(0.18) : .white.opacity(0.12))
+          }
+        }
+        .scaleEffect(configuration.isPressed && !still ? 0.93 : 1)
+        .animation(.easeOut(duration: 0.12), value: down).animation(.easeOut(duration: 0.12), value: hover)
+        .onHover { hovered = $0 }
+    }
   }
 }

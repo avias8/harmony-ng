@@ -62,30 +62,51 @@ struct Mini: View {
   let openMain: () -> Void
   @State var pinned = true
   var body: some View {
-    VStack(spacing: 12) {
-      HStack {
-        Spacer()
+    VStack(spacing: scale(14)) {
+      // This row shares the title bar with the close button.
+      HStack(spacing: 10) {
+        Text(s.active?.name ?? "Harmony-NG").interfaceFont(.headline).lineLimit(1).padding(.leading, 26)
+        Spacer(minLength: 4)
         Button {
           pinned.toggle()
         } label: {
-          Image(systemName: pinned ? "pin.fill" : "pin")
-        }.buttonStyle(.plain).help("Keep above other windows")
-      }.padding(.trailing)
+          Image(systemName: pinned ? "pin.fill" : "pin").foregroundStyle(pinned ? Color.accentColor : .secondary)
+        }.help(pinned ? "Stop keeping this above other windows" : "Keep above other windows")
+          .accessibilityLabel("Keep above other windows").accessibilityAddTraits(pinned ? .isSelected : [])
+        if s.active != nil { Off().labelStyle(.iconOnly).help("Turn everything off") }
+      }.buttonStyle(.borderless).frame(height: 24)
       if let a = s.active {
-        HStack {
-          Text(a.name).interfaceFont(.title2, .bold).lineLimit(1)
-          Spacer()
-          Off()
-        }.padding(.horizontal)
         Pad(activity: a, device: nil)
-        Text(s.draft != nil ? "Editing • controls paused" : !s.online ? "Offline" : s.feedback)
-          .foregroundStyle(.secondary).frame(height: 18 * scale.text)
+        Text(status).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+          .frame(height: 16 * scale.text)
       } else {
-        Text("Nothing playing").interfaceFont(.title2)
+        if s.online, !s.activities.isEmpty {
+          RowGroup(s.activities) { a in
+            Button {
+              Task { await s.perform(.start(a.id)) }
+            } label: {
+              HStack(spacing: 12) {
+                Tile(symbol: activityIcon(a.name), tint: ActivityLook(a.name).tint)
+                Text(a.name).lineLimit(1)
+                Spacer()
+                Image(systemName: "play.fill").foregroundStyle(.tertiary).accessibilityHidden(true)
+              }.padding(.horizontal, 12).padding(.vertical, 8)
+            }.buttonStyle(RowStyle()).disabled(!s.canControl).accessibilityLabel("Start \(a.name)")
+          }
+        } else {
+          Text(s.hub == nil ? "Not connected to a Hub" : s.online ? "No activities yet" : "Offline")
+            .foregroundStyle(.secondary).padding(.top, 8)
+        }
         Button("Open Harmony-NG") { openMain() }
       }
-    }.padding(12).frame(width: scale(336)).background(ink).environment(\.colorScheme, .dark)
+    }.padding(EdgeInsets(top: 6, leading: 14, bottom: 14, trailing: 14)).frame(width: scale(330))
       .background(WindowLevel(pinned: pinned))
+  }
+  private var status: String {
+    if s.draft != nil { return "Controls pause while you edit" }
+    if !s.online { return "Offline" }
+    if s.current?.transitioning == true { return s.progress.isEmpty ? "Switching activities…" : s.progress }
+    return s.feedback.isEmpty ? " " : s.feedback
   }
 }
 struct WindowLevel: NSViewRepresentable {
@@ -95,6 +116,7 @@ struct WindowLevel: NSViewRepresentable {
     DispatchQueue.main.async { view.window?.level = pinned ? .floating : .normal }
   }
 }
+/// The handset pictures are dark objects, so their backdrop is dark in both appearances.
 let ink = Color(red: 0.067, green: 0.099, blue: 0.16)
 let ice = Color(red: 0.36, green: 0.82, blue: 1)
 struct Root: View {
@@ -112,59 +134,39 @@ struct Root: View {
       if let hub = s.hub {
         NavigationSplitView {
           List(selection: $s.selection) {
-            Label("Live Remote", systemImage: "dot.radiowaves.left.and.right").interfaceFont(.body).tag(Page.live)
+            Label("Now", systemImage: "play.circle").interfaceFont(.body).tag(Page.live)
             if s.admin { Label("Handsets", systemImage: "av.remote").interfaceFont(.body).tag(Page.handsets) }
-            #if HNG_INPUT
-            if s.admin {
-              Button("Input plugins", systemImage:"av.remote.fill") { shelf = .inputs }.disabled(!s.canControl)
-            }
-            #endif
-            Section("Activities") {
-              ForEach(s.activities.filter { matches($0.name) }) { a in
-                HStack {
-                  Label(a.name, systemImage: activityIcon(a.name)).interfaceFont(.body)
-                  Spacer()
-                  if s.active?.id == a.id { Circle().fill(.green).frame(width: 8 * scale.text) }
-                }.tag(Page.activity(a.id))
-              }
-            }
-            Section("Devices") {
-              if s.admin {
-                #if HNG_INPUT
-                Button("Device plugins",systemImage:"puzzlepiece.extension") { shelf = .devices }.disabled(!s.canControl)
-                #endif
-                Button("Add or manage devices", systemImage: "plus.circle") {
-                  s.busy = true
-                  library = true
-                }.disabled(!s.online || s.busy || s.api == nil)
-              }
-              ForEach(
-                s.devices.filter { matches($0.name + " " + $0.model + " " + $0.manufacturer) }
-              ) { d in
-                Label(d.name, systemImage: deviceIcon(d.name + d.type)).interfaceFont(.body).tag(Page.device(d.id))
-              }
+            let activities = s.activities.filter { matches($0.name) }
+            let devices = s.devices.filter { matches($0.name + " " + $0.model + " " + $0.manufacturer) }
+            if !activities.isEmpty { Section("Activities") { ForEach(activities, content: activityRow) } }
+            if !devices.isEmpty { Section("Devices") { ForEach(devices, content: deviceRow) } }
+            if !s.search.isEmpty && activities.isEmpty && devices.isEmpty {
+              Text("No results").foregroundStyle(.secondary)
             }
           }.listStyle(.sidebar)
           .environment(\.sidebarRowSize, scale.text >= 1.15 ? .large : sidebarRowSize).searchable(
             text: $s.search, placement: .sidebar, prompt: "Activities and devices"
           )
           .safeAreaInset(edge: .bottom) {
-            VStack(alignment: .leading, spacing: 4) {
-              Label(
-                s.admin ? "Administrator" : "Operator",
-                systemImage: s.online ? "checkmark.circle" : "wifi.slash"
-              ).interfaceFont(.caption).foregroundStyle(.secondary)
-              Label(hub.ramLabel, systemImage: "memorychip")
-                .interfaceFont(.caption).foregroundStyle(.secondary)
-                .help("Estimated from total usable memory reported by this Hub.")
-              Menu {
-                if let policy = hub.policy { Text(policy.detail) }
-                Button("Switch Hub…") { s.leave() }
-                Button("Sign Out and Forget") { s.leave(signOut: true) }
-              } label: {
-                Text(hub.name)
-              }.menuStyle(.borderlessButton).disabled(s.busy)
-            }.padding()
+            Menu {
+              if let policy = hub.policy { Text(policy.detail) }
+              if hub.ramLabel != "RAM unknown" { Text(hub.ramLabel) }
+              Button("Switch Hub…") { s.leave() }
+              Button("Sign Out and Forget") { s.leave(signOut: true) }
+            } label: {
+              HStack(spacing: 9) {
+                Image(systemName: s.online ? "wifi" : "wifi.slash")
+                  .foregroundStyle(s.online ? Color.secondary : .orange).frame(width: 18 * scale.text)
+                VStack(alignment: .leading, spacing: 1) {
+                  Text(hub.name).interfaceFont(.callout, .medium).lineLimit(1)
+                  Text(!s.online ? "Offline" : s.admin ? "Administrator" : "Operator")
+                    .interfaceFont(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.up.chevron.down").interfaceFont(.caption).foregroundStyle(.tertiary)
+              }.padding(.horizontal, 10).padding(.vertical, 7)
+            }.menuStyle(.button).buttonStyle(RowStyle()).menuIndicator(.hidden).disabled(s.busy)
+              .padding(.horizontal, 8).padding(.bottom, 8).accessibilityLabel("Hub: \(hub.name)")
           }
           .navigationSplitViewColumnWidth(
             min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
@@ -195,10 +197,21 @@ struct Root: View {
           )
           .toolbar {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await s.refresh() } }
-              .disabled(s.busy)
+              .disabled(s.busy).help("Read everything from the Hub again")
             if s.admin {
-              Button("New Activity", systemImage: "plus") { s.draft = .activity(nil) }.disabled(
-                !s.online || s.busy)
+              Menu("Add", systemImage: "plus") {
+                Button("New Activity…", systemImage: "square.grid.2x2") { s.draft = .activity(nil) }
+                Button("Add or Manage Devices…", systemImage: "tv") {
+                  s.busy = true
+                  library = true
+                }.disabled(s.api == nil)
+                #if HNG_INPUT
+                Divider()
+                Button("Device Plugins…", systemImage: "puzzlepiece.extension") { shelf = .devices }
+                  .disabled(!s.canControl)
+                Button("Input Plugins…", systemImage: "av.remote") { shelf = .inputs }.disabled(!s.canControl)
+                #endif
+              }.disabled(!s.online || s.busy).help("Add activities, devices and plugins")
             }
             Menu("Size", systemImage: "textformat.size") { SizePicker().pickerStyle(.inline) }
               .help("Choose how large everything appears.")
@@ -252,6 +265,30 @@ struct Root: View {
     return nil
   }
 
+  private func activityRow(_ a: Activity) -> some View {
+    HStack {
+      Label(a.name, systemImage: activityIcon(a.name)).interfaceFont(.body)
+      Spacer()
+      if s.active?.id == a.id {
+        Circle().fill(.green).frame(width: 7 * scale.text).accessibilityLabel("On now")
+      }
+    }.tag(Page.activity(a.id)).contextMenu {
+      Button("Start") { Task { await s.perform(.start(a.id)) } }
+        .disabled(!s.canControl || s.current?.id == a.id)
+      if s.admin {
+        Button("Edit…") { s.draft = .activity(a) }.disabled(s.busy || !s.online || a.settings == nil)
+      }
+    }
+  }
+  private func deviceRow(_ d: Device) -> some View {
+    Label(d.name, systemImage: deviceIcon(d)).interfaceFont(.body).tag(Page.device(d.id)).contextMenu {
+      if s.admin {
+        Button("Edit…") { s.draft = .device(d) }.disabled(s.busy || !s.online)
+        Divider()
+        Button("Remove…", role: .destructive) { s.removing = d }.disabled(s.busy || !s.online)
+      }
+    }
+  }
   func matches(_ name: String) -> Bool {
     s.search.isEmpty || name.localizedCaseInsensitiveContains(s.search)
   }
@@ -292,19 +329,22 @@ private struct HubNotice: ViewModifier {
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
-    HStack {
-      Image(systemName: s.login ? "key" : s.online ? "info.circle" : "wifi.slash")
-        .accessibilityHidden(true)
+    let trouble = !s.online || s.login
+    HStack(spacing: 10) {
+      Image(systemName: s.login ? "key.fill" : s.online ? "info.circle.fill" : "wifi.slash")
+        .foregroundStyle(trouble ? Color.orange : .accentColor).accessibilityHidden(true)
       Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
-        .modifier(HubNotice())
+        .modifier(HubNotice()).fixedSize(horizontal: false, vertical: true)
       Spacer()
       if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
       } else if !s.login {
         Button("Dismiss", systemImage: "xmark") { s.message = nil }.labelStyle(.iconOnly)
-          .buttonStyle(.plain)
+          .buttonStyle(.borderless)
       }
-    }.padding(10).background(.orange.opacity(0.13))
+    }.padding(.horizontal, 14).padding(.vertical, 9)
+      .background((trouble ? Color.orange : .accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+      .padding(.horizontal, 16).padding(.top, 8)
   }
 }
 struct Connect: View {
