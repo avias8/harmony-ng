@@ -66,6 +66,8 @@ struct Mini: View {
       // This row shares the title bar with the close button.
       HStack(spacing: 10) {
         Text(s.active?.name ?? "Harmony-NG").interfaceFont(.headline).lineLimit(1).padding(.leading, 26)
+          .layoutPriority(1)
+        Text(status).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
         Spacer(minLength: 4)
         Button {
           pinned.toggle()
@@ -77,8 +79,6 @@ struct Mini: View {
       }.buttonStyle(.borderless).frame(height: 24)
       if let a = s.active {
         Pad(activity: a, device: nil)
-        Text(status).interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
-          .frame(height: 16 * scale.text)
       } else {
         if s.online, !s.activities.isEmpty {
           RowGroup(s.activities) { a in
@@ -103,10 +103,10 @@ struct Mini: View {
       .background(WindowLevel(pinned: pinned))
   }
   private var status: String {
-    if s.draft != nil { return "Controls pause while you edit" }
+    if s.active == nil { return "" }
+    if s.draft != nil { return "Paused while you edit" }
     if !s.online { return "Offline" }
-    if s.current?.transitioning == true { return s.progress.isEmpty ? "Switching activities…" : s.progress }
-    return s.feedback.isEmpty ? " " : s.feedback
+    return s.current?.transitioning == true ? "Switching…" : s.feedback
   }
 }
 struct WindowLevel: NSViewRepresentable {
@@ -171,8 +171,6 @@ struct Root: View {
           .navigationSplitViewColumnWidth(
             min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
         } detail: {
-          VStack(spacing: 0) {
-            if !s.online || s.message != nil { Banner() }
             Group {
               switch s.selection {
               case .handsets: Handsets()
@@ -188,7 +186,10 @@ struct Root: View {
                 if let a = s.active { Console(activity: a, device: nil).id(a.id) } else { Idle() }
               }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-          }.navigationTitle(hub.name).navigationSubtitle(
+            .safeAreaInset(edge: .top, spacing: 0) {
+              if !s.online || s.message != nil { Banner().padding(.horizontal, 16).padding(.top, 8) }
+            }
+          .navigationTitle(hub.name).navigationSubtitle(
             !s.online
               ? "Offline"
               : s.current?.transitioning == true
@@ -318,7 +319,7 @@ private struct RemoveDevice: ViewModifier {
     }
   }
 }
-private struct HubNotice: ViewModifier {
+struct HubNotice: ViewModifier {
   @Environment(Session.self) var s
   func body(content: Content) -> some View {
     content.onChange(of: s.message, initial: true) { _, message in
@@ -334,7 +335,7 @@ struct Banner: View {
       Image(systemName: s.login ? "key.fill" : s.online ? "info.circle.fill" : "wifi.slash")
         .foregroundStyle(trouble ? Color.orange : .accentColor).accessibilityHidden(true)
       Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
-        .modifier(HubNotice()).fixedSize(horizontal: false, vertical: true)
+        .modifier(HubNotice()).lineLimit(3)
       Spacer()
       if !s.online && !s.login {
         Button("Reconnect") { Task { await s.refresh() } }.disabled(s.busy)
@@ -344,119 +345,7 @@ struct Banner: View {
       }
     }.padding(.horizontal, 14).padding(.vertical, 9)
       .background((trouble ? Color.orange : .accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-      .padding(.horizontal, 16).padding(.top, 8)
-  }
-}
-struct Connect: View {
-  @Environment(\.interfaceScale) private var scale
-  @Environment(Session.self) var s
-  @StateObject var discovery = HubDiscovery()
-  @State private var account = HubLogin()
-  @FocusState private var passwordFocused: Bool
-  @State var remember = true
-  func connect(_ host: String) {
-    guard !s.busy, !s.login || (account.isComplete && HubLogin.validUsername(account.username)) else { return }
-    let submitted = account
-    Task {
-      await s.connect(host, user: submitted.username, password: submitted.password, remember: remember)
-      if !s.login { account.password = "" }
-    }
-  }
-  var body: some View {
-    @Bindable var s = s
-    HStack(spacing: 0) {
-      VStack(spacing: 22) {
-        product("harmony-hub").resizable().scaledToFit().frame(width: scale(252)).shadow(
-          color: .black.opacity(0.4), radius: 16, y: 12)
-        Text("Harmony-NG").font(.system(size: 36 * scale.text, weight: .bold))
-        Text("Companion for Mac").interfaceFont(.title3).foregroundStyle(ice)
-      }.frame(maxWidth: .infinity, maxHeight: .infinity).background(
-        RadialGradient(
-          colors: [Color(red: 0.12, green: 0.26, blue: 0.39), ink], center: .center, startRadius: 0,
-          endRadius: scale(360))
-      ).foregroundStyle(.white)
-      VStack(alignment: .leading, spacing: 16) {
-        Text(s.login ? "Sign in to your Hub" : "Connect to a Hub").interfaceFont(.largeTitle, .bold)
-          .accessibilityAddTraits(.isHeader)
-        if s.login {
-          Text(s.address).textSelection(.enabled)
-          HStack {
-            Text("Use your local Hub account.").foregroundStyle(.secondary)
-            Spacer()
-            HubPasswordButton(origin: s.address, login: $account, onFailure: { s.message = $0 })
-              .controlSize(.regular)
-          }
-          TextField("Username", text: $account.username)
-            .textContentType(.username).autocorrectionDisabled()
-            .onSubmit { passwordFocused = true }
-          Text("Use admin or an email address. 1–63 letters, digits or _.@+-")
-            .interfaceFont(.caption).foregroundStyle(HubLogin.validUsername(account.username) ? Color.secondary : Color.orange)
-          SecureField("Password", text: $account.password)
-            .textContentType(.password).focused($passwordFocused)
-            .onAppear { passwordFocused = true }
-          Toggle("Remember this Mac", isOn: $remember)
-          Text("Keychain saves a revocable Hub token. Your password stays in Apple Passwords.").interfaceFont(.caption)
-          HStack {
-            Button("Back") {
-              account = HubLogin()
-              s.login = false
-              // Otherwise the app would try this Hub again and come straight back here.
-              s.didManualLeave = true
-              s.message = nil
-            }
-            Spacer()
-            Button("Sign In") { connect(s.address) }.keyboardShortcut(.defaultAction)
-              .disabled(!account.isComplete || !HubLogin.validUsername(account.username))
-          }
-        } else {
-          Text("Enter the address or choose a Hub on your network.").foregroundStyle(.secondary)
-          HStack {
-            TextField("hub.local or IP address", text: $s.address)
-            Button("Connect") { connect(s.address) }.keyboardShortcut(.defaultAction).disabled(
-              s.address.isEmpty)
-          }
-          Divider()
-          Text("Nearby").interfaceFont(.headline)
-          if discovery.results.isEmpty { Text("Looking for Hubs…").foregroundStyle(.secondary) }
-          ForEach(discovery.results.keys.sorted(), id: \.self) { key in
-            if let host = discovery.results[key] {
-              Button { s.address = host } label: {
-                HStack {
-                  VStack(alignment: .leading, spacing: 3) {
-                    Text(key).fontWeight(.medium)
-                    Text(host).lineLimit(1).truncationMode(.middle).interfaceFont(.caption).foregroundStyle(.secondary)
-                  }
-                  Spacer()
-                  Text(discovery.ramLabel(for: host)).interfaceFont(.caption).foregroundStyle(.secondary)
-                }.contentShape(Rectangle())
-              }.buttonStyle(.plain)
-            }
-          }
-          if !s.recent.isEmpty {
-            Text("Recent").interfaceFont(.headline)
-            ScrollView {
-              ForEach(s.recent, id: \.self) { host in
-                HStack {
-                  Button(host) { connect(host) }.buttonStyle(.link).lineLimit(1).truncationMode(.middle)
-                  Text(discovery.ramLabel(for: host)).interfaceFont(.caption).foregroundStyle(.secondary)
-                  Spacer()
-                  Button("Forget") { s.forget(host) }
-                }
-              }
-            }.frame(maxHeight: scale(150))
-          }
-        }
-        if !s.address.lowercased().hasPrefix("https://") {
-          Label("HTTP is unencrypted. Use only on a trusted network.", systemImage: "lock.open")
-            .interfaceFont(.callout).foregroundStyle(.secondary)
-        }
-        if s.busy { ProgressView().controlSize(.small) }
-        if let msg = s.message { Text(msg).modifier(HubNotice()) }
-      }.frame(width: 386 * scale.text).padding(55).controlSize(
-        scale.text >= 1.3 ? .extraLarge : .large).textFieldStyle(.roundedBorder).disabled(
-        s.busy)
-    }.ignoresSafeArea().onAppear { if !s.ephemeral { discovery.start() } }.onDisappear {
-      discovery.stop()
-    }
+      // Pages scroll beneath it.
+      .background(.background, in: RoundedRectangle(cornerRadius: 10))
   }
 }

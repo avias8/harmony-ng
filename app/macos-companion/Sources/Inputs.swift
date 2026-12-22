@@ -413,7 +413,7 @@ struct InputsEditor: View {
       if let current = choice.wrappedValue, !usable.contains(current) {
         Text(current.isEmpty ? "Choose a command" : current).tag(String?.some(current))
       }
-      ForEach(usable, id: \.self) { Text($0).tag(String?.some($0)) }
+      ForEach(usable, id: \.self) { Text(words($0)).tag(String?.some($0)) }
     }
   }
 }

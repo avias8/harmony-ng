@@ -109,6 +109,12 @@
           s.closeDraft()
           await wait()
           editorTab = 1
+          await shot("steps", sheet: true) { s.draft = .activity(s.activities.first) }
+          s.closeDraft()
+          await wait()
+          await shot("help", sheet: true) { s.help = s.active.map { ActivityHelp(activity: $0) } }
+          s.help = nil
+          await wait()
           await shot("inputs", sheet: true) { s.draft = .device(s.devices[0]) }
           s.closeDraft()
           await wait()

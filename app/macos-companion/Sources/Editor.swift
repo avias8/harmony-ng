@@ -29,36 +29,39 @@ struct Editor: View {
     }
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      Text(
-        equipment != nil
-          ? "Device settings" : draft.id == "a" ? "New activity" : "Activity settings"
-      ).interfaceFont(.title, .bold)
-      Text("Local draft • Editing steps won’t run them.").foregroundStyle(.secondary)
+    VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: 12) {
+        HStack(spacing: 12) {
+          switch draft {
+          case .activity:
+            let look = ActivityLook(plan.name)
+            Tile(symbol: look.symbol, tint: look.tint, size: 36)
+          case .device(let d): Tile(symbol: deviceIcon(d), tint: .gray, size: 36)
+          }
+          VStack(alignment: .leading, spacing: 1) {
+            Text(heading).interfaceFont(.title3, .semibold).lineLimit(1).accessibilityAddTraits(.isHeader)
+            Text(equipment != nil ? "Device settings" : draft.id == "a" ? "New activity" : "Activity settings")
+              .interfaceFont(.callout).foregroundStyle(.secondary)
+          }
+        }
+        sections
+      }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 20)
       if let d = Binding($equipment) {
-        Picker("Section", selection: $tab) {
-          Text("Details").tag(0)
-          Text("Inputs").tag(1)
-        }.pickerStyle(.segmented).labelsHidden()
         if tab == 1, case .device(let original) = draft {
           InputsEditor(device: original, settings: d)
         } else {
           deviceForm(d)
         }
       } else {
-        Picker("Section", selection: $tab) {
-          Text("Details").tag(0)
-          Text("Start sequence (\(plan.start.count))").tag(1)
-          Text("Stop sequence (\(plan.stop.count))").tag(2)
-        }.pickerStyle(.segmented).labelsHidden()
         if tab == 0 {
           Form {
             Section {
-              TextField("Activity name", text: $plan.name)
-              Stepper("Display order   \(plan.order)", value: $plan.order, in: 1...99)
-              Text("Lower numbers appear first.").interfaceFont(.caption).foregroundStyle(.secondary)
+              TextField("Name", text: $plan.name, prompt: Text("Watch TV"))
+              LabeledContent("Position in the list") {
+                Stepper(value: $plan.order, in: 1...99) { Text("\(plan.order)").monospacedDigit() }
+              }
             }
-            Section("Included devices") {
+            Section("Devices") {
               ForEach(s.devices) { d in
                 let required = plan.deviceIDs.contains(d.id) && plan.requiresDevice(d.id)
                 HStack {
@@ -76,7 +79,7 @@ struct Editor: View {
                       })
                   ).disabled(required)
                   if required {
-                    Text("Used in sequence").interfaceFont(.caption).foregroundStyle(.secondary)
+                    Text("Used in steps").interfaceFont(.callout).foregroundStyle(.secondary)
                   }
                 }
               }
@@ -90,12 +93,12 @@ struct Editor: View {
           ).id(tab).onDisappear { timingError = nil }
         }
       }
-      Spacer(minLength: 0)
-      if s.message != nil || !s.online { Banner() }
+      if s.message != nil || !s.online { Banner().padding(.horizontal, 20).padding(.bottom, 12) }
+      Divider()
       HStack {
         Text(
           !valid
-            ? "Enter a name and include a device."
+            ? "Enter a name\(equipment == nil ? " and include a device" : "")."
             : inputProblem ?? (dirty ? "Unsaved changes" : "No changes")
         ).foregroundStyle(.secondary)
         Spacer()
@@ -104,8 +107,8 @@ struct Editor: View {
         Button("Save to Hub") { Task { await save() } }.buttonStyle(.borderedProminent)
           .keyboardShortcut("s").disabled(
             !dirty || !valid || inputProblem != nil || !s.online || !s.admin || timingError != nil)
-      }.disabled(s.busy)
-    }.disabled(s.busy).padding(24).interfaceSheet(width: 674, height: 570)
+      }.disabled(s.busy).padding(.horizontal, 20).padding(.vertical, 14)
+    }.disabled(s.busy).interfaceSheet(width: 674, height: 570)
       .onAppear {
         s.message = nil
         #if DEBUG
@@ -124,6 +127,21 @@ struct Editor: View {
         }
       }
   }
+  private var heading: String {
+    let name = (equipment?.name ?? plan.name).trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? "Untitled" : name
+  }
+  private var sections: some View {
+    Picker("Section", selection: $tab) {
+      Text("Details").tag(0)
+      if equipment != nil {
+        Text("Inputs").tag(1)
+      } else {
+        Text("Start (\(plan.start.count))").tag(1)
+        Text("Stop (\(plan.stop.count))").tag(2)
+      }
+    }.pickerStyle(.segmented).labelsHidden()
+  }
   func save() async {
     switch draft {
     case .activity(let a):
@@ -138,8 +156,8 @@ struct Editor: View {
   func deviceForm(_ d: Binding<DeviceSettings>) -> some View {
     Form {
       Section {
-        TextField("Device name", text: d.name)
-        Toggle("Always powered on", isOn: d.alwaysOn)
+        TextField("Name", text: d.name)
+        Toggle("Always on", isOn: d.alwaysOn)
         Toggle("Hide on remotes", isOn: d.hiddenOnRemote)
         Toggle("Hide in web Devices tab", isOn: d.hiddenOnWeb)
       }
@@ -148,7 +166,7 @@ struct Editor: View {
         let allMask = (1 << outputs) - 1
         let items = DeviceSettings.emitterLabels(count: outputs)
         let mask = d.wrappedValue.emitterMask ?? 0
-        Section("IR routing") {
+        Section("Infrared outputs") {
           HStack {
             Text(DeviceSettings.emitterSummary(mask: mask, count: outputs))
               .foregroundStyle(.secondary)
@@ -167,7 +185,7 @@ struct Editor: View {
                   set: { on in d.wrappedValue.emitterMask = on ? mask | item.bit : mask & ~item.bit })
               ).toggleStyle(.checkbox)
               Spacer()
-              Button("Pulse") {
+              Button("Test") {
                 let api = s.api
                 let label = item.label
                 let bit = item.bit
@@ -176,7 +194,7 @@ struct Editor: View {
                   guard let api else { return }
                   do {
                     try await api.pulseInfrared(portMask: bit)
-                    pulseFeedback = "Pulsed \(label)."
+                    pulseFeedback = "Sent a test pulse from \(label)."
                   } catch {
                     pulseFeedback = HubError.message(for: error)
                   }
@@ -186,11 +204,11 @@ struct Editor: View {
             }
           }
           if let pulseFeedback {
-            Text(pulseFeedback).font(.caption).foregroundStyle(.secondary)
+            Text(pulseFeedback).interfaceFont(.callout).foregroundStyle(.secondary)
           }
         }
       }
-      Section("Timing in milliseconds") {
+      Section("Timing, in milliseconds") {
         field("Power on", d.warmup)
         field("Between devices", d.betweenDevices)
         field("Between keys", d.betweenKeys)
@@ -209,64 +227,75 @@ struct Steps: View {
   @Binding var failure: String?
   let devices: [Device]
   var body: some View {
-    VStack(alignment: .leading) {
+    VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Menu("Add command") {
+        Menu("Add Command", systemImage: "plus") {
           ForEach(devices) { d in
             Menu(d.name) {
               ForEach(Array(d.catalog.enumerated()), id: \.offset) { _, entry in
-                Button([entry.name, entry.detail].filter { !$0.isEmpty }.joined(separator: " • ")) {
+                Button(entry.displayName) {
                   do { steps.append(try SequenceStep(deviceID: d.id, command: entry)) } catch {
                     failure = error.localizedDescription
                   }
-                }
+                }.help([entry.name, entry.detail].filter { !$0.isEmpty }.joined(separator: " · "))
               }
             }
           }
-        }.frame(width: 160 * scale.text).disabled(devices.isEmpty)
-        Button("Add delay", systemImage: "timer") {
+        }.menuStyle(.button).fixedSize().disabled(devices.isEmpty)
+        Button("Add Wait", systemImage: "timer") {
           do { steps.append(try SequenceStep(delay: 500)) } catch {
             failure = error.localizedDescription
           }
         }
         Spacer()
-        Text("Timing in ms").foregroundStyle(.secondary)
+        Text("Editing doesn’t run the steps.").interfaceFont(.callout).foregroundStyle(.secondary)
       }
-      if let failure { Text(failure).foregroundStyle(.orange) }
+      if let failure {
+        Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+      }
       if steps.isEmpty {
         ContentUnavailableView(
-          "No steps", systemImage: "list.number",
-          description: Text("Include devices in Details, then add a command or delay."))
-      }
-      ScrollView {
-        ForEach(Array(steps.enumerated()), id: \.offset) { i, item in
-          HStack(spacing: 10) {
-            Text("\(i+1)").foregroundStyle(.secondary).frame(width: 20 * scale.text)
-            VStack(alignment: .leading) {
-              Text(item.title).fontWeight(.medium)
-              Text(item.detail(devices)).interfaceFont(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if item.type == "Delay" || item.type == "Command" || item.type == "BTCommand" {
-              if item.canHold { timing(i, item, true) }
-              timing(i, item, false)
-            }
-            Button("Move up", systemImage: "arrow.up") { steps.swapAt(i, i - 1) }.disabled(i == 0)
-            Button("Move down", systemImage: "arrow.down") { steps.swapAt(i, i + 1) }.disabled(
-              i == steps.count - 1)
-            Button("Remove", systemImage: "minus.circle") {
-              steps.remove(at: i)
-              failure = nil
-            }
-          }.labelStyle(.iconOnly).padding(12).background(
-            .background, in: RoundedRectangle(cornerRadius: 10))
+          "No Steps", systemImage: "list.number",
+          description: Text(
+            devices.isEmpty ? "Include devices in Details first." : "Add a command or a wait."))
+      } else {
+        ScrollView {
+          RowGroup(Array(steps.enumerated())) { i, item in row(i, item) }
         }
       }
-    }
+    }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+  }
+  private func row(_ i: Int, _ item: SequenceStep) -> some View {
+    HStack(spacing: 12) {
+      Text("\(i + 1)").interfaceFont(.callout, .medium).monospacedDigit().foregroundStyle(.secondary)
+        .frame(width: 26 * scale.text)
+      VStack(alignment: .leading, spacing: 1) {
+        Text(item.title).lineLimit(1)
+        if item.type != "Delay" {
+          Text(devices.first { $0.id == item.deviceID }?.name ?? item.deviceID)
+            .interfaceFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+        }
+      }
+      Spacer(minLength: 8)
+      if item.type == "Delay" || item.type == "Command" || item.type == "BTCommand" {
+        if item.canHold { timing(i, item, true) }
+        timing(i, item, false)
+      }
+      HStack(spacing: 4) {
+        Button("Move step \(i + 1) up", systemImage: "arrow.up") { steps.swapAt(i, i - 1) }.disabled(i == 0)
+        Button("Move step \(i + 1) down", systemImage: "arrow.down") { steps.swapAt(i, i + 1) }
+          .disabled(i == steps.count - 1)
+        Button("Remove step \(i + 1)", systemImage: "minus.circle") {
+          steps.remove(at: i)
+          failure = nil
+        }
+      }.labelStyle(.iconOnly).buttonStyle(.borderless)
+    }.padding(.horizontal, 12).padding(.vertical, 8)
   }
   func timing(_ i: Int, _ item: SequenceStep, _ hold: Bool) -> some View {
-    VStack(alignment: .leading) {
-      Text(hold ? "Hold" : "Delay").interfaceFont(.caption)
+    let label = hold ? "Hold" : item.type == "Delay" ? "Wait" : "Then wait"
+    return HStack(spacing: 5) {
+      Text(label).interfaceFont(.callout).foregroundStyle(.secondary)
       TextField(
         "",
         value: Binding(
@@ -279,7 +308,9 @@ struct Steps: View {
               failure = nil
             } catch { failure = error.localizedDescription }
           }), format: .number.grouping(.never)
-      ).textFieldStyle(.roundedBorder).frame(width: 70 * scale.text)
+      ).textFieldStyle(.roundedBorder).multilineTextAlignment(.trailing).monospacedDigit()
+        .frame(width: 58 * scale.text).accessibilityLabel("\(label), milliseconds")
+      Text("ms").interfaceFont(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
     }
   }
 }
