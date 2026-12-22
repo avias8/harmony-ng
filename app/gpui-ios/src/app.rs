@@ -3756,15 +3756,8 @@ impl HngApp {
                     .pb(if dialog { px(24.) } else { bottom + px(16.) })
                     .child(body),
             )
-            // What scrolls on behind Android's navigation buttons fades out below them.
             .when(cfg!(target_os = "android") && bottom > px(0.), |d| {
-                d.child(div().absolute().bottom_0().left_0().right_0().h(bottom + px(20.)).bg(
-                    gpui::linear_gradient(
-                        180.,
-                        gpui::linear_color_stop(theme::nav().opacity(0.), 0.),
-                        gpui::linear_color_stop(theme::nav(), 0.5),
-                    ),
-                ))
+                d.child(fade_out(theme::nav(), bottom))
             })
             .with_animation(
                 ("sheet-in", sheet as usize),
@@ -4300,6 +4293,9 @@ impl Render for HngApp {
                 ),
             )
             .children(edge)
+            .when(cfg!(target_os = "android") && !tabs_shown && safe_bottom > px(0.), |d| {
+                d.child(fade_out(theme::canvas(), safe_bottom))
+            })
             .children(dock)
             // Edge to edge, also where the column above is narrower.
             .children(tab_bar.map(|bar| bar.mx(-px(side_margin)).px(px(side_margin))))
@@ -4308,6 +4304,15 @@ impl Render for HngApp {
             .children(now_playing)
             .children(snack)
     }
+}
+
+/// What scrolls on behind Android's navigation buttons goes out of sight below them.
+fn fade_out(ground: Hsla, buttons: gpui::Pixels) -> Div {
+    div().absolute().bottom_0().left_0().right_0().h(buttons + px(20.)).bg(gpui::linear_gradient(
+        180.,
+        gpui::linear_color_stop(ground.opacity(0.), 0.),
+        gpui::linear_color_stop(ground, 0.5),
+    ))
 }
 
 /// The remote key a keyboard key stands for: arrows, Return (OK), Escape or Delete (Back), Space
