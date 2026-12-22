@@ -590,7 +590,7 @@ impl HngApp {
                     .px_4()
                     .flex_row_reverse()
                     .when(compact, |d| d.py_3())
-                    .child(ui::hub_art(if compact { 76. } else { 88. }))
+                    .child(ui::hub_art_in_card(if compact { 76. } else { 88. }))
                     .child(
                         div()
                             .flex_1()
