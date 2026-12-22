@@ -97,6 +97,8 @@ pub struct Art {
     pub backdrop: Arc<RenderImage>,
     /// The cover's own colour, light enough for the progress line.
     pub accent: Hsla,
+    /// How much light it gives, as a share of a white one's.
+    pub light: f32,
 }
 
 /// Looks for a cover: `Ok(None)` when there is none, an error when it is worth asking again.
@@ -244,6 +246,7 @@ fn art(bytes: &[u8]) -> anyhow::Result<Art> {
     Ok(Art {
         aspect: picture.width() as f32 / picture.height() as f32,
         accent: accent(&small),
+        light: light(&small),
         backdrop: backdrop(&small)?,
         cover: render(&picture)?,
     })
@@ -300,6 +303,17 @@ fn grain(x: u32, y: u32) -> f32 {
     let n = x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77);
     let n = (n ^ (n >> 15)).wrapping_mul(0xc2b2_ae3d);
     (n >> 16) as f32 / 65_536.
+}
+
+fn light(small: &RgbImage) -> f32 {
+    let sum: f32 = small
+        .pixels()
+        .map(|p| {
+            let [r, g, b] = p.0.map(|c| (f32::from(c) / 255.).powf(2.2));
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        })
+        .sum();
+    sum / (small.width() * small.height()).max(1) as f32
 }
 
 /// The strongest colour, lightened to read on the backdrop; near white for a grey cover.

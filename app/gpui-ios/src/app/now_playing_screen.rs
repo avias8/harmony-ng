@@ -4,9 +4,13 @@
 //!
 //! It opens when an activity starts and comes back two minutes after the last touch. After a while
 //! without one it rests: the keys fade, the cover grows into their place and the backdrop sinks
-//! towards black, further in a dark room, so it does not light up a home theatre. The first touch
-//! only wakes it. While it shows, the iPad stays awake without its status bar, and everything moves
-//! a few points each minute to spare an OLED screen.
+//! to black in a dark room, so it does not light up a home theatre. The first touch only wakes it.
+//! While it shows, the iPad stays awake without its status bar.
+//!
+//! An OLED screen wears where it is lit, and evenly only if the light moves. So at rest everything
+//! wanders each minute, the cover and the text change places, the white is warm (blue wears first)
+//! and the light is lower the longer nobody touches it. With nothing running, a page left open
+//! gives way to a wandering clock on black.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Animation, AnimationExt, AnyElement, ClickEvent, Context, Div, FontWeight, Hsla, ObjectFit,
-    RenderImage, SharedString, Stateful, StyledImage, Window, div, ease_in_out, img, prelude::*,
+    RenderImage, Rgba, SharedString, Stateful, StyledImage, Window, div, ease_in_out, img, prelude::*,
     px, relative, rgba,
 };
 
@@ -44,6 +48,17 @@ const ONE_ROW: f32 = 760.;
 const QUESTION: f32 = 122.;
 /// Shorter items say no time they end at.
 const LONG: f64 = 600.;
+/// How often the cover and the text change places at rest, and how long that takes.
+const TURN: Duration = Duration::from_secs(600);
+const TURNING: f32 = 2.4;
+/// Everything glides to its next place in this many seconds at the start of a minute.
+const GLIDE: f32 = 4.;
+/// With nothing running, a page left open this long gives way to the clock.
+const LEFT_OPEN: Duration = Duration::from_secs(300);
+/// Paused this long at rest, an item gives way to the clock.
+const PAUSED: Duration = Duration::from_secs(900);
+/// The most light a cover gives at rest, as a share of a white one's.
+const COVER_LIGHT: f32 = 0.18;
 /// Covers kept, for going back and forth between items.
 const KEPT: usize = 4;
 
@@ -55,6 +70,11 @@ pub(super) struct NowPlayingScreen {
     /// How far it has come to rest, 0 to 1, and when that last moved.
     rest: f32,
     moved: Instant,
+    /// Whether the cover and text have changed places, and since when.
+    turned: bool,
+    turned_at: Instant,
+    turning: bool,
+    paused: Option<Instant>,
     /// What the Hub last said plays.
     reported: NowPlaying,
     allowed: Option<bool>,
@@ -75,6 +95,10 @@ impl NowPlayingScreen {
             touched: Instant::now(),
             rest: 0.,
             moved: Instant::now(),
+            turned: false,
+            turned_at: Instant::now(),
+            turning: false,
+            paused: None,
             reported: NowPlaying::default(),
             allowed: artwork::allowed(),
             covers: Vec::new(),
@@ -99,8 +123,43 @@ fn towards(rest: f32, quiet: bool, seconds: f32) -> f32 {
 /// How black the veil over the backdrop is: awake and at rest, for a screen's brightness.
 fn veil(brightness: f32, rest: f32) -> f32 {
     let lit = ((brightness - 0.25) / 0.45).clamp(0., 1.);
-    let (awake, resting) = (0.5 - 0.5 * lit, 0.84 - 0.36 * lit);
+    let (awake, resting) = (0.5 - 0.5 * lit, 1. - 0.4 * lit);
     awake + (resting - awake) * rest
+}
+
+/// A cover's opacity at rest: a pale one is dimmed to the light of a dark one.
+fn cover_level(light: f32) -> f32 {
+    (COVER_LIGHT / light.max(0.001)).powf(1. / 2.2).clamp(0.62, 1.)
+}
+
+/// The light left at rest, `minutes` after the last touch.
+fn dimmed(minutes: f32, brightness: f32) -> f32 {
+    let least = if brightness > 0.5 { 0.6 } else { 0.45 };
+    0.8 - (0.8 - least) * ((minutes - 5.) / 25.).clamp(0., 1.)
+}
+
+/// Where in its room everything is at rest, -1 to 1 each way. The two paths take 34 and 21
+/// minutes, so it is half a day before they repeat.
+fn wander(minute: u64) -> (f32, f32) {
+    // A triangle rather than a sine, which would linger at the edges.
+    let path = |period: u64, start: u64| {
+        let at = ((minute + start) % period) as f32 / period as f32;
+        1. - 4. * (at - 0.5).abs()
+    };
+    (path(34, 8), path(21, 5))
+}
+
+/// `wander`, gliding over the first seconds of each minute.
+fn wandering(seconds: f32) -> (f32, f32) {
+    let minute = (seconds / 60.) as u64;
+    let (from, to) = (wander(minute.saturating_sub(1)), wander(minute));
+    let t = ease_in_out(((seconds % 60.) / GLIDE).min(1.));
+    (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t)
+}
+
+/// White awake; at rest warmer, with less of the blue that wears first.
+fn lamp(rest: f32) -> Hsla {
+    Rgba { r: 1., g: 1. - 0.08 * rest, b: 1. - 0.22 * rest, a: 1. }.into()
 }
 
 /// The colour an activity glows in without a cover.
@@ -168,21 +227,27 @@ fn portrait_cover(h: f32, text_w: f32, title: &str, second: &str, below: f32) ->
     (h - 168. - text).min(h * 0.52).max(140.)
 }
 
-/// A few points of drift, another each minute.
-fn drift(minute: u64) -> (f32, f32) {
-    const STEPS: [(f32, f32); 8] = [
-        (0., 0.), (4., 2.), (6., 5.), (2., 6.), (-3., 4.), (-6., 0.), (-4., -4.), (1., -5.),
-    ];
-    STEPS[(minute % 8) as usize]
-}
-
 fn faint(alpha: u32) -> Hsla {
     rgba(0xffffff00 | alpha).into()
 }
 
 impl HngApp {
     pub(super) fn now_playing_shown(&self) -> bool {
-        self.now.open && self.now_playing_possible()
+        (self.now.open && self.now_playing_possible()) || self.left_open()
+    }
+
+    /// With nothing running the iPad locks as its owner set it. One that never does would show the
+    /// same page for days.
+    fn left_open(&self) -> bool {
+        self.now.fits()
+            && (self.screen == Screen::Hubs
+                || self.screen == Screen::Remote && self.running_activity().is_none())
+            && self.sheet.is_none()
+            && self.home.editor.is_none()
+            && self.pending.is_none()
+            && self.mode != Mode::Keyboard
+            && self.held.is_none()
+            && self.now.touched.elapsed() >= LEFT_OPEN
     }
 
     fn now_playing_possible(&self) -> bool {
@@ -278,7 +343,15 @@ impl HngApp {
     /// Once a second: the position and clock move on, and an untouched remote gives way.
     pub(super) fn now_playing_tick(&mut self, cx: &mut Context<Self>) {
         let shown = self.now_playing_shown();
-        wall::keep_awake(shown);
+        if self.media().is_some_and(|m| m.state == Playback::Paused) {
+            self.now.paused.get_or_insert_with(Instant::now);
+        } else {
+            self.now.paused = None;
+        }
+        wall::keep_awake(shown && self.running_activity().is_some());
+        if !shown {
+            self.now.rest = 0.;
+        }
         if shown {
             self.find_cover(cx);
             cx.notify();
@@ -366,11 +439,12 @@ impl HngApp {
     // ---- View -----------------------------------------------------------------------------------
 
     pub(super) fn now_playing_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let Some(activity) = self.running_activity().cloned() else {
-            return div();
-        };
-        let icon = ui::activity_icon(&activity);
-        let media = self.media();
+        let activity = self.running_activity().cloned();
+        let name = activity.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+        let icon = activity.as_ref().map_or("tv", ui::activity_icon);
+        let forgotten = self.now.paused.is_some_and(|at| at.elapsed() >= PAUSED)
+            && self.now.touched.elapsed() >= QUIET;
+        let media = self.media().filter(|_| !forgotten);
         let art = media.as_ref().and_then(|m| self.cover(m));
         let quiet = self.now.touched.elapsed() >= QUIET;
         // A frame's worth at a time: the last one may be long ago.
@@ -384,6 +458,34 @@ impl HngApp {
         // The keys are gone before the cover and text move into their place.
         let faded = (rest / 0.4).min(1.);
         let grown = ((rest - 0.4) / 0.6).max(0.);
+
+        if media.is_some() && quiet && self.now.rest == 1. && self.now.turned_at.elapsed() >= TURN {
+            self.now.turning = true;
+            self.now.turned_at = Instant::now();
+        }
+        // Out, to the other side, and in again.
+        let mut present = 1.;
+        if self.now.turning {
+            let t = self.now.turned_at.elapsed().as_secs_f32() / TURNING;
+            if t >= 0.5 {
+                self.now.turned = !self.now.turned;
+                self.now.turning = false;
+                self.now.turned_at = Instant::now();
+            }
+            present = (1. - 2. * t).clamp(0., 1.);
+            window.request_animation_frame();
+        } else if self.now.turned_at.elapsed().as_secs_f32() < TURNING / 2. {
+            present = self.now.turned_at.elapsed().as_secs_f32() * 2. / TURNING;
+            window.request_animation_frame();
+        }
+        let turned = self.now.turned;
+        let since = self.epoch.elapsed().as_secs_f32();
+        if rest > 0. && since % 60. < GLIDE {
+            window.request_animation_frame();
+        }
+        let place = wandering(since);
+        let untouched = self.now.touched.elapsed().as_secs_f32() / 60.;
+        let light = (1. + (dimmed(untouched, wall::brightness()) - 1.) * rest) * present;
 
         let backdrop = match &art {
             Some(art) => Some(art.backdrop.clone()),
@@ -416,16 +518,18 @@ impl HngApp {
         let insets = window.insets().safe_area;
         let (w, h) = self.now.size;
         let pad = (w * 0.05).clamp(32., 72.);
-        let minute = self.epoch.elapsed().as_secs() / 60;
-        let (dx, dy) = drift(minute);
-
         let inner = w - pad * 2.;
         let keys = if inner >= ONE_ROW { KEYS.0 } else { KEYS.1 } * (1. - grown);
         let middle = match &media {
             Some(media) => {
                 self.media_view(media, art.as_deref(), icon, (inner, h), keys, (faded, grown), cx)
             }
-            None => self.idle_view(icon, &activity.name, (inner, h), faded),
+            None => self.idle_view(icon, &name, (inner, h), place, (faded, grown)),
+        };
+        // The clock has room of its own to wander in; the cover and text only the margins.
+        let (dx, dy) = match &media {
+            Some(_) => (place.0 * pad * 0.7 * grown, place.1 * 16. * grown),
+            None => (0., 0.),
         };
         let veil = veil(wall::brightness(), rest);
         // In a window, iPadOS shows its buttons over the top left corner for a moment after a touch
@@ -438,8 +542,10 @@ impl HngApp {
         #[cfg(not(target_os = "ios"))]
         let clear = 0.;
         let header = div()
-            .pl(px(clear))
+            .opacity(1. - 0.3 * grown)
+            .pl(px(clear * (1. - grown)))
             .flex()
+            .when(turned, |d| d.flex_row_reverse())
             .items_center()
             .justify_between()
             .h(px(44.))
@@ -455,7 +561,7 @@ impl HngApp {
                     // Without media the activity is the headline already.
                     .when(media.is_some(), |d| {
                         d.child(ui::icon(icon, 22., faint(0xb8)))
-                            .child(div().truncate().child(activity.name.clone()))
+                            .child(div().truncate().child(name.clone()))
                     }),
             )
             .when(media.is_some(), |d| {
@@ -474,7 +580,7 @@ impl HngApp {
             .inset_0()
             .overflow_hidden()
             .bg(theme::canvas())
-            .text_color(gpui::white())
+            .text_color(lamp(rest))
             .children(self.now.backdrops.1.clone().map(full))
             .children(backdrop.map(|image| {
                 let id = SharedString::from(format!("backdrop-{:?}", image.id));
@@ -489,7 +595,7 @@ impl HngApp {
                 div()
                     .absolute()
                     .inset_0()
-                    .opacity(1. - 0.22 * rest)
+                    .opacity(light)
                     .pt(insets.top + px(12.))
                     .pb(insets.bottom + px(20.))
                     .pl(insets.left + px(pad))
@@ -505,15 +611,17 @@ impl HngApp {
                             .child(header)
                             .child(middle.flex_1().min_h_0())
                             .child(div().flex_none().h(px(keys)))
-                            .child(
-                                div()
-                                    .absolute()
-                                    .bottom_0()
-                                    .left_0()
-                                    .right_0()
-                                    .opacity(1. - faded)
-                                    .child(self.chrome(inner, cx)),
-                            ),
+                            .when(activity.is_some() && faded < 1., |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .bottom_0()
+                                        .left_0()
+                                        .right_0()
+                                        .opacity(1. - faded)
+                                        .child(self.chrome(inner, cx)),
+                                )
+                            }),
                     ),
             )
             // The first touch only wakes the keys, wherever it lands.
@@ -551,9 +659,9 @@ impl HngApp {
         let question = if asking { QUESTION * (1. - grown) } else { 0. };
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
-            (w * (0.45 + 0.03 * grown), (h - 150. - keys).max(180.))
+            (w * (0.45 + 0.03 * grown), (h - 150. - keys - 24. * grown).max(180.))
         } else {
-            (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question))
+            (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question + 24. * grown))
         };
         let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
         let (art_w, art_h) = if box_w / aspect <= box_h {
@@ -581,6 +689,7 @@ impl HngApp {
                     .child(
                         img(art.cover.clone())
                             .size_full()
+                            .opacity(1. + (cover_level(art.light) - 1.) * grown)
                             .rounded(px(22.))
                             .object_fit(ObjectFit::Cover),
                     )
@@ -598,7 +707,7 @@ impl HngApp {
                 .border_1()
                 .border_color(faint(0x1c))
                 .bg(faint(0x0f))
-                .child(ui::icon(icon, art_w * 0.34, faint(0x8c)))
+                .child(ui::icon(icon, art_w * 0.34, faint(0x8c - (80. * grown) as u32)))
                 .into_any_element(),
         };
 
@@ -677,7 +786,9 @@ impl HngApp {
             .items_center()
             .justify_center()
             .when(wide, |d| d.gap(px(56.)))
+            .when(wide && self.now.turned, |d| d.flex_row_reverse())
             .when(!wide, |d| d.flex_col().gap(px(44.)))
+            .when(!wide && self.now.turned, |d| d.flex_col_reverse())
             .child(cover)
             .child(text)
     }
@@ -745,7 +856,8 @@ impl HngApp {
     }
 
     /// Nothing reports what plays: the time, as large as fits, and what is on.
-    fn idle_view(&self, icon: &'static str, name: &str, (w, h): (f32, f32), faded: f32) -> Div {
+    fn idle_view(&self, icon: &'static str, name: &str, (w, h): (f32, f32),
+        place: (f32, f32), (faded, grown): (f32, f32)) -> Div {
         let devices = self
             .running_activity()
             .map(|a| activity_devices(a, &self.devices))
@@ -754,7 +866,14 @@ impl HngApp {
         let time = wall::time();
         let (before, digits, after) = wall::time_parts(&time);
         let half = !(before.is_empty() && after.is_empty());
-        let size = (w * if half { 0.36 } else { 0.38 }).min(h * 0.42);
+        // Smaller at rest: it needs room to move.
+        let size = (w * if half { 0.36 } else { 0.38 }).min(h * 0.42) * (1. - 0.3 * grown);
+        let wide = size
+            * (digits.chars().map(|c| if c.is_numeric() { 0.62 } else { 0.3 }).sum::<f32>()
+                + if half { 0.32 } else { 0. });
+        let high = size + 150.;
+        let room = |all: f32, taken: f32| ((all - taken) / 2.).max(0.) * grown;
+        let (dx, dy) = (place.0 * room(w, wide), place.1 * room(h - 76., high));
         let small = |text: &str| {
             div()
                 .flex_none()
@@ -764,6 +883,9 @@ impl HngApp {
                 .child(text.to_owned())
         };
         div()
+            .relative()
+            .left(px(dx))
+            .top(px(dy))
             .flex()
             .flex_col()
             .items_center()
@@ -791,32 +913,34 @@ impl HngApp {
                     .text_color(faint(0xb8))
                     .child(wall::date()),
             )
-            .child(
-                div()
-                    .pt(px(h * 0.06))
-                    .max_w(px(w * 0.9))
-                    .flex()
-                    .items_center()
-                    .gap_3()
-                    .child(ui::icon(icon, 26., faint(0xb8)))
-                    .child(
-                        div()
-                            .text_size(px(26.))
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate()
-                            .child(name.to_owned()),
-                    ),
-            )
-            .child(
-                div()
-                    .pt_2()
-                    .max_w(px(w * 0.8))
-                    .opacity(1. - faded)
-                    .text_size(px(18.))
-                    .text_color(faint(0xa0))
-                    .truncate()
-                    .child(names),
-            )
+            .when(!name.is_empty(), |d| {
+                d.child(
+                    div()
+                        .pt(px(h * 0.06 * (1. - 0.5 * grown)))
+                        .max_w(px(w * 0.9))
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(ui::icon(icon, 26., faint(0xb8)))
+                        .child(
+                            div()
+                                .text_size(px(26.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .truncate()
+                                .child(name.to_owned()),
+                        ),
+                )
+                .child(
+                    div()
+                        .pt_2()
+                        .max_w(px(w * 0.8))
+                        .opacity(1. - faded)
+                        .text_size(px(18.))
+                        .text_color(faint(0xa0))
+                        .truncate()
+                        .child(names),
+                )
+            })
     }
 
     /// The keys along the bottom.
@@ -963,12 +1087,28 @@ mod tests {
     }
 
     #[test]
+    fn wanders_everywhere_and_dims() {
+        let places: Vec<_> = (0..34 * 21).map(wander).collect();
+        for (x, y) in [(-0.6, -0.6), (-0.6, 0.6), (0.6, -0.6), (0.6, 0.6), (0., 0.)] {
+            assert!(places.iter().any(|p| (p.0 - x).abs() < 0.2 && (p.1 - y).abs() < 0.2));
+        }
+        assert!(places.iter().all(|p| p.0.abs() <= 1. && p.1.abs() <= 1.));
+        assert_eq!(wandering(119.), wander(1));
+        assert_eq!(wandering(120.), wander(1));
+        assert!(dimmed(0., 0.2) > dimmed(20., 0.2) && dimmed(20., 0.2) > dimmed(600., 0.2));
+        assert!(dimmed(600., 0.9) > dimmed(600., 0.2) && dimmed(600., 0.2) > 0.4);
+        assert_eq!(cover_level(0.05), 1.);
+        assert!(cover_level(0.5) < cover_level(0.2));
+        assert_eq!(veil(0.1, 1.), 1.);
+    }
+
+    #[test]
     fn rests_slowly_and_darkest_in_a_dark_room() {
         assert!(towards(0., true, 0.05) < towards(1., false, 0.05));
         assert_eq!(towards(0.99, true, 1.), 1.);
         assert_eq!(towards(0.01, false, 1.), 0.);
         assert_eq!(veil(1., 0.), 0.);
         assert!(veil(1., 1.) < veil(0.1, 1.));
-        assert!(veil(0.1, 0.) < veil(0.1, 1.) && veil(0.1, 1.) < 1.);
+        assert!(veil(0.1, 0.) < veil(0.1, 1.));
     }
 }

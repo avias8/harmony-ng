@@ -56,7 +56,10 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
 - **Now playing (iPad)**: while an activity runs the whole screen shows what plays: cover, title,
   position and a few keys, or a large clock when no device reports anything
   (`app/now_playing_screen.rs`). It opens when an activity starts and returns two minutes after the
-  last touch; the keys fade after 12 seconds, and the iPad stays awake while it shows. The Hub
+  last touch; the keys fade after 12 seconds, and the iPad stays awake while it shows. For OLED
+  screens it then rests on black: everything wanders each minute, cover and text change places
+  every ten, and the light sinks over half an hour. A page left open for five minutes with nothing
+  running gives way to a wandering clock. The Hub
   sends names only (`/api/now-playing`, the `now_playing` event, or a Home Assistant player's
   state), so covers come from iTunes Search and TVmaze (`artwork.rs`), and only after the person
   says yes on that screen or on the Hub page.

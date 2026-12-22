@@ -398,6 +398,17 @@ impl HngApp {
             snack_timer: None,
             _subscriptions: subscriptions,
         };
+        // Not among `tasks`, which end with the Hub: a list of Hubs left open rests too.
+        #[cfg(not(target_os = "android"))]
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |this, cx| this.now_playing_tick(cx)).is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         #[cfg(all(target_os = "ios", target_abi = "sim", debug_assertions))]
         if app.preview_login(cx) || app.preview_plugins(cx) {
             return app;
@@ -875,16 +886,6 @@ impl HngApp {
                     .update(cx, |this, cx| this.on_event(event, cx))
                     .is_err()
                 {
-                    return;
-                }
-            }
-        }));
-
-        #[cfg(not(target_os = "android"))]
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |this, cx| this.now_playing_tick(cx)).is_err() {
                     return;
                 }
             }
