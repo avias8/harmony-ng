@@ -246,7 +246,15 @@ impl HngApp {
         {
             let (w, h) = self.viewport;
             // Beside the sidebar the page is narrower, and may be upright in a landscape window.
-            if self.now.sidebar > 0. { w >= 720. && w > h * 0.9 } else { w >= 900. && w > h }
+            if self.now.sidebar > 0. {
+                w >= 690. && w > h * 0.9
+            } else if matches!(self.screen, Screen::Hubs | Screen::SignIn) {
+                // One card or form, in the middle of the screen.
+                false
+            } else {
+                // A short window has no height for one column.
+                w >= 900. && w > h || w >= 700. && h < 620.
+            }
         }
         #[cfg(target_os = "android")]
         {
@@ -2738,7 +2746,8 @@ impl HngApp {
         let el = if self.is_pressed(key) {
             pressed(el)
         } else {
-            el
+            // Under a pointer; a finger never hovers.
+            el.hover(|s| s.opacity(0.8))
         };
         let (on_down, on_up) = (cx.entity().downgrade(), cx.entity().downgrade());
         press(
@@ -3809,6 +3818,14 @@ impl Render for HngApp {
                 .w(insets.safe_area.left + px(sidebar))
                 .pl(insets.safe_area.left)
         });
+        // On an iPad the first screens stand a little above the middle, not at the top.
+        let lowered = if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading)
+            && crate::wall::is_ipad()
+        {
+            (f32::from(window.viewport_size().height) - 620.).max(0.) * 0.35
+        } else {
+            0.
+        };
         let side_margin = if cfg!(any(target_os = "android", target_os = "ios")) {
             ((f32::from(window.viewport_size().width - insets.safe_area.left
                 - insets.safe_area.right) - sidebar - width) / 2.).max(0.)
@@ -3877,6 +3894,7 @@ impl Render for HngApp {
                         .flex_col()
                         .px_4()
                         .pt_2()
+                        .when(lowered > 0., |d| d.pt(px(lowered)))
                         .pb(if tabs_shown {
                             px(if self.compact_remote() { 6. } else { 16. })
                         } else {

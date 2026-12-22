@@ -106,6 +106,7 @@ pub fn named_button(
         .text_color(fg)
         .text_size(px(size::BODY + 1.))
         .font_weight(FontWeight::MEDIUM)
+        .hover(|s| s.opacity(0.88))
         .active(|s| s.opacity(0.75))
         .children(control(name, Control::Button))
         .child(label)
@@ -132,6 +133,7 @@ pub fn round_button(
         .justify_center()
         .rounded_full()
         .bg(bg)
+        .hover(|s| s.opacity(0.88))
         .active(|s| s.opacity(0.75))
         .child(icon(icon_name, 22., fg))
 }

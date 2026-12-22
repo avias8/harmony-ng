@@ -320,7 +320,7 @@ impl HngApp {
                     .flex()
                     .flex_col()
                     .gap_5()
-                    .child(self.now_card(left_w, (height * 0.42).max(150.), cx))
+                    .child(self.now_card(left_w, (height * 0.42).min(height - 240.), cx))
                     .child(transport)
                     .children(self.quick_strip(left_w + 32., cx)),
             };
