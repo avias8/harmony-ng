@@ -635,7 +635,7 @@ impl HngApp {
                             &format!("Couldn't connect: {e}"),
                             format!("GET {origin}/api/auth/me\n{e:?}"),
                         );
-                        this.connect_error = Some(format!("{e} at {origin}"));
+                        this.connect_error = Some(format!("{}: {e}", store::shown_address(&origin)));
                         this.show_hubs(cx);
                     }
                 }
@@ -3203,9 +3203,13 @@ impl HngApp {
                     command: name.clone(),
                     from_setup: false,
                 };
-                let label = name.clone();
+                let label = crate::profiles::spaced(name);
                 group = group.child(
                     div()
+                        .children(crate::platform_actions::control(
+                            &format!("{label}, {}", device.name),
+                            crate::platform_actions::Control::Button,
+                        ))
                         .id(SharedString::from(format!("cmd-{di}-{ci}")))
                         .h(px(40.))
                         .px_3()
@@ -4307,12 +4311,28 @@ fn key_id(key: Key) -> SharedString {
 
 /// "LG OLED TV" → "TV", "Denon AVR" → "AVR": the last word, for the state chips.
 fn short_name(name: &str) -> &str {
-    name.split_whitespace().last().unwrap_or(name)
+    // Without a note in brackets, as "Apple TV (network)" has.
+    let cut = name.split('(').next().unwrap_or(name).trim();
+    let name = if cut.is_empty() { name } else { cut };
+    match name.split_whitespace().last() {
+        // "Cinema 50" is better whole than as "50".
+        Some(last) if !last.chars().any(|c| c.is_ascii_digit()) => last,
+        _ => name,
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_names_leave_out_notes() {
+        assert_eq!(short_name("LG OLED TV"), "TV");
+        assert_eq!(short_name("Marantz Cinema (network)"), "Cinema");
+        assert_eq!(short_name("Cinema 50"), "Cinema 50");
+        assert_eq!(short_name("(network)"), "(network)");
+        assert_eq!(short_name(""), "");
+    }
 
     #[test]
     fn keyboard_keys() {

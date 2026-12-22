@@ -615,9 +615,19 @@ impl HngApp {
                             })
                             .child(
                                 div()
-                                    .text_size(px(22.))
+                                    // A long name gets two smaller lines instead of an end cut off.
+                                    .map(|d| {
+                                        if title.chars().count() > 18 && !compact && !roomy {
+                                            d.text_size(px(18.))
+                                                .line_height(px(22.))
+                                                .line_clamp(2)
+                                                .text_ellipsis()
+                                                .overflow_hidden()
+                                        } else {
+                                            d.text_size(px(22.)).truncate()
+                                        }
+                                    })
                                     .font_weight(FontWeight::BOLD)
-                                    .truncate()
                                     .child(title),
                             )
                             .child(controls.mt_2().when(roomy, |d| d.max_w(px(360.)))),
@@ -842,7 +852,10 @@ impl HngApp {
                                     .pb_1()
                                     .child(
                                         div()
-                                            .truncate()
+                                            .line_height(px(20.))
+                                            .line_clamp(2)
+                                            .text_ellipsis()
+                                            .overflow_hidden()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(title),
                                     )

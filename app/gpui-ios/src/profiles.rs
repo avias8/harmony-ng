@@ -494,7 +494,8 @@ pub fn panel(d: &Device, kind: Kind) -> Panel {
         }
         if let Some((_, _, down)) = halves.iter().find(|(s, u, _)| s == stem && !*u) {
             p.steppers.push(Stepper {
-                label: label(&words(stem)),
+                // From the command, as the stem has lost its spaces.
+                label: label(words(name).split_last().map_or(&[][..], |(_, w)| w)),
                 down: down.clone(),
                 up: name.clone(),
             });
@@ -777,6 +778,10 @@ pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
 
 /// A command's name with its words apart, for reading: "InputBluRay2" is "Input Blu Ray 2".
 pub fn spaced(name: &str) -> String {
+    // The arrow keys: "DirectionUp" says no more than "Up".
+    if let Some(way @ ("Up" | "Down" | "Left" | "Right")) = name.strip_prefix("Direction") {
+        return way.to_owned();
+    }
     let mut out = String::with_capacity(name.len() + 4);
     let mut last: Option<char> = None;
     for c in name.chars() {
@@ -826,6 +831,7 @@ fn command_names_read_as_words() {
         ("InputBluRay2", "Input Blu-ray 2"),
         ("InputHdmi1", "Input HDMI 1"),
         ("YouTube", "YouTube"),
+        ("DirectionUp", "Up"),
         ("Zone2On", "Zone 2 On"),
         ("HDR", "HDR"),
         ("Power Toggle", "Power Toggle"),
