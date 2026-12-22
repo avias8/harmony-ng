@@ -21,15 +21,15 @@ jobs:
     if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
     name: ${{ matrix.device }}, ${{ matrix.runner }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 75
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         include:
-          # The iPad on two kinds of runner, as either can lack free machines for a while.
+          # Intel too, because the Apple silicon pool is often full.
           - { device: 'iPad Pro 11-inch', runner: macos-26 }
-          - { device: 'iPad Pro 11-inch', runner: macos-15 }
-          - { device: 'iPhone 17 Pro', runner: macos-26 }
+          - { device: 'iPad Pro 11-inch', runner: macos-15-intel }
+          - { device: 'iPhone 17 Pro', runner: macos-15-intel }
     defaults:
       run:
         working-directory: app/gpui-ios
@@ -50,6 +50,7 @@ jobs:
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
           command -v xcodegen || brew install --quiet xcodegen
           rustup show
+          [ "$(uname -m)" = arm64 ] || rustup target add x86_64-apple-ios
 
       - name: Build the app and run the UI tests
         run: scripts/ui-test.sh "${{ matrix.device }}" "$RUNNER_TEMP/ui"
