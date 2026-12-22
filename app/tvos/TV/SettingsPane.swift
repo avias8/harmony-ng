@@ -94,7 +94,7 @@ struct SettingsPane: View {
                             setting("Stop sequence", "arrow.left.to.line", steps(plan.stop)) { page = .stop }
                         }
                     }.padding(18).disabled(!editable)
-                }.scrollIndicators(.hidden)
+                }.scrollIndicators(.hidden).padding(.horizontal, -18)
             }
             footer
         }
@@ -115,8 +115,8 @@ struct SettingsPane: View {
                 case .devices: membership
                 case .order:
                     NumberRow(title: "Display order", value: $plan.order, range: 1...99, increment: 1)
-                    Text("Lower numbers appear first. Activities with the same number keep their relative order.")
-                        .foregroundStyle(.secondary)
+                    Text("Lower numbers appear first. This is how the list will look:").foregroundStyle(Look.quiet).padding(.top, 14)
+                    preview
                 case .start, .stop:
                     SequenceEditor(steps: item == .start ? $plan.start : $plan.stop,
                                    devices: model.devices.filter { plan.deviceIDs.contains($0.id) })
@@ -212,6 +212,22 @@ struct SettingsPane: View {
         }
     }
 
+    private var preview: some View {
+        let others = model.activities.filter { $0.id != activity?.id && $0.id != "-1" }.map { ($0.name, $0.settings?.order ?? 99, false) }
+        let rows = (others + [(name.isEmpty ? "New activity" : name, plan.order, true)]).sorted { $0.1 < $1.1 }
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 2), spacing: 12) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                HStack(spacing: 20) {
+                    Text("\(index + 1)").monospacedDigit().foregroundStyle(Look.quiet).frame(width: 44)
+                    Text(row.0).fontWeight(row.2 ? .bold : .regular).lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 22).frame(height: 68)
+                .background(row.2 ? sky.opacity(0.28) : Look.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }.animation(Look.settle, value: plan.order)
+    }
+
     private func steps(_ list: [SequenceStep]) -> String { list.count == 1 ? "1 step" : "\(list.count) steps" }
 
     private func deviceRows(_ settings: Binding<DeviceSettings>) -> some View {
@@ -250,13 +266,13 @@ struct SettingsPane: View {
                 HStack {
                     Label(device.name, systemImage: deviceIcon(device.type))
                     Spacer()
-                    if required { Text("Used in sequence").font(.system(size: 27)) }
-                    Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                    if required { Text("Used in a sequence").font(.system(size: 27, weight: .regular)) }
+                    Image(systemName: required ? "lock.fill" : included ? "checkmark.circle.fill" : "circle")
                 }
-            }.buttonStyle(SetupButton(selected: included)).disabled(required)
+            }.buttonStyle(SetupButton(selected: included, locked: required)).disabled(required)
         }
         if plan.deviceIDs.contains(where: plan.requiresDevice) {
-            Text("Remove a device’s start and stop steps before excluding it.").foregroundStyle(.secondary)
+            Text("Remove a device’s start and stop steps before excluding it.").foregroundStyle(Look.quiet)
         }
     }
 

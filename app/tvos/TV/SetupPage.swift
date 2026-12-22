@@ -22,7 +22,7 @@ struct SetupPage<Content: View>: View {
                     .font(.system(size: 29)).padding(30)
             }.scrollIndicators(.hidden).focusSection()
         }
-        .frame(width: 1340)
+        .padding(.horizontal, -30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Backdrop(strength: 0.22))
         .onExitCommand { dismiss() }
@@ -86,7 +86,7 @@ struct SequenceEditor: View {
             SetupPage(title: device?.name ?? "Choose a device", context: "Add command") {
                 if let device {
                     Button("Change device", systemImage: "chevron.backward") { self.device = nil }.buttonStyle(ActionButton()).padding(.bottom, 10)
-                    LazyVGrid(columns: Array(repeating: .init(spacing: 18), count: 3), spacing: 18) {
+                    LazyVGrid(columns: Array(repeating: .init(spacing: 18), count: 4), spacing: 18) {
                         ForEach(Array(device.commands.enumerated()), id: \.offset) { _, command in
                             Button {
                                 append { try SequenceStep(deviceID: device.id, command: command) }

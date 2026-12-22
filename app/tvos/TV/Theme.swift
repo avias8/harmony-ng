@@ -120,6 +120,8 @@ struct SetupButton: ButtonStyle {
     var selected = false
     var compact = false
     var tint = sky
+    /// Can't be changed here, but has to stay readable because it explains why.
+    var locked = false
     @Environment(\.isFocused) private var focused
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
@@ -131,7 +133,7 @@ struct SetupButton: ButtonStyle {
                             : compact ? .clear : Look.surface,
                         in: RoundedRectangle(cornerRadius: compact ? 32 : Look.row, style: .continuous))
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
-            .opacity(enabled ? 1 : 0.38)
+            .opacity(enabled ? 1 : locked ? 0.82 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : focused ? (compact ? 1.05 : 1.025) : 1)
             .animation(Look.lift, value: focused)
             .animation(Look.lift, value: configuration.isPressed)
@@ -152,7 +154,7 @@ struct ActionButton: ButtonStyle {
             .foregroundStyle(focused ? Color.black : .white)
             .background(focused ? Color.white : prominent ? tint.opacity(0.55) : .white.opacity(0.12), in: Capsule())
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 10)
-            .opacity(enabled ? 1 : 0.38)
+            .opacity(enabled ? 1 : 0.55)
             .scaleEffect(configuration.isPressed ? 0.96 : focused ? (wide ? 1.03 : 1.06) : 1)
             .animation(Look.lift, value: focused)
             .animation(Look.lift, value: configuration.isPressed)

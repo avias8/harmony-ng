@@ -211,6 +211,7 @@ private struct HubPage: View {
     @Environment(Session.self) private var model
     @State private var plugins = false
     @State private var note: String?
+    @State private var room: [String] = []
 
     var body: some View {
         HStack(alignment: .top, spacing: 56) {
@@ -223,10 +224,16 @@ private struct HubPage: View {
                 fact("Access", hub.isAdmin ? "Administrator" : "View only")
                 if hub.firmware != "Unknown" { fact("Firmware", hub.firmware) }
                 fact("Memory", hub.ramLabel.replacingOccurrences(of: " RAM", with: ""))
+                ForEach(room, id: \.self) { text in
+                    let parts = text.split(separator: " ", maxSplits: 2).map(String.init)
+                    fact(parts.last == "RAM available" ? "Free memory" : "Free storage", parts.prefix(2).joined(separator: " "))
+                }
                 if let policy = hub.policy {
                     Text(policy.detail).font(.system(size: 24)).foregroundStyle(Look.quiet).padding(.top, 14)
                         .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 20)
+                Text("Harmony-NG by iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.55))
             }
             .padding(44).frame(width: 680, alignment: .leading).panel(tint: sky.opacity(0.7))
             VStack(spacing: 14) {
@@ -251,11 +258,14 @@ private struct HubPage: View {
                         Task { await model.signOut() }
                     }
                 }
-                Text("Harmony-NG by iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
-                    .padding(.top, 22)
             }.frame(maxWidth: .infinity).focusSection()
         }
         .padding(.top, 14)
+        .task {
+            // Extra detail only. The Plugin status page explains a failure.
+            guard hub.isAdmin, let sample = try? await model.readPlugins() else { return }
+            withAnimation(Look.settle) { room = sample.capacity }
+        }
         .fullScreenCover(isPresented: $plugins) {
             PluginPage().id(model.hub?.identity)
         }

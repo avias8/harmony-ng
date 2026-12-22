@@ -112,6 +112,8 @@ struct PickerScreen: View {
         }
     }
 
+    private func short(_ address: String) -> String { address.replacingOccurrences(of: "http://", with: "") }
+
     private func hubRow(_ address: String) -> some View {
         let name = discovery.results.first { $0.value == address }?.key
         let memory = discovery.ramLabel(for: address)
@@ -121,9 +123,9 @@ struct PickerScreen: View {
                 HStack(spacing: 22) {
                     Glyph(symbol: "homepod.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(name ?? address).font(.system(size: 31, weight: .semibold)).lineLimit(1)
+                        Text(name ?? short(address)).font(.system(size: 31, weight: .semibold)).lineLimit(1)
                         Text(name == nil ? (known ? "Used before" : memory)
-                                         : [address, memory].filter { $0 != "RAM unknown" }.joined(separator: " · "))
+                                         : [short(address), memory].filter { $0 != "RAM unknown" }.joined(separator: " · "))
                             .font(.system(size: 24)).opacity(0.66).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     Spacer(minLength: 0)

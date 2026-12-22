@@ -87,7 +87,7 @@ struct Control: View {
                             HStack(spacing: 18) {
                                 Image(systemName: deviceIcon(item.type + " " + item.name)).frame(width: 46)
                                 Text(item.name).lineLimit(1)
-                            }.frame(minWidth: 230, maxWidth: 420, alignment: .leading)
+                            }.frame(width: 300, alignment: .leading)
                         }
                         .buttonStyle(SetupButton())
                         .focused($spot, equals: .device(item.id))
@@ -169,45 +169,85 @@ struct Control: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .focusSection()
-            keys
+            RemoteKeys(has: { model.route($0) != nil }, press: { send(.key($0)) }, spot: $spot)
         }
         .padding(.horizontal, 44).padding(.vertical, 38)
     }
+}
 
-    private var keys: some View {
+/// The keys people use most, laid out the same way for an activity and for a single device.
+struct RemoteKeys: View {
+    let has: (String) -> Bool
+    let press: (String) -> Void
+    var spot: FocusState<Control.Spot?>.Binding
+
+    /// Names of the keys this device or activity gets here. The rest belongs in a list.
+    static func shown(_ has: (String) -> Bool) -> [String] {
+        func group(_ names: [String], with extra: [String] = []) -> [String] {
+            names.contains(where: has) ? names + extra : []
+        }
+        let mute = has("VolumeMute") ? "VolumeMute" : "Mute"
+        let play = has("PlayPause") ? ["PlayPause"] : ["Play", "Pause"]
+        return group(["VolumeUp", "VolumeDown", mute])
+            + group(["DirectionUp", "DirectionDown", "Select"], with: ["DirectionLeft", "DirectionRight"])
+            + group(["Home", "Menu", "Back"])
+            + group(["ChannelUp", "ChannelDown"], with: ["Guide"])
+            + group(play + ["Rewind", "FastForward", "Stop"], with: [has("Info") || !has("Record") ? "Info" : "Record"])
+    }
+
+    private var mute: String { has("VolumeMute") ? "VolumeMute" : "Mute" }
+    private func offers(_ names: String...) -> Bool { names.contains(where: has) }
+
+    var body: some View {
         HStack(spacing: 40) {
-            column([("VolumeUp", "speaker.plus.fill", "Volume up"), (muteKey, "speaker.slash.fill", "Mute"), ("VolumeDown", "speaker.minus.fill", "Volume down")],
-                   caption: "VOL")
-            DirectionPad { name, symbol, label in key(name, symbol, label, bare: true) }
-            column([("Home", "house.fill", "Home"), ("Menu", "line.3.horizontal", "Menu"), ("Back", "arrow.uturn.backward", "Back")])
-            if model.route("ChannelUp") != nil || model.route("ChannelDown") != nil {
-                column([("ChannelUp", "CH+", "Channel up"), ("Guide", "list.bullet.rectangle", "Guide"),
-                        ("ChannelDown", "CH−", "Channel down")], caption: "CH")
+            if offers("VolumeUp", "VolumeDown", mute) {
+                column([("VolumeUp", "speaker.plus.fill", "Volume up"), (mute, "speaker.slash.fill", "Mute"),
+                        ("VolumeDown", "speaker.minus.fill", "Volume down")], "Volume")
             }
-            transport
+            if offers("DirectionUp", "DirectionDown", "Select") {
+                DirectionPad { name, symbol, label in key(name, symbol, label, bare: true) }
+            }
+            if offers("Home", "Menu", "Back") {
+                column([("Home", "house.fill", "Home"), ("Menu", "line.3.horizontal", "Menu"), ("Back", "arrow.uturn.backward", "Back")], "Navigation")
+            }
+            if offers("ChannelUp", "ChannelDown") {
+                column([("ChannelUp", "CH+", "Channel up"), ("Guide", "list.bullet.rectangle", "Guide"),
+                        ("ChannelDown", "CH−", "Channel down")], "Channel")
+            }
+            if offers("Play", "PlayPause", "Pause", "Stop", "Rewind", "FastForward") { transport }
         }
     }
 
-    private var muteKey: String { model.route("VolumeMute") != nil ? "VolumeMute" : "Mute" }
-
-    @ViewBuilder private var transport: some View {
+    /// Three rows, so the block is as tall as the columns beside it.
+    private var transport: some View {
         VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                key("Rewind", "backward.fill", "Rewind")
-                if model.route("PlayPause") != nil { key("PlayPause", "playpause.fill", "Play or pause") }
-                else { key("Play", "play.fill", "Play") }
-                key("FastForward", "forward.fill", "Fast forward")
+            if has("PlayPause") { wide("PlayPause", "playpause.fill", "Play or pause") }
+            else {
+                HStack(spacing: 12) {
+                    half("Play", "play.fill", "Play")
+                    half("Pause", "pause.fill", "Pause")
+                }
             }
             HStack(spacing: 12) {
-                if model.route("PlayPause") == nil { key("Pause", "pause.fill", "Pause") }
-                key("Stop", "stop.fill", "Stop")
-                if model.route("Info") != nil { key("Info", "info", "Info") }
+                half("Rewind", "backward.fill", "Rewind")
+                half("FastForward", "forward.fill", "Fast forward")
+            }
+            HStack(spacing: 12) {
+                half("Stop", "stop.fill", "Stop")
+                if has("Info") || !has("Record") { half("Info", "info", "Info") } else { half("Record", "record.circle", "Record") }
             }
         }
+    }
+
+    private func half(_ name: String, _ symbol: String, _ label: String) -> some View {
+        key(name, symbol, label, size: CGSize(width: 126, height: 100))
+    }
+    private func wide(_ name: String, _ symbol: String, _ label: String) -> some View {
+        key(name, symbol, label, size: CGSize(width: 264, height: 100))
     }
 
     /// Volume and channel read as one rocker, like on the handsets.
-    private func column(_ items: [(String, String, String)], caption: String? = nil) -> some View {
+    private func column(_ items: [(String, String, String)], _ title: String) -> some View {
         VStack(spacing: 6) {
             ForEach(items, id: \.0) { key($0.0, $0.1, $0.2, bare: true) }
         }
@@ -215,21 +255,22 @@ struct Control: View {
         .background(.white.opacity(0.09), in: Capsule())
         .overlay(Capsule().strokeBorder(Look.hairline, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(caption ?? "")
+        .accessibilityLabel(title)
     }
 
-    private func key(_ name: String, _ symbol: String, _ label: String, bare: Bool = false) -> some View {
-        Button { send(.key(name)) } label: {
+    private func key(_ name: String, _ symbol: String, _ label: String, bare: Bool = false,
+                     size: CGSize = CGSize(width: 100, height: 100)) -> some View {
+        Button { press(name) } label: {
             // Channel keys are words: arrows there look like the direction pad.
             if symbol.hasPrefix("CH") { Text(symbol).font(.system(size: 28, weight: .bold)) } else { Image(systemName: symbol) }
         }
-            .buttonStyle(KeyButton(bare: bare))
-            .buttonRepeatBehavior(["VolumeUp", "VolumeDown"].contains(name) || name.hasPrefix("Direction") ? .enabled : .disabled)
-            .focused($spot, equals: .key(name))
-            .accessibilityLabel(label)
-            .accessibilityIdentifier(name)
-            // Not tied to `ready`: a key that is disabled while its own command is on the way loses focus.
-            .disabled(model.route(name) == nil)
+        .buttonStyle(KeyButton(size: size, bare: bare))
+        .buttonRepeatBehavior(["VolumeUp", "VolumeDown"].contains(name) || name.hasPrefix("Direction") ? .enabled : .disabled)
+        .focused(spot, equals: .key(name))
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(name)
+        // Not tied to `ready`: a key that is disabled while its own command is on the way loses focus.
+        .disabled(!has(name))
     }
 }
 
@@ -354,7 +395,9 @@ private struct DeviceRemote: View {
 
     private var sections: [Section] {
         var out = ["Power", "Inputs", "Volume and channel", "Navigation", "Playback", "Numbers", "More"].map { Section(id: $0, items: []) }
-        for entry in device.catalog {
+        // What the remote above already offers is not listed twice.
+        let shown = Set(hasPad ? RemoteKeys.shown { entry($0) != nil }.compactMap { entry($0) } : [])
+        for entry in device.catalog where !shown.contains(entry) {
             let name = entry.name.lowercased()
             func has(_ words: String...) -> Bool { words.contains(where: name.contains) }
             let slot: Int
@@ -368,37 +411,56 @@ private struct DeviceRemote: View {
             else { slot = 6 }
             out[slot].items.append(entry)
         }
-        let filled = out.filter { !$0.items.isEmpty }
-        // One group needs no heading.
-        return filled.count == 1 ? [Section(id: "", items: filled[0].items)] : filled
+        return out.filter { !$0.items.isEmpty }
     }
 
+    /// The command behind a key of the on-screen remote, if this device has one.
+    private func entry(_ key: String) -> DeviceCommand? {
+        let names = HarmonyRemoteSpec.defaultCandidates[key] ?? [key]
+        for name in names {
+            let hits = device.catalog.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+            // The same name over two transports is ambiguous: both stay in the list below.
+            if hits.count == 1 { return hits[0] }
+        }
+        return nil
+    }
+
+    private var hasPad: Bool { !RemoteKeys.shown { entry($0) != nil }.isEmpty }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 34) {
-            HStack(spacing: 28) {
-                Glyph(symbol: deviceIcon(device.type + " " + device.name), size: 92)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(device.name).font(.system(size: 50, weight: .bold)).lineLimit(1)
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 44) {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 26) {
+                        Glyph(symbol: deviceIcon(device.type + " " + device.name), size: 84)
+                        if model.disconnected {
+                            Label("Reconnecting…", systemImage: "wifi.exclamationmark").font(.system(size: 27)).foregroundStyle(.orange)
+                        }
+                    }
+                    Spacer(minLength: 14)
+                    Text(device.name).font(.system(size: 50, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                     Text([device.manufacturer, device.model].filter { !$0.isEmpty }.joined(separator: " ").ifEmpty(device.type))
-                        .font(.system(size: 27)).foregroundStyle(Look.quiet)
+                        .font(.system(size: 26)).foregroundStyle(Look.quiet).lineLimit(1).padding(.top, 4)
+                    Spacer(minLength: 14)
+                    Button(action: close) { Label("All activities", systemImage: "chevron.backward") }
+                        .buttonStyle(ActionButton()).focused(spot, equals: .back)
                 }
-                Spacer()
-                if model.disconnected {
-                    Label("Reconnecting…", systemImage: "wifi.exclamationmark").font(.system(size: 28)).foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+                if hasPad {
+                    RemoteKeys(has: { entry($0) != nil }, press: { if let hit = entry($0) { send(hit) } }, spot: spot)
                 }
-                Button(action: close) { Label("All activities", systemImage: "chevron.backward") }
-                    .buttonStyle(ActionButton()).focused(spot, equals: .back)
-            }.focusSection()
+            }
+            .padding(.horizontal, 44).padding(.vertical, 38)
+            .frame(height: 400).panel(tint: sky.opacity(0.8)).focusSection()
             if device.catalog.isEmpty {
                 Notice(symbol: "av.remote", title: "No commands", detail: "Add commands to \(device.name) in Harmony-NG Setup.")
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 34) {
+                    VStack(alignment: .leading, spacing: 28) {
                         ForEach(sections) { section in
                             VStack(alignment: .leading, spacing: 16) {
-                                if !section.id.isEmpty {
-                                    Text(section.id).font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet)
-                                }
+                                Text(section.id).font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet)
                                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 22), count: 5), alignment: .leading, spacing: 18) {
                                     ForEach(Array(section.items.enumerated()), id: \.offset) { _, entry in
                                         Button { send(entry) } label: {
@@ -409,7 +471,7 @@ private struct DeviceRemote: View {
                                 }
                             }
                         }
-                    }.padding(.vertical, 20)
+                    }.padding(.vertical, 16)
                 }
                 .scrollIndicators(.hidden)
                 .padding(.horizontal, -30).contentMargins(.horizontal, 30, for: .scrollContent)

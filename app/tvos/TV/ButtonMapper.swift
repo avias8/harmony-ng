@@ -310,7 +310,8 @@ struct ButtonMapper: View {
             case .mapped: return sky
             case .inherited: return sky.opacity(0.65)
             case .stale: return .orange
-            case .hasDefault: return .mint
+            // A suggestion is still an unset button. The card on the right offers it.
+            case .hasDefault: return .white.opacity(0.55)
             case .unmapped: return .white.opacity(0.55)
             }
         }
@@ -318,10 +319,10 @@ struct ButtonMapper: View {
 
     enum ButtonFilter: String, CaseIterable, Identifiable {
         case all = "All"
-        case mapped = "Mapped"
-        case unmapped = "Unmapped"
-        case defaults = "Defaults"
-        case issues = "Issues"
+        case mapped = "Set"
+        case unmapped = "Not set"
+        case defaults = "Suggested"
+        case issues = "Broken"
         var id: String { rawValue }
     }
 
@@ -363,7 +364,8 @@ struct ButtonMapper: View {
     @State private var selectedButton: String?
     @State private var stage: PressStage = .short
     @State private var filter: ButtonFilter = .all
-    @State private var focusZoom = false
+    @State private var focusZoom = true
+    @State private var showTools = false
     @State private var listening = false
     @State private var testing = false
     @State private var lastPressedButton: String?
@@ -688,14 +690,15 @@ struct ButtonMapper: View {
             guard let cmd = entry["command"] as? String, !cmd.isEmpty else { return nil }
             if let devID = entry["deviceId"] as? String,
                let dev = model.devices.first(where: { $0.id == devID }) {
-                return "\(dev.name) · \(cmd)"
+                let label = dev.catalog.first { $0.name.caseInsensitiveCompare(cmd) == .orderedSame }?.label
+                return "\(dev.name) · \(label ?? spoken(cmd))"
             }
-            return "Missing device · \(cmd)"
+            return "Missing device · \(spoken(cmd))"
         }
     }
 
     private func shortSummary(for entry: [String: Any]?) -> String {
-        guard let entry else { return "Unmapped" }
+        guard let entry else { return "Not set" }
         let action = (entry["action"] as? String) ?? (entry["type"] as? String) ?? "device_cmd"
         if action == "activity_stop" { return "Off" }
         if action == "activity_start" {
@@ -1230,9 +1233,8 @@ struct ButtonMapper: View {
         let matches = matchesFilter(btn)
         let isPulsing = lastPressedButton == btn
         let dotSize: CGFloat = {
-            if isFocused { return isPrimary ? 34 : 30 }
-            if isSelected { return isPrimary ? 26 : 22 }
-            return isPrimary ? 18 : 13
+            if isFocused { return isPrimary ? 32 : 29 }
+            return isPrimary ? 24 : 21
         }()
 
         return Button {
@@ -1246,18 +1248,11 @@ struct ButtonMapper: View {
                         .frame(width: dotSize + 24, height: dotSize + 24)
                         .opacity(0.75)
                 }
-                if isFocused || isSelected {
-                    Circle()
-                        .fill(isFocused ? .white.opacity(0.35) : state.color.opacity(0.28))
-                        .frame(width: dotSize + 18, height: dotSize + 18)
-                }
                 Circle()
-                    .fill(isFocused ? .white : state == .mapped ? state.color : .black.opacity(0.62))
+                    .fill(isFocused ? .white.opacity(0.30) : state == .mapped ? state.color.opacity(0.22) : .clear)
+                    .strokeBorder(isFocused ? .white : state.color, lineWidth: isFocused ? 3.5 : isSelected ? 3 : 1.6)
                     .frame(width: dotSize, height: dotSize)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(state.color, lineWidth: (isFocused || isSelected) ? 2.75 : 2)
-                    )
+                    .shadow(color: .black.opacity(0.6), radius: 3)
                 if extras.hold || extras.double {
                     Circle()
                         .fill(extras.hold ? Color.yellow : Color.purple)
@@ -1299,55 +1294,6 @@ struct ButtonMapper: View {
                 }
             }
 
-            // Coverage bar + Filter pills + Prev/Next filtered stepper
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("\(stats.mapped) / \(stats.total) mapped")
-                        .font(.system(size: 28, weight: .semibold)).monospacedDigit()
-                    if stats.issues > 0 {
-                        Label("\(stats.issues) issue\(stats.issues == 1 ? "" : "s")", systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 25, weight: .semibold))
-                            .foregroundStyle(.orange)
-                    }
-                    Spacer()
-                    HStack(spacing: 16) {
-                        legendDot(color: sky, label: "Mapped")
-                        legendDot(color: .mint, label: "Default")
-                        legendDot(color: .orange, label: "Stale")
-                        legendDot(color: .white.opacity(0.55), label: "Unmapped")
-                    }
-                    .font(.system(size: 24))
-                    .foregroundStyle(Look.quiet)
-                }
-                GeometryReader { bar in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(.white.opacity(0.10))
-                        Capsule()
-                            .fill(sky)
-                            .frame(width: max(0, bar.size.width * fraction))
-                            .animation(.easeOut(duration: 0.25), value: fraction)
-                    }
-                }
-                .frame(height: 6)
-
-                HStack(spacing: 10) {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(ButtonFilter.allCases) { item in
-                                filterPill(item)
-                            }
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    HStack(spacing: 6) {
-                        Button { stepFiltered(-1) } label: { Image(systemName: "chevron.left") }
-                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Previous button")
-                        Button { stepFiltered(1) } label: { Image(systemName: "chevron.right") }
-                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Next button")
-                    }
-                }
-            }
-
             // Selected button inspector card with 3-stage overview tiles, Quick-bind, and Live Test
             VStack(alignment: .leading, spacing: 16) {
                 if let btn = selectedButton {
@@ -1376,52 +1322,40 @@ struct ButtonMapper: View {
                     }
 
                     if slot == 0 && stage != .short {
-                        Text("Saved in map · RF remotes execute Hold & Double natively.")
+                        Text("Saved with the map. Only Harmony remotes send Hold and Double.")
                             .font(.system(size: 25))
                             .foregroundStyle(.secondary)
                     }
 
                     if let explicitText {
                         Label(
-                            stale ? "Stale · \(explicitText)" : explicitText,
+                            stale ? "No longer works: \(explicitText)" : explicitText,
                             systemImage: stale ? "exclamationmark.triangle.fill" : "checkmark.circle.fill"
                         )
                         .font(.system(size: 30, weight: .semibold))
                         .foregroundStyle(stale ? .orange : sky)
                     } else if let inheritedText {
                         Label(
-                            stale ? "Inherited (stale) · \(inheritedText)" : "Inherited · \(inheritedText)",
+                            stale ? "No longer works: \(inheritedText)" : "\(inheritedText), as in every activity",
                             systemImage: stale ? "exclamationmark.triangle.fill" : "arrow.turn.down.right"
                         )
                         .font(.system(size: 30))
-                        .foregroundStyle(stale ? .orange : .secondary)
-                    } else if stage == .short, let candidates = defaultCandidates(for: btn) {
-                        Label("Unmapped · Suggests \(candidates.joined(separator: " / "))", systemImage: "sparkles")
-                            .font(.system(size: 28))
-                            .foregroundStyle(.mint)
+                        .foregroundStyle(stale ? .orange : Look.quiet)
                     } else {
-                        Label("No \(stage.rawValue.lowercased()) action", systemImage: "circle.dashed")
-                            .font(.system(size: 30))
-                            .foregroundStyle(.secondary)
-                    }
-
-                    if let suggestion {
-                        Button {
-                            setBinding(makeDeviceBinding(device: suggestion.device, entry: suggestion.entry), for: btn, stage: .short)
-                            statusMessage = "Quick-bound \(displayName(for: btn)) → \(suggestion.device.name) · \(suggestion.entry.label ?? suggestion.entry.name)"
-                        } label: {
-                            Label(
-                                "Quick bind: \(suggestion.device.name) · \(suggestion.entry.label ?? suggestion.entry.name)",
-                                systemImage: "sparkles"
-                            )
-                            .font(.system(size: 28, weight: .semibold))
-                        }
-                        .buttonStyle(ActionButton(prominent: true, tint: .mint))
+                        Text(stage == .short ? "Does nothing yet." : "Nothing happens on \(stage == .hold ? "a long press" : "a double press").")
+                            .font(.system(size: 30)).foregroundStyle(Look.quiet)
                     }
 
                     HStack(spacing: 14) {
-                        Button(ctaTitle) { showCommandPicker = true }
-                            .buttonStyle(ActionButton(prominent: true))
+                        if let suggestion {
+                            let title = suggestion.entry.label ?? spoken(suggestion.entry.name)
+                            Button("Use \(suggestion.device.name) · \(title)", systemImage: "sparkles") {
+                                setBinding(makeDeviceBinding(device: suggestion.device, entry: suggestion.entry), for: btn, stage: .short)
+                                statusMessage = "\(displayName(for: btn)) now sends \(title) to \(suggestion.device.name)."
+                            }.buttonStyle(ActionButton(prominent: true))
+                        }
+                        Button(suggestion == nil ? ctaTitle : "Choose…") { showCommandPicker = true }
+                            .buttonStyle(ActionButton(prominent: suggestion == nil))
                         if canTest {
                             Button {
                                 Task { await testFocusedButton() }
@@ -1452,21 +1386,39 @@ struct ButtonMapper: View {
                     )
             )
 
-            // One-click Smart Activity Fill + device defaults picker
-            HStack(spacing: 14) {
-                if activeActivity != nil {
-                    Button {
-                        applySmartActivityDefaults()
-                    } label: {
-                        Label("Smart fill activity", systemImage: "sparkles")
-                    }
-                    .buttonStyle(ActionButton(prominent: true, tint: .mint))
+            // Progress, with the rarer tools one press away
+            HStack(spacing: 22) {
+                Text("\(stats.mapped) of \(stats.total) buttons set").font(.system(size: 27, weight: .medium)).monospacedDigit()
+                ProgressView(value: fraction).tint(sky).frame(width: 220)
+                if stats.issues > 0 {
+                    Label("\(stats.issues) broken", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 26, weight: .semibold)).foregroundStyle(.orange)
                 }
-                Button {
-                    showDefaultsPicker = true
-                } label: {
-                    Label("Fill with defaults…", systemImage: "wand.and.stars")
-                }.buttonStyle(ActionButton())
+                Spacer()
+                Button { withAnimation(Look.settle) { showTools.toggle() } } label: {
+                    Label(showTools ? "Less" : "More tools", systemImage: showTools ? "chevron.up" : "chevron.down")
+                }.buttonStyle(ChipButton(selected: showTools))
+            }.focusSection()
+
+            if showTools {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 10) {
+                        ForEach(ButtonFilter.allCases) { filterPill($0) }
+                        Spacer(minLength: 8)
+                        Button { stepFiltered(-1) } label: { Image(systemName: "chevron.left") }
+                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Previous button")
+                        Button { stepFiltered(1) } label: { Image(systemName: "chevron.right") }
+                            .buttonStyle(ChipButton()).disabled(listCount == 0).accessibilityLabel("Next button")
+                    }.focusSection()
+                    HStack(spacing: 14) {
+                        if let activeActivity {
+                            Button("Fill for \(activeActivity.name)", systemImage: "sparkles") { applySmartActivityDefaults() }
+                                .buttonStyle(ActionButton())
+                        }
+                        Button("Fill from a device…", systemImage: "wand.and.stars") { showDefaultsPicker = true }
+                            .buttonStyle(ActionButton())
+                    }.focusSection()
+                }.transition(.opacity)
             }
 
             if !statusMessage.isEmpty {
@@ -1488,7 +1440,7 @@ struct ButtonMapper: View {
         let summaryText: String = {
             guard let entry else { return "—" }
             let raw = shortSummary(for: entry)
-            return explicit == nil ? "Inherited · \(raw)" : raw
+            return raw
         }()
 
         return Button {
@@ -1501,7 +1453,7 @@ struct ButtonMapper: View {
                         .frame(width: 12, height: 12)
                     Text(targetStage.rawValue).font(.system(size: 26, weight: .semibold))
                 }
-                Text(spoken(summaryText)).font(.system(size: 24)).opacity(entry == nil ? 0.5 : 0.8)
+                Text(entry == nil ? "Not set" : spoken(summaryText)).font(.system(size: 24)).opacity(entry == nil ? 0.5 : 0.8)
                     .lineLimit(1).truncationMode(.tail)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1532,13 +1484,6 @@ struct ButtonMapper: View {
             }
         }
         .buttonStyle(ChipButton(selected: active || isIssuesWarning, tint: isIssuesWarning ? .orange : sky))
-    }
-
-    private func legendDot(color: Color, label: String) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 8, height: 8)
-            Text(label)
-        }
     }
 
     private func listenForPresses() async {
