@@ -43,7 +43,13 @@ pub(super) fn device_icon(device: &Device) -> &'static str {
         Kind::Streamer => "start",
         Kind::Tuner => "list",
         Kind::Game => "game",
-        Kind::Display | Kind::Other => "tv",
+        Kind::Display => "tv",
+        Kind::Other => match profiles::other(device) {
+            profiles::Other::Light => "light",
+            profiles::Other::Shade => "shade",
+            profiles::Other::Audio => "volume",
+            profiles::Other::Unknown => "tv",
+        },
     }
 }
 

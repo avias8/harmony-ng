@@ -209,6 +209,8 @@ pub struct HngApp {
     sheet_pull: f32,
     /// The page last shown and how far it is scrolled, kept while the clock covers it.
     page_scroll: (SharedString, ScrollHandle),
+    /// The sidebar's open row and its scroll, so a row opened from elsewhere comes into view.
+    side_scroll: (usize, ScrollHandle),
     pull_from: crate::press::Start,
     snack: Option<Snack>,
     link: Link,
@@ -416,6 +418,7 @@ impl HngApp {
             sheet: None,
             sheet_pull: 0.,
             page_scroll: Default::default(),
+            side_scroll: Default::default(),
             pull_from: Default::default(),
             snack: None,
             link: Link::Connecting,
@@ -2459,7 +2462,11 @@ impl HngApp {
         let split = self.wide_panel()
             && matches!(self.shown_mode(), Mode::Buttons | Mode::Touchpad | Mode::Gestures);
         let control_width = if split { (width / 2. + 8.).min(448.) } else { width };
-        let (transport, keypad) = self.transport_and_keypad(control_width, tall.map_or(1., |t| t.0), cx);
+        #[cfg(not(target_os = "android"))]
+        let scale = if split { 1. } else { self.upright(width).map_or(1., |t| t.0) };
+        #[cfg(target_os = "android")]
+        let scale = 1.;
+        let (transport, keypad) = self.transport_and_keypad(control_width, scale, cx);
         // A phone's activity remote has room for it between the favourites and the keys.
         let receiver = page.as_ref().is_some_and(|d| {
             crate::profiles::kind(d) == crate::profiles::Kind::Receiver
