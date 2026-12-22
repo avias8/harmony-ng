@@ -281,7 +281,7 @@ impl Companion {
                 .w(px(r.w * scale))
                 .h(px(r.h * scale))
                 .rounded(px(if key.round { 22. } else { 6. }))
-                .hover(|s| s.bg(gpui::rgba(0x57bef952)));
+                .hover(|s| s.bg(theme::alpha(theme::primary(), 0.32)));
             if d.binding(k).is_object() {
                 zone = zone.child(
                     div()
@@ -303,7 +303,7 @@ impl Companion {
                     cx,
                     move |this, _, cx| this.change_map(cx, |d| d.selected = k.into()),
                 )
-                .tooltip(move |_, cx| cx.new(|_| KeyHint(hint.clone())).into()),
+                .tooltip(ui::hint(hint)),
             );
         }
         let mut panel = stack().flex_none().items_center().gap_2().child(drawing);
@@ -348,7 +348,7 @@ impl Companion {
             ));
         }
         let mut panel = card()
-            .child(caption("DEFAULT OR ACTIVITY OVERRIDE"))
+            .child(caption("Where this applies"))
             .child(choices);
         if d.remote.touchscreen.is_some() {
             let mut devices = row();
@@ -369,7 +369,7 @@ impl Companion {
                 ));
             }
             panel = panel
-                .child(caption("WHEN BROWSING A DEVICE"))
+                .child(caption("While browsing a device"))
                 .child(devices);
         }
         panel
@@ -391,7 +391,11 @@ impl Companion {
             )
             .child(
                 div()
-                    .text_color(theme::primary())
+                    .text_color(if d.binding(&d.selected).is_null() {
+                        theme::text_variant()
+                    } else {
+                        theme::live()
+                    })
                     .child(describe(d, h, &d.selected)),
             );
         let device_mode = matches!(d.scope, Scope::Device(_));
@@ -434,7 +438,7 @@ impl Companion {
                     },
                 ));
             }
-            panel = panel.child(caption("CHOOSE AN ACTION")).child(actions);
+            panel = panel.child(caption("Choose an action")).child(actions);
             if d.target == Target::Matter {
                 if !d.plugins.matter_ready {
                     return panel.child(small("Check that the Matter bridge is running in Setup, then reopen this remote."));
@@ -476,7 +480,7 @@ impl Companion {
             let mut list = stack().gap_1().flex_none();
             for (i, c) in dev.commands.iter().enumerate() {
                 if !query.is_empty()
-                    && !format!("{} {}", c.name, c.subtitle())
+                    && !format!("{} {} {}", c.name, command_words(&c.name), c.subtitle())
                         .to_lowercase()
                         .contains(&query)
                 {
@@ -485,7 +489,7 @@ impl Companion {
                 count += 1;
                 let mut name = stack()
                     .flex_1()
-                    .child(div().truncate().child(c.name.clone()));
+                    .child(div().truncate().child(command_words(&c.name)));
                 let sub = c.subtitle();
                 if !sub.is_empty() {
                     name = name.child(small(sub).truncate())
@@ -548,34 +552,19 @@ impl Companion {
         panel
     }
     pub fn map_view(&self, h: &Hub, d: &Draft, cx: &mut Context<Self>) -> AnyElement {
-        let bar = row()
-            .px_4()
-            .py_3()
-            .child(title("Map buttons"))
-            .when(self.width > 820., |v| {
-                v.child(
-                    small(format!(
-                        "{}  →  {}",
-                        label(d, &d.selected),
-                        describe(d, h, &d.selected)
-                    ))
-                    .max_w(px(self.width - 520.))
-                    .truncate(),
-                )
-            })
-            .child(fill())
-            .child(button(
-                "close-map",
-                if d.dirty() { "Discard changes" } else { "Done" },
-                Style::Normal,
-                self.pending.is_none(),
-                cx,
-                |this, _, cx| {
-                    this.mapper = None;
-                    this.problem = None;
-                    cx.notify()
-                },
-            ))
+        let close = icon_button(
+            "close-map",
+            "close",
+            if d.dirty() { "Discard changes" } else { "Done" },
+            self.pending.is_none(),
+            cx,
+            |this, _, cx| {
+                this.mapper = None;
+                this.problem = None;
+                cx.notify()
+            },
+        );
+        let bar = page_bar(close, "Map buttons", d.remote.name.clone())
             .child(button(
                 "save-map",
                 self.pending.unwrap_or(if self.demo() {
@@ -589,11 +578,12 @@ impl Companion {
                 |this, _, cx| this.save_map(cx),
             ));
         let left = self.map_remote(h, d, cx);
-        let mut details=stack().gap_3().p_4().child(title(d.remote.name.clone()))
-            .child(small("Choose a button on the drawing. Green dots mark assignments. Editing sends no commands."));
+        let mut details=stack().gap_3().p(px(20.))
+            .max_w(px(860.))
+            .child(small("Choose a button on the drawing. A green dot marks one that has an action. Editing sends nothing."));
         if let Some(p) = &d.source.profile {
             if !p.steps.is_empty() {
-                details = details.child(caption("PLUGIN SETUP GUIDE"));
+                details = details.child(caption("Plugin setup guide"));
                 for step in &p.steps {
                     details = details.child(small(step.clone()));
                 }
@@ -640,9 +630,12 @@ impl Companion {
                     .child(
                         div()
                             .id("handset")
-                            .w(px(280.))
+                            .w(px(300.))
                             .flex_none()
-                            .pt_3()
+                            .py(px(20.))
+                            .bg(theme::surface_elevated())
+                            .border_r_1()
+                            .border_color(theme::divider())
                             .overflow_y_scroll()
                             .child(left),
                     )
@@ -657,17 +650,6 @@ impl Companion {
             )
             .into_any_element()
         }
-    }
-}
-struct KeyHint(String);
-impl Render for KeyHint {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .bg(theme::key_raised())
-            .text_color(theme::text())
-            .rounded_md()
-            .p_2()
-            .child(self.0.clone())
     }
 }
 
