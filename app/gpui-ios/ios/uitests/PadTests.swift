@@ -133,9 +133,18 @@ final class PadTests: XCTestCase {
     enum Row { case overview, favorites, activity }
 
     func openHub() {
-        // The saved Hub's card, in the middle column.
-        tap(0.45, 0.36)
-        pause(5)
+        // The saved Hub's card, in the middle column. A busy test machine may answer too late the
+        // first time; the error then moves the card down.
+        for y in [0.36, 0.46, 0.46] {
+            tap(0.45, y)
+            pause(5)
+            let before = sent("DirectionLeft")
+            app.typeKey(.leftArrow, modifierFlags: [])
+            pause(2)
+            if sent("DirectionLeft") > before { return }
+            shot("the Hub did not open")
+        }
+        XCTFail("the simulated Hub did not open")
     }
 
     func toRemote() {
