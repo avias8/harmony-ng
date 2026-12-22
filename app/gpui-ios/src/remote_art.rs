@@ -166,6 +166,12 @@ fn key_view(key: &Key, s: f32, label_size: f32, lit: bool) -> impl IntoElement {
         .border_t_1()
         .border_color(alpha(rgb(0xffffff), 0.06))
     };
+    #[cfg(target_os = "android")]
+    if let Some(icon) = hng_desktop::icons::printed(key.label).filter(|_| label_size >= 5.5) {
+        let ink = if lit { hng_desktop::icons::DARK } else { hng_desktop::icons::LIGHT };
+        let icon = hng_desktop::icons::glyph(icon, ink, label_size * 1.15);
+        return view.child(div().when(!lit, |v| v.opacity(0.72)).child(icon));
+    }
     view.when(label_size >= 5.5, |v| v.child(key.label))
 }
 
