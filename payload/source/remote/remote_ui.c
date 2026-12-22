@@ -1032,8 +1032,8 @@ static void draw_page_title(const header_layout_t *l, ui_view_t page) {
         }
         char fitted[96];
         /* Use spare space beside the link before truncating a long title.
-         * Keep the title clear of both the warning and battery clusters. */
-        int start = l->link_x + l->link_w + 5;
+         * Keep the title clear of the send light, the warning and the battery cluster. */
+        int start = l->link_x + l->link_w + (l->badge_x < 0 ? SEND_DOT_RESERVE : 0) + 5;
         if (l->badge_x >= 0 && !raised) start = l->badge_x + l->badge_w + 5;
         if (start > left) start = left;
         const char *text = fb_fit_text_aa(fitted, sizeof(fitted), title, font, right - start);
