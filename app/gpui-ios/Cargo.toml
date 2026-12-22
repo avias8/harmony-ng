@@ -41,7 +41,9 @@ hng-remotes = { path = "../remotes" }
 hng-plugins = { path = "../plugins" }
 # Plain HTTP and WebSocket to the Hub on the local network; TLS only for the cover art look-up
 # (artwork.rs), which the person turns on.
-ureq = { version = "3", default-features = false, features = ["json", "rustls"] }
+ureq = { version = "3", default-features = false, features = ["json", "rustls-no-provider", "rustls-webpki-roots"] }
+# With ring: ureq's own choice, aws-lc, is a larger C build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Decodes and softens cover art; the version GPUI uses.
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

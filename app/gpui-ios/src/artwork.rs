@@ -15,6 +15,7 @@ use gpui::{Hsla, ImageFrame, RenderImage, Rgba};
 use image::imageops::{self, FilterType};
 use image::{ImageReader, Limits, RgbImage};
 use serde_json::Value;
+use ureq::tls::TlsConfig;
 
 use crate::hub::NowPlaying;
 use crate::store;
@@ -104,6 +105,11 @@ pub fn find(queries: &[Query]) -> anyhow::Result<Option<Art>> {
         .timeout_global(Some(Duration::from_secs(15)))
         .https_only(true)
         .user_agent("Harmony-NG")
+        .tls_config(
+            TlsConfig::builder()
+                .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .build(),
+        )
         .build()
         .into();
     for query in queries {
