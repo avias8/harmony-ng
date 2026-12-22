@@ -11,6 +11,8 @@ import XCTest
 
     /// Whether the fixture has answered in this process.
     private static var answered = false
+    /// Why it never did, so the other tests don’t each wait a minute.
+    private static var failure: FixtureError?
 
     /// A simulator that just started can lose its first request, so wait for the fixture once.
     override func setUp() async throws {
@@ -19,6 +21,7 @@ import XCTest
 
     private static func waitForFixture(_ origin: String) async throws {
         guard !answered else { return }
+        if let failure { throw failure }
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 3
         config.timeoutIntervalForResource = 3
@@ -36,7 +39,9 @@ import XCTest
             } catch { last = error }
             try await Task.sleep(for: .milliseconds(500))
         } while ContinuousClock.now < end
-        throw FixtureError(origin: origin, reason: last?.localizedDescription ?? "no reply")
+        let error = FixtureError(origin: origin, reason: last?.localizedDescription ?? "no reply")
+        failure = error
+        throw error
     }
 
     private struct FixtureError: LocalizedError {

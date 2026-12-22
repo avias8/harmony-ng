@@ -10,6 +10,8 @@ struct Editor: View {
   @State var discard = false
   @State var tab = 0
   @State var timingError: String?
+  /// The limit message that already held back one Save.
+  @State private var noted: String?
   @State var pulseFeedback: String?
   var dirty: Bool {
     switch draft {
@@ -145,6 +147,10 @@ struct Editor: View {
   func save() async {
     // A number still being typed counts only once its field ends editing.
     NSApp.keyWindow?.makeFirstResponder(nil)
+    if let timingError, timingError != noted {
+      noted = timingError
+      return
+    }
     guard dirty, valid, inputProblem == nil else { return }
     switch draft {
     case .activity(let a):
@@ -331,7 +337,9 @@ struct Steps: View {
     let label = hold ? "Hold" : item.type == "Delay" ? "Wait" : "Then wait"
     return HStack(spacing: 5) {
       if item.type != "Delay" { Text(label).interfaceFont(.callout).foregroundStyle(.secondary) }
-      TimeField(label: "\(label), seconds", ms: hold ? item.hold : item.delay ?? 0) { seconds in
+      TimeField(
+        label: "\(label), seconds", ms: hold ? item.hold : item.delay ?? 0, required: item.type == "Delay"
+      ) { seconds in
         guard steps.indices.contains(i) else { return }
         let old = steps[i]
         let (v, problem) = old.allowed(seconds, hold: hold)
@@ -349,7 +357,10 @@ private struct TimeField: View {
   @Environment(\.interfaceScale) private var scale
   let label: String
   let ms: Int
+  /// A wait can’t be nothing, so an empty field goes back to what it was.
+  let required: Bool
   let store: (Double) -> Void
+  @State private var before = 0
   @State private var text = ""
   @FocusState private var editing: Bool
   var body: some View {
@@ -358,11 +369,12 @@ private struct TimeField: View {
       .frame(width: 58 * scale.text).accessibilityLabel(label)
       .onAppear { text = shown }
       .onChange(of: text) { _, new in
-        guard editing, let seconds = SequenceStep.seconds(new) else { return }
-        store(seconds)
+        guard editing, new != shown else { return }
+        let seconds = SequenceStep.seconds(new)
+        if let seconds, seconds > 0 || !required { store(seconds) } else { store(Double(before) / 1000) }
       }
       .onChange(of: ms) { if !editing { text = shown } }
-      .onChange(of: editing) { if !editing { text = shown } }
+      .onChange(of: editing) { if editing { before = ms } else { text = shown } }
       .onSubmit { text = shown }
   }
   private var shown: String {

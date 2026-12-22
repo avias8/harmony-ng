@@ -401,8 +401,13 @@ enum Action {
     case .device(let d): devices.first { $0.id == d.id }.map(Draft.device)
     }
     draft = fresh
-    draftCopy += 1
-    if fresh == nil { message = "It’s no longer on the Hub, so there’s nothing to edit." }
+    if fresh != nil {
+      draftCopy += 1
+    } else {
+      // Its page is gone too.
+      selection = .live
+      message = "It’s no longer on the Hub, so there’s nothing to edit."
+    }
   }
   func closeDraft() {
     draft = nil

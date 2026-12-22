@@ -380,7 +380,7 @@ struct Banner: View {
       return (known ? "Can’t reach the Hub." : s.message ?? "") + " Retrying…"
     }
     if changed {
-      return "This changed on the Hub while it was open here." + (edited ? " Reloading discards your changes." : "")
+      return (s.message?.hasPrefix("The inputs") == true ? "A device’s inputs" : "This") + " changed on the Hub while it was open here." + (edited ? " Reloading discards your changes." : "")
     }
     return s.message ?? ""
   }

@@ -5,7 +5,7 @@
 
   enum Shelf: String, Identifiable {
     case devices = "Device Plugins"
-    case inputs = "Input plugins"
+    case inputs = "Input Plugins"
     var id: String { rawValue }
   }
 

@@ -497,8 +497,8 @@ private struct StepHost: View {
   }
   let field = try #require(found.first { $0.stringValue == "1.5" })
   #expect(window.makeFirstResponder(field))
-  let text = try #require(field.currentEditor() as? NSTextView)
   func type(_ keys: String) async throws {
+    let text = try #require(field.currentEditor() as? NSTextView)
     text.selectAll(nil)
     text.deleteBackward(nil)
     for key in keys {
@@ -512,11 +512,20 @@ private struct StepHost: View {
     #expect(field.stringValue == keys)
     #expect(box.steps.map(\.delay) == [delay, 700] && box.failure == nil)
   }
+  // Clearing it, or typing something else, keeps the time from before the edit.
+  window.makeFirstResponder(nil)
+  try await Task.sleep(for: .milliseconds(60))
+  #expect(window.makeFirstResponder(field))
+  try await Task.sleep(for: .milliseconds(60))
+  for keys in ["", "0", "-5"] {
+    try await type(keys)
+    #expect(box.steps.map(\.delay) == [12000, 700] && box.failure == nil)
+  }
   try await type("500")
   #expect(field.stringValue == "500" && box.failure == "A wait can last up to 120 seconds.")
   window.makeFirstResponder(nil)
   try await Task.sleep(for: .milliseconds(60))
-  #expect(field.stringValue == "120" && box.steps.map(\.delay) == [120_000, 700])
+  #expect(field.stringValue == "120" && box.failure != nil && box.steps.map(\.delay) == [120_000, 700])
 }
 @MainActor @Test func devicePageLeavesOutWhatTheRemoteHas() async throws {
   let (server, p) = try startFixture("--lifecycle")
