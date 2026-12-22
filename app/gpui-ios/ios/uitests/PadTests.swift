@@ -54,14 +54,16 @@ final class PadTests: XCTestCase {
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
-        press(.return, sends: "Select", "remote")
-        press(.delete, sends: "Back", "remote")
-        press(.escape, sends: "Back", "remote")
+        // XCTest's own `.return` sends the simulator nothing at all; a newline is the Return key.
+        // It cannot send Delete or Escape either (see `testWhichKeysArrive`), so those two need a
+        // person with a keyboard.
+        press(XCUIKeyboardKey("\n"), sends: "Select", "remote")
         press(XCUIKeyboardKey("m"), sends: "Mute", "remote")
     }
 
     /// Notes which ways of sending a key reach the app at all; the full-screen view and the remote
-    /// may differ. Fails nothing: it is there to explain a failure of `testHardwareKeys`.
+    /// may differ. Fails nothing: it shows which keys a test can
+    /// send, as XCTest silently drops some.
     func testWhichKeysArrive() {
         openHub()
         var report = ""
@@ -69,18 +71,14 @@ final class PadTests: XCTestCase {
             if place == "remote" { toRemote() }
             let ways: [(String, () -> Void)] = [
                 ("return", { self.app.typeKey(.return, modifierFlags: []) }),
-                ("enter", { self.app.typeKey(.enter, modifierFlags: []) }),
                 ("newline", { self.app.typeKey("\n", modifierFlags: []) }),
                 ("delete", { self.app.typeKey(.delete, modifierFlags: []) }),
-                ("forward delete", { self.app.typeKey(.forwardDelete, modifierFlags: []) }),
+                ("backspace character", { self.app.typeKey("\u{8}", modifierFlags: []) }),
+                ("rubout character", { self.app.typeKey("\u{7f}", modifierFlags: []) }),
                 ("escape", { self.app.typeKey(.escape, modifierFlags: []) }),
-                ("tab", { self.app.typeKey(.tab, modifierFlags: []) }),
-                ("space", { self.app.typeKey(.space, modifierFlags: []) }),
+                ("escape character", { self.app.typeKey("\u{1b}", modifierFlags: []) }),
                 ("page up", { self.app.typeKey(.pageUp, modifierFlags: []) }),
-                ("return, twice", {
-                    self.app.typeKey(.return, modifierFlags: [])
-                    self.app.typeKey(.return, modifierFlags: [])
-                }),
+                ("tab", { self.app.typeKey(.tab, modifierFlags: []) }),
             ]
             for (name, send) in ways {
                 let before = keysSeen().count
