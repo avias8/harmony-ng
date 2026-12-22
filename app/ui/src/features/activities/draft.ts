@@ -97,11 +97,23 @@ export function draftChanged(draft: ActivityDraft, saved: ActivityDraft): boolea
 
 type DeviceCommand = Device['commands'][number];
 
+const STEP_BUTTON =
+  /^input[\s_-]*(up|down|left|right|next|prev|previous|plus|minus|toggle|cycle|scroll([\s_-]*(up|down))?)$/i;
+
+/**
+ * Whether a command moves from one input to another (`InputUp`, `InputNext`): where it ends depends
+ * on where it starts, so it selects no input, whatever its class.
+ */
+export function isInputStepButton(command: DeviceCommand): boolean {
+  return STEP_BUTTON.test(commandOf(command).name);
+}
+
 /**
  * Whether a device command selects an input: its explicit class, else the stock `Input<Name>`
  * naming (docs/ACTIVITY_FSM_DESIGN.md section 6).
  */
 export function isInputCommand(command: DeviceCommand): boolean {
+  if (isInputStepButton(command)) return false;
   if (typeof command !== 'string' && command.class !== undefined) return command.class === 'input';
   return /^input./i.test(commandOf(command).name);
 }
@@ -116,21 +128,20 @@ export function inputCount(
   devices: readonly Device[],
 ): { set: number; total: number } {
   const withInputs = draftDevices(draft, devices).filter(
-    (device) => profileInputs(device).length > 0 || inputCommands(device).length > 0,
+    (device) => inputChoices(draft, device).length > 0,
   );
-  const set = withInputs.filter(
-    (device) => inputTarget(draft, device) !== null || deviceInput(draft, device) !== null,
-  ).length;
+  const set = withInputs.filter((device) => chosenInput(draft, device) !== null).length;
   return { set, total: withInputs.length };
 }
 
 /**
- * The inputs of a device with input switching (docs/API.md 4.6a): the Hub selects the one an
- * activity names in `inputTargets`, after the turn-on steps. Empty for a device without it.
+ * The inputs a device lists (docs/API.md 3.2, 4.6a): the Hub selects the one an activity names in
+ * `inputTargets`, after the turn-on steps, by its command or by input switching. Empty for a device
+ * without a list, and for a Home Assistant device, whose list the Hub takes no targets from.
  */
-export function profileInputs(device: Device): string[] {
-  const inputs = device.inputSwitching?.inputs;
-  return Array.isArray(inputs) ? inputs.filter((name) => typeof name === 'string') : [];
+export function listedInputs(device: Device): string[] {
+  if (device.type === 'HomeAssistant' || !Array.isArray(device.inputs)) return [];
+  return device.inputs.map(({ name }) => name).filter((name) => typeof name === 'string');
 }
 
 /** The Hub takes up to eight targets per activity. */
@@ -146,11 +157,11 @@ const targetsOf = (draft: ActivityDraft): Record<string, string> => {
 /** The input switching target of the device in this activity, `null` when none. */
 export function inputTarget(draft: ActivityDraft, device: Device): string | null {
   const target = targetsOf(draft)[device.id];
-  return typeof target === 'string' && profileInputs(device).includes(target) ? target : null;
+  return typeof target === 'string' && listedInputs(device).includes(target) ? target : null;
 }
 
 /**
- * The draft with the device's target set, or removed: the old way, an input step of the turn-on
+ * The draft with the device's target set, or removed: the old way, input steps of the turn-on
  * sequence, goes, since the Hub would switch twice. Targets of devices the activity no longer has
  * go too: the Hub counts them against its eight before it drops them, and would refuse the save.
  */
@@ -166,18 +177,33 @@ export function withInputTarget(
   else targets[device.id] = input;
   return {
     ...draft,
-    startSequence: withDeviceInput(draft.startSequence, device, null),
+    startSequence: withoutInputSteps(draft.startSequence, device),
     rest: { ...draft.rest, inputTargets: targets },
   };
 }
 
-/** The index of the device's input step in the turn-on sequence, -1 when it has none. */
+const stepButtons = (device: Device): string[] =>
+  device.commands.filter(isInputStepButton).map((command) => commandOf(command).name);
+
+/** The commands that change the device's input when a step sends them, step buttons included. */
+const inputStepCommands = (device: Device): string[] => [
+  ...inputCommands(device),
+  ...stepButtons(device),
+];
+
+/** The index of the device's first input step in the turn-on sequence, -1 when it has none. */
 function inputStepIndex(steps: readonly ActivityStep[], device: Device): number {
-  const inputs = inputCommands(device);
+  const inputs = inputStepCommands(device);
   return steps.findIndex((step) => stepUsesCommand(step, device.id, inputs));
 }
 
-/** The input the activity switches the device to, `null` when none. */
+/** The turn-on sequence without any step that changes the device's input. */
+function withoutInputSteps(steps: readonly ActivityStep[], device: Device): ActivityStep[] {
+  const inputs = inputStepCommands(device);
+  return steps.filter((step) => !stepUsesCommand(step, device.id, inputs));
+}
+
+/** The command of the step that changes the device's input, `null` when none. */
 export function deviceInput(draft: ActivityDraft, device: Device): string | null {
   const index = inputStepIndex(draft.startSequence, device);
   return index < 0 ? null : (draft.startSequence[index].command ?? null);
@@ -186,7 +212,8 @@ export function deviceInput(draft: ActivityDraft, device: Device): string | null
 /**
  * The turn-on sequence with the device switched to `input`, or to none. An input already in the
  * sequence is changed in place, keeping its delay and hold; a new one goes before the Switched
- * step, so the activity counts as started once its inputs are set.
+ * step, so the activity counts as started once its inputs are set. The device's other step buttons
+ * go when an input is set: they would move it away again.
  */
 export function withDeviceInput(
   steps: readonly ActivityStep[],
@@ -196,14 +223,64 @@ export function withDeviceInput(
   const next = [...steps];
   const index = inputStepIndex(next, device);
   if (index >= 0) {
-    if (input === null) next.splice(index, 1);
-    else next[index] = withCommand(next[index], device.id, input);
-    return next;
+    if (input === null) {
+      next.splice(index, 1);
+      return next;
+    }
+    const buttons = stepButtons(device);
+    next[index] = withCommand(next[index], device.id, input);
+    return next.filter((step) => !stepUsesCommand(step, device.id, buttons));
   }
   if (input === null) return next;
   const switched = next.findIndex((step) => stepKind(step) === 'switched');
   next.splice(switched < 0 ? next.length : switched, 0, commandStep(device.id, input));
   return next;
+}
+
+const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
+
+/**
+ * The input the activity selects on the device, as the editor names it, `null` when none: its
+ * target, else its input step, by the name the device's list gives the command.
+ */
+export function chosenInput(draft: ActivityDraft, device: Device): string | null {
+  const target = inputTarget(draft, device);
+  if (target !== null) return target;
+  const command = deviceInput(draft, device);
+  if (command === null) return null;
+  if (listedInputs(device).length > 0) {
+    const entry = device.inputs?.find((each) => each.command && sameName(each.command, command));
+    return entry?.name ?? command;
+  }
+  return inputCommands(device).find((name) => sameName(name, command)) ?? command;
+}
+
+/**
+ * The inputs the editor offers for the device: its list, else its input commands. An input step
+ * that is neither (a step button, a command the list lacks) is there while the activity has it, so
+ * it can be seen and removed.
+ */
+export function inputChoices(draft: ActivityDraft, device: Device): string[] {
+  const listed = listedInputs(device);
+  const offered = listed.length > 0 ? listed : inputCommands(device);
+  const current = chosenInput(draft, device);
+  return current === null || offered.includes(current) ? offered : [...offered, current];
+}
+
+/** The draft with the device switched to one of `inputChoices()`, or to none. */
+export function withInput(
+  draft: ActivityDraft,
+  device: Device,
+  input: string | null,
+): ActivityDraft {
+  if (listedInputs(device).length > 0) return withInputTarget(draft, device, input);
+  return {
+    ...draft,
+    startSequence:
+      input === null
+        ? withoutInputSteps(draft.startSequence, device)
+        : withDeviceInput(draft.startSequence, device, input),
+  };
 }
 
 /** Letters and digits only, lower case: `InputBlu-ray` and `Blu Ray` both give `bluray`. */
@@ -323,7 +400,8 @@ export function proposeInputs(
   const proposed = new Map<string, string>();
   for (const device of chosen) {
     // A device with input switching gets its input as a target, chosen by the person.
-    if (profileInputs(device).length > 0 || inputStepIndex(startSequence, device) >= 0) continue;
+    if (device.inputSwitching && listedInputs(device).length > 0) continue;
+    if (inputTarget(draft, device) !== null || inputStepIndex(startSequence, device) >= 0) continue;
     const input = proposedInput(
       device,
       chosen.filter((other) => other !== device),

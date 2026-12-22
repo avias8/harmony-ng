@@ -4,20 +4,20 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { Device } from '../../../lib/services/types';
   import {
-    deviceInput,
+    chosenInput,
     draftDevices,
-    inputCommands,
+    inputChoices,
     inputTarget,
+    listedInputs,
     MAX_INPUT_TARGETS,
-    profileInputs,
-    withDeviceInput,
-    withInputTarget,
+    withInput,
     type ActivityDraft,
   } from '../draft';
 
   /**
-   * The input each device switches to when the activity starts: an input step of the turn-on
-   * sequence. The editor announces the inputs it proposed, with an undo.
+   * The input each device switches to when the activity starts: one of the device's listed inputs,
+   * which the Hub selects after the turn-on steps (docs/API.md 4.6a), else an input step. The
+   * editor announces the inputs it proposed, with an undo.
    */
   interface Props {
     draft: ActivityDraft;
@@ -28,50 +28,35 @@
 
   const NONE = '';
   const chosen = $derived(draftDevices(draft, devices));
-  const hasInputs = (device: Device) =>
-    profileInputs(device).length > 0 || inputCommands(device).length > 0;
+  const hasInputs = (device: Device) => inputChoices(draft, device).length > 0;
   const withInputs = $derived(chosen.filter(hasInputs));
   const withoutInputs = $derived(chosen.filter((device) => !hasInputs(device)));
   const targets = $derived(chosen.filter((device) => inputTarget(draft, device) !== null).length);
+  /** The Hub takes no further target, which this device would need. */
+  const full = (device: Device) =>
+    listedInputs(device).length > 0 &&
+    inputTarget(draft, device) === null &&
+    targets >= MAX_INPUT_TARGETS;
 </script>
 
 <div class="inputs-step">
   {#each withInputs as device (device.id)}
     <div class="device">
       <SectionLabel label={device.name} level={3} />
-      {#if profileInputs(device).length > 0}
-        <!-- Input switching (docs/API.md 4.6a): the Hub selects it after the turn-on steps. -->
-        {@const current = inputTarget(draft, device)}
-        <RadioGroup
-          label={device.name}
-          value={current ?? NONE}
-          options={[
-            { value: NONE, label: t('activity_editor.no_input') },
-            ...profileInputs(device).map((input) => ({
-              value: input,
-              label: input,
-              disabled: current === null && targets >= MAX_INPUT_TARGETS,
-            })),
-          ]}
-          onchange={(value) =>
-            (draft = withInputTarget(draft, device, value === NONE ? null : String(value)))}
-        />
-      {:else}
-        <RadioGroup
-          label={device.name}
-          value={deviceInput(draft, device) ?? NONE}
-          options={[
-            { value: NONE, label: t('activity_editor.no_input') },
-            ...inputCommands(device).map((input) => ({ value: input, label: input })),
-          ]}
-          onchange={(value) =>
-            (draft.startSequence = withDeviceInput(
-              draft.startSequence,
-              device,
-              value === NONE ? null : String(value),
-            ))}
-        />
-      {/if}
+      <RadioGroup
+        label={device.name}
+        value={chosenInput(draft, device) ?? NONE}
+        options={[
+          { value: NONE, label: t('activity_editor.no_input') },
+          ...inputChoices(draft, device).map((input) => ({
+            value: input,
+            label: input,
+            disabled: full(device) && input !== chosenInput(draft, device),
+          })),
+        ]}
+        onchange={(value) =>
+          (draft = withInput(draft, device, value === NONE ? null : String(value)))}
+      />
     </div>
   {:else}
     <p class="note">{t('activity_editor.no_inputs_at_all')}</p>

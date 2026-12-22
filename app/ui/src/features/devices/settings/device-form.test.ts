@@ -366,6 +366,16 @@ describe('inputs', () => {
   });
 
   it('never sends a Home Assistant device’s list, which Home Assistant gives', () => {
+    const menu: Device = {
+      ...listed,
+      inputs: [{ name: 'TV' }, { name: 'HDMI 1', command: 'Input HDMI 1' }],
+      inputSwitching: { mode: 'cycle', next: 'Input HDMI 1' },
+    };
+    expect(formProblem(menu, deviceForm(menu))).toBeNull();
+    expect(edited(menu, () => undefined)).toEqual({});
+    expect(edited(menu, (form) => form.inputs.push({ name: 'USB', command: '' }))).toEqual({
+      inputs: [{ name: 'TV' }, { name: 'HDMI 1', command: 'Input HDMI 1' }, { name: 'USB' }],
+    });
     const ha: Device = { ...lamp, inputs: [{ name: 'TV', command: 'Source' }] };
     expect(edited(ha, (form) => (form.inputs = []))).toEqual({});
     expect(formProblem(ha, { ...deviceForm(ha), inputs: [{ name: '', command: 'x' }] })).toBeNull();

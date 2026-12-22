@@ -231,7 +231,9 @@ const priority: Group[] = [
 export function panelFor(device: Device): Panel | null {
   const kind = equipmentKind(device);
   const groups = new Map<string, Section>();
-  const inputs = new Map((device.inputs ?? []).map((i) => [i.command, i.name]));
+  const inputs = new Map(
+    (device.inputs ?? []).flatMap((i) => (i.command ? [[i.command, i.name]] : [])),
+  );
   let count = 0;
   const movieAndMusic =
     device.commands.some((c) => token(commandOf(c).name) === 'movie') &&

@@ -6,9 +6,9 @@
   import { t, type MessageKey } from '../../../lib/i18n/index.svelte';
   import type { Device } from '../../../lib/services/types';
   import {
-    deviceInput,
+    chosenInput,
     draftDevices,
-    inputCommands,
+    inputChoices,
     type ActivityDraft,
     type DraftProblem,
     type ProblemCode,
@@ -47,10 +47,10 @@
   const chosen = $derived(draftDevices(draft, devices));
   const inputs = $derived(
     chosen
-      .filter((device) => inputCommands(device).length > 0)
+      .filter((device) => inputChoices(draft, device).length > 0)
       .map(
         (device) =>
-          `${device.name}: ${deviceInput(draft, device) ?? t('activity_editor.no_input')}`,
+          `${device.name}: ${chosenInput(draft, device) ?? t('activity_editor.no_input')}`,
       ),
   );
 

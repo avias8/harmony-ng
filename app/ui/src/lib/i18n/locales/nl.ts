@@ -1928,6 +1928,7 @@ const nl: Catalog = {
     name: 'Naam van de ingang',
     command: 'Commando',
     command_choose: 'Kies een commando',
+    command_switching: 'Via ingang wisselen',
     add: 'Ingang toevoegen',
     remove: 'Ingang {n} verwijderen',
     too_many: 'Hoogstens {max} ingangen.',
@@ -3452,7 +3453,6 @@ const nl: Catalog = {
     title: 'Ingang wisselen',
     mode: 'Hoe het apparaat een ingang kiest',
     off: 'Uit',
-    mode_direct: 'Directe ingangsopdrachten',
     mode_current:
       'Het menu opent op de huidige ingang en springt na de laatste terug naar de eerste',
     mode_fixed: 'Het menu opent altijd op de eerste optie',
@@ -3460,7 +3460,6 @@ const nl: Catalog = {
     order_label: 'Ingangen',
     order:
       'Vul alle opties in volgorde in, één per regel. Begin bij een vast startpunt met de gemarkeerde optie.',
-    discrete: 'Kies de opdrachten die direct naar een ingang schakelen.',
     open: 'Menu openen',
     next: 'Volgende ingang',
     previous: 'Vorige ingang (optioneel)',
