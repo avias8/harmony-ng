@@ -1832,14 +1832,8 @@ impl HngApp {
         held: bool,
         cx: &mut Context<Self>,
     ) {
-        // For the UI tests, to tell a key that never came from one the Hub never got.
-        #[cfg(all(debug_assertions, target_os = "ios"))]
-        if let Some(path) = std::env::var_os("HNG_KEYS_FILE") {
-            use std::io::Write as _;
-            if let Ok(mut file) = std::fs::File::options().create(true).append(true).open(path) {
-                let _ = writeln!(file, "{} {}", keystroke.key, if down { "down" } else { "up" });
-            }
-        }
+        #[cfg(target_os = "ios")]
+        log::debug!("key {} {}", keystroke.key, if down { "down" } else { "up" });
         #[cfg(not(target_os = "android"))]
         if self.sheet.is_some() && keystroke.key == "escape" {
             if down {
