@@ -494,7 +494,8 @@ pub fn panel(d: &Device, kind: Kind) -> Panel {
         }
         if let Some((_, _, down)) = halves.iter().find(|(s, u, _)| s == stem && !*u) {
             p.steppers.push(Stepper {
-                label: label(&words(stem)),
+                // From the command, as the stem has lost its spaces.
+                label: label(words(name).split_last().map_or(&[][..], |(_, w)| w)),
                 down: down.clone(),
                 up: name.clone(),
             });

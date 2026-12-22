@@ -351,15 +351,13 @@ impl HngApp {
                         row("visibility", false)
                             .rounded(px(16.))
                             .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
                             .child(row_text(
                                 "Show on remote",
                                 if hidden { "Hidden" } else { "Visible" },
                             ))
-                            .child(ui::icon(
-                                if hidden { "minus" } else { "check" },
-                                22.,
-                                theme::accent(),
-                            ))
+                            .child(ui::switch(!hidden))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
                                     change: Change::Device { hidden, .. },
@@ -493,7 +491,11 @@ impl HngApp {
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(size::BODY))
                         .when(editing, |d| {
-                            d.px_3().bg(theme::accent()).text_color(theme::on_accent())
+                            d.h(px(40.))
+                                .px_4()
+                                .rounded_full()
+                                .bg(theme::action_face())
+                                .text_color(theme::on_accent())
                         })
                         .child(if editing { "Done" } else { "Edit" })
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -641,9 +643,19 @@ impl HngApp {
                             })
                             .child(
                                 div()
-                                    .text_size(px(22.))
+                                    // A long name gets two smaller lines instead of an end cut off.
+                                    .map(|d| {
+                                        if title.chars().count() > 18 && !compact && !roomy {
+                                            d.text_size(px(18.))
+                                                .line_height(px(22.))
+                                                .line_clamp(2)
+                                                .text_ellipsis()
+                                                .overflow_hidden()
+                                        } else {
+                                            d.text_size(px(22.)).truncate()
+                                        }
+                                    })
                                     .font_weight(FontWeight::BOLD)
-                                    .truncate()
                                     .child(title),
                             )
                             .child(controls.mt_2().when(roomy, |d| d.max_w(px(360.)))),
@@ -668,7 +680,9 @@ impl HngApp {
         } else {
             self.activities.len()
         };
-        let mut list = if devices {
+        let mut list = if devices && roomy {
+            div().grid().grid_cols(2).gap_3()
+        } else if devices {
             card()
         } else {
             // Extra activities flow into new rows in the page's vertical scroller.
@@ -726,7 +740,14 @@ impl HngApp {
             };
             let name = title.clone();
             let item = if devices {
-                row(("item", i), i > 0)
+                row(("item", i), i > 0 && !roomy)
+                    .when(roomy, |d| {
+                        d.min_w_0()
+                            .rounded(px(20.))
+                            .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
+                    })
                     .children(android_node(&title, AndroidRole::Button))
                     .child(ui::icon_tile(icon, on))
                     .child(row_text(title, detail))
@@ -859,7 +880,10 @@ impl HngApp {
                                     .pb_1()
                                     .child(
                                         div()
-                                            .truncate()
+                                            .line_height(px(20.))
+                                            .line_clamp(2)
+                                            .text_ellipsis()
+                                            .overflow_hidden()
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(title),
                                     )
