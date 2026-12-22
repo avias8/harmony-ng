@@ -312,7 +312,6 @@ impl HngApp {
                 (_, Some(device)) => self.volume_card(&device, cx),
                 _ => keypad,
             };
-            // A device can have more commands than the height; what runs always fits.
             let left = match &page {
                 Some(device) => div()
                     .child(self.device_panel(device, transport, None, left_w + 32., cx)),
@@ -320,14 +319,15 @@ impl HngApp {
                     .flex()
                     .flex_col()
                     .gap_5()
-                    .child(self.now_card(left_w, (height * 0.42).max(150.), cx))
+                    .child(self.now_card(left_w, (height * 0.42).min(height - 240.), cx))
                     .child(transport)
                     .children(self.quick_strip(left_w + 32., cx)),
             };
             div()
                 .flex_1()
                 .flex()
-                .items_center()
+                // A device can have more commands than the height, and its keys stay at the top.
+                .map(|d| if page.is_some() { d.items_start() } else { d.items_center() })
                 .justify_between()
                 .child(left.w(px(left_w)).flex_none())
                 .child(div().w(px(keys_w)).flex_none().child(right))

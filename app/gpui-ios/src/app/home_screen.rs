@@ -429,7 +429,7 @@ impl HngApp {
         let editable = self.login.as_ref().is_none_or(|l| l.role == "admin");
         // Six large cards fit in three rows. Larger collections share one Edit
         // action, keeping each smaller tile a single, unambiguous tap target.
-        let compact = !devices && self.activities.len() > 6;
+        let compact = !devices && self.activities.len() > if self.roomy() { 9 } else { 6 };
         let editing = editable && self.home.editing_activities;
         let mut body = div()
             .flex()
@@ -514,7 +514,9 @@ impl HngApp {
                 None => ("Standby", "Everything’s off".into()),
             },
         };
-        let mut controls = div().flex().items_center().gap_2().child(
+        // Nothing for a remote to work.
+        let idle = crate::wall::is_ipad() && running.is_none() && target.is_none();
+        let mut controls = div().flex().items_center().gap_2().when(idle, |d| d.hidden()).child(
             div()
                 .id("remote")
                 .children(android_node("Remote", AndroidRole::Button))

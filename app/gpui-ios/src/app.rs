@@ -249,7 +249,15 @@ impl HngApp {
         {
             let (w, h) = self.viewport;
             // Beside the sidebar the page is narrower, and may be upright in a landscape window.
-            if self.now.sidebar > 0. { w >= 720. && w > h * 0.9 } else { w >= 900. && w > h }
+            if self.now.sidebar > 0. {
+                w >= 690. && w > h * 0.9
+            } else if matches!(self.screen, Screen::Hubs | Screen::SignIn) {
+                // One card or form, in the middle of the screen.
+                false
+            } else {
+                // A short window has no height for one column.
+                w >= 900. && w > h || w >= 700. && h < 620.
+            }
         }
         #[cfg(target_os = "android")]
         {
@@ -266,6 +274,13 @@ impl HngApp {
         { self.now.sidebar > 0. }
         #[cfg(target_os = "android")]
         { false }
+    }
+
+    fn page_height(&self) -> f32 {
+        #[cfg(not(target_os = "android"))]
+        { self.now.size.1 }
+        #[cfg(target_os = "android")]
+        { self.viewport.1 }
     }
 
     fn compact_remote(&self) -> bool {
@@ -2009,12 +2024,15 @@ impl HngApp {
         }
 
         let before = if total > 0 { done.saturating_sub(1) as f32 / total as f32 } else { 0. };
+        // On an iPad in the middle of the page, as there is nothing else on it.
+        let lowered = if crate::wall::is_ipad() { self.page_height() * 0.2 } else { 0. };
         div()
             .flex()
             .flex_col()
             .items_center()
             .gap_5()
             .pt_8()
+            .when(lowered > 0., |d| d.w_full().max_w(px(520.)).mx_auto().pt(px(lowered)))
             .child(ui::pulse(icon.unwrap_or("power"), 96., tint, accent))
             .child(
                 div()
@@ -2192,6 +2210,11 @@ impl HngApp {
         // The D-pad takes the room left between the rockers.
         let short = self.short_panel();
         let rocker_w = if cfg!(target_os = "android") && (short || width < 360.) { 54. } else { 64. * scale };
+        // A TV's own page has its inputs and picture keys above the keypad.
+        let beside_inputs = scale == 1.
+            && self.page_device().is_some_and(|d| {
+                crate::profiles::kind(&d) == crate::profiles::Kind::Display
+            });
         // The tabs under the remote take a row, so the D-pad gives some of it back.
         let dpad = if short {
             (width - 32. - 2. * rocker_w - 16.).clamp(148., 156.)
@@ -2201,22 +2224,19 @@ impl HngApp {
             let room = width - 32. - 2. * rocker_w - 24.;
             // A tall phone has the height for a D-pad as wide as the rockers allow.
             #[cfg(target_os = "ios")]
-            let tall = scale == 1.
-                && self.viewport.1 >= 740.
-                // A TV's own page has its inputs and picture keys above.
-                && self.page_device().is_none_or(|d| {
-                    crate::profiles::kind(&d) != crate::profiles::Kind::Display
-                });
+            let tall = scale == 1. && self.viewport.1 >= 740. && !beside_inputs;
             #[cfg(not(target_os = "ios"))]
             let tall = false;
             if tall {
                 room.clamp(168., 236.)
-            } else if cfg!(target_os = "ios") && self.compact_remote() {
+            } else if cfg!(target_os = "ios") && (self.compact_remote() || beside_inputs) {
                 (room - 32.).clamp(148., 168.)
             } else { room.clamp(200., 264. * scale) - 32. * scale }
         };
         // Home leads the row under the D-pad; Back and Exit sit against it, one group.
-        let utility_h = if short { 48. } else if self.compact_remote() { 56. } else { 64. * scale };
+        let utility_h = if short {
+            48.
+        } else if self.compact_remote() || (cfg!(target_os = "ios") && beside_inputs) { 56. } else { 64. * scale };
         let rocker_h = dpad + 12. + utility_h;
         let home = if self.keymap.binding(Key::Home).is_some() {
             Key::Home
@@ -2823,7 +2843,8 @@ impl HngApp {
         let el = if self.is_pressed(key) {
             pressed(el)
         } else {
-            el
+            // Under a pointer; a finger never hovers.
+            el.hover(|s| s.opacity(0.8))
         };
         let (on_down, on_up) = (cx.entity().downgrade(), cx.entity().downgrade());
         press(
@@ -3792,6 +3813,17 @@ impl Render for HngApp {
         };
         #[cfg(target_os = "android")]
         let now = false;
+        // With nothing on, an iPad has room for the overview in place of a list of activities.
+        if crate::wall::is_ipad()
+            && self.screen == Screen::Remote
+            && self.tab == Tab::Activity
+            && self.loaded
+            && self.pending.is_none()
+            && !matches!(self.current.state, 1 | 3)
+            && self.running_activity().is_none()
+        {
+            self.home_open = true;
+        }
         let home = self.screen == Screen::Remote && self.home_open && !now;
         let remote = self.screen == Screen::Remote && !home && !now;
         // The remote takes the keyboard whenever no text field is being typed in.
@@ -3946,6 +3978,14 @@ impl Render for HngApp {
                 .w(insets.safe_area.left + px(sidebar))
                 .pl(insets.safe_area.left)
         });
+        // On an iPad the first screens stand a little above the middle, not at the top.
+        let lowered = if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading)
+            && crate::wall::is_ipad()
+        {
+            (f32::from(window.viewport_size().height) - 620.).max(0.) * 0.35
+        } else {
+            0.
+        };
         let side_margin = if cfg!(any(target_os = "android", target_os = "ios")) {
             ((f32::from(window.viewport_size().width - insets.safe_area.left
                 - insets.safe_area.right) - sidebar - width) / 2.).max(0.)
@@ -4014,6 +4054,7 @@ impl Render for HngApp {
                         .flex_col()
                         .px_4()
                         .pt_2()
+                        .when(lowered > 0., |d| d.pt(px(lowered)))
                         .pb(if tabs_shown {
                             px(if self.compact_remote() { 6. } else { 16. })
                         } else {
