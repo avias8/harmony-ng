@@ -289,17 +289,27 @@ Harmony-NG supports all major Logitech Harmony physical remotes:
    <div align="center">
      <table>
        <tr>
-         <td align="center"><b>Activities</b><br><br><img src="docs/images/remote_activities.png" alt="Activities Screen" width="160px"></td>
-         <td align="center"><b>Devices</b><br><br><img src="docs/images/remote_devices.png" alt="Devices Screen" width="160px"></td>
-         <td align="center"><b>Commands</b><br><br><img src="docs/images/remote_commands.png" alt="Commands Screen" width="160px"></td>
-         <td align="center"><b>Settings</b><br><br><img src="docs/images/remote_settings.png" alt="Settings Screen" width="160px"></td>
+         <td align="center"><b>Activities</b><br><br><img src="docs/images/remote_activities.png" alt="Activities screen, with the running activity marked Active" width="160px"></td>
+         <td align="center"><b>Now playing</b><br><br><img src="docs/images/remote_now_playing.png" alt="Now playing card of the running activity: title, app, progress" width="160px"></td>
+         <td align="center"><b>Now playing bar</b><br><br><img src="docs/images/remote_now_playing_bar.png" alt="On-screen buttons with the now playing bar under them" width="160px"></td>
+         <td align="center"><b>Devices</b><br><br><img src="docs/images/remote_devices.png" alt="Devices screen" width="160px"></td>
        </tr>
        <tr>
-         <td align="center"><b>Number pad</b><br><br><img src="docs/images/remote_numpad.png" alt="Number Pad Screen" width="160px"></td>
-         <td align="center"><b>Favorites</b><br><br><img src="docs/images/remote_favorites.png" alt="Favorites Screen" width="160px"></td>
+         <td align="center"><b>Commands</b><br><br><img src="docs/images/remote_commands.png" alt="Command buttons of a device" width="160px"></td>
+         <td align="center"><b>Number pad</b><br><br><img src="docs/images/remote_numpad.png" alt="Number pad screen" width="160px"></td>
+         <td align="center"><b>Favorites</b><br><br><img src="docs/images/remote_favorites.png" alt="Favorites screen" width="160px"></td>
+         <td align="center"><b>Gestures</b><br><br><img src="docs/images/remote_gestures.png" alt="Gesture pad" width="160px"></td>
+       </tr>
+       <tr>
+         <td align="center"><b>Settings</b><br><br><img src="docs/images/remote_settings.png" alt="Settings screen" width="160px"></td>
+         <td align="center"><b>Grid layout</b><br><br><img src="docs/images/remote_grid.png" alt="Activities as a grid" width="160px"></td>
+         <td align="center"><b>Light theme</b><br><br><img src="docs/images/remote_light.png" alt="Activities in the Light theme" width="160px"></td>
+         <td align="center"><b>Dark theme</b><br><br><img src="docs/images/remote_now_playing_dark.png" alt="Now playing card in the Dark theme" width="160px"></td>
        </tr>
      </table>
    </div>
+
+   Drawn by the remote's own drawing code ([`tools/remote_render`](tools/remote_render/README.md)) with sample data. The now playing screens need a plugin that reports what plays, as the Apple TV plugin does ([format](docs/PLUGINS.md#optional-media--now-playing-datagram-to-harmony_hub_socket)).
 
 2. **Harmony Companion & Harmony Smart Control (Screenless Remotes)**:
    - **Native zero-rooting RF support**: Communicate directly with the Hub via CC2544 2.4 GHz eQuad protocol. No USB connection, rooting, or custom firmware installation required on the remote.
