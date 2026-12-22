@@ -44,6 +44,9 @@ import SwiftUI
           [weak self] _ in MainActor.assumeIsolated { self?.options.readLogin() }
         })
     }
+    #if DEBUG
+      Shots.run(session, main: { [weak self] in self?.main }, compact: compact)
+    #endif
     Task { [weak self] in
       await self?.session.keepConnected(
         when: { self?.options.autoConnect == true },

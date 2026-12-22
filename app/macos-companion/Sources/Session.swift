@@ -111,7 +111,8 @@ enum Action {
   let fixturePort: Int
   init(
     ephemeral: Bool = ProcessInfo.processInfo.arguments.contains("-fixture"),
-    fixturePort: Int = 18189, store: UserDefaults = .standard,
+    fixturePort: Int = ProcessInfo.processInfo.environment["HNG_FIXTURE_PORT"].flatMap(Int.init) ?? 18189,
+    store: UserDefaults = .standard,
     service: String = "org.harmony-ng.MacCompanion"
   ) {
     self.fixturePort = fixturePort
