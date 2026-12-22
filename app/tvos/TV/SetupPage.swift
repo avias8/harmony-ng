@@ -4,6 +4,7 @@ import AppleHubKit
 struct SetupPage<Content: View>: View {
     let title: String
     let context: String
+    var close = "Done"
     @ViewBuilder var content: () -> Content
     @Environment(\.dismiss) private var dismiss
 
@@ -15,7 +16,7 @@ struct SetupPage<Content: View>: View {
                     Text(title).font(.system(size: 54, weight: .bold))
                 }
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(ActionButton())
+                Button(close) { dismiss() }.buttonStyle(ActionButton())
             }.padding(.horizontal, 30).focusSection()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) { content() }

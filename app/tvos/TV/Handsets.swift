@@ -69,9 +69,11 @@ struct Handsets: View {
                 .shadow(color: .black.opacity(0.6), radius: 26, y: 16)
                 .background(Ellipse().fill(tint.opacity(0.45)).frame(width: 260, height: 460).blur(radius: 70))
             VStack(alignment: .leading, spacing: 16) { content() }
-                .frame(width: 430, alignment: .leading)
+                .frame(minWidth: 430, maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, 44).padding(.trailing, 40).frame(height: 740)
+        // Two cards fill the row. More of them scroll.
+        .containerRelativeFrame(.horizontal) { width, _ in max(754, (width - 36) / 2) }
         .panel(tint: tint.opacity(0.7))
         .focusSection()
     }

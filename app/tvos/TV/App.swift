@@ -121,7 +121,7 @@ struct PickerScreen: View {
         let name = discovery.results.first { $0.value == address }?.key
         let memory = discovery.ramLabel(for: address)
         let known = model.saved.contains(address)
-        return HStack(spacing: 16) {
+        return HStack(spacing: 30) {
             Button { Task { await model.connect(address) } } label: {
                 HStack(spacing: 22) {
                     Glyph(symbol: "wifi.router.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
