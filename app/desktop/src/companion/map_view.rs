@@ -401,7 +401,7 @@ impl Companion {
             );
         let device_mode = matches!(d.scope, Scope::Device(_));
         let id = if let Scope::Device(id) = &d.scope {
-            panel=panel.child(small("Bound commands stay on the keys. Choose which other commands appear on this device’s touchscreen list."));
+            panel=panel.child(small("Assigned commands stay on the keys. Choose which other commands appear on this device’s touchscreen list."));
             Some(id.as_str())
         } else {
             let mut actions = row()
@@ -539,7 +539,8 @@ impl Companion {
                 }
                 let mut item = line().gap_2().py_1().flex_none().child(name);
                 if let Some(k) = d.hard_key(dev, c) {
-                    item = item.child(small(label(d, k)).text_color(theme::live()));
+                    item = item
+                        .child(small(format!("Key · {}", label(d, k))).text_color(theme::live()));
                 } else {
                     let on = d.visible(dev, c);
                     let cmd = c.clone();
@@ -555,7 +556,7 @@ impl Companion {
                 let cmd = c.clone();
                 item = item.child(button(
                     format!("bind{i}"),
-                    if can { "Bind" } else { "Unavailable" },
+                    if can { "Assign" } else { "Unavailable" },
                     Style::Normal,
                     can,
                     cx,

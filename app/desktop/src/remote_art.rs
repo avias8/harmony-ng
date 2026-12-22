@@ -97,7 +97,8 @@ fn decor_view(d: &Decor, s: f32) -> impl IntoElement {
         // printed on the body, never lit: it works the remote's own screen and never reaches the
         // Hub. Sized to fit, as on the phone, and left out when too small to read.
         DecorKind::TouchKey => {
-            let chars = d.caption.chars().count().max(1) as f32;
+            // ACTIVITIES and DEVICES sit side by side, so both take the longer one's size.
+            let chars = d.caption.chars().count().max("ACTIVITIES".len()) as f32;
             let size = (d.rect.h * s * 0.7)
                 .min(d.rect.w * s * 0.92 / (chars * 0.62))
                 .min(11.0);
