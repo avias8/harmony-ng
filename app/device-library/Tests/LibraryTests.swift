@@ -346,9 +346,11 @@ extension LibraryTests {
   }
 #endif
 
-@Test func networkFailuresReadAsWords() {
-  let lost = URLError(.cannotConnectToHost)
-  #expect(explain(lost, reaching: "the Hub").hasPrefix("Can’t reach the Hub."))
-  #expect(!explain(NSError(domain: NSURLErrorDomain, code: -1004)).contains("-1004"))
-  #expect(explain(LibraryError("Incomplete device inventory.")) == "Incomplete device inventory.")
+final class ExplainTests: XCTestCase {
+  func testNetworkFailuresReadAsWords() {
+    let lost = URLError(.cannotConnectToHost)
+    XCTAssertTrue(explain(lost, reaching: "the Hub").hasPrefix("Can’t reach the Hub."))
+    XCTAssertTrue(!explain(NSError(domain: NSURLErrorDomain, code: -1004)).contains("-1004"))
+    XCTAssertTrue(explain(LibraryError("Incomplete device inventory.")) == "Incomplete device inventory.")
+  }
 }
