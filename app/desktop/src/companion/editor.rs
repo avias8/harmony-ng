@@ -5,8 +5,8 @@ use crate::{
     edit::{self, Draft, Kind, DELAYS, OPTIONS, START, STOP},
     model::{number, text},
     ui::{
-        button, caption, card, command_words, control, icon_button, icon_label_button, line, page_bar,
-        segment, segments, small, stack, step_row, switch, notice, warning, Style,
+        button, caption, card, command_words, control, icon_button, icon_label_button, input_words,
+        line, notice, page_bar, segment, segments, small, stack, step_row, switch, warning, Style,
     },
 };
 use hng_desktop::inputs;
@@ -112,9 +112,11 @@ impl Editor {
             return !self.unchanged(cx);
         }
         !self.name.read(cx).text().trim().is_empty()
-            || ["deviceIds", START, STOP]
-                .iter()
-                .any(|k| self.draft.value[k].as_array().is_some_and(|v| !v.is_empty()))
+            || ["deviceIds", START, STOP].iter().any(|k| {
+                self.draft.value[k]
+                    .as_array()
+                    .is_some_and(|v| !v.is_empty())
+            })
     }
     fn unchanged(&self, cx: &App) -> bool {
         self.prepared(cx)
@@ -288,8 +290,8 @@ impl Companion {
             cx,
             |this, w, cx| this.leave(w, cx),
         );
-        let header = page_bar(back, heading, text(&editor.draft.value, "name").to_owned())
-            .child(button(
+        let header =
+            page_bar(back, heading, text(&editor.draft.value, "name").to_owned()).child(button(
                 "save",
                 self.pending.unwrap_or("Save"),
                 Style::Accent,
@@ -395,13 +397,11 @@ impl Companion {
                     ))
                 },
             )
-            .child(
-                scroll::area(
-                    "edit-scroll",
-                    div().flex_1().min_h_0(),
-                    line().justify_center().child(layout),
-                ),
-            )
+            .child(scroll::area(
+                "edit-scroll",
+                div().flex_1().min_h_0(),
+                line().justify_center().child(layout),
+            ))
             .into_any_element()
     }
     /// Which input this activity needs on one included device.
@@ -420,7 +420,10 @@ impl Companion {
         }
         let open = editor.input.as_ref() == Some(&d.id);
         let key = d.id.clone();
-        let label = format!("Input · {}", chosen.unwrap_or("Leave unchanged"));
+        let label = format!(
+            "Input · {}",
+            chosen.map_or("Leave unchanged".into(), input_words)
+        );
         let head = line()
             .px_2()
             .py_2()
@@ -460,7 +463,7 @@ impl Companion {
                 let value = option.map(str::to_owned);
                 options = options.child(button(
                     format!("input-{i}-{n}"),
-                    option.unwrap_or("Leave unchanged").to_owned(),
+                    option.map_or("Leave unchanged".into(), input_words),
                     if option == chosen {
                         Style::Selected
                     } else {
@@ -721,9 +724,7 @@ impl Companion {
                     .py(px(6.))
                     .rounded(px(12.))
                     .bg(theme::key())
-                    .child(
-                        step_row(steps, i, hub).when(!compact, |v| v.flex_1()),
-                    )
+                    .child(step_row(steps, i, hub).when(!compact, |v| v.flex_1()))
                     .child(buttons),
             );
             if editor.timing == Some(i) {
@@ -778,26 +779,26 @@ impl Companion {
         if editor.timing.is_none() {
             let mut add = card().child(caption("Add a step"));
             let wait = line()
-                    .gap_2()
-                    .pt_3()
-                    .border_t_1()
-                    .border_color(theme::divider())
-                    .child(small("Or a wait, in milliseconds").flex_1())
-                    .child(div().w(px(104.)).child(editor.delay.clone()))
-                    .child(icon_label_button(
-                        "add-wait",
-                        Some("clock"),
-                        "Add wait",
-                        Style::Normal,
-                        true,
-                        cx,
-                        |this, _, cx| {
-                            this.change(cx, |e, cx| {
-                                let ms = integer(&e.delay, cx)?;
-                                e.draft.add(e.seq, json!({"type":"Delay","delay":ms}))
-                            })
-                        },
-                    ));
+                .gap_2()
+                .pt_3()
+                .border_t_1()
+                .border_color(theme::divider())
+                .child(small("Or a wait, in milliseconds").flex_1())
+                .child(div().w(px(104.)).child(editor.delay.clone()))
+                .child(icon_label_button(
+                    "add-wait",
+                    Some("clock"),
+                    "Add wait",
+                    Style::Normal,
+                    true,
+                    cx,
+                    |this, _, cx| {
+                        this.change(cx, |e, cx| {
+                            let ms = integer(&e.delay, cx)?;
+                            e.draft.add(e.seq, json!({"type":"Delay","delay":ms}))
+                        })
+                    },
+                ));
             let mut devices = line().flex_wrap().gap_2();
             for (i, d) in hub
                 .devices
@@ -827,11 +828,16 @@ impl Companion {
                 ));
             }
             add = add
-                .child(small(if editor.draft.value["deviceIds"].as_array().is_some_and(|d| !d.is_empty()) {
-                    "A command of one of its devices"
-                } else {
-                    "Choose the devices first. Their commands can be steps."
-                }))
+                .child(small(
+                    if editor.draft.value["deviceIds"]
+                        .as_array()
+                        .is_some_and(|d| !d.is_empty())
+                    {
+                        "A command of one of its devices"
+                    } else {
+                        "Choose the devices first. Their commands can be steps."
+                    },
+                ))
                 .child(devices);
             if let Some(d) = editor.device.as_ref().and_then(|k| hub.device(k)) {
                 let query = editor.search.read(cx).text().trim().to_lowercase();
@@ -844,7 +850,10 @@ impl Companion {
                     } else {
                         format!("{words} · {sub}")
                     };
-                    if !format!("{} {label}", c.name).to_lowercase().contains(&query) {
+                    if !format!("{} {label}", c.name)
+                        .to_lowercase()
+                        .contains(&query)
+                    {
                         continue;
                     }
                     let mut step = c.body();
@@ -873,9 +882,11 @@ impl Companion {
                         },
                     ));
                 }
-                add = add.child(editor.search.clone()).child(
-                    scroll::area("add-scroll", div().max_h(px(240.)), commands),
-                );
+                add = add.child(editor.search.clone()).child(scroll::area(
+                    "add-scroll",
+                    div().max_h(px(240.)),
+                    commands,
+                ));
             }
             body = body.child(add.child(wait));
         }

@@ -79,10 +79,8 @@ fn bar(scroll: ScrollHandle, held: Rc<Cell<Option<Pixels>>>) -> impl IntoElement
                 point(strip.right() - wide - px(2.), strip.top() + px(top)),
                 gpui::size(wide, px(height)),
             );
-            let color = crate::theme::alpha(
-                crate::theme::text_variant(),
-                if near { 0.6 } else { 0.28 },
-            );
+            let color =
+                crate::theme::alpha(crate::theme::text_variant(), if near { 0.6 } else { 0.28 });
             window.paint_quad(fill(thumb, color).corner_radii(wide / 2.));
 
             let room = strip.size.height - px(height);
@@ -153,5 +151,8 @@ fn the_bar_shows_the_part_that_is_seen() {
     assert_eq!(place(400., 400., 0.), Some((0., 200.)));
     assert_eq!(place(400., 400., 400.), Some((200., 200.)));
     // a long list keeps a bar that can be held
-    assert_eq!(place(400., 40_000., 40_000.), Some((400. - SHORTEST, SHORTEST)));
+    assert_eq!(
+        place(400., 40_000., 40_000.),
+        Some((400. - SHORTEST, SHORTEST))
+    );
 }

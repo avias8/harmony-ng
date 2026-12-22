@@ -169,11 +169,11 @@ def run(binary, output, port):
             assert not authorized, "filling a password must not submit it"
             key("Return")
             assert not authorized, "Enter in the field must not silently sign in"
-            click(906, 607)  # Sign in once
+            click(912, 596)  # Sign in once
             wait_for(lambda: "/ws" in requests, "authenticated WebSocket")
             assert "/api/rf-mapping?slot=3" in requests and not posts
             shot("connected")
-            click(518, 294)
+            click(533, 259)
             wait_for(lambda: len(posts) == 1, "up")
             assert posts[-1] == ("ir-send", {"deviceId": "3", "command": "CursorUp", "transport": "bt",
                                               "plugin": "player", "commandId": "bt-up", "live": True})
@@ -184,58 +184,63 @@ def run(binary, output, port):
             assert len(posts) == 2, "explicitly unassigned OK must do nothing"
             frames.put({"type": "activity_state", "activity": "2", "state": 1, "busy": True})
             time.sleep(.4)
-            click(518, 294)
+            click(533, 259)
             assert len(posts) == 2, "no activity commands mid-transition"
             frames.put({"type": "activity_state", **STATE})
             time.sleep(.4)
-            click(79, 242)
+            click(80, 216)
             assert len(posts) == 2, "selecting an activity must not start it"
             shot("browse")
-            click(1090, 119)
+            click(1085, 50)  # Start
             wait_for(lambda: len(posts) == 3, "start")
             assert posts[-1] == ("activity", {"activity": "1"})
-            click(1115, 113)
+            click(1003, 50)  # Edit
             key("ctrl+a")
             type_text("Television")
             shot("edit-name")
-            click(1105, 34)
+            click(1115, 38)  # Save
             wait_for(lambda: len(posts) == 4, "save")
             assert posts[-1][0] == "activity-save"
             result = posts[-1][1]
             assert result["name"] == "Television" and result["bindings"]["custom"]
             assert result["startSequence"][0]["keep"] == 17
-            click(1115, 113)
+            click(1003, 50)  # Edit
             ACTIVITIES[0]["name"] = "Edited elsewhere"
             type_text(" draft")
-            click(1105, 34)
+            click(1115, 38)  # Save
             time.sleep(.5)
             assert len(posts) == 4, "stale draft must not be written"
             shot("conflict")
-            click(1027, 33)
-            click(80, 380)
-            click(1117, 114)
+            click(37, 38)  # Cancel
+            shot("discard")
+            assert ACTIVITIES[0]["name"] == "Edited elsewhere"
+            click(1063, 107)  # Discard changes
+            click(60, 346)
+            click(1112, 50)  # Edit
             key("ctrl+a")
             type_text("Screen")
-            click(1105, 34)
+            click(1115, 38)  # Save
             wait_for(lambda: len(posts) == 5, "device patch")
             assert posts[-1] == ("device-save", {"deviceId": "1", "name": "Screen"})
-            click(192, 198)
+            click(227, 178)  # Create activity
             type_text("Radio")
-            click(111, 402)
-            click(1105, 34)
+            click(111, 390)
+            click(1115, 38)  # Save
             wait_for(lambda: len(posts) == 6, "create with interrupted reply")
             assert posts[-1][0] == "activity-save" and "id" not in posts[-1][1]
             assert ACTIVITIES[-1]["name"] == "Radio" and ACTIVITIES[-1]["deviceIds"] == ["1"]
             shot("interrupted-save")
-            click(1105, 34)
+            click(1115, 38)  # Save
             assert len(posts) == 6 and len(ACTIVITIES) == 3, "never retry a lost save"
             reads = requests.count("/api/inventory")
-            click(1027, 33)
+            click(37, 38)  # Close, with nothing to discard
             wait_for(lambda: requests.count("/api/inventory") > reads, "reconcile after uncertain save")
-            click(100, 777)
+            click(214, 111)  # Turn off
             wait_for(lambda: len(posts) == 7, "power off")
             assert posts[-1] == ("poweroff", {})
-            click(1090, 33)
+            click(130, 37)  # Hub menu
+            shot("menu")
+            click(80, 210)  # Sign out
             wait_for(lambda: len(posts) == 8, "sign out")
             assert posts[-1] == ("auth/logout", {})
             assert not authorized and all(TOKEN not in path for path in requests)

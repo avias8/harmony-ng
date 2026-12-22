@@ -3,7 +3,8 @@
 use super::*;
 use hng_core::hub::plugins::{self as p, api as calls, matter, text, Entry, OnHub};
 use ui::{
-    button, card, icon_button, icon_tile, line, numbered, page_bar, segment, segments, small, stack, title, Style,
+    button, card, icon_button, icon_tile, line, numbered, page_bar, segment, segments, small,
+    stack, title, Style,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -247,11 +248,15 @@ impl Companion {
             .as_ref()
             .filter(|_| !page.busy)
             .map(|c| {
-                format!(
-                    "Storage {}  ·  RAM {}",
-                    c.installed.storage_usage(),
-                    c.installed.resources.memory_usage()
-                )
+                [
+                    ("Storage", c.installed.storage_usage()),
+                    ("RAM", c.installed.resources.memory_usage()),
+                ]
+                .into_iter()
+                .filter(|(_, use_)| known(use_))
+                .map(|(what, use_)| format!("{what} {use_}"))
+                .collect::<Vec<_>>()
+                .join("  ·  ")
             })
             .unwrap_or_default();
         let mut choice = segments();
@@ -358,24 +363,26 @@ impl Companion {
                     }
                     let mut row = card()
                         .child(
-                            line()
-                                .gap_3()
-                                .child(icon_tile(icon, 42.))
-                                .child(
-                                    stack()
-                                        .flex_1()
-                                        .child(title(e.name().to_owned()).text_size(px(16.)).line_height(px(22.)))
-                                        .child(small(line_two)),
-                                ),
+                            line().gap_3().child(icon_tile(icon, 42.)).child(
+                                stack()
+                                    .flex_1()
+                                    .child(
+                                        title(e.name().to_owned())
+                                            .text_size(px(16.))
+                                            .line_height(px(22.)),
+                                    )
+                                    .child(small(line_two)),
+                            ),
                         )
                         .child(small(e.description().to_owned()).text_color(theme::text()));
                     if let Some(why) = text::incompatible(e) {
                         row = row.child(small(why))
                     }
-                    if !advice.detail.is_empty() {
+                    if advice.detail.split(" · ").any(known) {
                         let note = [advice.label, advice.detail.as_str()].map(str::trim);
                         let note: Vec<_> = note.into_iter().filter(|s| !s.is_empty()).collect();
-                        row = row.child(small(note.join(" · ").trim_start_matches(" · ").to_owned()))
+                        row =
+                            row.child(small(note.join(" · ").trim_start_matches(" · ").to_owned()))
                     }
                     let mut buttons = line().flex_wrap().gap_2();
                     for (j, action) in c.choices(e).into_iter().enumerate() {
@@ -412,16 +419,26 @@ impl Companion {
         stack()
             .size_full()
             .child(bar)
-            .child(
-                scroll::area(
-                    "plugins-scroll",
-                    div().flex_1().min_h_0(),
-                    body.mx_auto(),
-                ),
-            )
+            .child(scroll::area(
+                "plugins-scroll",
+                div().flex_1().min_h_0(),
+                body.mx_auto(),
+            ))
             .into_any_element()
     }
 }
+/// Whether the Hub told this. A row of nothing but unknowns helps nobody.
+fn known(value: impl AsRef<str>) -> bool {
+    let value = value.as_ref().trim().to_lowercase();
+    !value.is_empty() && !value.ends_with("unknown")
+}
+
+#[test]
+fn rows_of_unknowns_are_left_out() {
+    assert!(known("12 MB of 32 MB"));
+    assert!(!known("Unknown") && !known("RAM unknown") && !known(""));
+}
+
 impl Plugins {
     pub fn idle(&self) -> bool {
         !self.busy

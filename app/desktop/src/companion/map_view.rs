@@ -54,7 +54,7 @@ fn describe(d: &Draft, h: &Hub, k: &str) -> String {
         } else if let Scope::Device(id) = &d.scope {
             if let Some(dev) = h.device(id) {
                 if let Some(c) = dev.commands.iter().find(|c| d.hard_key(dev, c) == Some(k)) {
-                    return format!("Automatic · {}", c.name);
+                    return format!("Automatic · {}", command_words(&c.name));
                 }
             }
         }
@@ -85,7 +85,7 @@ fn describe(d: &Draft, h: &Hub, k: &str) -> String {
                 .map_or_else(|| cmd.to_owned(), |(label, _)| label);
             format!("Matter · {label}")
         }
-        _ if device.is_some() => format!("{} · {cmd}", device.unwrap().name),
+        _ if device.is_some() => format!("{} · {}", device.unwrap().name, command_words(cmd)),
         _ => format!("{} · {cmd}", action.unwrap_or("Existing action")),
     };
     format!("{prefix}{text}")
@@ -246,7 +246,9 @@ impl Companion {
                     .top(px(screen.y * scale))
                     .w(px(screen.w * scale))
                     .h(px(screen.h * scale))
-                    .bg(theme::canvas())
+                    // The handset's own screen, which is dark in the light theme too.
+                    .bg(gpui::rgb(0x0a0e17))
+                    .text_color(gpui::rgb(0xe8edf5))
                     .overflow_hidden()
                     .rounded(px(10.))
                     .p_2()
@@ -255,7 +257,7 @@ impl Companion {
                     .child(
                         div()
                             .truncate()
-                            .text_color(theme::primary())
+                            .text_color(gpui::rgb(0x38bdf8))
                             .child(format!("On screen · {}", labels.len())),
                     );
                 for text in labels
@@ -348,9 +350,7 @@ impl Companion {
                 move |this, _, cx| this.change_map(cx, |d| d.scope = scope.clone()),
             ));
         }
-        let mut panel = card()
-            .child(caption("Where this applies"))
-            .child(choices);
+        let mut panel = card().child(caption("Where this applies")).child(choices);
         if d.remote.touchscreen.is_some() {
             let mut devices = row();
             for (i, dev) in h
@@ -478,7 +478,11 @@ impl Companion {
             let query = self.filter.read(cx).text().trim().to_lowercase();
             panel = panel.child(self.filter.clone());
             let mut count = 0;
-            let mut list = stack().gap_1().flex_none();
+            let current = d.binding(&d.selected);
+            let mut list = stack().gap(px(2.)).mx(px(-10.)).flex_none();
+            if device_mode {
+                list = list.mx_0();
+            }
             for (i, c) in dev.commands.iter().enumerate() {
                 if !query.is_empty()
                     && !format!("{} {} {}", c.name, command_words(&c.name), c.subtitle())
@@ -495,23 +499,58 @@ impl Companion {
                 if !sub.is_empty() {
                     name = name.child(small(sub).truncate())
                 }
-                let mut item = line().gap_2().py_1().flex_none().child(name);
                 let can = d.can_map(dev, c);
-                if device_mode {
-                    if let Some(k) = d.hard_key(dev, c) {
-                        item = item.child(small(label(d, k)).text_color(theme::live()));
+                if !device_mode {
+                    let on = current["deviceId"] == c.device && current["command"] == c.name;
+                    let group = SharedString::from(format!("bind{i}"));
+                    let end = if on {
+                        icons::glyph("check", icons::GREEN, 16.).into_any_element()
                     } else {
-                        let on = d.visible(dev, c);
-                        let cmd = c.clone();
-                        item = item.child(button(
-                            format!("visible{i}"),
-                            if on { "On screen" } else { "Hidden" },
-                            chip(on),
-                            can,
-                            cx,
-                            move |this, _, cx| this.map_action(Action::Toggle(cmd.clone()), cx),
-                        ));
-                    }
+                        div()
+                            .opacity(0.)
+                            .group_hover(group.clone(), |s| s.opacity(1.))
+                            .text_size(px(13.))
+                            .text_color(theme::primary())
+                            .child(if can { "Assign" } else { "Unavailable" })
+                            .into_any_element()
+                    };
+                    let layout = line()
+                        .group(group.clone())
+                        .flex_none()
+                        .gap_2()
+                        .min_h(px(38.))
+                        .px(px(10.))
+                        .py(px(5.))
+                        .rounded(px(9.))
+                        .when(on, |v| v.bg(theme::key()))
+                        .hover(|s| s.bg(theme::key()))
+                        .child(name)
+                        .child(end);
+                    let cmd = c.clone();
+                    list = list.child(control(
+                        layout,
+                        group,
+                        format!("Assign {}", command_words(&c.name)),
+                        can,
+                        cx,
+                        move |this, _, cx| this.map_action(Action::Bind(cmd.clone()), cx),
+                    ));
+                    continue;
+                }
+                let mut item = line().gap_2().py_1().flex_none().child(name);
+                if let Some(k) = d.hard_key(dev, c) {
+                    item = item.child(small(label(d, k)).text_color(theme::live()));
+                } else {
+                    let on = d.visible(dev, c);
+                    let cmd = c.clone();
+                    item = item.child(button(
+                        format!("visible{i}"),
+                        if on { "On screen" } else { "Hidden" },
+                        chip(on),
+                        can,
+                        cx,
+                        move |this, _, cx| this.map_action(Action::Toggle(cmd.clone()), cx),
+                    ));
                 }
                 let cmd = c.clone();
                 item = item.child(button(
@@ -561,19 +600,18 @@ impl Companion {
             cx,
             |this, w, cx| this.leave(w, cx),
         );
-        let bar = page_bar(close, "Map buttons", d.remote.name.clone())
-            .child(button(
-                "save-map",
-                self.pending.unwrap_or(if self.demo() {
-                    "Save demo"
-                } else {
-                    "Save to Hub"
-                }),
-                Style::Accent,
-                d.dirty() && self.pending.is_none() && self.online,
-                cx,
-                |this, _, cx| this.save_map(cx),
-            ));
+        let bar = page_bar(close, "Map buttons", d.remote.name.clone()).child(button(
+            "save-map",
+            self.pending.unwrap_or(if self.demo() {
+                "Save demo"
+            } else {
+                "Save to Hub"
+            }),
+            Style::Accent,
+            d.dirty() && self.pending.is_none() && self.online,
+            cx,
+            |this, _, cx| this.save_map(cx),
+        ));
         let left = self.map_remote(h, d, cx);
         let mut details=stack().gap_3().p(px(20.))
             .max_w(px(860.))
@@ -611,13 +649,11 @@ impl Companion {
             ));
         }
         if self.width < 700. {
-            view.child(
-                scroll::area(
-                    "mapper-small",
-                    div().flex_1().min_h_0(),
-                    div().child(left).child(details),
-                ),
-            )
+            view.child(scroll::area(
+                "mapper-small",
+                div().flex_1().min_h_0(),
+                div().child(left).child(details),
+            ))
             .into_any_element()
         } else {
             view.child(
@@ -625,21 +661,17 @@ impl Companion {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(
-                        scroll::area(
-                            "handset",
-                            div()
-                                .w(px(300.))
-                                .flex_none()
-                                .bg(theme::surface_elevated())
-                                .border_r_1()
-                                .border_color(theme::divider()),
-                            div().py(px(20.)).child(left),
-                        ),
-                    )
-                    .child(
-                        scroll::area("actions", div().flex_1().min_w_0(), details),
-                    ),
+                    .child(scroll::area(
+                        "handset",
+                        div()
+                            .w(px(300.))
+                            .flex_none()
+                            .bg(theme::surface_elevated())
+                            .border_r_1()
+                            .border_color(theme::divider()),
+                        div().py(px(20.)).child(left),
+                    ))
+                    .child(scroll::area("actions", div().flex_1().min_w_0(), details)),
             )
             .into_any_element()
         }
