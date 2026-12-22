@@ -2,7 +2,7 @@ name: Harmony-NG for Apple TV
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
     paths: &tv_inputs
       - '.github/workflows/app-tvos.yml'
       - 'app/tvos/**'
