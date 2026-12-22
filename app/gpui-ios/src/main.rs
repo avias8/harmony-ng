@@ -46,7 +46,6 @@ use gpui::{App, AppContext, KeyBinding, TaskExt, WindowOptions, actions};
 #[cfg(not(target_os = "android"))]
 actions!(hng, [Quit]);
 
-#[cfg(not(target_os = "android"))]
 /// For the UI tests: notes in `HNG_KEYS_FILE` the hardware keys the app saw, and those GPUI has
 /// no name for, to tell a key that never came from one the Hub never got.
 #[cfg(all(debug_assertions, target_os = "ios"))]
@@ -82,6 +81,7 @@ mod key_log {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() {
     #[cfg(all(debug_assertions, target_os = "ios"))]
     key_log::start();
