@@ -271,7 +271,10 @@ impl HngApp {
     fn compact_remote(&self) -> bool {
         #[cfg(target_os = "android")]
         { self.viewport.1 < 690. }
-        #[cfg(not(target_os = "android"))]
+        // An iPhone SE.
+        #[cfg(target_os = "ios")]
+        { self.viewport.1 < 690. && self.viewport.0 < 600. }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         { false }
     }
 
@@ -1480,7 +1483,7 @@ impl HngApp {
             .text_size(px(size::SUBTITLE))
             .whitespace_nowrap()
             .active(|s| s.bg(theme::key_raised()))
-            .child(command.clone())
+            .child(crate::profiles::spaced(&command))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 haptics::tap();
                 this.send_tap(&command, &binding);
@@ -2198,10 +2201,19 @@ impl HngApp {
             let room = width - 32. - 2. * rocker_w - 24.;
             // A tall phone has the height for a D-pad as wide as the rockers allow.
             #[cfg(target_os = "ios")]
-            let tall = scale == 1. && self.viewport.1 >= 740.;
+            let tall = scale == 1.
+                && self.viewport.1 >= 740.
+                // A TV's own page has its inputs and picture keys above.
+                && self.page_device().is_none_or(|d| {
+                    crate::profiles::kind(&d) != crate::profiles::Kind::Display
+                });
             #[cfg(not(target_os = "ios"))]
             let tall = false;
-            if tall { room.clamp(168., 236.) } else { room.clamp(200., 264. * scale) - 32. * scale }
+            if tall {
+                room.clamp(168., 236.)
+            } else if cfg!(target_os = "ios") && self.compact_remote() {
+                (room - 32.).clamp(148., 168.)
+            } else { room.clamp(200., 264. * scale) - 32. * scale }
         };
         // Home leads the row under the D-pad; Back and Exit sit against it, one group.
         let utility_h = if short { 48. } else if self.compact_remote() { 56. } else { 64. * scale };
@@ -2238,7 +2250,7 @@ impl HngApp {
             self.wire(el, Key::Play, |d| d.bg(theme::outline()), cx)
         };
         let transport = div()
-            .h(px(60.))
+            .h(px(if cfg!(target_os = "ios") && self.compact_remote() { 56. } else { 60. }))
             .p_1()
             .flex()
             .items_center()
@@ -2398,7 +2410,10 @@ impl HngApp {
         let control_width = if split { (width / 2. + 8.).min(448.) } else { width };
         let (transport, keypad) = self.transport_and_keypad(control_width, tall.map_or(1., |t| t.0), cx);
         // A phone's activity remote has room for it between the favourites and the keys.
-        let in_room = page.is_none() && tall.is_none() && self.shown_mode() == Mode::Buttons;
+        let receiver = page.as_ref().is_some_and(|d| {
+            crate::profiles::kind(d) == crate::profiles::Kind::Receiver
+        });
+        let in_room = tall.is_none() && !receiver && self.shown_mode() == Mode::Buttons;
         let status = div()
             .h(px(20.))
             .flex()
@@ -2463,16 +2478,7 @@ impl HngApp {
                                 return d.child(div().flex_1().flex().items_center().child(
                                     self.now_card(width - 32., room, cx)));
                             }
-                            d.child(
-                                div()
-                                    .flex_1()
-                                    .min_h(px(0.))
-                                    .flex()
-                                    .items_end()
-                                    .justify_center()
-                                    .overflow_hidden()
-                                    .child(self.sent_line()),
-                            )
+                            d.child(self.sent_room())
                         })
                         .child(transport)
                         .child(keypad),
@@ -2483,6 +2489,18 @@ impl HngApp {
             })
             .when(!in_room, |d| d.child(status))
             .into_any_element()
+    }
+
+    /// The free room above the keys, with what the last key sent at its foot.
+    fn sent_room(&self) -> Div {
+        div()
+            .flex_1()
+            .min_h(px(0.))
+            .flex()
+            .items_end()
+            .justify_center()
+            .overflow_hidden()
+            .child(self.sent_line())
     }
 
     /// What the last key sent, small and out of the way.
@@ -2653,9 +2671,9 @@ impl HngApp {
         };
         let surface = div()
             .w(px(width - 32.))
-            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
-            .rounded(px(28.))
-            .bg(theme::key())
+            .h(px(self.pad_height(width, 72.)))
+            .rounded(px(32.))
+            .bg(theme::key_face())
             .border_1()
             .border_color(if self.swiping.is_some() {
                 theme::accent()
@@ -2720,13 +2738,29 @@ impl HngApp {
         )
     }
 
+    /// How tall the touch surface is: what the phone has left above its row of keys.
+    fn pad_height(&self, width: f32, below: f32) -> f32 {
+        if self.short_panel() {
+            return 146.;
+        }
+        let least = (width - 32.) * 0.9;
+        #[cfg(target_os = "ios")]
+        if self.modes_in_bar() {
+            // The bar, the title, the devices, the tabs and the gaps between them.
+            return (self.viewport.1 - 302. - below).clamp(least.min(280.), 560.);
+        }
+        #[cfg(not(target_os = "ios"))]
+        let _ = below;
+        least
+    }
+
     fn touchpad_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let entity = cx.entity().downgrade();
         let surface = div()
             .w(px(width - 32.))
-            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
-            .rounded(px(28.))
-            .bg(theme::key())
+            .h(px(self.pad_height(width, 56.)))
+            .rounded(px(32.))
+            .bg(theme::key_face())
             .border_1()
             .border_color(theme::border())
             .flex()
@@ -3013,7 +3047,7 @@ impl HngApp {
         }
         if !setup.favorites.is_empty() {
             body = body
-                .child(ui::section_label("Favourites"))
+                .child(ui::section_label("Favorites"))
                 .child(self.setup_buttons("fav", &setup.favorites, width, cx));
         }
         if !keys.is_empty() {
@@ -3078,14 +3112,14 @@ impl HngApp {
                         .px_3()
                         .flex()
                         .items_center()
-                        .rounded(px(10.))
-                        .bg(theme::card())
+                        .rounded(px(12.))
+                        .bg(theme::key())
                         .text_size(px(size::SUBTITLE))
                         .active(|s| {
                             s.bg(theme::accent_container())
                                 .text_color(theme::on_accent_container())
                         })
-                        .child(name.clone())
+                        .child(crate::profiles::spaced(name))
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             haptics::tap();
                             this.send_tap(&label, &binding);
@@ -3138,6 +3172,7 @@ impl HngApp {
     fn quick_strip(&self, width: f32, cx: &mut Context<Self>) -> Option<AnyElement> {
         let setup = self.keymap.setup();
         // Even tiles, three to a row, or two when that leaves none alone.
+        let strip_h = if cfg!(target_os = "ios") && self.compact_remote() { 40. } else { 44. };
         let count = setup.favorites.len() + setup.buttons.len();
         let columns = if width >= 700. { 4 } else if count == 4 || count < 3 { 2 } else { 3 };
         let tile = ((width - 32. - 8. * (columns as f32 - 1.)) / columns as f32).floor();
@@ -3145,7 +3180,7 @@ impl HngApp {
         let mut any = false;
         for (prefix, buttons) in [("qfav", &setup.favorites), ("qbtn", &setup.buttons)] {
             for (i, b) in buttons.iter().enumerate() {
-                if let Some(button) = self.setup_button(prefix, i, b, Some(44.), width, cx) {
+                if let Some(button) = self.setup_button(prefix, i, b, Some(strip_h), width, cx) {
                     row = row.child(button.w(px(tile)).px_2());
                     any = true;
                 }
