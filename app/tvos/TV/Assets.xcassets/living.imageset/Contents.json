@@ -3,6 +3,16 @@
     {
       "filename": "living.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "living-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

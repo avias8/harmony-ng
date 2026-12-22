@@ -3,6 +3,16 @@
     {
       "filename": "morning.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "morning-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

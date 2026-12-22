@@ -3,6 +3,16 @@
     {
       "filename": "evening-card.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "evening-card-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

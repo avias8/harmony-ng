@@ -3,6 +3,16 @@
     {
       "filename": "desk.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "desk-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

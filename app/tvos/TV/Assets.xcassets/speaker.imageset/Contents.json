@@ -3,6 +3,16 @@
     {
       "filename": "speaker.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "speaker-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

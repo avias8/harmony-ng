@@ -3,6 +3,16 @@
     {
       "filename": "game-card.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "game-card-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

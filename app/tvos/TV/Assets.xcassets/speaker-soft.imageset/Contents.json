@@ -3,6 +3,16 @@
     {
       "filename": "speaker-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "speaker-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

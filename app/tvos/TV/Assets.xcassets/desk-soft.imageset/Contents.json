@@ -3,6 +3,16 @@
     {
       "filename": "desk-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "desk-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

@@ -3,6 +3,16 @@
     {
       "filename": "lamp-card.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "lamp-card-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

@@ -3,6 +3,16 @@
     {
       "filename": "evening-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "evening-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

@@ -3,6 +3,16 @@
     {
       "filename": "game.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "game-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

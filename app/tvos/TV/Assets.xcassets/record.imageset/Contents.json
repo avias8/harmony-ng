@@ -3,6 +3,16 @@
     {
       "filename": "record.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "record-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

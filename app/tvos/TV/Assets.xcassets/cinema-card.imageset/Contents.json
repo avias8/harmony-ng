@@ -3,6 +3,16 @@
     {
       "filename": "cinema-card.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "cinema-card-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

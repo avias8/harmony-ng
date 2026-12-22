@@ -3,6 +3,16 @@
     {
       "filename": "cinema-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "cinema-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

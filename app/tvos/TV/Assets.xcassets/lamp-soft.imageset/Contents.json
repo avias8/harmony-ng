@@ -3,6 +3,16 @@
     {
       "filename": "lamp-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "lamp-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

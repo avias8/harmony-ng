@@ -3,6 +3,16 @@
     {
       "filename": "living-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "living-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {

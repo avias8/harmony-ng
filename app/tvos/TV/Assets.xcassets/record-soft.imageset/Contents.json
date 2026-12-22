@@ -3,6 +3,16 @@
     {
       "filename": "record-soft.jpg",
       "idiom": "universal"
+    },
+    {
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ],
+      "filename": "record-soft-night.jpg",
+      "idiom": "universal"
     }
   ],
   "info": {
