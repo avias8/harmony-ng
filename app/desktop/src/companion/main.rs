@@ -32,7 +32,7 @@ use hng_desktop::equipment::{self, Area, Link, Panel};
 use hng_desktop::{
     remote_art,
     text_field::{self, TextField},
-    theme,
+    theme, window_frame,
 };
 use prefs::Look;
 use model::{Command, Hub, Page, State};
@@ -1292,8 +1292,14 @@ impl Companion {
 
 impl Render for Companion {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.width = window.viewport_size().width.into();
-        self.height = window.viewport_size().height.into();
+        let room = window_frame::content_size(window);
+        self.width = room.width.into();
+        self.height = room.height.into();
+        let title = if self.preview_only {
+            "Harmony-NG Companion Preview"
+        } else {
+            "Harmony-NG Companion"
+        };
         let content = if let Some(hub) = &self.hub {
             if let Some(page) = &self.plugins {
                 self.plugins_view(page, cx)
@@ -1313,7 +1319,6 @@ impl Render for Companion {
             .size_full()
             .flex()
             .flex_col()
-            .bg(theme::canvas())
             .text_color(theme::text())
             .text_size(px(14.))
             .font_family(self.font.clone())
@@ -1329,7 +1334,7 @@ impl Render for Companion {
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_key_down(cx.listener(Self::key_down))
-            .child(content)
+            .child(window_frame::frame(title, true, content, window))
     }
 }
 
@@ -1495,6 +1500,7 @@ fn main() {
                         }
                         .into(),
                     ),
+                    appears_transparent: window_frame::OWN_BAR,
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),

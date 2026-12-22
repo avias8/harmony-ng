@@ -101,6 +101,7 @@ fn shape(name: &str) -> &'static str {
         "DirectionLeft"=>"M15 5L8 12L15 19","DirectionRight"=>"M9 5L16 12L9 19",
         "VolumeUp"|"ChannelUp"|"plus"=>"M5 12H19M12 5V19",
         "VolumeDown"|"ChannelDown"|"minus"=>"M5 12H19",
+        "Maximize"=>"M5 5H19V19H5Z","Restore"=>"M4 8H16V20H4ZM8 8V4H20V16H16",
         "Play"=>"M6 4L20 12L6 20Z","Pause"=>"M8 5V19M16 5V19",
         "PlayPause"=>"M4 5L13 12L4 19ZM16 6V18M20 6V18",
         "Stop"=>"M5 5H19V19H5Z","SkipForward"=>"M4 5L16 12L4 19ZM20 5V19",
