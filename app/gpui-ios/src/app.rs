@@ -3376,7 +3376,8 @@ impl HngApp {
 
     // ---- Frame ----------------------------------------------------------------------------------
 
-    fn top_bar(&mut self, cx: &mut Context<Self>) -> Div {
+    /// `show_ram` leaves the Hub's name the room when the bar is short.
+    fn top_bar(&mut self, show_ram: bool, cx: &mut Context<Self>) -> Div {
         if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading) {
             return self.welcome_bar(cx);
         }
@@ -3441,7 +3442,7 @@ impl HngApp {
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
                         d.children(crate::platform_actions::control("Choose another Hub", crate::platform_actions::Control::Button))
-                            .when_some(self.selected_ram(), |d, ram| d.child(ui::subtitle(ram)))
+                            .when_some(self.selected_ram().filter(|_| show_ram), |d, ram| d.child(ui::subtitle(ram)))
                             .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
@@ -3656,6 +3657,19 @@ impl Render for HngApp {
                 )
         });
 
+        // In a resizable iPad window, iPadOS draws its window controls over the bar's left end.
+        #[cfg(target_os = "ios")]
+        let clear = {
+            let margin = (f32::from(window.viewport_size().width) - width) / 2.;
+            let inset = f32::from(gpui_platform_ios::ios::window_controls_inset());
+            if inset > margin { (inset - margin + 8.).max(16.) } else { 0. }
+        };
+        #[cfg(not(target_os = "ios"))]
+        let clear = 0.;
+        let top_bar = self
+            .top_bar(clear == 0. || width - clear >= 340., cx)
+            .when(clear > 0., |d| d.pl(px(clear)));
+
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
@@ -3691,7 +3705,7 @@ impl Render for HngApp {
                     - insets.safe_area.right) - width) / 2.).max(0.);
                 d.pl(insets.safe_area.left + px(margin)).pr(insets.safe_area.right + px(margin))
             })
-            .child(self.top_bar(cx))
+            .child(top_bar)
             .children(self.banner())
             .child(
                 div().id(scroll_id).flex_1().overflow_y_scroll().child(
