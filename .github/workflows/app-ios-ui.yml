@@ -47,8 +47,10 @@ jobs:
           xcodebuild -version
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
           command -v xcodegen || brew install --quiet xcodegen
-          rustup show
-          [ "$(uname -m)" = arm64 ] || rustup target add x86_64-apple-ios
+          # These download from static.rust-lang.org, which sometimes stalls.
+          again() { "$@" || { sleep 15; "$@"; } || { sleep 60; "$@"; }; }
+          again rustup show
+          [ "$(uname -m)" = arm64 ] || again rustup target add x86_64-apple-ios
 
       - name: Build the app and run the UI tests
         run: scripts/ui-test.sh "${{ matrix.device }}" "$RUNNER_TEMP/ui"
