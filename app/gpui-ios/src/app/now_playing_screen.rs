@@ -22,7 +22,7 @@ use gpui::{
     px, relative, rgba,
 };
 
-use super::{HngApp, Mode, Screen, Tab};
+use super::{HngApp, Link, Mode, Screen, Tab};
 use crate::artwork::{self, Art, Query};
 use crate::haptics;
 use crate::hub::{NowPlaying, Playback, activity_devices};
@@ -36,6 +36,8 @@ use crate::wall;
 /// Without a touch: the keys fade, and the screen comes back over the remote.
 const QUIET: Duration = Duration::from_secs(12);
 const RETURN: Duration = Duration::from_secs(120);
+/// A Hub not heard from for this long may have turned everything off.
+const UNHEARD: Duration = Duration::from_secs(900);
 /// A look-up that failed (no internet) is tried again after this.
 const RETRY: Duration = Duration::from_secs(60);
 /// How long it takes to rest, and to wake.
@@ -276,6 +278,14 @@ impl HngApp {
             && last_edited().is_none_or(|at| at.elapsed() >= LEFT_OPEN)
     }
 
+    /// Whether an activity runs, as far as the Hub still says so. The other pages do not follow it,
+    /// and what it said before they opened must not keep the iPad awake for days.
+    fn running_for_sure(&self) -> bool {
+        self.screen == Screen::Remote
+            && !matches!(self.link, Link::Lost(since) if since.elapsed() >= UNHEARD)
+            && self.running_activity().is_some()
+    }
+
     /// The remote's own small card of what plays (`ipad.rs`).
     pub(super) fn card_shown(&self) -> bool {
         wall::is_ipad()
@@ -386,7 +396,7 @@ impl HngApp {
         } else {
             self.now.paused = None;
         }
-        wall::keep_awake(shown && self.running_activity().is_some());
+        wall::keep_awake(shown && self.running_for_sure());
         if !shown {
             self.now.rest = 0.;
         }
@@ -501,7 +511,7 @@ impl HngApp {
     // ---- View -----------------------------------------------------------------------------------
 
     pub(super) fn now_playing_view(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let activity = self.running_activity().cloned();
+        let activity = self.running_activity().filter(|_| self.running_for_sure()).cloned();
         let name = activity.as_ref().map(|a| a.name.clone()).unwrap_or_default();
         let icon = activity.as_ref().map_or("tv", ui::activity_icon);
         let forgotten = self.now.paused.is_some_and(|at| at.elapsed() >= PAUSED)

@@ -273,6 +273,13 @@ impl HngApp {
         { false }
     }
 
+    fn page_height(&self) -> f32 {
+        #[cfg(not(target_os = "android"))]
+        { self.now.size.1 }
+        #[cfg(target_os = "android")]
+        { self.viewport.1 }
+    }
+
     fn compact_remote(&self) -> bool {
         #[cfg(target_os = "android")]
         { self.viewport.1 < 690. }
@@ -2013,10 +2020,13 @@ impl HngApp {
                 );
         }
 
+        // On an iPad in the middle of the page, as there is nothing else on it.
+        let lowered = if crate::wall::is_ipad() { self.page_height() * 0.24 } else { 0. };
         div()
             .flex()
             .flex_col()
             .gap_5()
+            .when(lowered > 0., |d| d.w_full().max_w(px(520.)).mx_auto().pt(px(lowered)))
             .child(
                 div()
                     .flex()
@@ -3687,6 +3697,17 @@ impl Render for HngApp {
         };
         #[cfg(target_os = "android")]
         let now = false;
+        // With nothing on, an iPad has room for the overview in place of a list of activities.
+        if crate::wall::is_ipad()
+            && self.screen == Screen::Remote
+            && self.tab == Tab::Activity
+            && self.loaded
+            && self.pending.is_none()
+            && !matches!(self.current.state, 1 | 3)
+            && self.running_activity().is_none()
+        {
+            self.home_open = true;
+        }
         let home = self.screen == Screen::Remote && self.home_open && !now;
         let remote = self.screen == Screen::Remote && !home && !now;
         // The remote takes the keyboard whenever no text field is being typed in.
