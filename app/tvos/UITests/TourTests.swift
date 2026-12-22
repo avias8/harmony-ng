@@ -108,6 +108,12 @@ final class TourTests: XCTestCase {
         for _ in 0..<4 where !more.hasFocus { press(.right) }
         press(.select)
         keep("mapper-tools")
+        let fill = app.buttons["Fill from a device…"]
+        for _ in 0..<4 where !fill.hasFocus { press(.down) }
+        for _ in 0..<3 where !fill.hasFocus { press(.right) }
+        press(.select)
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        keep("mapper-defaults")
     }
 
     func testHubPages() {
