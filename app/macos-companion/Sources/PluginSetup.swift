@@ -438,7 +438,7 @@ import SwiftUI
         }
         Spacer()
         if busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-      }.padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 4)
+      }.padding(.horizontal, 20).padding(.top, 20)
     }
   }
   struct PluginSymbol: View {
@@ -462,6 +462,16 @@ import SwiftUI
       } icon: {
         Image(systemName: symbol).foregroundStyle(tint)
       }.interfaceFont(.callout)
+    }
+  }
+
+  /// The words under a form section. The system would align them to the right.
+  struct PluginFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+      Text(text).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -490,6 +500,8 @@ import SwiftUI
   private struct PluginFieldRows: View {
     let fields: [PluginField]
     @Binding var values: [String: String]
+    /// A saved device shows everything at once.
+    var folds = true
     @State private var more = false
     private var first: [PluginField] { fields.filter(\.essential) }
     private var rest: [PluginField] { fields.filter { !$0.essential } }
@@ -499,7 +511,7 @@ import SwiftUI
     }
     var body: some View {
       ForEach(first) { row($0) }
-      if first.isEmpty {
+      if first.isEmpty || !folds {
         ForEach(rest) { row($0) }
       } else if !rest.isEmpty {
         DisclosureGroup("More settings", isExpanded: $more) { ForEach(rest) { row($0) } }
@@ -509,7 +521,6 @@ import SwiftUI
 
   struct PluginSetupSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.interfaceScale) private var scale
     let title, hubName: String
     @State private var setup: PluginSetup
     @State private var pairing: Task<Void, Never>?
@@ -554,12 +565,12 @@ import SwiftUI
           case .code:
             Section {
               TextField("Code", text: $setup.code, prompt: Text("Code on the device"))
-                .monospaced().focused($typingCode).onAppear { typingCode = true }
+                .monospacedDigit().focused($typingCode).onAppear { typingCode = true }
                 .onSubmit { if setup.canSubmitCode { pair() } }
             } header: {
               Text(setup.pairing?.title ?? "Enter the code")
             } footer: {
-              Text(setup.pairing?.prompt ?? "Type the code the device shows now.").foregroundStyle(.secondary)
+              PluginFooter(setup.pairing?.prompt ?? "Type the code the device shows now.")
             }
           case .done:
             Section {
@@ -570,7 +581,7 @@ import SwiftUI
             }
           case .interrupted: EmptyView()
           }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
         Divider()
         buttons.padding(16)
       }.interfaceSheet(width: 500, height: 480)
@@ -585,7 +596,7 @@ import SwiftUI
       Section {
         TextField("Name", text: $setup.name, prompt: Text("Required"))
       } footer: {
-        if let hint = setup.hint { Text(hint).foregroundStyle(.secondary) }
+        if let hint = setup.hint { PluginFooter(hint) }
       }.disabled(setup.stage == .saving)
       if !setup.fields.isEmpty {
         Section {
@@ -594,7 +605,7 @@ import SwiftUI
           Text("Settings")
         } footer: {
           if setup.stage == .fields, let text = setup.pairing?.description ?? setup.pairing?.instructions {
-            Text(text).foregroundStyle(.secondary)
+            PluginFooter(text)
           }
         }
       }
@@ -613,6 +624,7 @@ import SwiftUI
             case .fields:
               if setup.pairing != nil {
                 Button(pairTitle) { pair() }.disabled(!setup.canPair)
+                  .keyboardShortcut(setup.pairing?.must == true ? .defaultAction : nil)
               }
               if setup.pairing?.must != true {
                 Button("Add device") { Task { await setup.save() } }
@@ -654,7 +666,8 @@ import SwiftUI
             Section {
               PluginFieldRows(
                 fields: part.fields,
-                values: part.id == settings.main?.id ? $settings.values : .constant([:]))
+                values: part.id == settings.main?.id ? $settings.values : .constant([:]),
+                folds: false)
               if part.fields.isEmpty && part.locked == nil {
                 Text("This plugin has no settings.").foregroundStyle(.secondary)
               }
@@ -662,13 +675,13 @@ import SwiftUI
               Text(part.name)
             } footer: {
               if let locked = part.locked {
-                Text(locked).foregroundStyle(.secondary)
+                PluginFooter(locked)
               } else if part.id == settings.main?.id, settings.addressChanged {
-                Text("If this is a different device, pair it again in Hub setup.").foregroundStyle(.secondary)
+                PluginFooter("If this is a different device, pair it again in Hub setup.")
               }
             }
           }
-        }.formStyle(.grouped).disabled(settings.busy)
+        }.formStyle(.grouped).scrollContentBackground(.hidden).disabled(settings.busy)
         Divider()
         HStack {
           Button(settings.changed ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -694,6 +707,11 @@ struct DevicePluginSettings: View {
     @Environment(Session.self) private var session
     @State private var settings: PluginSettings?
     @State private var editing = false
+    /// Other devices get no row, and no request is made for them.
+    private var usesPlugin: Bool {
+      device.plugin?.isEmpty == false || device.type.hasPrefix("plugin:")
+        || (device.type == "Combined" && device.catalog.contains { $0.plugin != nil })
+    }
     private var available: Bool {
       session.admin && session.online && session.hub?.identity != nil && session.api != nil
     }
@@ -703,6 +721,9 @@ struct DevicePluginSettings: View {
       return part.fields.first { ["host", "ip_address"].contains($0.key) }?.value ?? ""
     }
     var body: some View {
+      if usesPlugin { row }
+    }
+    private var row: some View {
       Group {
         if let settings, let part = settings.parts.first,
           settings.parts.contains(where: { !$0.fields.isEmpty || $0.locked != nil })
@@ -739,7 +760,7 @@ struct DevicePluginSettings: View {
         guard await api.sessionToken() != nil else { return }
         let model = PluginSettings(deviceID: device.id, exchange: pluginExchange(session, api, unit: unit))
         await model.load()
-        // Quiet when it can’t be read: most devices have no plugin at all.
+        // Quiet when it can’t be read. The page itself still works.
         if !Task.isCancelled { settings = model.stage == .ready ? model : nil }
       }
     }

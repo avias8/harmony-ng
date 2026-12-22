@@ -48,8 +48,8 @@
       try? await Task.sleep(for: .seconds(seconds))
     }
     #if HNG_INPUT
-      /// Plugin sheets, each in a window of its own. They need a signed-in fixture.
-      private static func plugins(_ s: Session, _ tone: String, _ only: [String]?) async {
+      /// Plugin sheets, opened without a click. They need a signed-in fixture.
+      private static func plugins(_ s: Session, _ tone: String, _ only: [String]?, _ main: NSWindow?) async {
         let names = [
           "plugins", "plugin-controls", "plugin-setup", "plugin-code", "plugin-accept", "plugin-paired",
           "plugin-settings", "device-plugin", "apple-tv",
@@ -63,14 +63,12 @@
         func show(_ name: String, _ view: some View) async {
           guard only?.contains(name) ?? true else { return }
           let window = NSWindow(contentViewController: NSHostingController(rootView: view.environment(s)))
-          window.styleMask = [.titled, .fullSizeContentView]
-          window.titlebarAppearsTransparent = true
-          window.titleVisibility = .hidden
           window.isReleasedWhenClosed = false
-          window.orderFrontRegardless()
-          await wait(1.5)
+          main?.beginSheet(window, completionHandler: nil)
+          await wait(1.8)
           save(window, name + "-" + tone)
-          window.close()
+          main?.endSheet(window)
+          await wait(0.5)
         }
         await show("plugins", PluginShelf(api: api, shelf: .devices))
         await show("plugin-controls", PluginShelf(api: api, shelf: .devices, expanded: "roku-ecp"))
@@ -147,7 +145,7 @@
           await shot("live") { s.selection = .live }
           await shot("activity") { s.selection = .activity("3") }
           #if HNG_INPUT
-            await plugins(s, tone, only)
+            await plugins(s, tone, only, main())
           #endif
           await shot("device-plugin") { s.selection = .device("5") }
           await shot("device") { s.selection = .device("1") }

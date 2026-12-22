@@ -154,7 +154,11 @@
           }
         }
         done = true
-        message = "\(confirmed.row.name) is up to date on \(hubName)."
+        let result = [
+          "Stop": "stopped", "Start": "started", "Restart": "restarted", "Turn on": "turned on",
+          "Turn off": "turned off", "Remove": "removed",
+        ][confirmed.plan.title] ?? "changed"
+        message = "\(confirmed.row.name) was \(result). Checked on \(hubName)."
       } catch {
         rows = []
         catalog = nil
@@ -198,7 +202,7 @@
                     Circle().fill(row.state.contains("Running") ? Color.green : .secondary)
                       .frame(width: 6 * scale.text).accessibilityHidden(true)
                   }
-                  Text([row.state, row.fit ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                  Text([row.state, row.fit == "Can’t confirm yet" ? "Fit not confirmed" : row.fit ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
                     .foregroundStyle(row.blocked == true ? Color.orange : .secondary)
                 }.interfaceFont(.callout)
               }
@@ -282,13 +286,12 @@
             } header: {
               Text("Hub")
             } footer: {
-              Text(shelf == .inputs
+              PluginFooter(shelf == .inputs
                 ? "Open Handsets to pair and map your remote."
                 : "Set up adds a device to your Hub. Change its settings later on the device’s page.")
-                .foregroundStyle(.secondary)
             }.monospacedDigit()
           }
-        }.formStyle(.grouped)
+        }.formStyle(.grouped).scrollContentBackground(.hidden)
         Divider()
         HStack {
           if let url = URL(string: "/#/setup/plugins", relativeTo: api.origin) {
