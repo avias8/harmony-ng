@@ -1550,7 +1550,8 @@ impl Companion {
                 icon_label_button(
                     "stop-all",
                     Some("power"),
-                    "Turn off",
+                    // Leaves a narrow window room for the activity's name.
+                    if self.width < 460. { "Off" } else { "Turn off" },
                     Style::Danger,
                     self.may_operate(),
                     cx,
