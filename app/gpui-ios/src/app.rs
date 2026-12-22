@@ -3033,7 +3033,7 @@ impl HngApp {
         }
         if !setup.favorites.is_empty() {
             body = body
-                .child(ui::section_label("Favourites"))
+                .child(ui::section_label("Favorites"))
                 .child(self.setup_buttons("fav", &setup.favorites, width, cx));
         }
         if !keys.is_empty() {
@@ -3528,9 +3528,10 @@ impl HngApp {
             .bg(theme::nav())
             .border_t_1()
             .border_color(theme::border())
-            .child(
-                grabber,
-            )
+            // A card in the middle is not pulled down, and closes by a tap beside it.
+            .child(if dialog { div().h(px(14.)).flex_none().into_any_element() } else {
+                grabber.into_any_element()
+            })
             .child(
                 div()
                     .id("sheet-body")
@@ -3958,7 +3959,7 @@ impl Render for HngApp {
         };
         // The page takes a little of the running activity's colour.
         #[cfg(not(target_os = "android"))]
-        let glow = (self.screen == Screen::Remote && !now).then(|| self.page_glow());
+        let glow = ((self.screen == Screen::Remote || sidebar > 0.) && !now).then(|| self.page_glow());
         #[cfg(target_os = "android")]
         let (side, glow) = (None::<Div>, None::<Div>);
 
