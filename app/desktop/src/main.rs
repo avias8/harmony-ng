@@ -3720,7 +3720,6 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-#[cfg(not(target_os = "android"))]
 /// Dark or light, as the system is. `HNG_LOOK=dark` or `light` settles it for screenshots, with the
 /// simulated Hub only.
 #[cfg(any(windows, target_os = "linux"))]
@@ -3741,6 +3740,7 @@ fn follow_system_look(backend: Backend, window: &mut Window, cx: &mut Context<Se
     .detach();
 }
 
+#[cfg(not(target_os = "android"))]
 fn main() {
     if std::env::args_os().any(|arg| arg == "--version") {
         println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
