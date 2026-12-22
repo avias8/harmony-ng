@@ -93,7 +93,9 @@ impl HngApp {
         let paused = (media.state == Playback::Paused).then(|| "Paused".to_owned());
         let detail = paused.into_iter().chain([second, third, media.app.clone()])
             .filter(|s| !s.is_empty()).take(2).collect::<Vec<_>>().join("  ·  ");
-        Some(div().w_full().p_4().rounded(px(24.)).border_1().border_color(rgba(0xffffff14))
+        let spoken = format!("Now playing: {title}. {detail}");
+        Some(div().children(crate::platform_actions::control(&spoken, crate::platform_actions::Control::Text))
+            .w_full().p_4().rounded(px(24.)).border_1().border_color(rgba(0xffffff14))
             .bg(linear_gradient(120., linear_color_stop(gpui::rgb(tint), 0.),
                 linear_color_stop(theme::card(), 1.)))
             .flex().flex_col().gap_3()

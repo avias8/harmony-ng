@@ -357,6 +357,8 @@ impl HngApp {
                                 "Show on remote",
                                 if hidden { "Hidden" } else { "Visible" },
                             ))
+                            .children(crate::platform_actions::control("Show on remote",
+                                if hidden { crate::platform_actions::Control::SwitchOff } else { crate::platform_actions::Control::SwitchOn }))
                             .child(ui::switch(!hidden))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {

@@ -2668,7 +2668,7 @@ impl HngApp {
             .text_color(theme::muted());
         let text = |t: SharedString| div().min_w_0().truncate().child(t);
         if lost {
-            line.when(cfg!(target_os = "android"), |d| {
+            line.children(crate::platform_actions::control(RECONNECTING, crate::platform_actions::Control::Text)).when(cfg!(target_os = "android"), |d| {
                 d.text_size(px(size::SUBTITLE)).child(ui::dot(theme::warning()))
             })
             .text_color(theme::warning())
@@ -3914,6 +3914,7 @@ impl HngApp {
                 .bg(theme::warning().opacity(0.12))
                 .border_1()
                 .border_color(theme::warning().opacity(0.25))
+                .children(crate::platform_actions::control(RECONNECTING, crate::platform_actions::Control::Text))
                 .child(ui::dot(theme::warning()))
                 .child(div().text_size(px(size::SUBTITLE)).child(RECONNECTING))
         })
@@ -4177,11 +4178,14 @@ impl Render for HngApp {
                 } else {
                     ui::icon("check", 20., theme::live())
                 })
-                .child(div().flex_1().min_w_0().child(s.text.clone()))
+                .child(div().flex_1().min_w_0()
+                    .children(crate::platform_actions::control(&s.text, crate::platform_actions::Control::Text))
+                    .child(s.text.clone()))
                 .when_some(s.problem.clone(), |d, p| {
                     d.child(
                         div()
                             .id("snack-copy")
+                            .children(crate::platform_actions::control("Copy", crate::platform_actions::Control::Button))
                             .flex_none()
                             .px_2()
                             .py_1()
