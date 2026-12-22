@@ -25,6 +25,9 @@ struct Home: View {
         activities.first { $0.id == looking } ?? model.running ?? activities.first
     }
 
+    /// Right after opening, before the Hub has said what is on. Showing an activity then would be a guess.
+    private var unsure: Bool { model.current == nil && looking == nil && !model.disconnected }
+
     var body: some View {
         ZStack {
             if let device {
@@ -56,14 +59,14 @@ struct Home: View {
         .onChange(of: spot) { before, value in
             // Going up from a card lands on whatever is nearest. The way in is the remote, never the power.
             if value == .power, case .activity? = before { spot = .remote }
-            guard case .activity(let id)? = value else { return }
+            guard !unsure, case .activity(let id)? = value else { return }
             looking = id
         }
         // The words change at once. The place waits a moment, so running along the row doesn't flicker.
-        .task(id: looked?.id) {
-            guard let id = looked?.id, let place = places[id], place != room.place else { return }
+        .task(id: unsure ? nil : looked?.id) {
+            guard !unsure, let id = looked?.id, let place = places[id], place != room.place else { return }
             if looking != nil { try? await Task.sleep(for: .milliseconds(130)) }
-            if !Task.isCancelled { room.place = place }
+            if !Task.isCancelled { await room.show(place) }
         }
     }
 
@@ -116,27 +119,29 @@ struct Home: View {
         let names = item.deviceIDs.compactMap { id in model.devices.first { $0.id == id }?.name }
         return VStack(alignment: .leading, spacing: 0) {
             status(item, on: on).font(.system(size: 29, weight: .semibold)).frame(height: 40).padding(.bottom, 8)
-            Text(item.name).font(.system(size: 108, weight: .bold)).tracking(-2.5)
-                .lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
-            if !names.isEmpty {
-                Text(names.joined(separator: " · ")).font(.system(size: 32, weight: .medium)).foregroundStyle(Look.quiet)
-                    .lineLimit(1).padding(.top, 14)
-            }
-            // One row for every activity, so the name stays where it is on the way along the cards.
-            HStack(spacing: 22) {
-                if on, launching == nil {
-                    Button { remote = true } label: { Label("Open remote", systemImage: "av.remote.fill") }
-                        .focused($spot, equals: .remote)
-                    Button { stopping = model.current } label: { Label("Power off", systemImage: "power") }
-                        .focused($spot, equals: .power)
-                } else {
-                    Button { choose(item) } label: { Label("Start", systemImage: "play.fill") }
-                        .focused($spot, equals: .start)
-                        .disabled(launching != nil || model.current?.transitioning == true)
+            Group {
+                Text(item.name).font(.system(size: 108, weight: .bold)).tracking(-2.5)
+                    .lineLimit(2).minimumScaleFactor(0.6).fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+                if !names.isEmpty {
+                    Text(names.joined(separator: " · ")).font(.system(size: 32, weight: .medium)).foregroundStyle(Look.quiet)
+                        .lineLimit(1).padding(.top, 14)
                 }
-            }
-            .buttonStyle(ActionButton(large: true)).padding(.top, 34)
+                // One row for every activity, so the name stays where it is on the way along the cards.
+                HStack(spacing: 22) {
+                    if on, launching == nil {
+                        Button { remote = true } label: { Label("Open remote", systemImage: "av.remote.fill") }
+                            .focused($spot, equals: .remote)
+                        Button { stopping = model.current } label: { Label("Power off", systemImage: "power") }
+                            .focused($spot, equals: .power)
+                    } else {
+                        Button { choose(item) } label: { Label("Start", systemImage: "play.fill") }
+                            .focused($spot, equals: .start)
+                            .disabled(launching != nil || model.current?.transitioning == true)
+                    }
+                }
+                .buttonStyle(ActionButton(large: true)).padding(.top, 34)
+            }.opacity(unsure ? 0 : 1).disabled(unsure)
         }
         .shadow(color: .black.opacity(0.35), radius: 18)
         .animation(.easeOut(duration: 0.22), value: item.id)

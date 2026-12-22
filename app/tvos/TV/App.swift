@@ -38,7 +38,7 @@ struct Root: View {
             if let hub = session.hub {
                 Dashboard(hub: hub).transition(.opacity)
             } else {
-                PickerScreen().onAppear { room.place = .living }.transition(.opacity.combined(with: .scale(scale: 1.02)))
+                PickerScreen().task { await room.show(.living) }.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
         }
         .animation(.easeInOut(duration: 0.35), value: session.hub == nil)

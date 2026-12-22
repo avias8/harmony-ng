@@ -84,7 +84,23 @@ enum Place: String, CaseIterable {
 
 /// Which place the app is in. Every page is lit by it.
 @MainActor @Observable final class Room {
-    var place = Place.living
+    private(set) var place = Place.living
+    /// Stays underneath while the new place fades in, so the change never passes through black.
+    private(set) var before = Place.living
+    @ObservationIgnored private var pictures: [Place: UIImage] = [:]
+
+    /// Unpacks the picture first. Doing that while it fades in would make the fade stutter.
+    func show(_ next: Place) async {
+        guard next != place else { return }
+        if pictures[next] == nil { pictures[next] = await UIImage(named: next.rawValue)?.byPreparingForDisplay() }
+        guard !Task.isCancelled, next != place else { return }
+        before = place
+        place = next
+    }
+
+    func picture(_ place: Place) -> Image {
+        pictures[place].map { Image(uiImage: $0) } ?? Image(decorative: place.rawValue)
+    }
 }
 
 /// The place behind a page: sharp on the home screen, out of focus where there is something to read.
@@ -99,10 +115,12 @@ struct Backdrop: View {
         ZStack {
             Look.base
             // Drawn out of focus beforehand, so that nothing is blurred while the page moves.
+            Image(decorative: room.before.rawValue + "-soft").resizable().scaledToFill()
             Image(decorative: room.place.rawValue + "-soft").resizable().scaledToFill()
                 .id(room.place).transition(.opacity)
             if sharp {
-                Image(decorative: room.place.rawValue).resizable().scaledToFill()
+                room.picture(room.before).resizable().scaledToFill().transition(.opacity)
+                room.picture(room.place).resizable().scaledToFill()
                     .id(room.place)
                     .transition(still ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 1.045)), removal: .opacity))
                 // Darker where the words and the cards are.
