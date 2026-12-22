@@ -186,6 +186,9 @@ struct Companion {
     pending: Option<&'static str>,
     problem: Option<String>,
     feedback: Option<(String, Instant)>,
+    /// The key of the on-screen remote used just now, and how many have been used.
+    pressed: Option<String>,
+    presses: usize,
     remote_feedback: RemoteFeedback,
     epoch: Instant,
     width: f32,
@@ -341,6 +344,8 @@ impl Companion {
             pending: None,
             problem: None,
             feedback: None,
+            pressed: None,
+            presses: 0,
             remote_feedback: RemoteFeedback::default(),
             epoch: Instant::now(),
             width: 1100.,
@@ -866,6 +871,7 @@ impl Companion {
         self.tab = Tab::Pad;
         self.sidebar = false;
         self.feedback = None;
+        self.pressed = None;
         if self.online {
             self.problem = None;
         }
@@ -1057,6 +1063,7 @@ impl Companion {
             .is_some_and(|(_, at)| at.elapsed() > Duration::from_millis(2600))
         {
             self.feedback = None;
+            self.pressed = None;
             redraw = true;
         }
         if self.need_sync
@@ -1098,6 +1105,8 @@ impl Companion {
         let Some(command) = self.hub.as_ref().and_then(|h| h.resolve(&self.page, key)) else {
             return;
         };
+        self.pressed = Some(key.to_owned());
+        self.presses += 1;
         window.focus(&self.pad, cx);
         self.send(command, cx);
     }
@@ -1491,6 +1500,7 @@ fn main() {
         }
     }
     gpui_platform::application().run(move |cx: &mut App| {
+        hng_desktop::motion::follow_system(cx);
         text_field::bind_keys(cx);
         #[cfg(target_os = "macos")]
         mac_menus(cx);

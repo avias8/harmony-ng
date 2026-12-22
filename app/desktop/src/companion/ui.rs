@@ -176,7 +176,13 @@ pub fn icon_label_button(
         .h(px(36.))
         .px(px(14.))
         .rounded(px(10.))
-        .bg(bg)
+        .map(|v| {
+            if style == Style::Accent {
+                v.bg(theme::ok_face())
+            } else {
+                v.bg(bg)
+            }
+        })
         .text_color(fg)
         .font_weight(FontWeight::MEDIUM)
         .text_size(px(13.))
@@ -337,16 +343,11 @@ fn mark(size: f32) -> impl IntoElement {
     gpui::img(MARK.clone()).size(px(size)).flex_none()
 }
 fn label_row(name: &str, icon: &'static str, selected: bool) -> Div {
-    let tint = if selected {
-        theme::primary()
-    } else {
-        theme::text_variant()
-    };
     line()
         .flex_none()
-        .gap(px(11.))
+        .gap(px(10.))
         .rounded(px(10.))
-        .px(px(10.))
+        .px(px(7.))
         .h(px(38.))
         .w_full()
         .text_color(if selected {
@@ -358,8 +359,37 @@ fn label_row(name: &str, icon: &'static str, selected: bool) -> Div {
             v.bg(theme::running()).font_weight(FontWeight::MEDIUM)
         })
         .when(!selected, |v| v.hover(|s| s.bg(theme::key())))
-        .child(glyph(icon, theme::hex(tint), 17.))
+        .child(icon_tile(icon, 26.))
         .child(div().flex_1().truncate().child(name.to_owned()))
+}
+/// Light that fades from the key just used, whether by mouse or keyboard. `count` starts it again.
+fn glow(count: usize) -> AnyElement {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded_full()
+        .bg(theme::alpha(theme::text(), 0.28))
+        .with_animation(
+            ("glow", count),
+            Animation::new(Duration::from_millis(420)).with_easing(gpui::ease_out_quint()),
+            |light, t| light.opacity(1. - t),
+        )
+        .into_any_element()
+}
+/// Breathes while `active`, for something the Hub is still busy with.
+fn breathe(id: &'static str, active: bool, what: Div) -> AnyElement {
+    if !active {
+        return what.into_any_element();
+    }
+    what.with_animation(
+        id,
+        Animation::new(Duration::from_millis(1600))
+            .repeat()
+            .with_max_fps(30.)
+            .with_easing(gpui::pulsating_between(0.45, 1.)),
+        |what, t| what.opacity(t),
+    )
+    .into_any_element()
 }
 /// A thin bar that moves while the Hub works.
 fn progress(active: bool) -> Div {
@@ -514,7 +544,19 @@ impl Companion {
             3 => "Turning off…",
             _ => "Running",
         };
-        (words, theme::live())
+        let color = if hub.state.phase == 2 {
+            theme::live()
+        } else {
+            theme::warning()
+        };
+        (words, color)
+    }
+    /// Whether the Hub is starting or turning off what runs.
+    fn switching(&self, hub: &Hub) -> bool {
+        self.online && matches!(hub.state.phase, 1 | 3)
+    }
+    fn phase_dot(&self, id: &'static str, hub: &Hub) -> AnyElement {
+        breathe(id, self.switching(hub), dot(self.phase(hub).1))
     }
     pub fn connect_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.pending.is_none();
@@ -1048,7 +1090,7 @@ impl Companion {
                     .child(
                         line()
                             .gap(px(6.))
-                            .child(dot(self.phase(hub).1))
+                            .child(self.phase_dot("now-dot", hub))
                             .child(small(self.phase(hub).0).text_size(px(12.))),
                     )
                     .child(
@@ -1117,8 +1159,8 @@ impl Companion {
         for (i, a) in hub.activities.iter().enumerate() {
             let page = Page::Activity(a.id.clone());
             let row = label_row(&a.name, activity_icon(&a.name), self.page == page)
-                .when(hub.state.running(&a.id), |r| {
-                    r.child(dot(self.phase(hub).1))
+                .when(hub.state.activity == a.id && hub.state.phase != 0, |r| {
+                    r.child(self.phase_dot("nav-dot", hub))
                 });
             items = items.child(control(
                 row,
@@ -1217,9 +1259,20 @@ impl Companion {
             Page::Remotes => (self.remotes_view(hub, cx), "remotes".to_owned()),
         };
         let working = self.pending.is_some_and(|p| p != SENDING) || hub.state.busy;
+        // The colour of what runs lies over the page that shows it.
+        let shown = match &self.page {
+            Page::Activity(k) => hub
+                .activity(k)
+                .filter(|_| hub.state.activity == *k && hub.state.phase != 0)
+                .map(|a| icon_tone(activity_icon(&a.name))),
+            _ => None,
+        };
         let page = stack()
             .flex_1()
             .h_full()
+            .bg(shown.map_or(theme::canvas().into(), |tone| {
+                theme::wash(theme::tone(tone))
+            }))
             .child(progress(working))
             .when_some(self.problem.as_ref(), |v, p| {
                 let retry = (!self.online).then(|| {
@@ -1514,7 +1567,11 @@ impl Companion {
             .gap(px(8.))
             .w_full()
             .flex_none()
-            .child(icon_tile(icon, 46.))
+            .child(breathe(
+                "page-icon",
+                on && self.switching(hub),
+                icon_tile(icon, 46.),
+            ))
             .child(
                 stack()
                     .flex_1()
@@ -1529,7 +1586,7 @@ impl Companion {
                         v.child(
                             line()
                                 .gap(px(6.))
-                                .when(on, |v| v.child(dot(self.phase(hub).1)))
+                                .when(on, |v| v.child(self.phase_dot("page-dot", hub)))
                                 .child(small(sub).truncate()),
                         )
                     }),
@@ -1605,6 +1662,7 @@ impl Companion {
                             cx,
                             |this, w, cx| {
                                 this.tab = Tab::Pad;
+                                this.pressed = None;
                                 w.focus(&this.pad, cx);
                                 cx.notify()
                             },
@@ -1677,7 +1735,7 @@ impl Companion {
                 .max_w_full()
                 .px(px(18.))
                 .rounded(px(14.))
-                .bg(theme::pad_key())
+                .bg(theme::pad_face())
                 .font_weight(FontWeight::MEDIUM)
                 .when(enabled, |v| v.hover(|s| s.bg(theme::pad_key_hover())))
                 .child(div().truncate().child(command_words(&cmd.name)));
@@ -1746,6 +1804,21 @@ impl Companion {
                 })
                 .unwrap_or_else(|| format!("{} unavailable", command_words(k)));
             let ok = k == "Select";
+            let edged = !ok
+                && ![
+                    "Direction",
+                    "VolumeUp",
+                    "VolumeDown",
+                    "ChannelUp",
+                    "ChannelDown",
+                ]
+                .iter()
+                .any(|part| k.starts_with(part));
+            let flash = self
+                .pressed
+                .as_ref()
+                .filter(|last| *last == k)
+                .map(|_| glow(self.presses));
             let shape = layout
                 .flex_none()
                 .justify_center()
@@ -1760,19 +1833,23 @@ impl Companion {
                     })
                 })
                 .when(!ok, |v| v.child(glyph(k, LIGHT, size * z)))
-                .when(ok, |v| v.child("OK"));
+                .when(ok, |v| v.child("OK"))
+                .children(flash);
             control(shape, k, label.clone(), bound, cx, move |this, w, cx| {
                 this.press(k, w, cx)
             })
+            // The arrows, OK and the rockers have the edge of what they lie on.
+            .when(edged, |v| v.border_color(theme::pad_edge()))
             .tooltip(hint(label))
             .into_any_element()
         };
         let pill = |width: f32, height: f32| {
             line()
+                .relative()
                 .w(u(width))
                 .h(u(height))
                 .rounded_full()
-                .bg(theme::pad_key())
+                .bg(theme::pad_face())
         };
         let mut top = line().justify_between().w_full();
         for k in ["Back", "Home", "Menu"] {
@@ -1797,16 +1874,29 @@ impl Companion {
                 .child(
                     stack()
                         .items_center()
-                        .bg(theme::pad_key())
+                        .w(u(56.))
+                        .bg(theme::pad_face())
+                        .border_1()
+                        .border_color(theme::pad_edge())
                         .rounded_full()
-                        .child(key(up, line().size(u(56.)).rounded_full(), 21., cx))
+                        .child(key(
+                            up,
+                            line().relative().size(u(56.)).rounded_full(),
+                            21.,
+                            cx,
+                        ))
                         .child(
                             small(label)
                                 .text_size(px(11.))
                                 .line_height(u(24.))
                                 .font_weight(FontWeight::SEMIBOLD),
                         )
-                        .child(key(down, line().size(u(56.)).rounded_full(), 21., cx)),
+                        .child(key(
+                            down,
+                            line().relative().size(u(56.)).rounded_full(),
+                            21.,
+                            cx,
+                        )),
                 )
                 .child(key(aux, pill(56., 44.), 18., cx))
         };
@@ -1818,7 +1908,9 @@ impl Companion {
             .flex_none()
             .size(u(circle))
             .rounded_full()
-            .bg(theme::pad_key());
+            .bg(theme::pad_face())
+            .border_1()
+            .border_color(theme::pad_edge());
         for (k, x, y) in [
             ("DirectionLeft", -1., 0.),
             ("DirectionRight", 1., 0.),
@@ -1841,7 +1933,7 @@ impl Companion {
                 .top(u((circle - ok) / 2.))
                 .size(u(ok))
                 .rounded_full()
-                .bg(theme::primary())
+                .bg(theme::ok_face())
                 .text_color(theme::on_primary())
                 .text_size(u(17.))
                 .font_weight(FontWeight::SEMIBOLD),

@@ -4,7 +4,7 @@
 //! The whole table is here, whether or not a screen uses each token yet.
 #![allow(dead_code)]
 
-use gpui::{rgb, Rgba};
+use gpui::{linear_color_stop, linear_gradient, rgb, Background, Rgba};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static LIGHT: AtomicBool = AtomicBool::new(false);
@@ -131,6 +131,34 @@ pub fn pad_key() -> Rgba {
 }
 pub fn pad_key_hover() -> Rgba {
     pick(0x2f4260, 0xd2dce9)
+}
+/// The face of a key, lit from above.
+pub fn pad_face() -> Background {
+    lit(pick(0x25334b, 0xedf2f8), pick(0x1a2436, 0xdfe6ef))
+}
+/// The face of OK, the key the hand looks for first.
+pub fn ok_face() -> Background {
+    lit(pick(0x5fcdfb, 0x0873b0), pick(0x2fb0ef, 0x025d92))
+}
+/// The edge of a key.
+pub fn pad_edge() -> Rgba {
+    pick(0x2b3a53, 0xd3dce7)
+}
+/// The page behind the cards, with a trace of `tint` at its top.
+pub fn wash(tint: Rgba) -> Background {
+    let top = mix(canvas(), tint, if is_light() { 0.09 } else { 0.13 });
+    linear_gradient(
+        180.,
+        linear_color_stop(top, 0.),
+        linear_color_stop(canvas(), 0.55),
+    )
+}
+fn lit(top: Rgba, bottom: Rgba) -> Background {
+    linear_gradient(
+        180.,
+        linear_color_stop(top, 0.),
+        linear_color_stop(bottom, 1.),
+    )
 }
 pub fn pad_ring() -> Rgba {
     pick(0x18222f, 0xeef2f7)
