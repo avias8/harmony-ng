@@ -50,6 +50,9 @@ One Rust code base handles the Hub picker, setup and remote controls on both sys
   X (Exit), M (Mute), I (Info), G (Guide), = and - (volume), Page Up and Down (channel) and the
   digits work the remote. Arrows and volume repeat while held, as on screen. Not on iOS: GPUI's
   iOS platform delivers no hardware keys (no `pressesBegan`), so an iPad keyboard does nothing.
+- **iPad**: in landscape (900 points or wider) the Hub picker, overview and remote use two columns.
+  In portrait, or in a narrow window, they keep the phone's single column, centred and at most 600
+  points wide.
 - **Hub overview** opens after sign-in. Tap an activity to start it, a device to control it,
   or Remotes to manage paired handsets. Activities scroll vertically in two columns.
   Seven or more activities use shorter tiles.
