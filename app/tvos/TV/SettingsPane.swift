@@ -54,44 +54,36 @@ struct SettingsPane: View {
         return names.isEmpty ? "Choose the devices this activity uses" : names.joined(separator: "  ·  ")
     }
     private var hero: some View {
-        let accent = device == nil ? sky : Color.mint
         let title = name.isEmpty ? (activity?.name ?? (device == nil ? "New activity" : "Device")) : name
-        return HStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(.system(size: 50, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
-                Text(subtitle).font(.system(size: 27)).foregroundStyle(.white.opacity(0.78)).lineLimit(2)
+        let mood = Mood(title + " " + (activity?.icon ?? ""))
+        let tint = device == nil ? mood.tint : sky
+        return HStack(spacing: 30) {
+            Glyph(symbol: device.map { deviceIcon($0.type + " " + title) } ?? mood.symbol, tint: tint, size: 96)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.system(size: 48, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                Text(subtitle).font(.system(size: 27)).foregroundStyle(Look.quiet).lineLimit(2)
             }
-            Spacer()
-            ZStack {
-                ForEach(1...4, id: \.self) { i in
-                    Circle().stroke(accent.opacity(0.27 / Double(i)), lineWidth: 2)
-                        .frame(width: CGFloat(90 + i * 58))
-                }
-                Image(systemName: device.map { deviceIcon($0.type + title) } ?? activityIcon(title + (activity?.icon ?? "")))
-                    .font(.system(size: 74, weight: .medium)).foregroundStyle(accent)
-            }.frame(width: 180)
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 42).frame(height: 172)
-        .background(LinearGradient(colors: [accent.opacity(0.08), accent.opacity(0.30)],
-                                    startPoint: .leading, endPoint: .trailing))
-        .clipShape(RoundedRectangle(cornerRadius: 28))
+        .padding(.horizontal, 36).frame(height: 164).panel(tint: tint)
     }
 
     var body: some View {
         VStack(spacing: 16) {
             hero
             if activity != nil && activity?.settings == nil {
-                Text("The Hub didn’t return the full activity. Refresh before editing.").foregroundStyle(.secondary)
-                Spacer()
+                Notice(symbol: "exclamationmark.arrow.circlepath", title: "Not fully loaded",
+                       detail: "The Hub didn’t return this whole activity. Refresh from the Hub tab before editing it.")
             } else {
                 ScrollView {
                     VStack(spacing: 12) {
-                        HStack(spacing: 24) {
-                            Label("Name", systemImage: "pencil").font(.system(size: 32, weight: .medium))
+                        HStack(spacing: 22) {
+                            Image(systemName: "pencil").frame(width: 46)
+                            Text("Name").padding(.trailing, 10)
                             TextField(device == nil ? "Activity name" : "Device name", text: Binding(get: { name }, set: {
                                 if device != nil { equipment?.name = $0 } else { plan.name = $0 }
-                            })).autocorrectionDisabled().focused($first).font(.system(size: 32))
-                        }.padding(.leading, 30).frame(height: 86)
+                            })).autocorrectionDisabled().focused($first)
+                        }.font(.system(size: 31, weight: .medium)).padding(.leading, 26).frame(height: 84)
                         if let settings = Binding($equipment) {
                             deviceRows(settings)
                         } else {
@@ -103,19 +95,9 @@ struct SettingsPane: View {
                     }.padding(18).disabled(!editable)
                 }.scrollIndicators(.hidden)
             }
-            if dirty {
-                HStack(spacing: 32) {
-                    if model.busy { ProgressView() }
-                    else if !valid { Text("Enter a name" + (selection == .create ? " and choose devices." : ".")).font(.caption) }
-                    else { Text("Unsaved changes").font(.callout).foregroundStyle(.secondary) }
-                    Spacer()
-                    Button("Discard") { discard = true }
-                    Button("Save to Hub") { Task { await save() } }.disabled(!valid || !editable)
-                }.font(.system(size: 29, weight: .medium)).padding(.horizontal, 22).disabled(model.busy)
-            } else if let message = model.savedMessage {
-                Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.mint).font(.callout)
-            }
+            footer
         }
+        .animation(Look.settle, value: dirty)
         .onChange(of: plan) { dirty = selection == .create || plan != activity?.settings }
         .onChange(of: equipment) { dirty = equipment != device?.settings }
         .onExitCommand {
@@ -151,12 +133,14 @@ struct SettingsPane: View {
                         let items = DeviceSettings.emitterLabels(count: outputs)
                         HStack(spacing: 24) {
                             Button("All outputs") { settings.emitterMask.wrappedValue = allMask }
+                                .buttonStyle(ActionButton())
                                 .disabled((currentMask & allMask) == allMask)
                             Button("None") { settings.emitterMask.wrappedValue = 0 }
+                                .buttonStyle(ActionButton())
                                 .disabled(currentMask == 0)
                             Spacer()
                             if !pulseStatus.isEmpty {
-                                Text(pulseStatus).font(.callout).foregroundStyle(sky)
+                                Text(pulseStatus).font(.system(size: 27)).foregroundStyle(sky)
                             }
                         }
                         ForEach(items, id: \.bit) { item in
@@ -187,7 +171,7 @@ struct SettingsPane: View {
                                 } label: {
                                     Label("Pulse", systemImage: "bolt.fill")
                                 }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(ActionButton())
                                 .disabled(model.client == nil)
                             }
                         }
@@ -197,11 +181,41 @@ struct SettingsPane: View {
         }
     }
 
+    @ViewBuilder private var footer: some View {
+        if dirty {
+            HStack(spacing: 24) {
+                if model.busy {
+                    ProgressView()
+                    Text("Saving to \(model.hub?.name ?? "the Hub")…").foregroundStyle(Look.quiet)
+                } else if !valid {
+                    Label("Enter a name" + (selection == .create ? " and choose devices" : ""), systemImage: "exclamationmark.circle")
+                        .foregroundStyle(.orange)
+                } else {
+                    Circle().fill(.orange).frame(width: 12, height: 12)
+                    Text("Unsaved changes").foregroundStyle(Look.quiet)
+                }
+                Spacer()
+                Button("Discard") { discard = true }.buttonStyle(ActionButton())
+                Button("Save to Hub") { Task { await save() } }.buttonStyle(ActionButton(prominent: true))
+                    .disabled(!valid || !editable)
+            }
+            .font(.system(size: 28, weight: .medium))
+            .padding(.leading, 32).padding(.trailing, 20).frame(height: 100)
+            .panel(radius: 50)
+            .disabled(model.busy)
+            .focusSection()
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if let message = model.savedMessage {
+            Label(message, systemImage: "checkmark.circle.fill").foregroundStyle(.mint)
+                .font(.system(size: 28, weight: .semibold)).frame(height: 60).transition(.opacity)
+        }
+    }
+
     private func steps(_ list: [SequenceStep]) -> String { list.count == 1 ? "1 step" : "\(list.count) steps" }
 
     private func deviceRows(_ settings: Binding<DeviceSettings>) -> some View {
         Group {
-            setting("Power management", "power", settings.alwaysOn.wrappedValue ? "Always on" : "Managed by Hub") {
+            setting("Power management", "power", settings.alwaysOn.wrappedValue ? "Always on" : "Managed by Hub", chevron: false) {
                 settings.alwaysOn.wrappedValue.toggle()
             }
             setting("Command delays", "timer", "Edit timing") { page = .timing }
@@ -215,10 +229,10 @@ struct SettingsPane: View {
                     page = .emitters
                 }
             }
-            setting("Show on remotes", "av.remote", settings.hiddenOnRemote.wrappedValue ? "Off" : "On") {
+            setting("Show on remotes", "av.remote", settings.hiddenOnRemote.wrappedValue ? "Off" : "On", chevron: false) {
                 settings.hiddenOnRemote.wrappedValue.toggle()
             }
-            setting("Show in web Devices tab", "safari", settings.hiddenOnWeb.wrappedValue ? "Off" : "On") {
+            setting("Show in web Devices tab", "safari", settings.hiddenOnWeb.wrappedValue ? "Off" : "On", chevron: false) {
                 settings.hiddenOnWeb.wrappedValue.toggle()
             }
         }
@@ -235,7 +249,7 @@ struct SettingsPane: View {
                 HStack {
                     Label(device.name, systemImage: deviceIcon(device.type))
                     Spacer()
-                    if required { Text("Used in sequence").font(.callout) }
+                    if required { Text("Used in sequence").font(.system(size: 27)) }
                     Image(systemName: included ? "checkmark.circle.fill" : "circle")
                 }
             }.buttonStyle(SetupButton(selected: included)).disabled(required)
@@ -262,14 +276,14 @@ struct SettingsPane: View {
     }
 }
 
-func setting(_ title: String, _ symbol: String, _ detail: String, action: @escaping () -> Void) -> some View {
+func setting(_ title: String, _ symbol: String, _ detail: String, chevron: Bool = true, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         HStack(spacing: 22) {
             Image(systemName: symbol).frame(width: 46)
             Text(title).lineLimit(1)
             Spacer()
-            Text(detail).opacity(0.75).lineLimit(1)
-            Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).opacity(0.55)
+            Text(detail).fontWeight(.regular).opacity(0.7).lineLimit(1)
+            if chevron { Image(systemName: "chevron.right").font(.system(size: 22, weight: .bold)).opacity(0.5) }
         }
     }.buttonStyle(SetupButton()).accessibilityLabel(title).accessibilityValue(detail)
 }

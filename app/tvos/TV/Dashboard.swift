@@ -2,7 +2,7 @@ import SwiftUI
 import AppleHubKit
 
 enum SectionTab: String, CaseIterable {
-    case control = "Control", activities = "Activities", devices = "Devices", remotes = "Remotes"
+    case control = "Control", activities = "Activities", devices = "Devices", remotes = "Remotes", hub = "Hub"
 }
 
 enum Selection: Hashable {
@@ -12,11 +12,13 @@ enum Selection: Hashable {
 struct Dashboard: View {
     let hub: HubStatus
     @Environment(Session.self) var model
+    @Environment(\.scenePhase) private var phase
     @State private var tab = SectionTab.control
     @State private var selected: Selection?
     @State private var dirty = false
     @State private var initialized = false
     @State private var revision = 0
+    @FocusState private var tabFocus: SectionTab?
     @FocusState private var row: Selection?
     @FocusState private var firstSetting: Bool
 
@@ -24,50 +26,26 @@ struct Dashboard: View {
         switch tab {
         case .activities: model.activities.first.map { .activity($0.id) }
         case .devices: model.devices.first.map { .device($0.id) }
-        case .control, .remotes: nil
+        case .control, .remotes, .hub: nil
         }
     }
 
     private func show(_ section: SectionTab) {
+        guard section != tab else { return }
         tab = section
         selected = initial
         model.savedMessage = nil
-        row = selected
     }
 
     var body: some View {
-        VStack(spacing: 44) {
-            header.disabled(dirty || model.busy)
-            if tab == .control {
-                LivingRoom().id(revision)
-            } else if tab == .remotes {
-                Handsets()
-                    .frame(maxHeight: .infinity)
-                    .task { if hub.isAdmin, let api = model.client { await model.loadRemotes(api) } }
-            } else {
-                HStack(alignment: .top, spacing: 62) {
-                    sidebar.disabled(dirty || model.busy)
-                    Group {
-                        if let selection = selected ?? initial {
-                            SettingsPane(model: model, selection: selection, dirty: $dirty, first: $firstSetting) {
-                                dirty = false
-                                revision += 1
-                                if selection == .create { selected = initial }
-                                row = selected ?? initial
-                            }
-                            .id(selection)
-                            .id(revision)
-                        } else {
-                            ContentUnavailableView(tab == .activities ? "No activities" : "No devices",
-                                systemImage: tab == .activities ? "square.stack.3d.up" : "tv",
-                                description: Text(tab == .activities && !model.devices.isEmpty && hub.isAdmin
-                                    ? "Select New activity to get started." : "Add devices in Harmony-NG Setup, then refresh."))
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).focusSection()
-                }
-            }
+        VStack(spacing: 34) {
+            header.disabled(dirty || (model.busy && tab != .control))
+            page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.horizontal, 16)
+        // Back climbs to the tabs first. From there the system takes the person out of the app.
+        .onExitCommand(perform: tabFocus == nil && !dirty ? { tabFocus = tab } : nil)
+        .task(id: phase) { if phase == .active { await model.monitor() } else { model.resetControl() } }
+        .onDisappear { model.resetControl() }
         .onAppear {
             guard !initialized else { return }
             initialized = true
@@ -80,6 +58,7 @@ struct Dashboard: View {
             selected = initial
             row = selected
         }
+        .onChange(of: tabFocus) { _, value in if let value { show(value) } }
         .onChange(of: row) { _, value in
             guard let value, !dirty, value != .create else { return }
             if selected != value { model.savedMessage = nil }
@@ -87,65 +66,112 @@ struct Dashboard: View {
         }
     }
 
+    @ViewBuilder private var page: some View {
+        switch tab {
+        case .control: Control()
+        case .remotes:
+            Handsets().task { if hub.isAdmin, let api = model.client { await model.loadRemotes(api) } }
+        case .hub: HubPage(hub: hub) { selected = initial; revision += 1 }
+        case .activities, .devices: settings
+        }
+    }
+
+    // MARK: Header
+
     private var header: some View {
-        HStack(spacing: 20) {
-            Image("Mark").resizable().frame(width: 84, height: 84).clipShape(.circle)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(hub.name).font(.system(size: 34, weight: .semibold)).lineLimit(1)
-                Text(hub.ramLabel).font(.caption).foregroundStyle(.secondary)
-                if let policy = hub.policy { Text(policy.detail).font(.system(size: 20)).foregroundStyle(.secondary) }
-                Label(hub.isAdmin ? "Hub setup" : "View only", systemImage: hub.isAdmin ? "slider.horizontal.3" : "lock")
-                    .font(.system(size: 24, weight: .medium)).foregroundStyle(sky)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
+        HStack(spacing: 24) {
+            HStack(spacing: 20) {
+                Image("Mark").resizable().frame(width: 72, height: 72).clipShape(.circle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(hub.name).font(.system(size: 32, weight: .bold)).lineLimit(1)
+                    HStack(spacing: 10) {
+                        Circle().fill(model.disconnected ? .orange : model.running != nil ? .green : .white.opacity(0.35))
+                            .frame(width: 11, height: 11)
+                        Text(state).lineLimit(1)
+                    }.font(.system(size: 24, weight: .medium)).foregroundStyle(Look.quiet)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            HStack(spacing: 4) {
                 ForEach(SectionTab.allCases, id: \.self) { item in
-                    Button(item.rawValue) { show(item) }
-                        .buttonStyle(SetupButton(selected: item == tab, compact: true))
+                    Button(item.rawValue) {
+                        show(item)
+                        row = selected
+                    }
+                    .buttonStyle(SetupButton(selected: item == tab, compact: true))
+                    .focused($tabFocus, equals: item)
+                    .accessibilityAddTraits(item == tab ? .isSelected : [])
                 }
-            }.fixedSize(horizontal: true, vertical: false).padding(7).background(.white.opacity(0.065), in: Capsule())
-            HStack(spacing: 22) {
-                if tab != .remotes {
-                    Button {
-                        Task {
-                            await model.refresh()
-                            revision += 1
-                            selected = initial
-                        }
-                    } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh")
+            }
+            .fixedSize().padding(7)
+            .background(.white.opacity(0.07), in: Capsule())
+            .overlay(Capsule().strokeBorder(Look.hairline, lineWidth: 1))
+            .defaultFocus($tabFocus, tab)
+            .focusSection()
+            TimelineView(.everyMinute) { moment in
+                Text(moment.date, format: .dateTime.hour().minute())
+                    .font(.system(size: 34, weight: .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.86))
+            }.frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
+
+    private var state: String {
+        if model.disconnected { return "Reconnecting…" }
+        if let running = model.running { return running.name }
+        switch model.current?.state {
+        case 0: return "Everything is off"
+        case 1, 3: return "Switching…"
+        default: return "Checking…"
+        }
+    }
+
+    // MARK: Settings
+
+    private var settings: some View {
+        HStack(alignment: .top, spacing: 56) {
+            sidebar.disabled(dirty || model.busy)
+            Group {
+                if let selection = selected ?? initial {
+                    SettingsPane(model: model, selection: selection, dirty: $dirty, first: $firstSetting) {
+                        dirty = false
+                        revision += 1
+                        if selection == .create { selected = initial }
+                        row = selected ?? initial
+                    }
+                    .id(selection)
+                    .id(revision)
+                    .transition(.opacity)
+                } else if tab == .activities {
+                    Notice(symbol: "square.stack.3d.up", title: "No activities yet",
+                           detail: !model.devices.isEmpty && hub.isAdmin ? "Select New activity to make the first one."
+                                                                         : "Add devices in Harmony-NG Setup, then refresh from the Hub tab.")
+                } else {
+                    Notice(symbol: "tv", title: "No devices yet", detail: "Add devices in Harmony-NG Setup, then refresh from the Hub tab.")
                 }
-                Button("Switch Hub") { model.leave() }
-                if model.hasLogin {
-                    Button { Task { await model.signOut() } } label: {
-                        Label("Sign Out", systemImage: "rectangle.portrait.and.arrow.right")
-                            .labelStyle(.iconOnly)
-                    }.accessibilityLabel("Sign Out")
-                }
-            }.font(.system(size: 28)).frame(maxWidth: .infinity, alignment: .trailing)
-        }.focusSection()
+            }
+            .animation(.easeOut(duration: 0.18), value: selected)
+            .frame(maxWidth: .infinity, maxHeight: .infinity).focusSection()
+        }
     }
 
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack {
-                Text(tab.rawValue).font(.system(size: 46, weight: .bold))
-                Spacer()
-                Text("\(tab == .activities ? model.activities.count : model.devices.count)")
-                    .font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
-            }.padding(.horizontal, 16)
+        VStack(alignment: .leading, spacing: 18) {
             ScrollView {
-                VStack(spacing: 13) {
+                VStack(spacing: 12) {
                     if tab == .activities {
                         ForEach(model.activities) { item in
-                            entry(.activity(item.id), item.name, activityIcon(item.name + item.icon))
+                            entry(.activity(item.id), item.name, Mood(item).symbol, Mood(item).tint)
                         }
                     } else {
                         ForEach(model.devices) { item in
-                            entry(.device(item.id), item.name, deviceIcon(item.type + item.name))
+                            entry(.device(item.id), item.name, deviceIcon(item.type + " " + item.name), sky)
                         }
                     }
-                }.padding(14)
+                }.padding(.horizontal, 16).padding(.vertical, 14)
             }.scrollIndicators(.hidden)
-                .mask(LinearGradient(stops: [.init(color: .white, location: 0.94), .init(color: .clear, location: 1)],
+                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.018),
+                                             .init(color: .white, location: 0.94), .init(color: .clear, location: 1)],
                                      startPoint: .top, endPoint: .bottom))
             if tab == .activities && hub.isAdmin && !model.devices.isEmpty {
                 Button {
@@ -156,186 +182,86 @@ struct Dashboard: View {
                 } label: {
                     Label("New activity", systemImage: "plus").frame(maxWidth: .infinity)
                 }.buttonStyle(SetupButton(selected: selected == .create))
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
             }
-        }.frame(width: 555).focusSection()
+        }.frame(width: 540).padding(.leading, -16).focusSection()
     }
 
-    private func entry(_ target: Selection, _ name: String, _ symbol: String) -> some View {
+    private func entry(_ target: Selection, _ name: String, _ symbol: String, _ tint: Color) -> some View {
         Button {
             selected = target
             if hub.isAdmin { firstSetting = true }
         } label: {
             HStack(spacing: 20) {
-                Image(systemName: symbol).frame(width: 52)
+                Glyph(symbol: symbol, tint: tint, size: 52)
                 Text(name).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 20, weight: .bold)).opacity(0.65)
+                Spacer(minLength: 0)
             }
         }
-        .buttonStyle(SetupButton(selected: selected == target))
+        .buttonStyle(SetupButton(selected: selected == target, tint: .white))
         .focused($row, equals: target)
         .accessibilityLabel(name)
     }
 }
 
-struct SetupButton: ButtonStyle {
-    var selected = false
-    var compact = false
-    @Environment(\.isFocused) private var focused
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: compact ? 29 : 32, weight: .medium))
-            .padding(.horizontal, compact ? 32 : 24).frame(height: compact ? 66 : 86)
-            .foregroundStyle(focused ? Color.black : selected ? sky : .white)
-            .background(focused ? Color.white : selected ? sky.opacity(0.18) : .white.opacity(compact ? 0 : 0.065),
-                        in: RoundedRectangle(cornerRadius: compact ? 38 : 19))
-            .scaleEffect(configuration.isPressed ? 0.97 : focused ? 1.025 : 1)
-            .animation(.easeOut(duration: 0.16), value: focused)
-    }
-}
-
-func activityIcon(_ name: String) -> String {
-    for (key, symbol) in [("game","gamecontroller.fill"),("music","music.note"),("movie","film"),
-                          ("apple","appletv.fill"),("radio","radio.fill"),("listen","headphones"),
-                          ("sport","soccerball"),("blu-ray","opticaldisc")] {
-        if name.lowercased().contains(key) { return symbol }
-    }
-    return "tv.fill"
-}
-
-func deviceIcon(_ name: String) -> String {
-    let text = name.lowercased()
-    if ["audio","receiver","sound","speaker"].contains(where: text.contains) { return "hifispeaker.2.fill" }
-    if text.contains("apple") { return "appletv.fill" }
-    if text.contains("tv") || text.contains("television") { return "tv.fill" }
-    if text.contains("bluetooth") { return "dot.radiowaves.left.and.right" }
-    return "cpu"
-}
-
-private struct LivingRoom: View {
+/// The Hub itself: what it is, how it is doing, and leaving it.
+private struct HubPage: View {
+    let hub: HubStatus
+    let reloaded: () -> Void
     @Environment(Session.self) private var model
-    @Environment(\.scenePhase) private var phase
-    @State private var chosen: String?
-    @State private var stopping: ActivityState?
     @State private var plugins = false
-
-    private var device: Device? { model.devices.first { $0.id == chosen } }
-    private func send(_ action: Session.Action) {
-        let state = model.current
-        Task { await model.perform(action, expected: state) }
-    }
+    @State private var note: String?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 64) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    Text("Activities").font(.headline)
-                    ForEach(model.activities.filter { $0.id != "-1" }) { item in
-                        let active = model.running?.id == item.id
-                        Button {
-                            chosen = nil
-                            if !active { send(.start(item.id)) }
-                        } label: {
-                            HStack {
-                                Label(item.name, systemImage: activityIcon(item.name))
-                                Spacer()
-                                if active { Image(systemName: "waveform").accessibilityLabel("Active") }
-                            }.frame(width: 495)
-                        }.disabled(!model.ready)
-                    }
-                    Text("Devices").font(.headline).padding(.top)
-                    ForEach(model.devices.filter { !$0.settings.hiddenOnRemote }) { item in
-                        Button { chosen = item.id } label: {
-                            Label(item.name, systemImage: deviceIcon(item.type)).frame(width: 495, alignment: .leading)
-                        }
-                    }
-                    if model.hub?.isAdmin == true {
-                        Button("Plugin status") { plugins = true }
-                    }
-                }.padding(28)
-            }.frame(width: 650).focusSection()
-            VStack(spacing: 24) {
-                Text(device?.name ?? model.running?.name ?? "Living Room").font(.title.bold())
-                if model.disconnected {
-                    Label("Hub unavailable · Reconnecting…", systemImage: "wifi.slash").foregroundStyle(.orange)
-                } else if model.current == nil || model.current?.transitioning == true {
-                    ProgressView("Updating activity…")
-                } else if let device {
-                    Button("Activity remote") { chosen = nil }
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 300))], spacing: 28) {
-                            ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
-                                Button(entry.label ?? entry.name) { send(.direct(device.id, entry)) }
-                                    .disabled(!model.ready)
-                            }
-                        }.padding(26)
-                    }
-                } else if model.running != nil {
-                    HStack(spacing: 45) {
-                        VStack(spacing: 18) {
-                            key("VolumeUp","speaker.plus")
-                            key("Mute","speaker.slash")
-                            key("VolumeDown","speaker.minus")
-                        }
-                        VStack(spacing: 18) {
-                            key("DirectionUp","chevron.up")
-                            HStack(spacing: 18) {
-                                key("DirectionLeft","chevron.left")
-                                key("Select","circle.inset.filled")
-                                key("DirectionRight","chevron.right")
-                            }
-                            key("DirectionDown","chevron.down")
-                        }
-                        VStack(spacing: 18) {
-                            key("Home","house")
-                            key("Menu","list.bullet")
-                            key("Back","arrow.uturn.left")
-                        }
-                    }
-                    HStack(spacing: 20) {
-                        key("Rewind","backward.fill")
-                        if model.route("PlayPause") != nil { key("PlayPause","playpause.fill") }
-                        else { key("Play","play.fill"); key("Pause","pause.fill") }
-                        key("Stop","stop.fill")
-                        key("FastForward","forward.fill")
-                    }
-                } else { Text("Choose an activity or device").foregroundStyle(.secondary) }
-                if model.current?.state == 2 {
-                    Button("Power off", systemImage: "power") { stopping = model.current }
-                        .disabled(!model.ready)
+        HStack(alignment: .top, spacing: 56) {
+            VStack(alignment: .leading, spacing: 10) {
+                Image("harmony-hub").resizable().scaledToFit().frame(height: 210).frame(maxWidth: .infinity)
+                    .shadow(color: .black.opacity(0.5), radius: 30, y: 18).padding(.bottom, 26)
+                Text(hub.name).font(.system(size: 50, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
+                Text(model.address).font(.system(size: 26)).foregroundStyle(Look.quiet).lineLimit(1).minimumScaleFactor(0.7)
+                Divider().padding(.vertical, 16)
+                fact("Access", hub.isAdmin ? "Administrator" : "View only")
+                if hub.firmware != "Unknown" { fact("Firmware", hub.firmware) }
+                fact("Memory", hub.ramLabel.replacingOccurrences(of: " RAM", with: ""))
+                if let policy = hub.policy {
+                    Text(policy.detail).font(.system(size: 24)).foregroundStyle(Look.quiet).padding(.top, 14)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(LinearGradient(colors: [.cyan.opacity(0.15), .white.opacity(0.03)],
-                startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 48))
-            .focusSection()
-            .onPlayPauseCommand {
-                if device == nil, model.route("PlayPause") != nil { send(.key("PlayPause")) }
-            }
+            .padding(44).frame(width: 680, alignment: .leading).panel(tint: sky.opacity(0.7))
+            VStack(spacing: 14) {
+                setting("Refresh", "arrow.clockwise", note ?? "Activities and devices", chevron: false) {
+                    Task {
+                        await model.refresh()
+                        if model.message == nil {
+                            note = "Up to date"
+                            reloaded()
+                        }
+                    }
+                }
+                if hub.isAdmin { setting("Plugin status", "puzzlepiece.extension.fill", "Memory and storage") { plugins = true } }
+                setting("Switch Hub", "rectangle.2.swap",
+                        model.remembered ? "Keeps this sign-in" : model.hasLogin ? "Ends this sign-in" : "Choose another", chevron: false) { model.leave() }
+                if model.hasLogin {
+                    setting("Sign Out", "rectangle.portrait.and.arrow.right", "Removes it from this Apple TV", chevron: false) {
+                        Task { await model.signOut() }
+                    }
+                }
+                Text("Harmony-NG by iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
+                    .padding(.top, 22)
+            }.frame(maxWidth: .infinity).focusSection()
         }
-        #if DEBUG && targetEnvironment(simulator)
-        .onAppear {
-            let args = ProcessInfo.processInfo.arguments
-            if args.contains("-fixture"), args.contains("-direct") { chosen = model.devices.first?.id }
-        }
-        #endif
-        .task(id: phase) { if phase == .active { await model.monitor() } else { model.resetControl() } }
-        .onDisappear { model.resetControl() }
-        .confirmationDialog("End this activity?", isPresented: Binding(
-            get: { stopping != nil }, set: { if !$0 { stopping = nil } })) {
-            if let expected = stopping {
-                Button("Power off", role: .destructive) { Task { await model.perform(.stop, expected: expected) } }
-            }
-        }
+        .padding(.top, 14)
         .fullScreenCover(isPresented: $plugins) {
             PluginStatusView { try await model.readPlugins() }.id(model.hub?.identity)
         }
     }
 
-    private func key(_ name: String, _ icon: String) -> some View {
-        Button { send(.key(name)) } label: { Image(systemName: icon).frame(width: 70, height: 45) }
-            .accessibilityLabel(name)
-            .disabled(!model.ready || model.route(name) == nil)
+    private func fact(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Look.quiet)
+            Spacer()
+            Text(value).fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7)
+        }.font(.system(size: 28)).padding(.vertical, 5)
     }
 }

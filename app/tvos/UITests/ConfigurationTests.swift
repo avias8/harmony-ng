@@ -8,10 +8,20 @@ final class ConfigurationTests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-fixture", section]
         app.launch()
-        XCTAssertTrue(app.buttons["Switch Hub"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Hub"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Power off"].exists)
         XCTAssertFalse(app.buttons["Controls"].exists)
         return app
+    }
+
+    /// Back climbs to the tabs, and moving along them opens each page.
+    private func openHubPage(in app: XCUIApplication) {
+        let hub = app.buttons["Hub"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 10))
+        remote.press(.menu)
+        for _ in 0..<6 where !hub.hasFocus { remote.press(.right) }
+        XCTAssertTrue(hub.hasFocus)
+        XCTAssertTrue(app.buttons["Switch Hub"].waitForExistence(timeout: 4))
     }
 
     private func enterPassword(_ text: String, in app: XCUIApplication) {
@@ -50,15 +60,15 @@ final class ConfigurationTests: XCTestCase {
         add(screen)
         XCTAssertTrue(remember.hasFocus)
         remote.press(.select)
-        XCTAssertTrue(app.buttons["Sign Out"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Hub"].waitForExistence(timeout: 5))
         app.terminate()
         app.launchArguments = ["-loginFixture"]
         app.launch()
         let signOut = app.buttons["Sign Out"]
-        XCTAssertTrue(signOut.waitForExistence(timeout: 10))
+        openHubPage(in: app)
         XCTAssertFalse(remember.exists)
-        remote.press(.up)
-        for _ in 0..<8 where !signOut.hasFocus { remote.press(.right) }
+        XCTAssertTrue(signOut.exists)
+        for _ in 0..<8 where !signOut.hasFocus { remote.press(.down) }
         XCTAssertTrue(signOut.hasFocus)
         remote.press(.select)
         XCTAssertTrue(hub.waitForExistence(timeout: 5))
@@ -117,14 +127,15 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Activities"].exists)
     }
 
-    func testPluginStatusFromControl() {
+    func testPluginStatusFromHubPage() {
         let app = XCUIApplication()
         app.launchArguments = ["-fixture", "Control"]
         app.launch()
         continueAfterFailure = false
         XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 10))
         let plugins = app.buttons["Plugin status"]
-        for _ in 0..<16 where !plugins.hasFocus { remote.press(.down) }
+        openHubPage(in: app)
+        for _ in 0..<6 where !plugins.hasFocus { remote.press(.down) }
         XCTAssertTrue(plugins.hasFocus)
         remote.press(.select)
         XCTAssertTrue(app.buttons["Refresh"].waitForExistence(timeout: 5))
@@ -136,7 +147,39 @@ final class ConfigurationTests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 4))
+        XCTAssertTrue(plugins.waitForExistence(timeout: 4))
+    }
+
+    func testBackReturnsToTabsAndDeviceClosesToItsTile() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "Control"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Power off"].waitForExistence(timeout: 10))
+        let device = app.buttons["Living Room TV"]
+        for _ in 0..<4 where !device.hasFocus { remote.press(.down); if !device.hasFocus { remote.press(.left) } }
+        XCTAssertTrue(device.hasFocus)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["All activities"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Input HDMI 1"].exists)
+        remote.press(.menu)
+        XCTAssertTrue(device.wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["Control"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+    }
+
+    func testKeyKeepsFocusWhileSending() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture", "Control"]
+        app.launch()
+        let volume = app.buttons["VolumeUp"]
+        XCTAssertTrue(volume.waitForExistence(timeout: 10))
+        for _ in 0..<4 where !app.buttons["Power off"].hasFocus { remote.press(.up) }
+        for _ in 0..<4 where !app.buttons["VolumeDown"].hasFocus { remote.press(.right) }
+        XCTAssertTrue(app.buttons["VolumeDown"].hasFocus)
+        for _ in 0..<5 { remote.press(.select) }
+        XCTAssertTrue(app.buttons["VolumeDown"].hasFocus)
     }
 
     func testActivitySettings() {

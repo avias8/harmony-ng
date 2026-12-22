@@ -33,15 +33,14 @@ struct Root: View {
     }()
     var body: some View {
         ZStack {
-            RadialGradient(colors: [Color(red: 0.075, green: 0.20, blue: 0.30),
-                                    Color(red: 0.04, green: 0.055, blue: 0.09)],
-                           center: .topLeading, startRadius: 0, endRadius: 1650).ignoresSafeArea()
+            Backdrop(tint: session.disconnected ? .orange.opacity(0.5) : session.running.map { Mood($0).tint } ?? sky)
             if let hub = session.hub {
-                Dashboard(hub: hub)
+                Dashboard(hub: hub).transition(.opacity)
             } else {
-                PickerScreen()
+                PickerScreen().transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
         }
+        .animation(.easeInOut(duration: 0.35), value: session.hub == nil)
         .environment(session)
         .alert("Harmony-NG", isPresented: Binding(get: { session.message != nil }, set: { if !$0 { session.message = nil } })) {
             Button("OK") {}
@@ -67,79 +66,139 @@ struct PickerScreen: View {
         Task { await model.connect(address, username: submitted.username, password: submitted.password, remember: remember) }
     }
 
-    var body: some View {
-        HStack(spacing: 120) {
-            VStack(spacing: 28) {
-                Image("Mark").resizable().frame(width: 184, height: 184).clipShape(.circle)
-                Text("Harmony-NG").font(.system(size: 74, weight: .bold, design: .rounded))
-                Image("harmony-hub").resizable().scaledToFit().frame(width: 460, height: 240)
-                Text("By iranl and contributors").font(.caption).foregroundStyle(.secondary)
-            }.frame(width: 670)
-            VStack(alignment: .leading, spacing: model.needsLogin ? 22 : 32) {
-                if model.needsLogin {
-                    HStack {
-                        Text("Sign in").font(.title)
-                        Spacer()
-                        HubPasswordButton(origin: model.address, login: $login) {
-                            focus = login.isComplete ? .signIn : .username
-                        } onFailure: { model.message = $0 }
-                        .font(.system(size: 28, weight: .medium))
-                    }
-                    Text(model.address).foregroundStyle(sky)
-                    if !model.address.lowercased().hasPrefix("https://") {
-                        Text("This Hub uses unencrypted HTTP. Sign in only on a trusted network.").font(.callout)
-                    }
-                    // Keep these adjacent native fields for Remote / Continuity Keyboard.
-                    TextField("Username", text: $login.username)
-                        .textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
-                        .focused($focus, equals: .username)
-                        .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
-                    SecureField("Password", text: $login.password)
-                        .textContentType(.password)
-                        .focused($focus, equals: .password)
-                        .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
-                        .submitLabel(.done).onSubmit {
-                            if login.isComplete { focus = .signIn }
-                        }
-                    Text("Remembering this Hub lets anyone using this Apple TV reopen it with your permissions.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button { signIn(remember: true) } label: {
-                        Label("Sign in and remember", systemImage: "key.fill").frame(maxWidth: .infinity)
-                    }
-                    .focused($focus, equals: .signIn)
-                    .disabled(!login.isComplete)
-                    HStack(spacing: 28) {
-                        Button("Sign in once") { signIn(remember: false) }.disabled(!login.isComplete)
-                        Button("Choose another Hub") { login = HubLogin(); model.needsLogin = false }
-                    }.font(.system(size: 28, weight: .medium))
-                } else {
-                    Text("Choose a Hub").font(.title)
-                    let addresses = model.saved + Set(discovery.results.values).subtracting(model.saved).sorted()
-                    if !addresses.isEmpty {
-                        ScrollView {
-                            VStack(spacing: 24) {
-                                ForEach(addresses, id: \.self) { address in
-                                    HStack(spacing: 24) {
-                                        Button { Task { await model.connect(address) } } label: {
-                                            Label(discovery.results.first { $0.value == address }?.key ?? address, systemImage: "network")
-                                                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-                                        }
-                                        Text(discovery.ramLabel(for: address)).font(.caption).foregroundStyle(.secondary)
-                                        if model.saved.contains(address) {
-                                            Button { Task { await model.forget(address) } } label: { Image(systemName: "minus.circle") }
-                                                .accessibilityLabel("Forget " + address)
-                                        }
-                                    }
-                                }
-                            }.padding(22)
-                        }.frame(maxHeight: 315)
-                    }
-                    Text("Enter the address of a Hub on your home network.").foregroundStyle(.secondary)
-                    TextField("IP address or host name", text: $host).keyboardType(.URL).autocorrectionDisabled()
-                    Button("Connect") { Task { await model.connect(host) } }.disabled(host.isEmpty)
+    private var addresses: [String] {
+        model.saved + Set(discovery.results.values).subtracting(model.saved).sorted()
+    }
+
+    private var connecting: some View {
+        VStack(spacing: 22) {
+            ProgressView().scaleEffect(1.3)
+            Text("Connecting…").font(.system(size: 30, weight: .semibold))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Look.base.opacity(0.82), in: RoundedRectangle(cornerRadius: Look.card, style: .continuous))
+        .transition(.opacity)
+    }
+
+    private var hubList: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            HStack(spacing: 18) {
+                Text("Choose a Hub").font(.system(size: 44, weight: .bold))
+                Spacer()
+                ProgressView()
+                Text("Looking on your network").font(.system(size: 24)).foregroundStyle(Look.quiet)
+            }
+            if addresses.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("No Hub found yet").font(.system(size: 31, weight: .semibold))
+                    Text("Check that the Hub has power and is on the same network as this Apple TV, or enter its address.")
+                        .font(.system(size: 26)).foregroundStyle(Look.quiet)
+                }.padding(.vertical, 16)
+            } else {
+                ScrollView {
+                    VStack(spacing: 14) { ForEach(addresses, id: \.self) { hubRow($0) } }
+                        .padding(.vertical, 12).padding(.horizontal, 18)
                 }
-                if model.busy { ProgressView() }
-            }.focusScope(loginScope).disabled(model.busy).frame(width: 790)
+                .scrollIndicators(.hidden)
+                .frame(height: min(CGFloat(addresses.count) * 118 + 10, 380))
+                .padding(.horizontal, -18)
+            }
+            Divider()
+            HStack(spacing: 22) {
+                TextField("IP address or host name", text: $host).keyboardType(.URL).autocorrectionDisabled()
+                Button("Connect") { Task { await model.connect(host) } }
+                    .buttonStyle(ActionButton(prominent: true)).disabled(host.isEmpty)
+            }.focusSection()
+        }
+    }
+
+    private func hubRow(_ address: String) -> some View {
+        let name = discovery.results.first { $0.value == address }?.key
+        let memory = discovery.ramLabel(for: address)
+        let known = model.saved.contains(address)
+        return HStack(spacing: 16) {
+            Button { Task { await model.connect(address) } } label: {
+                HStack(spacing: 22) {
+                    Glyph(symbol: "homepod.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name ?? address).font(.system(size: 31, weight: .semibold)).lineLimit(1)
+                        Text(name == nil ? (known ? "Used before" : memory)
+                                         : [address, memory].filter { $0 != "RAM unknown" }.joined(separator: " · "))
+                            .font(.system(size: 24)).opacity(0.66).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").font(.system(size: 22, weight: .bold)).opacity(0.5)
+                }
+            }
+            .buttonStyle(HubRow())
+            .accessibilityLabel(name ?? address)
+            if known {
+                Button { Task { await model.forget(address) } } label: { Image(systemName: "trash") }
+                    .buttonStyle(KeyButton(size: CGSize(width: 76, height: 76)))
+                    .accessibilityLabel("Forget " + address)
+            }
+        }
+    }
+
+    private var loginForm: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Sign in").font(.system(size: 44, weight: .bold))
+                    Text(model.address).font(.system(size: 26, weight: .medium)).foregroundStyle(sky).lineLimit(1)
+                }
+                Spacer()
+                HubPasswordButton(origin: model.address, login: $login) {
+                    focus = login.isComplete ? .signIn : .username
+                } onFailure: { model.message = $0 }
+                .buttonStyle(ActionButton())
+            }
+            // Keep these adjacent native fields for Remote / Continuity Keyboard.
+            TextField("Username", text: $login.username)
+                .textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .focused($focus, equals: .username)
+                .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
+            SecureField("Password", text: $login.password)
+                .textContentType(.password)
+                .focused($focus, equals: .password)
+                .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
+                .submitLabel(.done).onSubmit {
+                    if login.isComplete { focus = .signIn }
+                }
+            Button { signIn(remember: true) } label: {
+                Label("Sign in and remember", systemImage: "key.fill")
+            }
+            .buttonStyle(ActionButton(prominent: true, wide: true))
+            .focused($focus, equals: .signIn)
+            .disabled(!login.isComplete)
+            HStack(spacing: 22) {
+                Button("Sign in once") { signIn(remember: false) }.disabled(!login.isComplete)
+                Button("Choose another Hub") { login = HubLogin(); model.needsLogin = false }
+            }.buttonStyle(ActionButton(wide: true))
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Anyone using this Apple TV can reopen a remembered Hub with your permissions.", systemImage: "person.2.fill")
+                if !model.address.lowercased().hasPrefix("https://") {
+                    Label("This Hub uses unencrypted HTTP. Sign in only on a trusted network.", systemImage: "lock.open.fill")
+                }
+            }.font(.system(size: 24)).foregroundStyle(Look.quiet)
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 110) {
+            VStack(alignment: .leading, spacing: 26) {
+                Image("Mark").resizable().frame(width: 132, height: 132).clipShape(.circle)
+                Text("Harmony-NG").font(.system(size: 88, weight: .bold)).fixedSize()
+                Text("Your activities, devices and remotes, on the big screen.").font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet)
+                Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
+            }.frame(maxWidth: .infinity, alignment: .leading)
+            Group {
+                if model.needsLogin { loginForm } else { hubList }
+            }
+            .focusScope(loginScope).disabled(model.busy)
+            .padding(44).frame(width: 940).panel()
+            .overlay { if model.busy { connecting } }
+            .animation(Look.settle, value: model.needsLogin)
         }
         .onChange(of: model.needsLogin && !model.busy, initial: true) { _, ready in
             // Do not steal focus on every keystroke or when a remote fill updates both fields.
@@ -165,5 +224,18 @@ struct PickerScreen: View {
             Task { await model.resumeLastHub() }
         }
         .onDisappear { discovery.stop() }
+    }
+}
+
+private struct HubRow: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .padding(.horizontal, 22).frame(height: 100)
+            .foregroundStyle(focused ? Color.black : .white)
+            .background(focused ? Color.white : Look.surface, in: RoundedRectangle(cornerRadius: Look.row, style: .continuous))
+            .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
+            .scaleEffect(configuration.isPressed ? 0.98 : focused ? 1.02 : 1)
+            .animation(Look.lift, value: focused)
     }
 }

@@ -8,22 +8,23 @@ struct SetupPage<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 48) {
+        VStack(alignment: .leading, spacing: 30) {
             HStack {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(context).font(.callout).foregroundStyle(sky).lineLimit(1)
-                    Text(title).font(.title)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(context).font(.system(size: 28, weight: .semibold)).foregroundStyle(sky).lineLimit(1)
+                    Text(title).font(.system(size: 54, weight: .bold))
                 }
                 Spacer()
-                Button("Done") { dismiss() }
-            }
+                Button("Done") { dismiss() }.buttonStyle(ActionButton())
+            }.padding(.horizontal, 30).focusSection()
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) { content() }.padding(30)
-            }
+                VStack(alignment: .leading, spacing: 18) { content() }
+                    .font(.system(size: 29)).padding(30)
+            }.scrollIndicators(.hidden).focusSection()
         }
-        .frame(width: 1280)
+        .frame(width: 1340)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.035, green: 0.075, blue: 0.135).ignoresSafeArea())
+        .background(Backdrop(strength: 0.22))
         .onExitCommand { dismiss() }
     }
 }
@@ -34,21 +35,22 @@ struct NumberRow: View {
     let range: ClosedRange<Int>
     let increment: Int
     var body: some View {
-        HStack(spacing: 28) {
-            Text(title).font(.headline)
+        HStack(spacing: 18) {
+            Text(title).font(.system(size: 31, weight: .medium))
             Spacer()
             adjust(-10)
             adjust(-1)
-            Text("\(value)" + (increment == 1 ? "" : " ms")).monospacedDigit().frame(width: 226)
+            Text("\(value)" + (increment == 1 ? "" : " ms")).font(.system(size: 34, weight: .semibold)).monospacedDigit()
+                .contentTransition(.numericText()).animation(.snappy, value: value).frame(width: 226)
             adjust(1)
             adjust(10)
-        }
+        }.padding(.leading, 30).padding(.trailing, 18).frame(height: 104).panel(radius: Look.row).focusSection()
     }
     private func adjust(_ scale: Int) -> some View {
         let amount = increment * scale
         let next = min(range.upperBound, max(range.lowerBound, value + amount))
-        return Button((amount > 0 ? "+" : "") + String(amount)) { value = next }
-            .font(.system(size: 26, weight: .medium)).disabled(next == value)
+        return Button((amount > 0 ? "+" : "−") + String(abs(amount))) { value = next }
+            .buttonStyle(ActionButton()).disabled(next == value)
     }
 }
 
@@ -59,34 +61,37 @@ struct SequenceEditor: View {
     @State private var device: Device?
     @State private var failure: String?
 
+    private func seconds(_ ms: Int) -> String { (Double(ms) / 1000).formatted(.number.precision(.fractionLength(0...2))) + " s" }
+
     private func label(_ step: SequenceStep) -> String {
-        if step.type == "Delay" { return "Wait \(step.delay ?? 1000) ms" }
+        if step.type == "Delay" { return "Wait \(seconds(step.delay ?? 1000))" }
         if step.type == "Switched" { return "Activity switched" }
         let name = devices.first { $0.id == step.deviceID }?.name ?? step.deviceID
-        let delay = (step.delay ?? 0) > 0 ? "  +  \(step.delay ?? 0) ms" : ""
-        return name + "  ·  " + step.command + delay
+        let delay = (step.delay ?? 0) > 0 ? "  +  \(seconds(step.delay ?? 0))" : ""
+        return name + "  ·  " + spoken(step.command) + delay
     }
 
     var body: some View {
         HStack(spacing: 34) {
             Button("Add command", systemImage: "plus") { adding = true }
+                .buttonStyle(ActionButton(prominent: true))
                 .disabled(!devices.contains { !$0.commands.isEmpty })
             Menu("Add delay", systemImage: "timer") {
                 ForEach([100, 250, 500, 1000, 1500, 2000, 3000, 5000, 10000], id: \.self) { ms in
-                    Button("\(ms) ms") { append { try SequenceStep(delay: ms) } }
+                    Button(seconds(ms)) { append { try SequenceStep(delay: ms) } }
                 }
-            }
-        }
+            }.buttonStyle(ActionButton())
+        }.padding(.bottom, 12)
         .fullScreenCover(isPresented: $adding) {
             SetupPage(title: device?.name ?? "Choose a device", context: "Add command") {
                 if let device {
-                    Button("Change device") { self.device = nil }
-                    LazyVGrid(columns: [.init(), .init()], spacing: 18) {
+                    Button("Change device", systemImage: "chevron.backward") { self.device = nil }.buttonStyle(ActionButton()).padding(.bottom, 10)
+                    LazyVGrid(columns: Array(repeating: .init(spacing: 18), count: 3), spacing: 18) {
                         ForEach(Array(device.commands.enumerated()), id: \.offset) { _, command in
                             Button {
                                 append { try SequenceStep(deviceID: device.id, command: command) }
                                 adding = false
-                            } label: { Text(command).frame(maxWidth: .infinity).lineLimit(1) }
+                            } label: { Text(spoken(command)).frame(maxWidth: .infinity).lineLimit(1).minimumScaleFactor(0.75) }
                             .buttonStyle(SetupButton())
                         }
                     }
@@ -98,15 +103,15 @@ struct SequenceEditor: View {
             }
         }
         .onChange(of: adding) { if !adding { device = nil } }
-        if let failure { Text(failure) }
+        if let failure { Label(failure, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange) }
         if steps.isEmpty {
             Text(devices.isEmpty ? "Include a device before adding commands." : "No steps yet. Adding a command won’t run it.")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Look.quiet)
         }
         ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-            HStack(spacing: 30) {
-                Text("\(index + 1)").monospacedDigit().foregroundStyle(sky)
-                Text(label(step)).lineLimit(2).minimumScaleFactor(0.75)
+            HStack(spacing: 16) {
+                Text("\(index + 1)").font(.system(size: 27, weight: .bold)).monospacedDigit().foregroundStyle(sky).frame(width: 52)
+                Text(label(step)).font(.system(size: 30, weight: .medium)).lineLimit(2).minimumScaleFactor(0.75)
                 Spacer()
                 Button { steps.swapAt(index, index - 1) } label: { Image(systemName: "arrow.up") }
                     .accessibilityLabel("Move earlier").disabled(index == 0)
@@ -115,6 +120,8 @@ struct SequenceEditor: View {
                 Button { steps.remove(at: index) } label: { Image(systemName: "minus.circle") }
                     .accessibilityLabel("Remove step")
             }
+            .buttonStyle(ActionButton())
+            .padding(.leading, 18).padding(.trailing, 14).frame(height: 96).panel(radius: Look.row).focusSection()
         }
     }
 

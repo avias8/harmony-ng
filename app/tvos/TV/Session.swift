@@ -99,8 +99,9 @@ final class Session {
         } catch {
             guard client === api else { return }
             busy = false
+            // The Control screen shows an outage in place, so it needs no alert on top.
             if HubError.isUnavailable(error) || error is URLError { disconnected = true }
-            handle(error, from: api)
+            else { handle(error, from: api) }
         }
     }
 
@@ -118,7 +119,7 @@ final class Session {
     var address = ""
     var saved: [String]
     private(set) var hasLogin = false
-    private var remembered = false
+    private(set) var remembered = false
     private var attemptedResume = false
     private let defaults: UserDefaults
     private let keychain: HubKeychain
@@ -405,13 +406,13 @@ final class Session {
             remotes = slots
             rfError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api); return }
-        catch { if client === api { rfError = HubError.message(for: error) } }
+        catch { if client === api, !Task.isCancelled { rfError = HubError.message(for: error) } }
         do {
             let state = try await api.bluetooth()
             guard client === api else { return }
             bluetooth = state
             btError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api) }
-        catch { if client === api { btError = HubError.message(for: error) } }
+        catch { if client === api, !Task.isCancelled { btError = HubError.message(for: error) } }
     }
 }
