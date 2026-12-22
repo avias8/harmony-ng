@@ -180,7 +180,7 @@ import Testing
   #expect(s.reported["1"] == "on • HDMI")
 }
 
-private func startFixture(_ scenario: String) throws -> (Process, Int) {
+func startFixture(_ scenario: String) throws -> (Process, Int) {
   let server = Process()
   let pipe = Pipe()
   server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")

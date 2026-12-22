@@ -24,6 +24,17 @@ To explore without hardware, run `python3 Tests/fixture.py` in a separate termin
 
 Click the remote icon in the macOS menu bar to see the connected Hub and current activity. With the app in front, the Activities menu offers the same controls. Choose a Start action to switch immediately, or All Off to stop. Opening the menu sends nothing. Controls are disabled during editing, transitions and outages. You can reopen the main window or compact remote here. Closing the windows keeps the companion running. Quit Harmony-NG removes the icon.
 
+The compact remote is a panel of its own. Opening it leaves the main window minimised or closed and the app you are using in front. It takes the keyboard, so the arrow keys work at once. Click another window to type there again. The pin keeps it above other windows, and it opens where you last left it.
+
+Hubs lists the Hubs you have connected to by name. Choose another to leave this one and connect with its saved sign-in. The main window opens if that Hub needs you to sign in. The list is disabled while the companion is working or a draft is open. Forgetting a Hub also forgets its name.
+
+Options are in this menu and in Settings (Command-comma):
+
+- **Connect to the last Hub automatically** (on) connects when the companion starts, with or without a window. If the Hub can’t be reached, it tries again after 5, 10, 20 and 40 seconds, then every minute. It waits while you are using the Connect screen, and stops after you switch away from a Hub or when a sign-in is needed.
+- **Start at login** (off) adds the companion to your login items. If macOS asks for approval, System Settings opens at Login Items.
+- **Show icon in Dock** (on). Turn it off to use only the menu bar icon. The app’s own menus are then hidden too.
+- **Open the main window at launch** (on). Turn it off to start with only the menu bar icon. The window still opens if there is no Hub to connect to. Open the app again while it is running to show the window.
+
 ## Device library in this checkout
 
 Open **Devices → Add or manage devices** in the sidebar. The [device library](../device-library/README.md)
