@@ -60,10 +60,14 @@ jobs:
           ANDROID_NDK_HOME: ''
         run: ./app/gpui-android/companion.sh --abi x86_64 --lab
       - name: Start an emulator
+        env:
+          # avdmanager and the emulator otherwise look in different folders here.
+          ANDROID_AVD_HOME: ${{ github.workspace }}/avd
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tour -k "$IMAGE" -d pixel_7
           nohup "$ANDROID_HOME/emulator/emulator" -avd tour -no-window -no-audio -no-boot-anim -no-snapshot \
             -gpu swiftshader_indirect -memory 4096 -no-metrics > emulator.log 2>&1 &
@@ -80,7 +84,8 @@ jobs:
           path: |
             tour/
             emulator.log
-      - uses: actions/upload-artifact@v7
+      - if: always()
+        uses: actions/upload-artifact@v7
         with:
           name: android-companion-lab-apk
           path: app/gpui-android/target/companion-x86_64-debug-lab/*-x86_64.apk

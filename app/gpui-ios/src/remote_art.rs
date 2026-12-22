@@ -311,11 +311,11 @@ pub fn command_words(name: &str) -> String {
             out.push(' ');
             continue;
         }
+        // HDMI and TV stay in capitals, and 3D in one piece.
+        let short = chars.get(i + 1).is_none_or(|n| !n.is_ascii_lowercase());
         let new_word = c.is_ascii_uppercase()
             && i > 0
-            && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit());
-        // HDMI and TV stay in capitals.
-        let short = chars.get(i + 1).is_none_or(|n| !n.is_ascii_lowercase());
+            && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit() && !short);
         if new_word {
             out.push(' ');
             if !short {
