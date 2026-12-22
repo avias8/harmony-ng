@@ -50,7 +50,6 @@ mod tablet;
 mod navigation;
 #[cfg(not(target_os = "android"))]
 mod ipad;
-#[cfg(not(target_os = "android"))]
 mod now_playing_screen;
 #[cfg(not(target_os = "android"))]
 mod phone_now;
@@ -190,7 +189,6 @@ pub struct HngApp {
     now_players: HashMap<String, hub::NowPlaying>,
     /// What the Hub last said plays.
     reported: hub::NowPlaying,
-    #[cfg(not(target_os = "android"))]
     now: now_playing_screen::NowPlayingScreen,
     loaded: bool,
     remote_error: Option<String>,
@@ -436,7 +434,6 @@ impl HngApp {
             device_states: HashMap::new(),
             now_players: HashMap::new(),
             reported: hub::NowPlaying::default(),
-            #[cfg(not(target_os = "android"))]
             now: now_playing_screen::NowPlayingScreen::new(),
             loaded: false,
             remote_error: None,
@@ -493,6 +490,7 @@ impl HngApp {
                     if said {
                         this.last_sent = None;
                     }
+                    this.now_playing_tick(cx);
                     // The bar of what plays moves on.
                     if said || second % 5 == 0 && this.playing_card_shown() {
                         cx.notify();
@@ -552,7 +550,6 @@ impl HngApp {
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
         // Another Hub may come next, and its activities are its own.
-        #[cfg(not(target_os = "android"))]
         self.leave_now_playing();
         self.reported = hub::NowPlaying::default();
         self.now_players.clear();
@@ -1229,7 +1226,6 @@ impl HngApp {
             }
         }
         let switched = new.running_id() != self.current.running_id();
-        #[cfg(not(target_os = "android"))]
         let started = new.state == 2 && (switched || self.current.state != 2);
         self.activity_revision = self.activity_revision.wrapping_add(1);
         self.current = new;
@@ -1258,7 +1254,6 @@ impl HngApp {
                 }
             }
         }
-        #[cfg(not(target_os = "android"))]
         self.now_playing_activity(started, cx);
         cx.notify();
     }
@@ -1363,7 +1358,6 @@ impl HngApp {
     }
 
     fn on_gesture(&mut self, gesture: Gesture, cx: &mut Context<Self>) {
-        #[cfg(not(target_os = "android"))]
         self.now_playing_touched();
         let key = |d: Dir| match d {
             Dir::Up => Key::Up,
@@ -1857,7 +1851,7 @@ impl HngApp {
         #[cfg(not(target_os = "android"))]
         let covered = self.home_open && !self.now_playing_shown();
         #[cfg(target_os = "android")]
-        let covered = self.home_open && !self.dual_pane();
+        let covered = self.home_open && !self.dual_pane() && !self.now_playing_shown();
         if self.screen != Screen::Remote || self.sheet.is_some() || covered || held {
             return;
         }
@@ -1880,7 +1874,6 @@ impl HngApp {
     /// others wait for the lift (docs/UI_DESIGN.md 10.1).
     fn key_down(&mut self, key: Key, cx: &mut Context<Self>) {
         // A key held or tapped by touch reaches the app here first, not as a mouse press.
-        #[cfg(not(target_os = "android"))]
         self.now_playing_touched();
         let Some(binding) = self.keymap.binding(key) else {
             return;
@@ -2628,7 +2621,7 @@ impl HngApp {
                                     self.now_card(width - 32., room, cx)));
                             }
                             #[cfg(target_os = "android")]
-                            if let Some(card) = self.playing_card() {
+                            if let Some(card) = self.playing_card(cx) {
                                 return d.child(div().flex_1().min_h_0().flex().flex_col()
                                     .overflow_hidden()
                                     .child(div().flex_1().min_h_0().flex().items_center().child(card))
@@ -3926,8 +3919,22 @@ impl HngApp {
             .when(on_remote && self.modes_in_bar(), |d| {
                 d.child(div().flex_1()).children(self.mode_icons(cx))
             })
+            .map(|d| {
+                #[cfg(target_os = "android")]
+                if (on_home || on_remote) && self.now_playing_possible() {
+                    return d.child(div().flex_1()).child(
+                        ui::round_button("full-screen", "expand", theme::key(), theme::text())
+                            .size(px(44.))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                haptics::tap();
+                                this.open_now_playing(cx)
+                            })),
+                    );
+                }
+                d.when(on_home, |d| d.child(div().flex_1()))
+            })
             .when(on_home, |d| {
-                d.child(div().flex_1()).child(
+                d.child(
                     ui::round_button("settings", "more", theme::key(), theme::text())
                         .size(px(44.))
                         .when(self.hubs.update_ready().is_some(), |d| {
@@ -4084,20 +4091,22 @@ impl Render for HngApp {
         };
         let dual = self.dual_pane();
 
-        #[cfg(not(target_os = "android"))]
         let now = {
             self.now.size = (
                 f32::from(window.viewport_size().width - insets.safe_area.left - insets.safe_area.right),
                 f32::from(window.viewport_size().height - top - safe_bottom),
             );
+            #[cfg(target_os = "android")]
+            {
+                let window = window.viewport_size();
+                self.now.short_side = f32::from(window.width.min(window.height));
+            }
             let shown = self.now_playing_shown();
             // A sheet or an activity on its way hides it too. Not while drawing, since the status
             // bar changes the layout.
             cx.defer(move |_| crate::wall::whole_screen(shown));
             shown
         };
-        #[cfg(target_os = "android")]
-        let now = false;
         // With nothing on, an iPad has room for the overview in place of a list of activities.
         if crate::wall::is_ipad()
             && self.screen == Screen::Remote
@@ -4253,7 +4262,7 @@ impl Render for HngApp {
         });
 
         #[cfg(target_os = "android")]
-        if dual {
+        if dual && !now {
             return self.dual_view(scroll_id, body, snack, insets, cx);
         }
         // In a resizable iPad window, iPadOS draws its window controls over the bar's left end.
@@ -4305,10 +4314,7 @@ impl Render for HngApp {
         #[cfg(target_os = "android")]
         let side = None::<Div>;
 
-        #[cfg(not(target_os = "android"))]
         let now_playing = now.then(|| self.now_playing_view(window, cx));
-        #[cfg(target_os = "android")]
-        let now_playing = None::<Div>;
 
         div()
             .track_focus(&self.focus)
@@ -4317,10 +4323,7 @@ impl Render for HngApp {
                     this.hardware_key(&e.keystroke, true, e.is_held, cx);
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|_this, _, _, _cx| {
-                #[cfg(not(target_os = "android"))]
-                _this.now_playing_touched();
-            }))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.now_playing_touched()))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.focus.is_focused(window) {
                     this.hardware_key(&e.keystroke, false, false, cx);

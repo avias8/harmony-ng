@@ -97,6 +97,11 @@ class Device:
             names.write(f"== {self.layout}-{name}\n")
             names.writelines(f"{kind.rpartition('.')[2]}: {label}\n" for label, kind, _ in self.nodes() if label)
 
+    def stays_lit(self):
+        """Whether the app's window keeps the screen from turning off."""
+        windows = self.shell("dumpsys window windows").split("Window #")
+        return any("KEEP_SCREEN_ON" in w for w in windows if ACTIVITY in w.split("\n", 1)[0])
+
     def screen(self, layout):
         self.layout = layout
         size, density = SCREENS[layout]
@@ -213,9 +218,39 @@ def library(device):
     device.shot("assign")
 
 
+def full_screen(device):
+    """What plays over a whole tablet: awake, at rest, with a cover, and the clock when nothing does."""
+    device.find("Turn off")
+    time.sleep(2)
+    device.shot("playing")
+    assert device.stays_lit(), "The screen may turn off while something plays"
+    device.find("Show controls", 40)
+    time.sleep(4)
+    device.shot("resting")
+    device.press("Show controls")
+    if device.layout == "tablet":
+        # A look only: the catalogues may not answer.
+        device.press("Show covers", 8)
+        device.shot("cover")
+        playing = hub.model.routes["now-playing"]
+        hub.model.routes["now-playing"] = {"state": "stopped"}
+        time.sleep(3)
+        device.shot("clock")
+        hub.model.routes["now-playing"] = playing
+        time.sleep(2)
+    # Awake again for Back, whatever the captures took.
+    device.back()
+    device.find("Activities")
+    assert not device.stays_lit(), "The screen stays on after leaving the full screen"
+    device.press("Show full screen")
+    device.press("Remote")
+
+
 def wide(device):
     device.launch()
     device.press("Living Room", 2)
+    if device.layout != "phone-wide":
+        full_screen(device)
     device.find("Activities")
     device.shot("home")
     if device.layout == "phone-wide":

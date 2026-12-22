@@ -88,6 +88,7 @@ impl HngApp {
                     this.hardware_key(&e.keystroke, true, e.is_held, cx);
                 }
             }))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.now_playing_touched()))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.focus.is_focused(window) {
                     this.hardware_key(&e.keystroke, false, false, cx);

@@ -7,7 +7,6 @@ mod android;
 #[path = "../../platform_actions.rs"]
 mod platform_actions;
 mod app;
-#[cfg(not(target_os = "android"))]
 mod artwork;
 mod assets;
 mod discovery;
@@ -19,14 +18,7 @@ mod plugins;
 mod press;
 mod problems;
 mod profiles;
-#[cfg(not(target_os = "android"))]
 mod wall;
-#[cfg(target_os = "android")]
-mod wall {
-    pub fn is_ipad() -> bool {
-        false
-    }
-}
 mod remote_art;
 mod sender;
 mod setup;

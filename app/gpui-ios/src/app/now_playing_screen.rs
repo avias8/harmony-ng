@@ -1,11 +1,11 @@
-//! Now playing, over the whole screen of an iPad while an activity runs: the cover, title and
-//! position when a device reports them, a large clock when none does. For an iPad that stays on
+//! Now playing, over the whole screen of an iPad or an Android tablet while an activity runs: the cover, title and
+//! position when a device reports them, a large clock when none does. For one that stays on
 //! a wall or a table.
 //!
 //! It opens when an activity starts and comes back two minutes after the last touch. After a while
 //! without one it rests: the keys fade, the cover grows into their place and the backdrop sinks
 //! to black in a dark room, so it does not light up a home theatre. The first touch only wakes it.
-//! While it shows, the iPad stays awake without its status bar.
+//! While it shows, the tablet stays awake without its system bars.
 //!
 //! An OLED screen wears where it is lit, and evenly only if the light moves. So at rest everything
 //! wanders each minute, the cover and the text change places, the white is warm (blue wears first)
@@ -69,7 +69,11 @@ pub(super) struct NowPlayingScreen {
     /// The space inside the safe area.
     pub(super) size: (f32, f32),
     /// The sidebar's width in this window (`ipad.rs`), 0 without one.
+    #[cfg(not(target_os = "android"))]
     pub(super) sidebar: f32,
+    /// The window's shorter side with its system bars, so that hiding them changes nothing.
+    #[cfg(target_os = "android")]
+    pub(super) short_side: f32,
     open: bool,
     touched: Instant,
     /// How far it has come to rest, 0 to 1, and when that last moved.
@@ -81,6 +85,7 @@ pub(super) struct NowPlayingScreen {
     turning: bool,
     paused: Option<Instant>,
     /// UIKit's own sheet lies over the app (the Device library).
+    #[cfg(not(target_os = "android"))]
     pub(super) native_sheet: bool,
     allowed: Option<bool>,
     /// What was looked up, the newest last. `None`: there is no cover.
@@ -96,7 +101,10 @@ impl NowPlayingScreen {
     pub(super) fn new() -> Self {
         Self {
             size: (0., 0.),
+            #[cfg(not(target_os = "android"))]
             sidebar: 0.,
+            #[cfg(target_os = "android")]
+            short_side: 0.,
             open: false,
             touched: Instant::now(),
             rest: 0.,
@@ -105,6 +113,7 @@ impl NowPlayingScreen {
             turned_at: Instant::now(),
             turning: false,
             paused: None,
+            #[cfg(not(target_os = "android"))]
             native_sheet: false,
             allowed: artwork::allowed(),
             covers: Vec::new(),
@@ -116,9 +125,12 @@ impl NowPlayingScreen {
     }
 
     /// An iPad's window with room for it; not a phone, even one that unfolds, nor a narrow window
-    /// beside another app.
+    /// beside another app. On Android a tablet's window, or that of a phone unfolded to its size.
     fn fits(&self) -> bool {
-        wall::is_ipad() && self.size.0.min(self.size.1) >= 560.
+        #[cfg(target_os = "android")]
+        { self.short_side >= 600. }
+        #[cfg(not(target_os = "android"))]
+        { wall::is_ipad() && self.size.0.min(self.size.1) >= 560. }
     }
 }
 
@@ -247,7 +259,7 @@ impl HngApp {
         self.now.fits()
             && self.screen != Screen::Loading
             && (self.screen != Screen::Remote || self.running_activity().is_none())
-            && !self.now.native_sheet
+            && !self.under_other()
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.pending.is_none()
@@ -255,6 +267,15 @@ impl HngApp {
             && self.held.is_none()
             && self.now.touched.elapsed() >= LEFT_OPEN
             && last_edited().is_none_or(|at| at.elapsed() >= LEFT_OPEN)
+    }
+
+    /// Whether something that is not drawn here lies over the app: the Device library, or Android's
+    /// own fields for signing in.
+    fn under_other(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.equipment.is_some() || self.signing_in }
+        #[cfg(not(target_os = "android"))]
+        { self.now.native_sheet }
     }
 
     /// Whether an activity runs, as far as the Hub still says so. The other pages do not follow it,
@@ -265,8 +286,16 @@ impl HngApp {
             && self.running_activity().is_some()
     }
 
-    /// The remote's own small card of what plays (`ipad.rs`).
+    /// The remote's own small card of what plays (`ipad.rs`, or `playing.rs` on Android).
     pub(super) fn card_shown(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.playing_card_shown() }
+        #[cfg(not(target_os = "android"))]
+        { self.pad_card_shown() }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn pad_card_shown(&self) -> bool {
         wall::is_ipad()
             && self.screen == Screen::Remote
             && !self.home_open
@@ -275,10 +304,10 @@ impl HngApp {
             && self.running_activity().is_some()
     }
 
-    fn now_playing_possible(&self) -> bool {
+    pub(super) fn now_playing_possible(&self) -> bool {
         self.now.fits()
             && self.screen == Screen::Remote
-            && !self.now.native_sheet
+            && !self.under_other()
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.current.state == 2
@@ -294,7 +323,10 @@ impl HngApp {
         self.now.open = false;
         // The task that would have finished it goes with the Hub.
         self.now.looking = None;
-        self.now.native_sheet = false;
+        #[cfg(not(target_os = "android"))]
+        {
+            self.now.native_sheet = false;
+        }
         wall::keep_awake(false);
         wall::whole_screen(false);
     }
@@ -317,6 +349,17 @@ impl HngApp {
         self.now.open = false;
         // At once: what shows next lays itself out below the status bar.
         wall::whole_screen(false);
+    }
+
+    /// Android's Back: out of the full screen, or only awake again from a clock over a page.
+    #[cfg(target_os = "android")]
+    pub(super) fn back_from_now_playing(&mut self) -> bool {
+        let shown = self.now_playing_shown();
+        if shown {
+            self.hide_now_playing();
+        }
+        self.now_playing_touched();
+        shown
     }
 
     fn close_now_playing(&mut self, home: bool, cx: &mut Context<Self>) {
@@ -350,7 +393,10 @@ impl HngApp {
         }
         if shown || self.card_shown() {
             self.find_cover(cx);
-            cx.notify();
+            // Android's card moves on more slowly, to save a phone's battery.
+            if shown || !cfg!(target_os = "android") {
+                cx.notify();
+            }
         }
         if shown {
             // It has the screen already.
@@ -1001,12 +1047,15 @@ impl HngApp {
             .flex()
             .items_center()
             .gap_3()
-            .child(
-                glass_button("now-home", "home", "Home")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.close_now_playing(true, cx)
-                    })),
-            )
+            // With both on one screen, the remote's button leads home too.
+            .when(!self.dual_pane(), |d| {
+                d.child(
+                    glass_button("now-home", "home", "Home")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.close_now_playing(true, cx)
+                        })),
+                )
+            })
             .child(glass_button("now-remote", "remote", "Remote").on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| this.close_now_playing(false, cx),
             )))

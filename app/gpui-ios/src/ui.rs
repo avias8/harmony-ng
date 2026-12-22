@@ -126,6 +126,7 @@ pub fn round_button(
         .children(control(match icon_name {
             "more" => "Hub details", "sliders" => "Edit", "power" => "Power",
             "chevron-left" => "Back", "close" => "Close", "fix" => "Fix a problem",
+            "expand" => "Show full screen",
             "home" => "Home", "minus" => "Move earlier", "plus" => "Move later",
             value => value,
         }, Control::Button))

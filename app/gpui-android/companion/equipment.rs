@@ -69,6 +69,7 @@ impl HngApp {
         cx.subscribe(&panel, |this, panel, event: &Event, cx| {
             if matches!(event, Event::Close) {
                 this.equipment = None;
+                this.now_playing_touched();
                 if panel.read(cx).changed() {
                     if this.screen == super::Screen::Remotes {
                         this.open_remotes(cx);
@@ -100,6 +101,10 @@ impl HngApp {
         self.coast = None;
         self.swiping = None;
         if self.sheet.take().is_some() {
+            cx.notify();
+            return;
+        }
+        if self.back_from_now_playing() {
             cx.notify();
             return;
         }

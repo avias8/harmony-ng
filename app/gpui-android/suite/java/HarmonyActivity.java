@@ -26,13 +26,19 @@ import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.DateFormat;
 import android.view.View;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.Locale;
 
 /** One Android window hosts the GPUI Companion and Setup views. */
 public final class HarmonyActivity extends NativeActivity {
@@ -159,12 +165,57 @@ public final class HarmonyActivity extends NativeActivity {
         });
     }
 
+    private volatile boolean awake;
+    private volatile boolean whole;
+
     public void keepAwake(boolean enabled) {
+        if (enabled == awake) return;
+        awake = enabled;
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;
             if (enabled) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         });
+    }
+
+    /** Hides the system bars. Asked for on every frame, so only a change does anything. */
+    @SuppressWarnings("deprecation")
+    public void wholeScreen(boolean on) {
+        if (on == whole) return;
+        whole = on;
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            View decor = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController bars = decor.getWindowInsetsController();
+                if (bars == null) return;
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (on) bars.hide(WindowInsets.Type.systemBars());
+                else bars.show(WindowInsets.Type.systemBars());
+            } else {
+                int hidden = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                int now = decor.getSystemUiVisibility();
+                decor.setSystemUiVisibility(on ? now | hidden : now & ~hidden);
+            }
+        });
+    }
+
+    /** The light the screen gives, 0 to 1. */
+    public float brightness() {
+        return Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 255) / 255f;
+    }
+
+    /** The time this many milliseconds from now, with 12 or 24 hours as the person set it. */
+    public String timeIn(long ahead) {
+        return DateFormat.getTimeFormat(this).format(new Date(System.currentTimeMillis() + ahead));
+    }
+
+    /** "Tuesday, December 22", in the person's own order and language. */
+    public String today() {
+        Locale locale = getResources().getConfiguration().getLocales().get(0);
+        String pattern = DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd");
+        return new SimpleDateFormat(pattern, locale).format(new Date());
     }
 
     public void minimizePanel() {
