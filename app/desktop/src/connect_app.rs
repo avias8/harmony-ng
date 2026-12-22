@@ -156,7 +156,7 @@ impl Setup {
                                 .flex_none()
                                 .px(px(12.0))
                                 .py(px(6.0))
-                                .rounded_full()
+                                .rounded(px(theme::RADIUS_BUTTON))
                                 .bg(theme::key_raised())
                                 .text_size(px(13.0))
                                 .cursor_pointer()

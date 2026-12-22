@@ -1,8 +1,9 @@
-//! A part of a window that scrolls, with a slim bar that shows where in it one is.
+//! A part of a window that scrolls, with a slim bar that shows where in it one is. It follows the
+//! Tab key: a [`Control`] that takes the focus is brought into view.
 use gpui::{
-    canvas, div, fill, point, prelude::*, px, AnyElement, App, Bounds, Div, HitboxBehavior,
-    IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollHandle,
-    SharedString, Window,
+    canvas, div, fill, point, prelude::*, px, AnyElement, App, Bounds, Canvas, Div, ElementId,
+    Hitbox, HitboxBehavior, Interactivity, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, ScrollHandle, SharedString, Stateful, StyleRefinement, Window,
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -38,7 +39,7 @@ impl RenderOnce for Area {
             .flex()
             .flex_col()
             .child(
-                div()
+                follow(div(), &scroll)
                     .id(self.id)
                     .w_full()
                     .flex_auto()
@@ -48,6 +49,107 @@ impl RenderOnce for Area {
                     .child(self.content),
             )
             .when(!cfg!(target_os = "android"), |v| v.child(bar(scroll, held)))
+    }
+}
+
+/// Lets `layout`, which `scroll` moves, show whatever asks to be seen.
+pub fn follow(layout: Div, scroll: &ScrollHandle) -> Div {
+    let scroll = scroll.clone();
+    layout.on_children_prepainted(move |_, window, _| {
+        let Some(wanted) = window.take_autoscroll() else {
+            return;
+        };
+        let view = scroll.bounds();
+        let by = reveal(view.top(), view.bottom(), wanted.top(), wanted.bottom());
+        if by != px(0.) {
+            let mut offset = scroll.offset();
+            offset.y += by;
+            scroll.set_offset(offset);
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    })
+}
+
+/// How far a view must move to show `start` to `end` whole.
+pub fn reveal(top: Pixels, bottom: Pixels, start: Pixels, end: Pixels) -> Pixels {
+    let margin = px(8.);
+    if start < top + margin {
+        top + margin - start
+    } else if end > bottom - margin {
+        bottom - margin - end
+    } else {
+        px(0.)
+    }
+}
+
+/// Something to press that Tab can reach, and that comes into view when it does.
+#[derive(IntoElement)]
+pub struct Control {
+    id: ElementId,
+    inner: Stateful<Div>,
+    show: Rc<Cell<bool>>,
+    tab: bool,
+}
+
+impl Control {
+    pub fn new(id: impl Into<ElementId>, layout: Div) -> Self {
+        let id = id.into();
+        let show = Rc::new(Cell::new(false));
+        let asked = show.clone();
+        let inner = layout
+            .on_children_prepainted(move |bounds, window, _| {
+                let whole = bounds.into_iter().reduce(|all, one| all.union(&one));
+                if let Some(whole) = whole.filter(|_| asked.take()) {
+                    // The words, and the button's edge around them.
+                    window.request_autoscroll(whole.dilate(px(10.)))
+                }
+            })
+            .id(id.clone());
+        Self {
+            id,
+            inner,
+            show,
+            tab: false,
+        }
+    }
+    /// Lets the Tab key reach it.
+    pub fn tab(mut self) -> Self {
+        self.tab = true;
+        self
+    }
+}
+
+impl Styled for Control {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.inner.style()
+    }
+}
+impl InteractiveElement for Control {
+    fn interactivity(&mut self) -> &mut Interactivity {
+        self.inner.interactivity()
+    }
+}
+impl StatefulInteractiveElement for Control {}
+impl ParentElement for Control {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.inner.extend(elements)
+    }
+}
+
+impl RenderOnce for Control {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if !self.tab {
+            return self.inner;
+        }
+        let state = window.use_keyed_state(self.id, cx, |_, cx| {
+            (cx.focus_handle().tab_stop(true), Cell::new(false))
+        });
+        let (focus, had) = state.read(cx);
+        let has = focus.is_focused(window);
+        if !had.replace(has) && has && window.last_input_was_keyboard() {
+            self.show.set(true);
+        }
+        self.inner.track_focus(focus)
     }
 }
 
@@ -61,7 +163,8 @@ fn place(view: f32, more: f32, scrolled: f32) -> Option<(f32, f32)> {
     Some(((view - height) * (scrolled / more).clamp(0., 1.), height))
 }
 
-fn bar(scroll: ScrollHandle, held: Rc<Cell<Option<Pixels>>>) -> impl IntoElement {
+/// The bar for a part that `scroll` moves. `held` keeps where the mouse has hold of it.
+pub fn bar(scroll: ScrollHandle, held: Rc<Cell<Option<Pixels>>>) -> Canvas<Hitbox> {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
         move |strip, hitbox, window, _| {
@@ -143,6 +246,15 @@ fn bar(scroll: ScrollHandle, held: Rc<Cell<Option<Pixels>>>) -> impl IntoElement
     .right_0()
     .bottom_0()
     .w(px(STRIP))
+}
+
+#[test]
+fn only_what_is_cut_off_moves_the_view() {
+    let by = |start, end| reveal(px(100.), px(438.), px(start), px(end));
+    assert_eq!(by(108., 430.), px(0.));
+    assert_eq!(by(131., 174.), px(0.));
+    assert_eq!(by(585., 625.), px(-195.));
+    assert_eq!(by(66., 109.), px(42.));
 }
 
 #[test]

@@ -108,16 +108,14 @@ pub fn control(
     enabled: bool,
     cx: &mut Context<Companion>,
     action: impl Fn(&mut Companion, &mut Window, &mut Context<Companion>) + 'static,
-) -> gpui::Stateful<Div> {
-    layout
-        .id(ElementId::Name(id.into()))
+) -> scroll::Control {
+    scroll::Control::new(ElementId::Name(id.into()), layout)
         .role(Role::Button)
         .aria_label(label.into())
         .border_1()
         .border_color(rgba(0))
         .when(enabled, |v| {
-            v.focusable()
-                .tab_stop(true)
+            v.tab()
                 .cursor_pointer()
                 .focus_visible(|s| s.border_color(theme::primary()))
                 .active(|s| s.opacity(0.72))
@@ -185,7 +183,12 @@ pub fn icon_label_button(
         .when_some(icon, |v, icon| v.child(glyph(icon, theme::hex(fg), 15.)))
         .child(label.clone())
         .when(enabled, |v| v.hover(|s| s.bg(hover)));
-    control(layout, id, label, enabled, cx, action).into_any_element()
+    control(layout, id, label, enabled, cx, action)
+        // The usual ring can't be seen around the same colour.
+        .when(enabled && style == Style::Accent, |v| {
+            v.focus_visible(|s| s.border_color(theme::text()))
+        })
+        .into_any_element()
 }
 /// The track that holds the [`segment`]s of one choice.
 pub fn segments() -> Div {
@@ -500,15 +503,19 @@ const PAD_KEYS: [&str; 24] = [
 ];
 
 /// The running activity's state, in the words the web app uses.
-fn phase(hub: &Hub) -> &'static str {
-    match hub.state.phase {
-        1 => "Starting…",
-        3 => "Turning off…",
-        _ => "Running",
-    }
-}
-
 impl Companion {
+    /// What the running activity is up to. Without a connection that is only what was last heard.
+    fn phase(&self, hub: &Hub) -> (&'static str, Rgba) {
+        if !self.online {
+            return ("Last seen running", theme::text_variant());
+        }
+        let words = match hub.state.phase {
+            1 => "Starting…",
+            3 => "Turning off…",
+            _ => "Running",
+        };
+        (words, theme::live())
+    }
     pub fn connect_view(&self, cx: &mut Context<Self>) -> AnyElement {
         let enabled = self.pending.is_none();
         let narrow = self.width < 810.;
@@ -1041,8 +1048,8 @@ impl Companion {
                     .child(
                         line()
                             .gap(px(6.))
-                            .child(dot(theme::live()))
-                            .child(small(phase(hub)).text_size(px(12.))),
+                            .child(dot(self.phase(hub).1))
+                            .child(small(self.phase(hub).0).text_size(px(12.))),
                     )
                     .child(
                         div()
@@ -1110,7 +1117,9 @@ impl Companion {
         for (i, a) in hub.activities.iter().enumerate() {
             let page = Page::Activity(a.id.clone());
             let row = label_row(&a.name, activity_icon(&a.name), self.page == page)
-                .when(hub.state.running(&a.id), |r| r.child(dot(theme::live())));
+                .when(hub.state.running(&a.id), |r| {
+                    r.child(dot(self.phase(hub).1))
+                });
             items = items.child(control(
                 row,
                 format!("a{i}"),
@@ -1213,7 +1222,23 @@ impl Companion {
             .h_full()
             .child(progress(working))
             .when_some(self.problem.as_ref(), |v, p| {
-                v.child(div().flex_none().px(px(16.)).pt(px(12.)).child(warning(p)))
+                let retry = (!self.online).then(|| {
+                    button(
+                        "retry",
+                        "Try again",
+                        Style::Normal,
+                        self.pending.is_none(),
+                        cx,
+                        |this, _, cx| this.refresh(cx),
+                    )
+                });
+                v.child(
+                    div().flex_none().px(px(16.)).pt(px(12.)).child(
+                        warning(p)
+                            .when(retry.is_some(), |v| v.items_center())
+                            .children(retry),
+                    ),
+                )
             })
             .child(scroll::area(
                 format!("view-{key}"),
@@ -1435,8 +1460,8 @@ impl Companion {
                         v.child(
                             line()
                                 .gap(px(6.))
-                                .child(dot(theme::live()))
-                                .child(small("Running")),
+                                .child(dot(self.phase(hub).1))
+                                .child(small(self.phase(hub).0)),
                         )
                     }),
             )
@@ -1475,7 +1500,7 @@ impl Companion {
         let on = activity.is_some_and(|a| hub.state.activity == a.id && hub.state.phase != 0);
         let (name, sub, icon) = if let Some(a) = activity {
             let sub = if on {
-                phase(hub).to_owned()
+                self.phase(hub).0.to_owned()
             } else {
                 "Not running".into()
             };
@@ -1504,7 +1529,7 @@ impl Companion {
                         v.child(
                             line()
                                 .gap(px(6.))
-                                .when(on, |v| v.child(dot(theme::live())))
+                                .when(on, |v| v.child(dot(self.phase(hub).1)))
                                 .child(small(sub).truncate()),
                         )
                     }),
@@ -1525,7 +1550,8 @@ impl Companion {
                 icon_label_button(
                     "stop-all",
                     Some("power"),
-                    "Turn off",
+                    // Leaves a narrow window room for the activity's name.
+                    if self.width < 460. { "Off" } else { "Turn off" },
                     Style::Danger,
                     self.may_operate(),
                     cx,

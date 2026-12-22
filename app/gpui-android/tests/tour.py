@@ -197,6 +197,8 @@ def library(device):
     device.back()
     device.press("Remotes")
     device.shot("library-remotes")
+    device.shell("input swipe 540 1800 540 900 300")
+    device.settle()
     device.press("Map buttons for PS3 Blu-ray remote", 2)
     device.shot("map")
     device.press("Assign")

@@ -60,8 +60,7 @@ impl Panel {
         } else {
             AndroidRole::Disabled
         };
-        line()
-            .id(ElementId::Name(key.into()))
+        crate::scroll::Control::new(ElementId::Name(key.into()), line())
             .role(Role::Button)
             .aria_label(spoken.clone())
             .children(android_node(&spoken, role))
@@ -73,8 +72,7 @@ impl Panel {
             .border_1()
             .border_color(theme::key())
             .when(idle, |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme::text()))
                     .hover(|s| s.border_color(theme::primary()))
@@ -120,8 +118,7 @@ impl Panel {
         } else {
             (theme::nav(), theme::nav())
         };
-        line()
-            .id(ElementId::Name(format!("method-{key}").into()))
+        crate::scroll::Control::new(ElementId::Name(format!("method-{key}").into()), line())
             .role(Role::RadioButton)
             .aria_label(spoken.clone())
             .aria_description(help)
@@ -136,8 +133,7 @@ impl Panel {
             .border_1()
             .border_color(border)
             .when(active, |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme::text()))
                     .hover(|s| s.border_color(theme::primary()))

@@ -26,6 +26,8 @@ def walkthrough(binary, output, case=None):
         env = {**os.environ, "HOME": home, "XDG_STATE_HOME": home, "XDG_CONFIG_HOME": home,
                "HNG_SIMULATE": "1", "TMPDIR": home}
         env.pop("HNG_DEMO", None)
+        # The text is read off the screen, so it must not depend on the desktop's theme.
+        env["HNG_LOOK"] = "dark"
         if case:
             env["HNG_DEMO"] = "install-backup-" + case
         app = subprocess.Popen([binary, "--preview"], env=env)

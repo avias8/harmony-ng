@@ -244,6 +244,15 @@ impl Form {
             .map(Selection::heading)
             .unwrap_or_default()
     }
+    /// Takes the keys to the first field left to fill in.
+    pub fn focus<V: 'static>(&self, window: &mut Window, cx: &mut Context<V>) {
+        let field = if self.user.read(cx).text().trim().is_empty() {
+            &self.user
+        } else {
+            &self.secret
+        };
+        window.focus(&field.read(cx).focus_handle(cx), cx)
+    }
     pub fn next_field<V: 'static>(&self, window: &mut Window, cx: &mut Context<V>) {
         // Enter from an edit box can only advance focus. Only activating an
         // explicit sign-in action may transmit a typed or pasted password.

@@ -393,6 +393,8 @@ impl Setup {
             _watch: watch,
             _work: Vec::new(),
         };
+        #[cfg(any(windows, target_os = "linux"))]
+        follow_system_look(backend, window, cx);
         if backend == Backend::Simulated {
             #[cfg(target_os = "android")]
             if let Some(example) = mobile::example() {
@@ -1127,13 +1129,6 @@ fn step_layout(
                 .when(!narrow, |row| row.child(illustration))
                 .child(key_scroll::StepBody(
                     div()
-                        .flex_1()
-                        // a flex item is never narrower than its content unless told so:
-                        // without this the text does not wrap and the card overflows
-                        .min_w(px(0.0))
-                        .max_w(px(520.0))
-                        // a step taller than the window scrolls, the footer stays in view
-                        .max_h_full()
                         .py(px(8.0))
                         .flex()
                         .flex_col()
@@ -1263,7 +1258,7 @@ fn top_bar(
         } else {
             14.0
         }))
-        .bg(theme::nav())
+        .bg(theme::bar())
         .border_b_1()
         .border_color(theme::divider())
         .child(
@@ -3658,7 +3653,7 @@ fn primary_button(
             26.0
         }))
         .py(px(11.0))
-        .rounded_full()
+        .rounded(px(theme::RADIUS_BUTTON))
         .font_weight(FontWeight::SEMIBOLD)
         .child(label);
     if enabled {
@@ -3700,7 +3695,7 @@ fn secondary_button(
             22.0
         }))
         .py(px(11.0))
-        .rounded_full()
+        .rounded(px(theme::RADIUS_BUTTON))
         .bg(theme::key())
         .border_1()
         .border_color(theme::border_subtle())
@@ -3726,6 +3721,26 @@ pub fn bind_keys(cx: &mut App) {
 }
 
 #[cfg(not(target_os = "android"))]
+/// Dark or light, as the system is. `HNG_LOOK=dark` or `light` settles it for screenshots, with the
+/// simulated Hub only.
+#[cfg(any(windows, target_os = "linux"))]
+fn follow_system_look(backend: Backend, window: &mut Window, cx: &mut Context<Setup>) {
+    use hng_desktop::theme;
+    use gpui::WindowAppearance::{Light, VibrantLight};
+    let forced = std::env::var("HNG_LOOK")
+        .ok()
+        .filter(|_| backend == Backend::Simulated);
+    if let Some(look) = forced {
+        return theme::set_light(look.eq_ignore_ascii_case("light"));
+    }
+    theme::set_light(matches!(window.appearance(), Light | VibrantLight));
+    cx.observe_window_appearance(window, |_, window, cx| {
+        theme::set_light(matches!(window.appearance(), Light | VibrantLight));
+        cx.notify();
+    })
+    .detach();
+}
+
 fn main() {
     if std::env::args_os().any(|arg| arg == "--version") {
         println!("Harmony-NG Setup {}", env!("CARGO_PKG_VERSION"));
