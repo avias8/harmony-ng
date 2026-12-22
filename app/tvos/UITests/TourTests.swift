@@ -39,35 +39,48 @@ final class TourTests: XCTestCase {
         wait(for: [done], timeout: 5)
     }
 
-    func testControl() {
-        open("-fixture", "Control", until: "Power off")
-        keep("control-launch")
+    func testHome() {
+        open("-fixture", until: "Open remote")
+        keep("home")
+        press(.up)
+        keep("home-buttons")
         press(.down)
-        keep("control-below")
-        press(.right)
-        keep("control-tile")
-        press(.down)
-        keep("control-device")
+        for at in 1...3 {
+            press(.right)
+            keep("home-activity-\(at)")
+        }
+        press(.left, 3)
+        press(.select)
+        XCTAssertTrue(app.buttons["VolumeUp"].waitForExistence(timeout: 5))
+        keep("remote")
+        press(.right, 2)
+        keep("remote-volume")
+        press(.menu)
         post("poweroff", [:])
         addTeardownBlock { await self.post("activity", ["activity": "2"]) }
-        open("-fixture", "Control", until: "Watch TV")
+        open("-fixture", until: "Watch TV")
         Thread.sleep(forTimeInterval: 2)
-        keep("control-off")
+        keep("home-off")
     }
 
     func testDevice() {
-        open("-fixture", "Control", "-direct", until: "All activities")
+        open("-fixture", "Devices", until: "Living Room TV")
+        press(.down)
+        keep("devices")
+        open("-fixture", "-direct", until: "All commands")
         keep("device")
-        press(.down, 4)
-        keep("device-list")
+        let all = app.buttons["All commands"]
+        for _ in 0..<4 where !all.hasFocus { press(.left) }
+        press(.select)
+        keep("device-commands")
     }
 
     func testSettings() {
-        open("-fixture", "Activities", until: "Watch TV")
-        keep("activities")
+        open("-fixture", "EditActivities", until: "New activity")
+        keep("edit-activities")
         press(.select)
         press(.down)
-        keep("activities-row")
+        keep("edit-activities-row")
         press(.select)
         keep("order")
         press(.menu)
@@ -79,12 +92,12 @@ final class TourTests: XCTestCase {
         press(.select)
         keep("sequence")
         press(.menu)
-        open("-fixture", "Devices", until: "Living Room TV")
-        keep("devices")
+        open("-fixture", "EditDevices", until: "Done")
+        keep("edit-devices")
         press(.select)
         press(.down)
         press(.select)
-        keep("devices-unsaved")
+        keep("edit-devices-unsaved")
     }
 
     func testRemotesAndMapper() {
@@ -118,10 +131,10 @@ final class TourTests: XCTestCase {
         keep("mapper-defaults")
     }
 
-    func testHubPages() {
-        open("-fixture", "Hub", until: "Switch Hub")
+    func testSettingsPage() {
+        open("-fixture", "Settings", until: "Switch Hub")
         press(.down)
-        keep("hub")
+        keep("settings")
         let plugins = app.buttons["Plugin status"]
         for _ in 0..<5 where !plugins.hasFocus { press(.down) }
         press(.select)

@@ -853,7 +853,7 @@ struct ButtonMapper: View {
 
     var body: some View {
         ZStack {
-            Backdrop(tint: activeActivity.map { Mood($0).tint } ?? sky, strength: 0.24)
+            Backdrop(dim: 0.25)
 
             VStack(spacing: 18) {
                 headerBar

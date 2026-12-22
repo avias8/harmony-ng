@@ -8,60 +8,15 @@ enum Look {
     static let card: CGFloat = 32
     static let row: CGFloat = 22
 
-    static let surface = Color.white.opacity(0.07)
+    static let surface = Color.white.opacity(0.09)
     static let hairline = Color.white.opacity(0.10)
-    static let quiet = Color.white.opacity(0.68)
+    static let quiet = Color.white.opacity(0.70)
+    /// Something is on.
+    static let live = Color(red: 0.20, green: 0.84, blue: 0.56)
 
     static let base = Color(red: 0.027, green: 0.035, blue: 0.055)
     static let settle = Animation.spring(response: 0.38, dampingFraction: 0.84)
     static let lift = Animation.spring(response: 0.26, dampingFraction: 0.78)
-}
-
-/// What an activity is about, guessed from its name and icon. It picks the symbol and the
-/// colour that the tile, the remote and the room light behind them share.
-enum Mood {
-    case tv, movie, music, game, radio, sport, disc, apple
-
-    init(_ text: String) {
-        let text = text.lowercased()
-        func has(_ words: String...) -> Bool { words.contains(where: text.contains) }
-        if has("game", "xbox", "playstation", "nintendo") { self = .game }
-        else if has("radio") { self = .radio }
-        else if has("music", "listen", "spotify", "vinyl") { self = .music }
-        else if has("blu-ray", "bluray", "dvd", "disc") { self = .disc }
-        else if has("movie", "film", "cinema") { self = .movie }
-        else if has("sport", "football", "soccer") { self = .sport }
-        else if has("apple") { self = .apple }
-        else { self = .tv }
-    }
-
-    init(_ activity: Activity) { self.init(activity.name + " " + activity.icon) }
-
-    var symbol: String {
-        switch self {
-        case .tv: "tv.fill"
-        case .movie: "film.fill"
-        case .music: "music.note"
-        case .game: "gamecontroller.fill"
-        case .radio: "radio.fill"
-        case .sport: "soccerball"
-        case .disc: "opticaldisc.fill"
-        case .apple: "appletv.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .tv: Color(red: 0.16, green: 0.56, blue: 0.93)
-        case .movie: Color(red: 0.52, green: 0.36, blue: 0.94)
-        case .music: Color(red: 0.93, green: 0.29, blue: 0.50)
-        case .game: Color(red: 0.16, green: 0.68, blue: 0.44)
-        case .radio: Color(red: 0.92, green: 0.51, blue: 0.17)
-        case .sport: Color(red: 0.10, green: 0.64, blue: 0.66)
-        case .disc: Color(red: 0.31, green: 0.42, blue: 0.92)
-        case .apple: Color(red: 0.40, green: 0.48, blue: 0.86)
-        }
-    }
 }
 
 func deviceIcon(_ name: String) -> String {
@@ -77,35 +32,15 @@ func deviceIcon(_ name: String) -> String {
     return "cpu"
 }
 
-/// Room light. It takes the colour of whatever is running and stays dark at the bottom,
-/// where the lists are.
-struct Backdrop: View {
-    var tint: Color = sky
-    var strength = 0.30
-    @Environment(\.accessibilityReduceMotion) private var still
-
-    var body: some View {
-        ZStack {
-            Look.base
-            RadialGradient(colors: [tint.opacity(strength), tint.opacity(strength * 0.32), .clear],
-                           center: .init(x: 0.16, y: -0.08), startRadius: 0, endRadius: 1500)
-            RadialGradient(colors: [tint.opacity(strength * 0.36), .clear],
-                           center: .init(x: 1.02, y: 0.30), startRadius: 0, endRadius: 1050)
-        }
-        .animation(still ? nil : .easeInOut(duration: 1.1), value: tint)
-        .ignoresSafeArea()
-    }
-}
-
 struct Panel: ViewModifier {
     var tint: Color?
     var radius = Look.card
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         content
-            .background(LinearGradient(colors: [(tint ?? .white).opacity(tint == nil ? 0.075 : 0.26), .white.opacity(0.04)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing), in: shape)
-            .overlay(shape.strokeBorder(Look.hairline, lineWidth: 1))
+            .background(.white.opacity(0.09), in: shape)
+            .background((tint ?? .clear).opacity(0.10), in: shape)
+            .glassEdge(radius, strength: 0.7)
     }
 }
 
@@ -137,7 +72,7 @@ struct SetupButton: ButtonStyle {
             .font(.system(size: compact ? 29 : 31, weight: selected || compact ? .semibold : .medium))
             .padding(.horizontal, compact ? 30 : 26).frame(height: compact ? 64 : 84)
             .foregroundStyle(focused ? Color.black : selected ? (compact ? .white : tint) : .white.opacity(compact ? 0.72 : 1))
-            .plate(focused ? .white : selected ? (compact ? .white.opacity(0.18) : tint.opacity(0.18)) : compact ? .clear : Look.surface,
+            .plate(focused ? .white : selected ? (compact ? .white.opacity(0.20) : tint.opacity(0.18)) : compact ? .clear : Look.surface,
                    radius: compact ? 32 : Look.row, lifted: focused)
             .opacity(enabled ? 1 : locked ? 0.82 : 0.5)
             .scaleEffect(configuration.isPressed ? 0.97 : focused ? (compact ? 1.05 : 1.025) : 1)
@@ -151,16 +86,48 @@ struct ActionButton: ButtonStyle {
     var prominent = false
     var tint = sky
     var wide = false
+    /// For the few actions of a full-screen page.
+    var large = false
     @Environment(\.isFocused) private var focused
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
+        let height: CGFloat = large ? 78 : 66
         configuration.label
-            .font(.system(size: 29, weight: .semibold)).lineLimit(1)
-            .padding(.horizontal, 32).frame(minWidth: 66, maxWidth: wide ? .infinity : nil).frame(height: 66)
+            .font(.system(size: large ? 31 : 29, weight: .semibold)).lineLimit(1)
+            .padding(.horizontal, large ? 38 : 32).frame(minWidth: height, maxWidth: wide ? .infinity : nil).frame(height: height)
             .foregroundStyle(focused ? Color.black : .white)
-            .plate(focused ? .white : prominent ? tint.opacity(0.55) : .white.opacity(0.12), radius: 33, lifted: focused)
+            .plate(focused ? .white : .white.opacity(prominent ? 0.26 : 0.15), radius: height / 2, lifted: focused)
+            .glassEdge(height / 2, strength: focused ? 0 : prominent ? 1 : 0.6)
             .opacity(enabled ? 1 : 0.55)
             .scaleEffect(configuration.isPressed ? 0.96 : focused ? (wide ? 1.03 : 1.06) : 1)
+            .animation(Look.lift, value: focused)
+            .animation(Look.lift, value: configuration.isPressed)
+    }
+}
+
+/// A line of text that turns into a row under the thumb.
+struct QuietButton: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 31, weight: .medium))
+            .padding(.horizontal, 22).frame(height: 64)
+            .foregroundStyle(focused ? Color.black : Look.quiet)
+            .plate(focused ? .white : .clear, radius: 20, lifted: focused)
+            .scaleEffect(configuration.isPressed ? 0.97 : focused ? 1.04 : 1)
+            .animation(Look.lift, value: focused)
+    }
+}
+
+/// A large pane of glass that opens something.
+struct PaneButton: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(focused ? Color.black : .white)
+            .plate(focused ? .white : .white.opacity(0.11), radius: 42, lifted: focused)
+            .glassEdge(42, strength: focused ? 0 : 0.9)
+            .scaleEffect(configuration.isPressed ? 0.99 : focused ? 1.045 : 1)
             .animation(Look.lift, value: focused)
             .animation(Look.lift, value: configuration.isPressed)
     }
@@ -174,10 +141,10 @@ struct KeyButton: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 36, weight: .semibold))
+            .font(.system(size: 38, weight: .semibold))
             .frame(width: size.width, height: size.height)
             .foregroundStyle(focused ? Color.black : .white.opacity(enabled ? 0.94 : 0.24))
-            .plate(focused ? .white : bare ? .clear : .white.opacity(enabled ? 0.11 : 0.045),
+            .plate(focused ? .white : bare ? .clear : .white.opacity(enabled ? 0.13 : 0.05),
                    radius: min(size.width, size.height) / 2, lifted: focused)
             .scaleEffect(configuration.isPressed ? 0.90 : focused ? 1.12 : 1)
             .animation(Look.lift, value: focused)

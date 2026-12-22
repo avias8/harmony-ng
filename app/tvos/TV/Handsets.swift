@@ -133,7 +133,7 @@ struct Handsets: View {
     }
 
     private var ps3: some View {
-        card("ps3-bd", tint: Mood.disc.tint) {
+        card("ps3-bd", tint: Place.desk.glow) {
             title("PS3 Blu-ray remote")
             if model.bluetooth?.paired == true {
                 line(model.bluetooth?.connected == true ? "Connected" : "Paired", "checkmark.circle.fill", .mint)

@@ -20,7 +20,7 @@ struct PluginPage: View {
                             Text(parts.prefix(2).joined(separator: " ")).font(.system(size: 46, weight: .bold)).monospacedDigit()
                             Text(parts.last == "RAM available" ? "Memory available" : "Storage free").font(.system(size: 26)).foregroundStyle(Look.quiet)
                         }
-                        .padding(28).frame(maxWidth: .infinity, alignment: .leading).panel(tint: sky.opacity(0.7))
+                        .padding(28).frame(maxWidth: .infinity, alignment: .leading).panel()
                         .accessibilityElement(children: .combine)
                     }
                 }

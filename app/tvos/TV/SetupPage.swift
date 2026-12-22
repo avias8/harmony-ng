@@ -12,8 +12,8 @@ struct SetupPage<Content: View>: View {
         VStack(alignment: .leading, spacing: 30) {
             HStack {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(context).font(.system(size: 28, weight: .semibold)).foregroundStyle(sky).lineLimit(1)
-                    Text(title).font(.system(size: 54, weight: .bold))
+                    Text(context).font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet).lineLimit(1)
+                    Text(title).font(.system(size: 56, weight: .bold)).tracking(-0.8)
                 }
                 Spacer()
                 Button(close) { dismiss() }.buttonStyle(ActionButton())
@@ -25,7 +25,7 @@ struct SetupPage<Content: View>: View {
         }
         .padding(.horizontal, -30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Backdrop(strength: 0.22))
+        .background(Backdrop(dim: 0.22))
         .onExitCommand { dismiss() }
     }
 }

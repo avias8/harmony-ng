@@ -55,17 +55,26 @@ struct SettingsPane: View {
     }
     private var hero: some View {
         let title = name.isEmpty ? (activity?.name ?? (device == nil ? "New activity" : "Device")) : name
-        let mood = Mood(title + " " + (activity?.icon ?? ""))
-        let tint = device == nil ? mood.tint : sky
+        let place = activity.flatMap { Place.all(for: model.activities.filter { $0.id != "-1" })[$0.id] } ?? .living
         return HStack(spacing: 30) {
-            Glyph(symbol: device.map { deviceIcon($0.type + " " + title) } ?? mood.symbol, tint: tint, size: 96)
+            if let device {
+                Image(systemName: deviceIcon(device.type + " " + title)).font(.system(size: 56, weight: .medium)).frame(width: 96)
+            }
             VStack(alignment: .leading, spacing: 8) {
                 Text(title).font(.system(size: 48, weight: .bold)).lineLimit(1).minimumScaleFactor(0.6)
                 Text(subtitle).font(.system(size: 27)).foregroundStyle(Look.quiet).lineLimit(2)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 36).frame(height: 164).panel(tint: tint)
+        .padding(.horizontal, 36).frame(height: 172)
+        .background {
+            if device == nil {
+                Image(decorative: place.rawValue + "-card").resizable().scaledToFill()
+                    .overlay(LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing))
+            } else { Color.white.opacity(0.10) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Look.card, style: .continuous))
+        .glassEdge(Look.card)
     }
 
     var body: some View {
@@ -73,7 +82,7 @@ struct SettingsPane: View {
             hero
             if activity != nil && activity?.settings == nil {
                 Notice(symbol: "exclamationmark.arrow.circlepath", title: "Not fully loaded",
-                       detail: "The Hub didn’t return this whole activity. Refresh from the Hub tab before editing it.")
+                       detail: "The Hub didn’t return this whole activity. Refresh under Settings before editing it.")
             } else {
                 ScrollView {
                     VStack(spacing: 12) {

@@ -31,17 +31,19 @@ struct Root: View {
         #endif
         return Session()
     }()
+    @State private var room = Room()
     var body: some View {
         ZStack {
-            Backdrop(tint: session.disconnected ? .orange.opacity(0.5) : session.running.map { Mood($0).tint } ?? sky)
+            Look.base.ignoresSafeArea()
             if let hub = session.hub {
                 Dashboard(hub: hub).transition(.opacity)
             } else {
-                PickerScreen().transition(.opacity.combined(with: .scale(scale: 1.02)))
+                PickerScreen().onAppear { room.place = .living }.transition(.opacity.combined(with: .scale(scale: 1.02)))
             }
         }
         .animation(.easeInOut(duration: 0.35), value: session.hub == nil)
         .environment(session)
+        .environment(room)
         .alert("Harmony-NG", isPresented: Binding(get: { session.message != nil }, set: { if !$0 { session.message = nil } })) {
             Button("OK") {}
         } message: { Text(session.message ?? "") }
@@ -191,20 +193,25 @@ struct PickerScreen: View {
 
     var body: some View {
         HStack(spacing: 110) {
-            VStack(alignment: .leading, spacing: 26) {
-                Image("Mark").resizable().frame(width: 132, height: 132).clipShape(.circle)
-                Text("Harmony-NG").font(.system(size: 88, weight: .bold)).fixedSize()
-                Text("Activities, devices and remotes").font(.system(size: 30, weight: .medium)).foregroundStyle(Look.quiet)
-                Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.5))
-            }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 16) {
+                Spacer()
+                Text("Harmony-NG").font(.system(size: 100, weight: .bold)).tracking(-2.4).fixedSize()
+                Text("Everything in the room, from one place.").font(.system(size: 32, weight: .medium)).foregroundStyle(Look.quiet)
+                Text("By iranl and contributors").font(.system(size: 24)).foregroundStyle(.white.opacity(0.55))
+            }
+            .shadow(color: .black.opacity(0.4), radius: 18)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 30)
             Group {
                 if model.needsLogin { loginForm } else { hubList }
             }
             .focusScope(loginScope).disabled(model.busy)
-            .padding(44).frame(width: 940).panel()
+            .padding(44).frame(width: 900)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
+            .glassEdge(44)
             .overlay { if model.busy { connecting } }
             .animation(Look.settle, value: model.needsLogin)
         }
+        .background { Backdrop(sharp: true, dim: 0.12) }
         .onChange(of: model.needsLogin && !model.busy, initial: true) { _, ready in
             // Do not steal focus on every keystroke or when a remote fill updates both fields.
             if ready { resetFocus(in: loginScope) }
