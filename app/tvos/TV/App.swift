@@ -152,7 +152,7 @@ struct PickerScreen: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Sign in").font(.system(size: 44, weight: .bold))
-                    Text(model.address).font(.system(size: 26, weight: .medium)).foregroundStyle(sky).lineLimit(1)
+                    Text(model.address).font(.system(size: 26, weight: .medium)).foregroundStyle(Look.quiet).lineLimit(1)
                 }
                 Spacer()
                 HubPasswordButton(origin: model.address, login: $login) {
@@ -206,6 +206,7 @@ struct PickerScreen: View {
             }
             .focusScope(loginScope).disabled(model.busy)
             .padding(44).frame(width: 900)
+            .background(.black.opacity(0.42), in: RoundedRectangle(cornerRadius: 44, style: .continuous))
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 44, style: .continuous))
             .glassEdge(44)
             .overlay { if model.busy { connecting } }
