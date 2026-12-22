@@ -17,6 +17,8 @@ use crate::theme::{self, size};
 use crate::ui;
 use crate::wall;
 
+/// How much of an upright iPad's height the touchpad takes.
+pub(super) const PAD_SHARE: f32 = 0.38;
 /// The narrowest window with a sidebar.
 const ROOMY: f32 = 1000.;
 /// What `transport_and_keypad` draws at a scale of 1: its width and height.
@@ -358,6 +360,17 @@ impl HngApp {
         // The bars, header, device row, tabs and transport, then the card's own text.
         let room = h - KEYPAD.1 * scale - 430. - 170.;
         (room >= 0.).then_some((scale, room))
+    }
+
+    /// The same for the touchpad of an activity: the height left for a cover above it.
+    pub(super) fn over_pad(&self, width: f32) -> Option<f32> {
+        if self.page_device().is_some() || self.wide_panel() {
+            return None;
+        }
+        self.upright(width)?;
+        // The bars, header, device row, tabs and the keys below, then the card's own text.
+        let room = self.now.size.1 * (1. - PAD_SHARE) - 430. - 170.;
+        (room >= 0.).then_some(room)
     }
 
     /// What plays, small, by the remote's keys: a tap opens it full screen. A cover is at most

@@ -312,11 +312,7 @@ impl HngApp {
         for (i, d) in devices.iter().enumerate() {
             let id = d.id.clone();
             let on = running.contains(&d.id);
-            let detail = [d.kind.as_str(), d.model.as_str()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect::<Vec<_>>()
-                .join(" · ");
+            let detail = profiles::detail(d);
             list = list.child(
                 div()
                     .id(SharedString::from(format!("device-{i}")))
@@ -327,6 +323,7 @@ impl HngApp {
                     .px_4()
                     .py_3()
                     .when(i > 0, |d| d.border_t_1().border_color(theme::border()))
+                    .min_h(px(68.))
                     .active(|s| s.bg(theme::key()))
                     .child(ui::icon_tile(device_icon(d), on))
                     .child(
@@ -335,11 +332,11 @@ impl HngApp {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .child(div().truncate().child(d.name.clone()))
+                            .child(div().truncate().font_weight(FontWeight::MEDIUM).child(d.name.clone()))
                             .when(!detail.is_empty() || on, |row| {
                                 row.child(
                                     div()
-                                        .text_size(px(size::CAPTION))
+                                        .text_size(px(size::SUBTITLE))
                                         .text_color(theme::muted())
                                         .truncate()
                                         .child(if on {
@@ -354,7 +351,7 @@ impl HngApp {
                                 )
                             }),
                     )
-                    .child(ui::icon("chevron-right", 20., theme::muted()))
+                    .child(ui::icon("chevron-right", 18., theme::outline()))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.open_device_page(Some(id.clone()), cx)
                     })),

@@ -775,6 +775,47 @@ pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
     }
 }
 
+/// A command's name with its words apart, for reading: "InputBluRay2" is "Input Blu Ray 2".
+pub fn spaced(name: &str) -> String {
+    let mut out = String::with_capacity(name.len() + 4);
+    let mut last: Option<char> = None;
+    for c in name.chars() {
+        if let Some(l) = last
+            && ((l.is_lowercase() && c.is_uppercase())
+                || (l.is_alphabetic() && c.is_ascii_digit() && !name.contains(' '))
+                || (l.is_ascii_digit() && c.is_uppercase() && out.chars().any(char::is_lowercase)))
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        last = Some(c);
+    }
+    out
+}
+
+/// A device in a list: what it is and its model.
+pub fn detail(d: &Device) -> String {
+    [kind_label(d, kind(d)), d.model.trim()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+#[cfg(test)]
+#[test]
+fn command_names_read_as_words() {
+    for (name, read) in [
+        ("InputBluRay2", "Input Blu Ray 2"),
+        ("Zone2On", "Zone 2 On"),
+        ("HDR", "HDR"),
+        ("Power Toggle", "Power Toggle"),
+        ("play", "play"),
+    ] {
+        assert_eq!(spaced(name), read);
+    }
+}
+
 /// A device's name for the switcher: without a note in brackets ("Apple TV (network)").
 pub fn chip_name(name: &str) -> String {
     let cut = name.split('(').next().unwrap_or(name).trim();

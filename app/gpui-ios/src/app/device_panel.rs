@@ -42,7 +42,9 @@ impl HngApp {
             .iter()
             .any(|&k| self.keymap.binding(k).is_some());
         let card = self.device_card(device, kind, &panel, cx);
+        // The keys sit at the bottom, under the thumb.
         let col = div()
+            .flex_1()
             .flex()
             .flex_col()
             .gap_3()
@@ -104,7 +106,7 @@ impl HngApp {
 
             Kind::Disc => col
                 .children(self.primary_grid(device, kind, &panel, 1, inner, cx))
-                .child(div().flex_1())
+                .child(self.sent_room())
                 .child(self.disc_transport(device, &panel, cx))
                 .children(keypad)
                 .into_any_element(),
@@ -119,7 +121,7 @@ impl HngApp {
                     inner,
                     cx,
                 ))
-                .child(div().flex_1())
+                .child(self.sent_room())
                 .when(any_transport, |d| d.child(transport))
                 .children(keypad)
                 .into_any_element(),
@@ -133,7 +135,7 @@ impl HngApp {
                     inner,
                     cx,
                 ))
-                .child(div().flex_1())
+                .child(self.sent_room())
                 .when(any_transport, |d| d.child(transport))
                 .children(keypad)
                 .into_any_element(),
@@ -255,7 +257,10 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let state = self.device_states.get(&device.id);
-        let facts = state.map(|s| s.facts().join(" · ")).unwrap_or_default();
+        let mut facts = state.map(|s| s.facts().join(" · ")).unwrap_or_default();
+        if let Some(first) = facts.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
         let has_power =
             panel.power_on.is_some() || panel.power_off.is_some() || panel.power_toggle.is_some();
         if !has_power && panel.eject.is_none() && facts.is_empty() {
@@ -280,6 +285,8 @@ impl HngApp {
                 .pr_2()
                 .rounded(px(20.))
                 .bg(theme::card())
+                .border_1()
+                .border_color(theme::border())
                 .child(ui::icon_tile(icon, on))
                 .child(
                     div()
@@ -318,7 +325,7 @@ impl HngApp {
     ) -> Div {
         let mut out = div().flex().items_center().gap_2();
         if panel.power_on.is_some() || panel.power_off.is_some() {
-            let mut track = div().flex().p_1().gap_1().rounded_full().bg(theme::key());
+            let mut track = div().flex().p_1().gap_1().rounded_full().bg(theme::key()).border_1().border_color(theme::border());
             for (id, label, cmd, lit_when, lit_bg, lit_fg) in [
                 (
                     "pw-on",
@@ -375,7 +382,9 @@ impl HngApp {
                 self.command_button(device, "eject".into(), "Eject".into(), eject.clone(), cx)
                     .size(px(42.))
                     .rounded_full()
-                    .bg(theme::key())
+                    .bg(theme::key_face())
+                    .border_1()
+                    .border_color(theme::border())
                     .child(ui::icon("eject", 20., theme::text())),
             );
         }
@@ -401,7 +410,7 @@ impl HngApp {
         {
             shown[room - 1] = c.clone();
         }
-        let mut track = div().flex().p_1().gap_1().rounded(px(18.)).bg(theme::key());
+        let mut track = ui::segments();
         for (i, c) in shown.iter().enumerate() {
             let lit = profiles::is_current(c, current.as_deref());
             track = track.child(
@@ -417,16 +426,12 @@ impl HngApp {
                 .h(px(40.))
                 .px_1()
                 .rounded(px(14.))
-                .when(lit, |d| d.bg(theme::accent_container()))
+                .when(lit, |d| d.bg(theme::key_raised()))
                 .child(
                     div()
                         .truncate()
                         .text_size(px(size::SUBTITLE))
-                        .text_color(if lit {
-                            theme::on_accent_container()
-                        } else {
-                            theme::text()
-                        })
+                        .text_color(if lit { theme::text() } else { theme::muted() })
                         .when(lit, |d| d.font_weight(FontWeight::MEDIUM))
                         .child(c.label.clone()),
                 ),
@@ -632,7 +637,9 @@ impl HngApp {
             .items_center()
             .gap_3()
             .rounded(px(26.))
-            .bg(theme::key())
+            .bg(theme::key_face())
+            .border_1()
+            .border_color(theme::border())
             .child(side(self, Key::VolumeDown, "minus", cx))
             .child(
                 div()
@@ -668,12 +675,7 @@ impl HngApp {
 
     /// Levels, one to a row: the name, then − and +.
     fn steppers(&self, device: &Device, panel: &Panel, cx: &mut Context<Self>) -> Div {
-        let mut list = div()
-            .flex()
-            .flex_col()
-            .rounded(px(20.))
-            .bg(theme::card())
-            .overflow_hidden();
+        let mut list = super::card();
         for (i, s) in panel.steppers.iter().enumerate() {
             let button = |this: &Self,
                           id: String,
@@ -684,7 +686,9 @@ impl HngApp {
                 this.command_button(device, id.into(), label, cmd.to_string(), cx)
                     .size(px(40.))
                     .rounded_full()
-                    .bg(theme::key())
+                    .bg(theme::key_face())
+                    .border_1()
+                    .border_color(theme::border())
                     .child(ui::icon(icon, 18., theme::text()))
             };
             list = list.child(
@@ -770,7 +774,9 @@ impl HngApp {
                 .items_center()
                 .gap_1()
                 .rounded_full()
-                .bg(theme::key())
+                .bg(theme::key_face())
+                .border_1()
+                .border_color(theme::border())
                 .child(chapter(
                     self,
                     "ch-prev",
@@ -834,11 +840,9 @@ fn tile(
         .justify_center()
         .gap_1()
         .rounded(px(14.))
-        .bg(if lit {
-            theme::accent_container()
-        } else {
-            theme::key()
-        })
+        .bg(if lit { theme::accent_face() } else { theme::key_face() })
+        .border_1()
+        .border_color(theme::border())
         .when_some(icon, |d, icon| d.child(ui::icon(icon, 20., fg)))
         .child(
             div()

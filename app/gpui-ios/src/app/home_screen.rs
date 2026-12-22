@@ -278,7 +278,7 @@ impl HngApp {
         let mut form = div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_4()
             .child(ui::screen_title(match editor.change {
                 Change::Activity { .. } => "Edit activity",
                 Change::Device { .. } => "Edit device",
@@ -291,13 +291,20 @@ impl HngApp {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .pl_4()
+                    .pr_2()
+                    .py_2()
+                    .rounded(px(16.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::border())
                     .child(div().flex_1().child("Display order"));
                 for (icon, delta) in [("minus", -1), ("plus", 1)] {
                     if delta == 1 {
                         line = line.child(order.map(|o| o.to_string()).unwrap_or("–".into()));
                     }
                     line = line.child(
-                        ui::round_button(icon, icon, theme::key(), theme::text()).on_click(
+                        ui::round_button(icon, icon, theme::key(), theme::text()).size(px(44.)).on_click(
                             cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
                                     change: Change::Activity { order, .. },
@@ -644,11 +651,7 @@ impl HngApp {
                 let detail = if d.hide_on_remote {
                     "Hidden on remote".into()
                 } else {
-                    [d.kind.as_str(), d.model.as_str()]
-                        .into_iter()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · ")
+                    crate::profiles::detail(d)
                 };
                 (
                     d.name.clone(),
@@ -770,6 +773,36 @@ impl HngApp {
                                             .child(ui::dot(theme::live())),
                                     )
                                 })
+                        } else if !roomy && count % 2 == 1 && i + 1 == count {
+                            tile.flex_row()
+                                .items_center()
+                                .px_4()
+                                .py_4()
+                                .child(ui::icon(icon, 32., accent))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(title),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(size::SUBTITLE))
+                                                .text_color(if on { accent } else { theme::muted() })
+                                                .child(detail),
+                                        ),
+                                )
+                                .when(editing, |d| {
+                                    d.child(ui::icon("sliders", 20., theme::text()))
+                                })
+                                .when(on && !editing, |d| d.child(ui::dot(theme::live())))
                         } else {
                             tile.child(
                                 div()
