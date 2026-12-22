@@ -228,7 +228,7 @@ final class ConfigurationTests: XCTestCase {
     func testDeviceSave() {
         let app = launch("Devices")
         remote.press(.select)
-        for _ in 0..<4 { remote.press(.down) }
+        for _ in 0..<5 { remote.press(.down) }
         XCTAssertTrue(app.buttons["Show in web Devices tab"].hasFocus)
         remote.press(.select)
         XCTAssertTrue(app.buttons["Save to Hub"].waitForExistence(timeout: 3))

@@ -130,6 +130,7 @@ struct SetupButton: ButtonStyle {
             .background(focused ? Color.white : selected ? (compact ? Color.white.opacity(0.18) : tint.opacity(0.18))
                             : compact ? .clear : Look.surface,
                         in: RoundedRectangle(cornerRadius: compact ? 32 : Look.row, style: .continuous))
+            .compositingGroup() // The plate casts the shadow, not the text on it.
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
             .opacity(enabled ? 1 : 0.38)
             .scaleEffect(configuration.isPressed ? 0.97 : focused ? (compact ? 1.05 : 1.025) : 1)
@@ -151,6 +152,7 @@ struct ActionButton: ButtonStyle {
             .padding(.horizontal, 32).frame(minWidth: 66, maxWidth: wide ? .infinity : nil).frame(height: 66)
             .foregroundStyle(focused ? Color.black : .white)
             .background(focused ? Color.white : prominent ? tint.opacity(0.55) : .white.opacity(0.12), in: Capsule())
+            .compositingGroup()
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 20, y: 10)
             .opacity(enabled ? 1 : 0.38)
             .scaleEffect(configuration.isPressed ? 0.96 : focused ? (wide ? 1.03 : 1.06) : 1)
@@ -172,6 +174,7 @@ struct KeyButton: ButtonStyle {
             .foregroundStyle(focused ? Color.black : .white.opacity(enabled ? 0.94 : 0.24))
             .background(focused ? Color.white : bare ? .clear : .white.opacity(enabled ? 0.11 : 0.045),
                         in: RoundedRectangle(cornerRadius: min(size.width, size.height) / 2, style: .continuous))
+            .compositingGroup()
             .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 18, y: 10)
             .scaleEffect(configuration.isPressed ? 0.90 : focused ? 1.12 : 1)
             .animation(Look.lift, value: focused)

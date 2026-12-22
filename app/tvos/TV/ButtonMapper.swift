@@ -331,20 +331,6 @@ struct ButtonMapper: View {
         let buttons: [String]
     }
 
-    private struct LeaderLine: Shape {
-        var start: CGPoint
-        var knee: CGPoint
-        var end: CGPoint
-
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.move(to: start)
-            path.addLine(to: knee)
-            path.addLine(to: end)
-            return path
-        }
-    }
-
     @Environment(Session.self) private var model
     @Environment(\.dismiss) private var dismiss
 
@@ -918,7 +904,7 @@ struct ButtonMapper: View {
         }
         .task { await load() }
         .task(id: listening) { await listenForPresses() }
-        .sheet(isPresented: $showCommandPicker) {
+        .fullScreenCover(isPresented: $showCommandPicker) {
             CommandPickerSheet(
                 buttonLabel: "\(selectedLabel) · \(stage.rawValue)",
                 activities: model.activities,
@@ -936,7 +922,7 @@ struct ButtonMapper: View {
                 }
             )
         }
-        .sheet(isPresented: $showDefaultsPicker) {
+        .fullScreenCover(isPresented: $showDefaultsPicker) {
             DefaultsDeviceSheet(
                 activity: activeActivity,
                 devices: model.devices,
@@ -1084,13 +1070,6 @@ struct ButtonMapper: View {
                     return (cy - pt.y) * (zoom - 1.0) * 0.85
                 }()
 
-                let screenPoint: CGPoint? = selectedPoint.map { pt in
-                    CGPoint(
-                        x: cx + (pt.x - cx) * zoom + panX,
-                        y: cy + (pt.y - cy) * zoom + panY
-                    )
-                }
-
                 ZStack {
                     ZStack {
                         Image(imageName)
@@ -1117,30 +1096,6 @@ struct ButtonMapper: View {
                     .animation(.spring(response: 0.34, dampingFraction: 0.86), value: selectedButton)
                     .animation(.spring(response: 0.34, dampingFraction: 0.86), value: focusZoom)
 
-                    // Un-scaled HUD callout overlay so text stays crisp at 1× and never clips off-stage.
-                    if let btn = selectedButton, let pt = screenPoint {
-                        calloutOverlay(for: btn, at: pt, containerSize: geo.size)
-                            .frame(width: geo.size.width, height: geo.size.height)
-                            .allowsHitTesting(false)
-                            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: selectedButton)
-                            .animation(.spring(response: 0.34, dampingFraction: 0.86), value: focusZoom)
-                    }
-
-                    // Stage hardware badge (top-left)
-                    HStack(spacing: 6) {
-                        Circle().fill(spotlightColor).frame(width: 6, height: 6)
-                        Text("\(remoteModel) · \(activeButtons.count) keys")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.85))
-                            .lineLimit(1)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
-                    .position(x: 112, y: 26)
-                    .allowsHitTesting(false)
-
                     // Active zoom indicator (bottom-center)
                     if focusZoom {
                         Text("1.55× Zoom · \(selectedLabel)")
@@ -1161,64 +1116,6 @@ struct ButtonMapper: View {
             }
         }
         .frame(width: 560, height: 650)
-    }
-
-    /// Un-scaled elbow leader line + floating frosted pill clamped cleanly within the stage bounds.
-    private func calloutOverlay(for btn: String, at point: CGPoint, containerSize: CGSize) -> some View {
-        let state = buttonState(for: btn)
-        let entry = stageEntry(for: btn, stage: stage) ?? inheritedEntry(for: btn, stage: stage)
-        let summary = shortSummary(for: entry)
-        let pillRight = point.x < containerSize.width * 0.52
-
-        let halfW: CGFloat = 146
-        let targetX: CGFloat = pillRight
-            ? min(containerSize.width - halfW, max(halfW, containerSize.width - halfW - 6))
-            : max(halfW, min(containerSize.width - halfW, halfW + 6))
-        let targetY: CGFloat = min(containerSize.height - 68, max(68, point.y))
-        let shelfEdgeX: CGFloat = pillRight ? targetX - 136 : targetX + 136
-        let kneeX: CGFloat = pillRight
-            ? min(shelfEdgeX, max(point.x + 14, shelfEdgeX - 24))
-            : max(shelfEdgeX, min(point.x - 14, shelfEdgeX + 24))
-
-        return ZStack {
-            LeaderLine(
-                start: point,
-                knee: CGPoint(x: kneeX, y: targetY),
-                end: CGPoint(x: shelfEdgeX, y: targetY)
-            )
-            .stroke(state.color.opacity(0.9), style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-
-            Circle()
-                .fill(state.color)
-                .frame(width: 8, height: 8)
-                .shadow(color: state.color.opacity(0.9), radius: 6)
-                .position(point)
-
-            HStack(spacing: 8) {
-                Circle().fill(state.color).frame(width: 7, height: 7)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(displayName(for: btn))
-                        .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Text(spoken(summary))
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundStyle(state == .stale ? .orange : .white.opacity(0.84))
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .frame(maxWidth: 276, alignment: .leading)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(state.color.opacity(0.65), lineWidth: 1.25)
-            )
-            .position(x: targetX, y: targetY)
-        }
     }
 
     private func hotspot(for btn: String, at point: CGPoint) -> some View {
@@ -1720,85 +1617,77 @@ private struct CommandPickerSheet: View {
         }
     }
 
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet).padding(.top, 14)
+    }
+
+    private func grid(@ViewBuilder _ items: () -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 22), count: 3), alignment: .leading, spacing: 18) { items() }
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text).font(.system(size: 24, weight: .semibold)).opacity(0.62)
+    }
+
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        tabChip(.all, title: "All", highlightDot: false)
-                        tabChip(.activityActions, title: "Activity actions", highlightDot: false)
-                        ForEach(sortedDevices) { device in
-                            let inAct = activeActivity?.deviceIDs.contains(device.id) ?? false
-                            tabChip(.device(device.id), title: device.name, highlightDot: inAct)
-                        }
-                    }
-                    .padding(.horizontal, 40)
-                }
-
-                List {
-                    if showActivityActions {
-                        Section("Activity actions") {
-                            Button {
-                                onPickActivityAction([
-                                    "action": "activity_stop",
-                                    "type": "activity_stop"
-                                ])
-                                dismiss()
-                            } label: {
-                                Label("Power off and end the activity", systemImage: "power")
-                            }
-                            ForEach(activities.filter { $0.id != "-1" }) { act in
-                                Button {
-                                    onPickActivityAction([
-                                        "action": "activity_start",
-                                        "type": "activity_start",
-                                        "activityId": act.id
-                                    ])
-                                    dismiss()
-                                } label: {
-                                    Label("Start \(act.name)", systemImage: "play.circle.fill")
-                                }
-                            }
-                        }
-                    }
-
-                    ForEach(visibleDevices) { device in
-                        Section(device.name) {
-                            ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
-                                Button {
-                                    onPickCommand(device, entry)
-                                    dismiss()
-                                } label: {
-                                    HStack(spacing: 10) {
-                                        Text(entry.label ?? spoken(entry.name))
-                                        Spacer()
-                                        if let transport = transportBadge(entry.transport) {
-                                            Text(transport)
-                                                .font(.system(size: 24, weight: .semibold))
-                                                .foregroundStyle(sky)
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 3)
-                                                .background(sky.opacity(0.14), in: Capsule())
-                                        }
-                                        if let badge = entry.holdBadge {
-                                            Text(badge)
-                                                .font(.system(size: 24, weight: .semibold))
-                                                .foregroundStyle(.white.opacity(0.75))
-                                                .padding(.horizontal, 10)
-                                                .padding(.vertical, 3)
-                                                .background(.white.opacity(0.10), in: Capsule())
-                                        }
-                                    }
-                                }
-                            }
-                        }
+        SetupPage(title: "Map \(buttonLabel)", context: activeActivity?.name ?? "Every activity", close: "Cancel") {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    tabChip(.all, title: "All", highlightDot: false)
+                    tabChip(.activityActions, title: "Activity actions", highlightDot: false)
+                    ForEach(sortedDevices) { device in
+                        tabChip(.device(device.id), title: device.name,
+                                highlightDot: activeActivity?.deviceIDs.contains(device.id) ?? false)
                     }
                 }
             }
-            .navigationTitle("Map \(buttonLabel)")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+            .scrollClipDisabled()
+            .focusSection()
+
+            ForEach(visibleDevices) { device in
+                heading(device.name)
+                grid {
+                    ForEach(Array(device.catalog.enumerated()), id: \.offset) { _, entry in
+                        Button {
+                            onPickCommand(device, entry)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 14) {
+                                Text(entry.label ?? spoken(entry.name)).lineLimit(1).minimumScaleFactor(0.7)
+                                Spacer(minLength: 0)
+                                if let transport = transportBadge(entry.transport) { badge(transport) }
+                                if let hold = entry.holdBadge { badge(hold) }
+                            }
+                        }.buttonStyle(SetupButton())
+                    }
+                }
+            }
+
+            if showActivityActions {
+                heading("Activity actions")
+                grid {
+                    ForEach(activities.filter { $0.id != "-1" }) { act in
+                        Button {
+                            onPickActivityAction([
+                                "action": "activity_start",
+                                "type": "activity_start",
+                                "activityId": act.id
+                            ])
+                            dismiss()
+                        } label: {
+                            Label("Start \(act.name)", systemImage: "play.fill")
+                                .lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, alignment: .leading)
+                        }.buttonStyle(SetupButton())
+                    }
+                    Button {
+                        onPickActivityAction([
+                            "action": "activity_stop",
+                            "type": "activity_stop"
+                        ])
+                        dismiss()
+                    } label: {
+                        Label("Power off", systemImage: "power").frame(maxWidth: .infinity, alignment: .leading)
+                    }.buttonStyle(SetupButton())
                 }
             }
         }
@@ -1840,47 +1729,31 @@ private struct DefaultsDeviceSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if let activity {
-                    Section("Recommended") {
-                        Button {
-                            onSmartFill()
-                            dismiss()
-                        } label: {
-                            Label("Smart activity fill · \(activity.name)", systemImage: "sparkles")
-                                .foregroundStyle(.mint)
-                        }
-                    }
-                }
-                Section("Single device") {
-                    ForEach(sortedDevices) { device in
-                        let matchCount = matchCounter(device)
-                        Button {
-                            onPick(device)
-                            dismiss()
-                        } label: {
-                            HStack {
-                                Text(device.name)
-                                if let ids = activity?.deviceIDs, ids.contains(device.id) {
-                                    Text("In activity")
-                                        .font(.system(size: 24))
-                                        .foregroundStyle(sky)
-                                }
-                                Spacer()
-                                Text("\(matchCount) matching key\(matchCount == 1 ? "" : "s")")
-                                    .font(.system(size: 27))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
+        SetupPage(title: "Fill with defaults", context: activity?.name ?? "Every activity", close: "Cancel") {
+            if let activity {
+                Button {
+                    onSmartFill()
+                    dismiss()
+                } label: {
+                    Label("Smart fill for \(activity.name)", systemImage: "sparkles").frame(maxWidth: .infinity, alignment: .leading)
+                }.buttonStyle(SetupButton(selected: true, tint: .mint))
+                Text("Or use one device").font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet).padding(.top, 14)
             }
-            .navigationTitle("Apply defaults")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
-                }
+            ForEach(sortedDevices) { device in
+                let matchCount = matchCounter(device)
+                Button {
+                    onPick(device)
+                    dismiss()
+                } label: {
+                    HStack(spacing: 20) {
+                        Image(systemName: deviceIcon(device.type + " " + device.name)).frame(width: 46)
+                        Text(device.name).lineLimit(1)
+                        Spacer()
+                        Text((activity?.deviceIDs.contains(device.id) == true ? "In activity · " : "")
+                             + "\(matchCount) matching key\(matchCount == 1 ? "" : "s")")
+                            .font(.system(size: 27)).opacity(0.66)
+                    }
+                }.buttonStyle(SetupButton())
             }
         }
     }

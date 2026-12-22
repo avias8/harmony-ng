@@ -116,10 +116,10 @@ struct PickerScreen: View {
         let name = discovery.results.first { $0.value == address }?.key
         let memory = discovery.ramLabel(for: address)
         let known = model.saved.contains(address)
-        return HStack(spacing: 16) {
+        return HStack(spacing: 30) {
             Button { Task { await model.connect(address) } } label: {
                 HStack(spacing: 22) {
-                    Glyph(symbol: "homepod.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
+                    Glyph(symbol: "wifi.router.fill", tint: name == nil ? Color(white: 0.45) : sky, size: 60)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(name ?? address).font(.system(size: 31, weight: .semibold)).lineLimit(1)
                         Text(name == nil ? (known ? "Used before" : memory)
@@ -234,6 +234,7 @@ private struct HubRow: ButtonStyle {
             .padding(.horizontal, 22).frame(height: 100)
             .foregroundStyle(focused ? Color.black : .white)
             .background(focused ? Color.white : Look.surface, in: RoundedRectangle(cornerRadius: Look.row, style: .continuous))
+            .compositingGroup()
             .shadow(color: .black.opacity(focused ? 0.45 : 0), radius: 22, y: 12)
             .scaleEffect(configuration.isPressed ? 0.98 : focused ? 1.02 : 1)
             .animation(Look.lift, value: focused)

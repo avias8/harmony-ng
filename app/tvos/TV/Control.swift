@@ -4,7 +4,10 @@ import AppleHubKit
 /// The first screen: what is on, its remote, and everything else that can be started.
 /// The three bands never move, so the way to a key can be learned by thumb.
 struct Control: View {
+    /// True until the person has been to another tab. Later visits leave focus on the tabs.
+    var claimsFocus = false
     @Environment(Session.self) private var model
+    @State private var claimed = false
     @State private var chosen: String?
     @State private var stopping: ActivityState?
     @State private var launching: String?
@@ -53,10 +56,28 @@ struct Control: View {
                 }
             }
         } message: { Text("This ends \(model.running?.name ?? "the activity") and turns off its devices.") }
-        .onChange(of: model.current) { _, now in
-            if now?.state == 0 || now?.state == 2 { launching = nil }
+        .onChange(of: model.current, initial: true) { _, now in
+            if now?.state == 0 || now?.state == 2 {
+                launching = nil
+                claimFocus()
+            }
         }
-        .onChange(of: model.disconnected) { _, lost in if lost { launching = nil } }
+        .onChange(of: model.disconnected) { _, lost in
+            if lost {
+                launching = nil
+                claimed = true
+            }
+        }
+    }
+
+    /// The first launch opens on Select, or on the first activity when everything is off.
+    /// Left alone, the focus engine picks Power off.
+    private func claimFocus() {
+        guard claimsFocus, !claimed else { return }
+        claimed = true
+        guard chosen == nil else { return }
+        // The keys exist only after this update.
+        Task { @MainActor in spot = model.running != nil && model.route("Select") != nil ? .key("Select") : home }
     }
 
     private func leaveDevice() {
@@ -67,7 +88,7 @@ struct Control: View {
     }
 
     private var room: some View {
-        VStack(alignment: .leading, spacing: 30) {
+        VStack(alignment: .leading, spacing: 26) {
             stage.frame(height: 400).focusSection()
             shelf("Activities") {
                 ForEach(activities) { item in
