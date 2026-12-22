@@ -47,7 +47,44 @@ use gpui::{App, AppContext, KeyBinding, TaskExt, WindowOptions, actions};
 actions!(hng, [Quit]);
 
 #[cfg(not(target_os = "android"))]
+/// For the UI tests: notes in `HNG_KEYS_FILE` the hardware keys the app saw, and those GPUI has
+/// no name for, to tell a key that never came from one the Hub never got.
+#[cfg(all(debug_assertions, target_os = "ios"))]
+mod key_log {
+    use std::{fs::File, io::Write as _};
+
+    struct KeyLog(File);
+
+    impl log::Log for KeyLog {
+        fn enabled(&self, about: &log::Metadata) -> bool {
+            let from = about.target();
+            from.starts_with("gpui_platform_ios") || from.starts_with("hng_gpui")
+        }
+
+        fn log(&self, record: &log::Record) {
+            if self.enabled(record.metadata()) {
+                let _ = writeln!(&self.0, "{}", record.args());
+            }
+        }
+
+        fn flush(&self) {}
+    }
+
+    pub fn start() {
+        let Some(path) = std::env::var_os("HNG_KEYS_FILE") else {
+            return;
+        };
+        if let Ok(file) = File::create(path)
+            && log::set_boxed_logger(Box::new(KeyLog(file))).is_ok()
+        {
+            log::set_max_level(log::LevelFilter::Debug);
+        }
+    }
+}
+
 fn main() {
+    #[cfg(all(debug_assertions, target_os = "ios"))]
+    key_log::start();
     gpui_platform::application()
         .with_assets(assets::Assets)
         .run(|cx: &mut App| {

@@ -54,10 +54,45 @@ final class PadTests: XCTestCase {
         press(.downArrow, sends: "DirectionDown", "remote")
         press(.leftArrow, sends: "DirectionLeft", "remote")
         press(.rightArrow, sends: "DirectionRight", "remote")
-        press(.return, sends: "Select", "remote")
-        press(.delete, sends: "Back", "remote")
-        press(.escape, sends: "Back", "remote")
+        // XCTest's own `.return` sends the simulator nothing at all; a newline is the Return key.
+        // It cannot send Delete or Escape either (see `testWhichKeysArrive`), so those two need a
+        // person with a keyboard.
+        press(XCUIKeyboardKey("\n"), sends: "Select", "remote")
         press(XCUIKeyboardKey("m"), sends: "Mute", "remote")
+    }
+
+    /// Notes which ways of sending a key reach the app at all; the full-screen view and the remote
+    /// may differ. Fails nothing: it shows which keys a test can
+    /// send, as XCTest silently drops some.
+    func testWhichKeysArrive() {
+        openHub()
+        var report = ""
+        for place in ["full screen", "remote"] {
+            if place == "remote" { toRemote() }
+            let ways: [(String, () -> Void)] = [
+                ("return", { self.app.typeKey(.return, modifierFlags: []) }),
+                ("newline", { self.app.typeKey("\n", modifierFlags: []) }),
+                ("delete", { self.app.typeKey(.delete, modifierFlags: []) }),
+                ("backspace character", { self.app.typeKey("\u{8}", modifierFlags: []) }),
+                ("rubout character", { self.app.typeKey("\u{7f}", modifierFlags: []) }),
+                ("escape", { self.app.typeKey(.escape, modifierFlags: []) }),
+                ("escape character", { self.app.typeKey("\u{1b}", modifierFlags: []) }),
+                ("page up", { self.app.typeKey(.pageUp, modifierFlags: []) }),
+                ("tab", { self.app.typeKey(.tab, modifierFlags: []) }),
+            ]
+            for (name, send) in ways {
+                let before = keysSeen().count
+                send()
+                pause(1.5)
+                let new = keysSeen().dropFirst(before).joined(separator: ", ")
+                report += "\(place): \(name) -> \(new.isEmpty ? "nothing" : new)\n"
+            }
+        }
+        print("KEYS ARRIVED\n" + report)
+        let text = XCTAttachment(string: report)
+        text.name = "which keys arrive"
+        text.lifetime = .keepAlways
+        add(text)
     }
 
     func testKeysAfterLeavingTheApp() {
@@ -98,9 +133,18 @@ final class PadTests: XCTestCase {
     enum Row { case overview, favorites, activity }
 
     func openHub() {
-        // The saved Hub's card, in the middle column.
-        tap(0.45, 0.36)
-        pause(5)
+        // The saved Hub's card, in the middle column. A busy test machine may answer too late the
+        // first time; the error then moves the card down.
+        for y in [0.36, 0.46, 0.46] {
+            tap(0.45, y)
+            pause(5)
+            let before = sent("DirectionLeft")
+            app.typeKey(.leftArrow, modifierFlags: [])
+            pause(2)
+            if sent("DirectionLeft") > before { return }
+            shot("the Hub did not open")
+        }
+        XCTFail("the simulated Hub did not open")
     }
 
     func toRemote() {
@@ -137,10 +181,15 @@ final class PadTests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while sent(command) == before && Date() < deadline { pause(0.3) }
         let count = sent(command) - before
-        let seen = (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n").suffix(6).joined(separator: ", ") ?? "none"
+        let seen = keysSeen().suffix(6).joined(separator: ", ")
         if count == 0 { shot("no \(command), \(place)") }
         XCTAssertGreaterThan(count, 0, "\(command) on \(place). Keys the app saw: \(seen). Hub log: \(get("log").suffix(300))",
                              file: file, line: line)
+    }
+
+    /// What the app noted of its hardware keys, oldest first.
+    func keysSeen() -> [Substring] {
+        (try? String(contentsOfFile: keys, encoding: .utf8))?.split(separator: "\n") ?? []
     }
 
     func tap(_ x: CGFloat, _ y: CGFloat) {
