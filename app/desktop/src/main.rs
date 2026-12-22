@@ -3849,6 +3849,7 @@ fn main() {
         None => eprintln!("Harmony-NG folder: not found"),
     }
     application().run(|cx: &mut App| {
+        hng_desktop::motion::follow_system(cx);
         text_field::bind_keys(cx);
         #[cfg(target_os = "macos")]
         macos::menus(cx);
