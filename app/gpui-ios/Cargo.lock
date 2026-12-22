@@ -1541,7 +1541,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1603,7 +1603,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1614,7 +1614,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1624,7 +1624,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1641,7 +1641,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -1656,7 +1656,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "async-task",
@@ -1688,7 +1688,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -1710,7 +1710,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1735,7 +1735,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1774,7 +1774,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1803,7 +1803,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1832,7 +1832,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -1840,7 +1840,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "etagere",
@@ -1856,7 +1856,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -1878,7 +1878,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1904,7 +1904,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "async-task",
  "backtrace",
@@ -1918,7 +1918,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "schemars",
  "serde",
@@ -1928,7 +1928,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "heapless",
  "rayon",
@@ -1937,7 +1937,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88a071db#88a071dbf3f873756ba2721d8dc150812f804d52"
+source = "git+https://github.com/avias8/gpui?rev=f02f2710#f02f2710ecd27ea3962ecdbc410a710346ba2abf"
 dependencies = [
  "anyhow",
  "log",
