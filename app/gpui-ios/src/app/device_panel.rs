@@ -42,7 +42,9 @@ impl HngApp {
             .iter()
             .any(|&k| self.keymap.binding(k).is_some());
         let card = self.device_card(device, kind, &panel, cx);
+        // As tall as the page, so the space above the keys leaves them within the thumb's reach.
         let col = div()
+            .flex_1()
             .flex()
             .flex_col()
             .gap_3()

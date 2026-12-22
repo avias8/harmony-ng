@@ -297,9 +297,62 @@ pub fn key_words(name: &str) -> String {
     }
 }
 
+/// A device's command for people: `DirectionUp` → "Up", `InputHDMI1` → "Input HDMI1". The Hub is
+/// still sent the command's own name.
+pub fn command_words(name: &str) -> String {
+    let name = match name.strip_prefix("Direction") {
+        Some(way @ ("Up" | "Down" | "Left" | "Right")) => way,
+        _ => name,
+    };
+    let chars: Vec<char> = name.chars().collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if c == '_' {
+            out.push(' ');
+            continue;
+        }
+        let new_word = c.is_ascii_uppercase()
+            && i > 0
+            && (chars[i - 1].is_ascii_lowercase() || chars[i - 1].is_ascii_digit());
+        // HDMI and TV stay in capitals.
+        let short = chars.get(i + 1).is_none_or(|n| !n.is_ascii_lowercase());
+        if new_word {
+            out.push(' ');
+            if !short {
+                out.extend(c.to_lowercase());
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    let mut chars = out.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => out,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn commands_read_as_words() {
+        for (name, words) in [
+            ("DirectionUp", "Up"),
+            ("InputHDMI1", "Input HDMI1"),
+            ("FastForward", "Fast forward"),
+            ("PowerOn", "Power on"),
+            ("input_tv", "Input tv"),
+            ("Mute", "Mute"),
+            ("Channel Up", "Channel Up"),
+            ("WatchTV", "Watch TV"),
+            ("3D", "3D"),
+            ("", ""),
+        ] {
+            assert_eq!(command_words(name), words);
+        }
+    }
 
     #[test]
     fn key_names_read_as_words() {

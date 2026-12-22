@@ -1498,7 +1498,7 @@ impl HngApp {
             .text_size(px(size::SUBTITLE))
             .whitespace_nowrap()
             .active(|s| s.bg(theme::key_raised()))
-            .child(command.clone())
+            .child(crate::remote_art::command_words(&command))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 haptics::tap();
                 this.send_tap(&command, &binding);
@@ -2673,9 +2673,15 @@ impl HngApp {
             Dir::Left => "chevron-left",
             Dir::Right => "chevron-right",
         };
+        // On Android the pad takes the page's height, and leaves the keys below it to the thumb.
+        let fill = cfg!(target_os = "android") && !self.wide_panel();
         let surface = div()
             .w(px(width - 32.))
-            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
+            .map(|d| match (fill, self.short_panel()) {
+                (true, _) => d.flex_1().min_h(px(200.)),
+                (_, true) => d.h(px(146.)),
+                _ => d.h(px((width - 32.) * 0.9)),
+            })
             .rounded(px(28.))
             .bg(theme::key())
             .border_1()
@@ -2732,7 +2738,7 @@ impl HngApp {
                     ),
             )
         });
-        div().flex().flex_col().gap_3().child(pad).child(
+        div().when(fill, |d| d.flex_1()).flex().flex_col().gap_3().child(pad).child(
             div()
                 .flex()
                 .flex_wrap()
@@ -2744,9 +2750,15 @@ impl HngApp {
 
     fn touchpad_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let entity = cx.entity().downgrade();
+        // On Android the pad takes the page's height, and leaves the keys below it to the thumb.
+        let fill = cfg!(target_os = "android") && !self.wide_panel();
         let surface = div()
             .w(px(width - 32.))
-            .h(px(if self.short_panel() { 146. } else { (width - 32.) * 0.9 }))
+            .map(|d| match (fill, self.short_panel()) {
+                (true, _) => d.flex_1().min_h(px(200.)),
+                (_, true) => d.h(px(146.)),
+                _ => d.h(px((width - 32.) * 0.9)),
+            })
             .rounded(px(28.))
             .bg(theme::key())
             .border_1()
@@ -2784,7 +2796,7 @@ impl HngApp {
             .child(self.round_key(Key::Play, "play", 56., cx))
             .child(self.round_key(Key::VolumeDown, "minus", 56., cx))
             .child(self.round_key(Key::VolumeUp, "plus", 56., cx));
-        div().flex().flex_col().gap_4().child(pad).child(keys)
+        div().when(fill, |d| d.flex_1()).flex().flex_col().gap_4().child(pad).child(keys)
     }
 
     fn is_pressed(&self, key: Key) -> bool {
@@ -3092,9 +3104,13 @@ impl HngApp {
                     command: name.clone(),
                     from_setup: false,
                 };
-                let label = name.clone();
+                let label = crate::remote_art::command_words(name);
                 group = group.child(
                     div()
+                        .children(crate::platform_actions::control(
+                            &format!("{label}, {}", device.name),
+                            crate::platform_actions::Control::Button,
+                        ))
                         .id(SharedString::from(format!("cmd-{di}-{ci}")))
                         .h(px(40.))
                         .px_3()
@@ -3107,7 +3123,7 @@ impl HngApp {
                             s.bg(theme::accent_container())
                                 .text_color(theme::on_accent_container())
                         })
-                        .child(name.clone())
+                        .child(label.clone())
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             haptics::tap();
                             this.send_tap(&label, &binding);
