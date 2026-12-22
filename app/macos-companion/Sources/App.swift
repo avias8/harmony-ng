@@ -181,6 +181,7 @@ struct Root: View {
               }.padding(.horizontal, 10).padding(.vertical, 7)
             }.menuStyle(.button).buttonStyle(RowStyle()).menuIndicator(.hidden).disabled(s.busy)
               .padding(8).accessibilityLabel("Hub: \(hub.name)")
+              .accessibilityValue(!s.online ? "Offline" : s.admin ? "Administrator" : "Operator")
           }
           .navigationSplitViewColumnWidth(
             min: 195 * scale.text, ideal: 224 * scale.text, max: 300 * scale.text)
