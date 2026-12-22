@@ -248,11 +248,15 @@ impl Companion {
             .as_ref()
             .filter(|_| !page.busy)
             .map(|c| {
-                format!(
-                    "Storage {}  ·  RAM {}",
-                    c.installed.storage_usage(),
-                    c.installed.resources.memory_usage()
-                )
+                [
+                    ("Storage", c.installed.storage_usage()),
+                    ("RAM", c.installed.resources.memory_usage()),
+                ]
+                .into_iter()
+                .filter(|(_, use_)| known(use_))
+                .map(|(what, use_)| format!("{what} {use_}"))
+                .collect::<Vec<_>>()
+                .join("  ·  ")
             })
             .unwrap_or_default();
         let mut choice = segments();
@@ -374,7 +378,7 @@ impl Companion {
                     if let Some(why) = text::incompatible(e) {
                         row = row.child(small(why))
                     }
-                    if !advice.detail.is_empty() {
+                    if advice.detail.split(" · ").any(known) {
                         let note = [advice.label, advice.detail.as_str()].map(str::trim);
                         let note: Vec<_> = note.into_iter().filter(|s| !s.is_empty()).collect();
                         row =
@@ -423,6 +427,18 @@ impl Companion {
             .into_any_element()
     }
 }
+/// Whether the Hub told this. A row of nothing but unknowns helps nobody.
+fn known(value: impl AsRef<str>) -> bool {
+    let value = value.as_ref().trim().to_lowercase();
+    !value.is_empty() && !value.ends_with("unknown")
+}
+
+#[test]
+fn rows_of_unknowns_are_left_out() {
+    assert!(known("12 MB of 32 MB"));
+    assert!(!known("Unknown") && !known("RAM unknown") && !known(""));
+}
+
 impl Plugins {
     pub fn idle(&self) -> bool {
         !self.busy
