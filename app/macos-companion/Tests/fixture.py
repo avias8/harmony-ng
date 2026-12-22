@@ -14,7 +14,8 @@ names=["Watch TV","Apple TV","Movie night","Play games","Listen to music"]
 activities=[dict(id=str(i),name=n,order=i,deviceIds=["1","2",str(i+1)] if i in (2,3) else ["1","2"],
  startSequence=[dict(type="Command",deviceId="1",command="PowerOn",hold=350,custom=42),dict(type="Delay",delay=1500),dict(type="Command",deviceId="2",command="PowerOn"),dict(type="Command",deviceId="1",command="InputHDMI1")],
  stopSequence=[dict(type="Command",deviceId="1",command="PowerOff")],bindings={"extra":"keep"}) for i,n in enumerate(names,1)]
-status={"hub_name":"Living Room","role":"admin","hub_id":"12345678901234-123456"}
+status={"hub_name":"Living Room","role":"admin","hub_id":"12345678901234-123456",
+ "capabilities":["input_switching","device_inputs","activity_help_fix"]}
 state={"activity":"2","state":2}
 bt={"enabled":True}
 log=[]

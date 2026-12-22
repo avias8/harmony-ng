@@ -53,6 +53,8 @@ public struct HubStatus: Sendable {
     public let name: String
     public let isAdmin: Bool
     public let irOutputs: Int
+    /// Features this firmware says it has, such as `device_inputs`.
+    public var capabilities: Set<String> = []
 }
 public struct ActivityState: Sendable, Equatable {
     public let id: String

@@ -218,7 +218,8 @@ public actor HubClient {
             if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
         }
         let irOutputs = (json["ir_outputs"] as? Int).map { $0 >= 7 ? 7 : 3 } ?? 3
-        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin, irOutputs: irOutputs)
+        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin, irOutputs: irOutputs,
+                         capabilities: Set((json["capabilities"] as? [Any] ?? []).compactMap { $0 as? String }))
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }
