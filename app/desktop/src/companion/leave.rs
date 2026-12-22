@@ -33,7 +33,7 @@ pub fn key_name(label: &str) -> Option<String> {
     let key = match label {
         "Create activity" => "N",
         "Refresh" => "R",
-        "Cancel" | "Close" | "Done" | "Back" | "Discard changes" => return Some("Esc".into()),
+        "Cancel" | "Close" | "Done" | "Back" => return Some("Esc".into()),
         _ => return None,
     };
     Some(if cfg!(target_os = "macos") {
@@ -51,14 +51,15 @@ impl Companion {
             || self.plugins.is_some()
     }
 
-    /// Goes back to the main window. Changes that are not saved are asked about first.
+    /// Goes back to the main window. Changes that are not saved are asked about first,
+    /// however often this is called: only the question's own button drops them.
     pub fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.pending.is_some() {
             return;
         }
         let changed = self.editor.as_ref().is_some_and(|e| e.changed(cx))
             || self.mapper.as_ref().is_some_and(|d| d.dirty());
-        if changed && !self.leaving {
+        if changed {
             self.leaving = true;
         } else {
             self.discard(window, cx);
@@ -207,6 +208,11 @@ fn changes_that_are_not_saved_are_asked_about() {
         app.step_back(w, cx);
         assert!(!app.leaving && app.editor.is_some(), "Escape keeps editing");
         app.leave(w, cx);
+        app.leave(w, cx);
+        assert!(
+            app.leaving && app.editor.is_some(),
+            "a double click on Close keeps the changes"
+        );
         app.discard(w, cx);
         assert!(!app.leaving && app.editor.is_none());
 

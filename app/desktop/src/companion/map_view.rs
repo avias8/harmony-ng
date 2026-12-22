@@ -596,7 +596,7 @@ impl Companion {
         let close = icon_button(
             "close-map",
             "close",
-            if d.dirty() { "Discard changes" } else { "Done" },
+            if d.dirty() { "Cancel" } else { "Done" },
             self.pending.is_none(),
             cx,
             |this, w, cx| this.leave(w, cx),

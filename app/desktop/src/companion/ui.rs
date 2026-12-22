@@ -2239,6 +2239,15 @@ impl Companion {
 
 /// The picture of an on and off switch. The row around it is the control.
 pub fn switch(on: bool) -> Div {
+    // A light knob in both states of the light theme: a dark one looks pressed.
+    let (track, knob) = match (on, theme::is_light()) {
+        (true, _) => (theme::primary(), theme::on_primary()),
+        (false, true) => (
+            theme::mix(theme::card(), theme::text_variant(), 0.7),
+            theme::card(),
+        ),
+        (false, false) => (theme::key_raised(), theme::text_variant()),
+    };
     div()
         .flex_none()
         .flex()
@@ -2247,13 +2256,9 @@ pub fn switch(on: bool) -> Div {
         .h(px(22.))
         .p(px(3.))
         .rounded_full()
-        .when(on, |v| v.justify_end().bg(theme::primary()))
-        .when(!on, |v| v.bg(theme::key_raised()))
-        .child(div().size(px(16.)).rounded_full().bg(if on {
-            theme::on_primary()
-        } else {
-            theme::text_variant()
-        }))
+        .when(on, |v| v.justify_end())
+        .bg(track)
+        .child(div().size(px(16.)).rounded_full().bg(knob))
 }
 
 fn bullet() -> Div {
