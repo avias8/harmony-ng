@@ -3,145 +3,308 @@ import AppleHubKit
 
 @main
 struct HarmonyVision: App {
-    @StateObject private var hub = Session()
+    @StateObject private var hub = Session.launched()
+
     var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "main") {
             Group {
                 if hub.status != nil { Dashboard() }
                 else { HubPicker() }
             }
             .environmentObject(hub)
-            .frame(minWidth: 940, minHeight: 640)
-            .tint(.mint)
+            .frame(minWidth: 980, minHeight: 680)
+            .tint(.hub)
             .alert("Harmony-NG", isPresented: Binding(
                 get: { hub.problem != nil }, set: { if !$0 { hub.problem = nil } }
             )) { Button("OK") {} } message: { Text(hub.problem ?? "") }
         }
-        .defaultSize(width: 1100, height: 740)
+        .defaultSize(width: 1160, height: 760)
         .windowResizability(.contentMinSize)
+
+        // A small remote to leave beside the couch while other apps stay open.
+        // The fixed value brings an open remote forward instead of adding a second one.
+        WindowGroup(id: "remote", for: String.self) { _ in
+            CompactRemote()
+                .environmentObject(hub)
+                .tint(.hub)
+        }
+        .defaultSize(width: 460, height: 640)
+        .windowResizability(.contentSize)
+        .defaultWindowPlacement { _, context in
+            if let main = context.windows.first(where: { $0.id == "main" }) { WindowPlacement(.trailing(main)) }
+            else { WindowPlacement(.none) }
+        }
+    }
+}
+
+extension Color {
+    static let hub = Color(red: 0.13, green: 0.56, blue: 0.90)
+    static let connected = Color(red: 0.35, green: 0.95, blue: 0.69)
+}
+
+extension Session {
+    static func launched() -> Session {
+        #if DEBUG && targetEnvironment(simulator)
+        // Preview against app/watchos/Tests/fixture.py without touching saved Hubs.
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-fixture") {
+            let suite = "HarmonyVision.fixture"
+            UserDefaults.standard.removePersistentDomain(forName: suite)
+            let hub = Session(defaults: UserDefaults(suiteName: suite)!)
+            if args.contains("-devices") { hub.panel = .devices }
+            if args.contains("-remotes") { hub.panel = .remotes }
+            if !args.contains("-picker") { hub.connect("http://127.0.0.1:18289") }
+            return hub
+        }
+        #endif
+        return Session()
     }
 }
 
 struct Dashboard: View {
     @EnvironmentObject var hub: Session
-    @State private var editor: RenameTarget?
     @Environment(\.scenePhase) private var phase
+    @State private var editor: RenameTarget?
 
     var body: some View {
-        VStack(spacing: 16) {
-            HStack {
-                Button { hub.leave() } label: {
-                    Label("Switch Hubs", systemImage: "chevron.left")
-                }
-                .disabled(hub.working)
-                Spacer()
-                VStack {
-                    if let policy = hub.status?.policy { Text(policy.detail).font(.caption) }
-                    Text(hub.status?.name ?? "").font(.title2.bold())
-                    if let feedback = hub.feedback { Label(feedback, systemImage: "av.remote").foregroundStyle(.mint) }
-                    Text(hub.status?.ramLabel ?? "RAM unknown").font(.caption).foregroundStyle(.secondary)
-                    if hub.offline { Text("Hub unavailable. Reconnecting…").foregroundStyle(.orange) }
-                    else { Text(hub.origin).foregroundStyle(.secondary) }
-                }.lineLimit(1)
-                Spacer()
-                if hub.working { ProgressView() }
-                Button("Refresh", systemImage: "arrow.clockwise") { hub.load() }
-                    .labelStyle(.iconOnly).disabled(hub.working || hub.pairing)
-                Button("Power off", systemImage: "power") { hub.switchActivity(nil) }
-                    .tint(.red).disabled(hub.working || hub.current?.state != 2)
-            }
-            HStack(spacing: 22) {
-                VStack {
-                    Picker("Browse", selection: $hub.panel) {
-                        ForEach(Panel.allCases, id: \.self) { Text($0.rawValue) }
-                    }.pickerStyle(.segmented)
-                    ScrollView {
-                        switch hub.panel {
-                        case .activities: activities
-                        case .devices: devices
-                        case .remotes: Handsets()
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity)
-                RemotePad().frame(width: 440).frame(maxHeight: .infinity)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 36))
-            }
+        // The system draws these tabs as an ornament beside the window.
+        TabView(selection: $hub.panel) {
+            page(.activities, "play.tv.fill") { ActivityGrid(editor: $editor) }
+            page(.devices, "hifispeaker.2.fill") { DeviceGrid(editor: $editor) }
+            page(.remotes, "av.remote.fill") { Handsets() }
         }
-        .padding(28)
-        .sheet(item: $editor) { target in
-            RenameSheet(target: target)
-        }
-        .task(id: phase) { if phase == .active { await hub.listen() } }
-        .task(id: phase) { if phase == .active { await hub.monitor() } }
+        .ornament(attachmentAnchor: .scene(.bottom), contentAlignment: .center) { RoomBar() }
+        .sheet(item: $editor) { RenameSheet(target: $0) }
+        .task(id: phase) { if phase == .active { await hub.attend() } }
     }
 
-    @ViewBuilder private var activities: some View {
-        if hub.activities.isEmpty {
-            ContentUnavailableView("No activities", systemImage: "tv", description: Text("Add activities in the Hub web interface."))
+    private func page(_ panel: Panel, _ symbol: String, @ViewBuilder content: () -> some View) -> some View {
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    Text(panel.rawValue).font(.extraLargeTitle2)
+                        .accessibilityAddTraits(.isHeader)
+                    content()
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(34)
+            }
+            RemotePad()
+                .frame(width: 470)
+                .frame(maxHeight: .infinity)
+                .background(.black.opacity(0.16))
         }
-        LazyVGrid(columns: [.init(.flexible(), spacing: 14), .init(.flexible())], spacing: 14) {
+        .tabItem { Label(panel.rawValue, systemImage: symbol) }
+        .tag(panel)
+    }
+}
+
+/// What's running, which Hub it is on, and power. Always in reach below the window.
+private struct RoomBar: View {
+    @EnvironmentObject var hub: Session
+    @Environment(\.openWindow) private var openWindow
+    @State private var details = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button { details = true } label: {
+                HStack(spacing: 10) {
+                    Circle().fill(hub.offline ? Color.orange : .connected).frame(width: 10, height: 10)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(hub.status?.name ?? "Hub").font(.headline)
+                        Text(summary).font(.caption).foregroundStyle(.secondary)
+                            .contentTransition(.opacity)
+                    }
+                    .lineLimit(1)
+                }
+                .frame(minWidth: 150, maxWidth: 280, alignment: .leading)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHint("Show Hub details")
+            .popover(isPresented: $details) { HubDetails() }
+            if hub.working { ProgressView().controlSize(.small) }
+            Divider().frame(height: 32)
+            Button("Open compact remote", systemImage: "rectangle.portrait.on.rectangle.portrait") {
+                openWindow(id: "remote", value: "remote")
+            }
+            .labelStyle(.iconOnly)
+            .help("Open a compact remote")
+            Button("Power off", systemImage: "power", role: .destructive) { hub.switchActivity(nil) }
+                .labelStyle(.iconOnly)
+                .help("Power off")
+                .disabled(hub.working || hub.offline || hub.current?.state != 2)
+        }
+        .padding(.horizontal, 22).padding(.vertical, 12)
+        .glassBackgroundEffect(in: .capsule)
+        .animation(.smooth, value: summary)
+    }
+
+    private var summary: String {
+        if hub.offline { return "Unavailable. Reconnecting…" }
+        if let feedback = hub.feedback { return feedback }
+        if hub.current?.state == 1 { return "Starting…" }
+        if hub.current?.state == 3 { return "Powering off…" }
+        return hub.running?.name ?? "Everything’s off"
+    }
+}
+
+private struct HubDetails: View {
+    @EnvironmentObject var hub: Session
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(hub.status?.name ?? "Hub").font(.title2.bold())
+            LabeledContent("Address", value: hub.origin)
+            LabeledContent("Firmware", value: hub.status?.firmware ?? "Unknown")
+            LabeledContent("Memory", value: hub.status?.ramLabel ?? "RAM unknown")
+            if let policy = hub.status?.policy {
+                Text(policy.detail).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Refresh", systemImage: "arrow.clockwise") { hub.load() }
+                    .disabled(hub.working || hub.pairing)
+                Button("Switch Hubs", systemImage: "arrow.left.arrow.right") { hub.leave() }
+                    .disabled(hub.working)
+            }
+            .padding(.top, 6)
+        }
+        .padding(28).frame(width: 420)
+    }
+}
+
+/// Glass tile with a system hover highlight. Pressing sinks it slightly.
+struct TileStyle: ButtonStyle {
+    var accent: Color?
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+        configuration.label
+            .background {
+                if let accent {
+                    shape.fill(LinearGradient(colors: [accent.opacity(0.42), accent.opacity(0.14)],
+                                              startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .overlay(shape.strokeBorder(accent.opacity(0.45)))
+                } else {
+                    shape.fill(.thinMaterial)
+                }
+            }
+            .contentShape([.interaction, .hoverEffect], shape)
+            .hoverEffect(.highlight, isEnabled: enabled)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(enabled ? 1 : 0.6)
+            .animation(.snappy(duration: 0.2), value: configuration.isPressed)
+    }
+}
+
+struct LookIcon: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 60
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(.black.opacity(0.82))
+            .frame(width: size, height: size)
+            .background(color.gradient, in: Circle())
+            .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ActivityGrid: View {
+    @Binding var editor: RenameTarget?
+    @EnvironmentObject var hub: Session
+
+    var body: some View {
+        if hub.activities.isEmpty {
+            ContentUnavailableView("No activities", systemImage: "tv",
+                description: Text("Add activities in the Hub web interface."))
+        }
+        LazyVGrid(columns: [.init(.adaptive(minimum: 210), spacing: 18)], spacing: 18) {
             ForEach(hub.activities) { activity in
                 let active = hub.running?.id == activity.id
+                let starting = hub.current?.state == 1 && hub.current?.id == activity.id
                 Button {
                     if active { hub.device = nil }
                     else { hub.switchActivity(activity) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack {
-                            Image(systemName: symbol(activity)).font(.title)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(alignment: .top) {
+                            LookIcon(symbol: activity.look.symbol, color: activity.look.color)
                             Spacer()
-                            if active { Image(systemName: "checkmark.circle.fill") }
-                        }.foregroundStyle(active ? .mint : .white)
-                        Text(activity.name).font(.headline).lineLimit(2).minimumScaleFactor(0.8)
-                        Text(active ? "Running" : (activity.deviceIDs.count == 1 ? "1 device" : "\(activity.deviceIDs.count) devices"))
-                            .font(.subheadline).foregroundStyle(.secondary)
-                    }.padding(18).frame(maxWidth: .infinity, minHeight: 146, alignment: .leading)
-                        .background((active ? Color.mint : .white).opacity(active ? 0.22 : 0.09),
-                                    in: .rect(cornerRadius: 26))
-                        .contentShape(.hoverEffect, .rect(cornerRadius: 26))
+                            if starting { ProgressView() }
+                        }
+                        Spacer(minLength: 18)
+                        Text(activity.name).font(.title3.weight(.semibold))
+                            .lineLimit(2).minimumScaleFactor(0.8)
+                        HStack(spacing: 6) {
+                            if active { Circle().fill(Color.connected).frame(width: 8, height: 8) }
+                            Text(starting ? "Starting…" : active ? "Active" : devices(activity))
+                        }
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    .padding(20)
+                    .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
                 }
-                .buttonStyle(.plain).hoverEffect(.highlight)
-                .disabled(hub.working || hub.current?.transitioning == true)
+                .buttonStyle(TileStyle(accent: active || starting ? activity.look.color : nil))
+                .offset(z: active ? 10 : 0)
+                .disabled(hub.working || hub.offline || hub.current?.transitioning == true)
+                .accessibilityLabel(active ? "Open \(activity.name) remote" : "Start \(activity.name)")
+                .accessibilityValue(active ? "Active" : "")
                 .contextMenu {
                     if hub.status?.isAdmin == true, hub.status?.identity != nil, activity.settings != nil {
-                        Button("Rename activity") { editor = RenameTarget(activity: activity, device: nil) }
+                        Button("Rename activity", systemImage: "pencil") {
+                            editor = RenameTarget(activity: activity, device: nil)
+                        }
                     }
                 }
             }
-        }.padding(8)
-    }
-
-    private func symbol(_ item: Activity) -> String {
-        let name = (item.icon + item.name).lowercased()
-        for (match, icon) in [("music","music.note"),("game","gamecontroller"),("playstation","gamecontroller"),("movie","film"),("disc","opticaldisc"),("radio","radio"),("apple","appletv")] {
-            if name.contains(match) { return icon }
         }
-        return "tv"
+        .animation(.smooth, value: hub.current)
     }
 
-    @ViewBuilder private var devices: some View {
+    private func devices(_ activity: Activity) -> String {
+        activity.deviceIDs.count == 1 ? "1 device" : "\(activity.deviceIDs.count) devices"
+    }
+}
+
+private struct DeviceGrid: View {
+    @Binding var editor: RenameTarget?
+    @EnvironmentObject var hub: Session
+
+    var body: some View {
         if hub.devices.isEmpty { ContentUnavailableView("No devices", systemImage: "tv") }
-        LazyVStack(spacing: 12) {
+        LazyVGrid(columns: [.init(.adaptive(minimum: 250), spacing: 16)], spacing: 16) {
             ForEach(hub.devices) { item in
+                let selected = hub.device?.id == item.id
                 Button { hub.device = item } label: {
-                    HStack {
-                        Image(systemName: "av.remote")
-                        VStack(alignment: .leading) {
-                            Text(item.name).font(.headline)
-                            Text(item.type).foregroundStyle(.secondary)
+                    HStack(spacing: 16) {
+                        LookIcon(symbol: item.symbol, color: selected ? ActivityLook.tv.color : .white.opacity(0.85), size: 48)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.name).font(.headline).lineLimit(2)
+                            if !item.type.isEmpty {
+                                Text(item.type).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
-                        Spacer()
-                        if hub.device?.id == item.id { Image(systemName: "checkmark").foregroundStyle(.mint) }
-                    }.frame(minHeight: 58)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, minHeight: 84)
                 }
+                .buttonStyle(TileStyle(accent: selected ? ActivityLook.tv.color : nil))
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 .contextMenu {
                     if hub.status?.isAdmin == true, hub.status?.identity != nil {
-                        Button("Rename device") { editor = RenameTarget(activity: nil, device: item) }
+                        Button("Rename device", systemImage: "pencil") {
+                            editor = RenameTarget(activity: nil, device: item)
+                        }
                     }
                 }
             }
-        }.padding(8)
+        }
     }
 }
 
@@ -161,7 +324,7 @@ private struct RenameSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            Text(target.name).font(.title)
+            Text("Rename \(target.name)").font(.title2.bold())
             TextField("New name", text: $name).textFieldStyle(.roundedBorder)
             if failed { Text("Change unconfirmed. Refresh before trying again.").foregroundStyle(.orange) }
             HStack {

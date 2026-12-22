@@ -7,65 +7,93 @@ struct Handsets: View {
 
     @State private var review = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 24) {
-                Image("ps3-bd").resizable().scaledToFit().frame(width: 66, height: 200)
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("PS3 Blu-ray remote").font(.title3)
-                    if let bt = hub.bluetooth {
-                        if bt.paired {
-                            ForEach(hub.bluetoothMap.matterLabels(activityID: hub.running?.id,
-                                devices: hub.devices, ps3Only: bt.scopedMapping), id: \.self) { Text($0) }
-                            Button("Review button assignments") { review = true }
-                                .sheet(isPresented: $review) { AssignmentReview() }
-                            Text(bt.mappingAdvice).font(.caption)
-                            Label(bt.connected ? "Connected" : "Paired", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.mint)
-                        } else if hub.pairing || bt.pairing {
-                            ProgressView("Keep holding START and ENTER…")
-                        } else if !bt.enabled {
-                            Text("Enable Bluetooth on your Hub to pair.")
-                        } else if hub.status?.isAdmin != true {
-                            Text("Sign in as an administrator to pair.")
-                        } else {
-                            Text("Hold START and ENTER until the light blinks. Select Pair and keep holding until registration finishes.")
-                                .foregroundStyle(.secondary)
-                            Button("Pair") { hub.pair() }.buttonStyle(.borderedProminent)
-                                .disabled(hub.working)
-                        }
-                    } else { Text("Bluetooth status unavailable. Refresh to try again.") }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if let bt = hub.bluetooth, bt.hasHandset {
-                Label(bt.handsetConnected ? "Bluetooth handset connected" : "Bluetooth handset disconnected", systemImage: "av.remote")
-            }
-            Divider()
-            Text("Harmony remotes").font(.headline)
+        VStack(alignment: .leading, spacing: 18) {
             if hub.remotes.isEmpty { Text("No RF remotes reported.").foregroundStyle(.secondary) }
-            ForEach(hub.remotes) { remote in
-                HStack(spacing: 24) {
-                    if let art = artwork(remote.model) {
-                        Image(art).resizable().scaledToFit().frame(width: 66, height: 132)
-                    } else { Image(systemName: "av.remote").font(.largeTitle).frame(width: 66) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(remote.name.replacingOccurrences(of: "_", with: " ").capitalized)
-                            .font(.headline)
-                        Text("Slot \(remote.id)").foregroundStyle(.secondary)
-                        Text(remote.linkSummary).font(.caption)
-                        if let battery = remote.battery { Text("Battery \(battery)%") }
-                    }
-                }
+            LazyVGrid(columns: [.init(.adaptive(minimum: 250), spacing: 18)], spacing: 18) {
+                ForEach(hub.remotes) { handset($0) }
             }
-        }.padding(22)
+            HStack(alignment: .top, spacing: 26) {
+                Image("ps3-bd").resizable().scaledToFit().frame(width: 60, height: 180)
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("PS3 Blu-ray remote").font(.title3.weight(.semibold))
+                    ps3
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .modifier(Panelled())
+            if let bt = hub.bluetooth, bt.hasHandset {
+                Label(bt.handsetConnected ? "Bluetooth handset connected" : "Bluetooth handset disconnected",
+                      systemImage: "av.remote.fill")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(Panelled())
+            }
+        }
+    }
+
+    @ViewBuilder private var ps3: some View {
+        if let bt = hub.bluetooth {
+            if bt.paired {
+                Label(bt.connected ? "Connected" : "Paired", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(Color.connected)
+                ForEach(hub.bluetoothMap.matterLabels(activityID: hub.running?.id,
+                    devices: hub.devices, ps3Only: bt.scopedMapping), id: \.self) { Text($0) }
+                Button("Review button assignments") { review = true }
+                    .sheet(isPresented: $review) { AssignmentReview() }
+                Text(bt.mappingAdvice).font(.footnote).foregroundStyle(.secondary)
+            } else if hub.pairing || bt.pairing {
+                ProgressView("Keep holding START and ENTER…")
+            } else if !bt.enabled {
+                Text("Enable Bluetooth on your Hub to pair.").foregroundStyle(.secondary)
+            } else if hub.status?.isAdmin != true {
+                Text("Sign in as an administrator to pair.").foregroundStyle(.secondary)
+            } else {
+                Text("Hold START and ENTER until the light blinks. Select Pair and keep holding until registration finishes.")
+                    .foregroundStyle(.secondary)
+                Button("Pair") { hub.pair() }.buttonStyle(.borderedProminent)
+                    .disabled(hub.working)
+            }
+        } else { Text("Bluetooth status unavailable. Refresh to try again.").foregroundStyle(.secondary) }
+    }
+
+    private func handset(_ remote: Remote) -> some View {
+        HStack(spacing: 20) {
+            if let art = artwork(remote.model) {
+                Image(art).resizable().scaledToFit().frame(width: 60, height: 130)
+                    .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
+            } else { Image(systemName: "av.remote").font(.system(size: 54)).frame(width: 60, height: 130) }
+            VStack(alignment: .leading, spacing: 6) {
+                Text(remote.name.replacingOccurrences(of: "_", with: " ").capitalized)
+                    .font(.headline).lineLimit(2)
+                Text(remote.linkSummary).font(.subheadline).foregroundStyle(.secondary)
+                if let battery = remote.battery, (0...100).contains(battery) {
+                    let low = battery <= 20
+                    Label("\(battery)%", systemImage: low ? "battery.25percent" : battery > 60 ? "battery.100percent" : "battery.50percent")
+                        .foregroundStyle(low ? .orange : Color.connected)
+                        .accessibilityLabel(low ? "Low battery, \(battery) percent" : "Battery, \(battery) percent")
+                }
+                Text("Slot \(remote.id)").font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .modifier(Panelled())
+        .accessibilityElement(children: .combine)
     }
 
     private func artwork(_ model: String) -> String? {
-        switch model {
+        switch model.lowercased().replacingOccurrences(of: " ", with: "_") {
         case "ultimate_one": "harmony-ultimate"
         case "elite", "ultimate", "950", "touch", "companion", "smart_control", "ultimate_home":
-            "harmony-" + model.replacingOccurrences(of: "_", with: "-")
+            "harmony-" + model.lowercased().replacingOccurrences(of: "_", with: "-").replacingOccurrences(of: " ", with: "-")
         default: nil
         }
+    }
+}
+
+private struct Panelled: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(20).background(.thinMaterial, in: .rect(cornerRadius: 28, style: .continuous))
     }
 }
 
@@ -94,7 +122,7 @@ private struct AssignmentReview: View {
                 Image("ps3-bd").resizable().scaledToFit().frame(height: 600)
                     .overlay(alignment: .topLeading) {
                         if let point = layout?.spots[key] {
-                            Circle().stroke(.mint, lineWidth: 3).frame(width: 22, height: 22)
+                            Circle().stroke(Color.connected, lineWidth: 3).frame(width: 22, height: 22)
                                 .offset(x: CGFloat(point[0]) * scale - 11, y: CGFloat(point[1]) * scale - 11)
                         }
                     }.accessibilityHidden(true)
@@ -104,7 +132,7 @@ private struct AssignmentReview: View {
                         Spacer()
                         Button("Done") { dismiss() }
                     }
-                    Text(key.capitalized + " · " + summary(key)).foregroundStyle(.mint)
+                    Text(key.capitalized + " · " + summary(key)).foregroundStyle(Color.connected)
                     List(input.buttons, id: \.self) { name in
                         Button { key = name } label: {
                             HStack { Text(name.capitalized); Spacer(); Text(summary(name)).foregroundStyle(.secondary) }

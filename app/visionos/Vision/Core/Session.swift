@@ -53,6 +53,8 @@ final class Session: ObservableObject {
     private let transport: URLSession
     private var sending: Task<Void, Never>?
     private var revision = 0
+    private var waiting = 0
+    private var attended = false
     private var lastKey: (id: String, command: String, time: ContinuousClock.Instant)?
 
     init(defaults: UserDefaults = .standard, transport: URLSession = URLSession(configuration: .ephemeral),
@@ -269,6 +271,20 @@ final class Session: ObservableObject {
         offline = true
     }
 
+    /// Follow the Hub for as long as any window is open, with one connection shared by all of them.
+    func attend() async {
+        while !Task.isCancelled {
+            if !attended, status != nil {
+                attended = true
+                async let events: Void = listen()
+                async let state: Void = monitor()
+                _ = await (events, state)
+                attended = false
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+
     func monitor() async {
         guard let client else { return }
         while !Task.isCancelled, self.client === client {
@@ -319,13 +335,16 @@ final class Session: ObservableObject {
     }
 
     func send(_ id: String, _ command: String, mapped: Command? = nil, entry: DeviceCommand? = nil) {
-        guard let client, !offline, !needsLogin else { return }
+        // A held key must stop with the finger, so never build a backlog.
+        guard let client, !offline, !needsLogin, waiting < 3 else { return }
+        waiting += 1
         let previous = sending
         let stamp = revision
         let selection = device?.id
         let state = current
         let deadline = ContinuousClock.now.advanced(by: .seconds(1))
         sending = Task {
+            defer { waiting -= 1 }
             await previous?.value
             // Leave room for the Hub's duplicate filter on double taps.
             if let lastKey, lastKey.id == id, lastKey.command == command {
