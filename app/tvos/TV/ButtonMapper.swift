@@ -1143,20 +1143,6 @@ struct ButtonMapper: View {
                     .overlay(Capsule().strokeBorder(.white.opacity(0.14), lineWidth: 1))
                     .position(x: 112, y: 26)
                     .allowsHitTesting(false)
-
-                    // Active zoom indicator (bottom-center)
-                    if focusZoom {
-                        Text("1.55× Zoom · \(selectedLabel)")
-                            .font(.system(size: 24, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(Capsule().strokeBorder(sky.opacity(0.45), lineWidth: 1))
-                            .position(x: cx, y: geo.size.height - 26)
-                            .allowsHitTesting(false)
-                    }
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
                 .clipped()

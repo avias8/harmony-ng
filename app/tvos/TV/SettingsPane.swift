@@ -213,8 +213,13 @@ struct SettingsPane: View {
     }
 
     private var preview: some View {
-        let others = model.activities.filter { $0.id != activity?.id && $0.id != "-1" }.map { ($0.name, $0.settings?.order ?? 99, false) }
-        let rows = (others + [(name.isEmpty ? "New activity" : name, plan.order, true)]).sorted { $0.1 < $1.1 }
+        let title = name.isEmpty ? "New activity" : name
+        var all = model.activities.filter { $0.id != "-1" }.map { item in
+            item.id == activity?.id ? (title, plan.order, true) : (item.name, item.settings?.order ?? 99, false)
+        }
+        if activity == nil { all.append((title, plan.order, true)) }
+        // Equal numbers keep the order the Hub lists them in.
+        let rows = all.enumerated().sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element)
         return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 18), count: 2), spacing: 12) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                 HStack(spacing: 20) {
