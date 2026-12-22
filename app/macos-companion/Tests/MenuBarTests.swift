@@ -7,9 +7,11 @@ private let service = "org.harmony-ng.MacCompanion.tests"
 
 /// Preferences of their own, so that no saved Hub of this Mac is read or changed.
 private func withStore(_ body: (UserDefaults) async throws -> Void) async throws {
-  let name = service + "." + UUID().uuidString
-  let store = try #require(UserDefaults(suiteName: name))
-  defer { store.removePersistentDomain(forName: name) }
+  let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: folder) }
+  // A path keeps the file out of ~/Library/Preferences.
+  let store = try #require(UserDefaults(suiteName: folder.appendingPathComponent("tests").path))
   try await body(store)
 }
 
