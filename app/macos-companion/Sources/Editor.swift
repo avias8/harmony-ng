@@ -13,10 +13,11 @@ struct Editor: View {
   @State var pulseFeedback: String?
   var dirty: Bool {
     switch draft {
-    case .activity(let a): return a?.settings != plan
+    case .activity(let a): return (a?.settings ?? blank) != plan
     case .device(let d): return d.settings != equipment
     }
   }
+  private var blank: ActivitySettings { ActivitySettings(order: min(99, s.activities.count + 1)) }
   var valid: Bool {
     let name = equipment?.name ?? plan.name
     return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -40,7 +41,7 @@ struct Editor: View {
           }
           VStack(alignment: .leading, spacing: 1) {
             Text(heading).interfaceFont(.title3, .semibold).lineLimit(1).accessibilityAddTraits(.isHeader)
-            Text(equipment != nil ? "Device settings" : draft.id == "a" ? "New activity" : "Activity settings")
+            Text(equipment != nil ? "Device settings" : draft.id == "a" ? "Choose its devices, then the steps to start and stop them" : "Activity settings")
               .interfaceFont(.callout).foregroundStyle(.secondary)
           }
         }
@@ -117,7 +118,7 @@ struct Editor: View {
         switch draft {
         case .device(let d): equipment = d.settings
         case .activity(let a):
-          plan = a?.settings ?? ActivitySettings(order: min(99, s.activities.count + 1))
+          plan = a?.settings ?? blank
         }
       }
       .alert("Discard unsaved changes?", isPresented: $discard) {
@@ -129,7 +130,7 @@ struct Editor: View {
   }
   private var heading: String {
     let name = (equipment?.name ?? plan.name).trimmingCharacters(in: .whitespacesAndNewlines)
-    return name.isEmpty ? "Untitled" : name
+    return name.isEmpty ? (draft.id == "a" ? "New Activity" : "Untitled") : name
   }
   private var sections: some View {
     Picker("Section", selection: $tab) {

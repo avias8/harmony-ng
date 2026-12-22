@@ -342,10 +342,11 @@ struct HubNotice: ViewModifier {
 struct Banner: View {
   @Environment(Session.self) var s
   var body: some View {
-    let trouble = !s.online || s.login
+    let fine = s.succeeded && s.online && !s.login
     HStack(spacing: 10) {
-      Image(systemName: s.login ? "key.fill" : s.online ? "info.circle.fill" : "wifi.slash")
-        .foregroundStyle(trouble ? Color.orange : .accentColor).accessibilityHidden(true)
+      Image(
+        systemName: s.login ? "key.fill" : !s.online ? "wifi.slash" : fine ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+        .foregroundStyle(fine ? Color.green : .orange).accessibilityHidden(true)
       Text((s.message ?? HubError.unavailable) + (s.online || s.login ? "" : " Retrying…"))
         .modifier(HubNotice()).lineLimit(3)
       Spacer()
@@ -356,7 +357,7 @@ struct Banner: View {
           .buttonStyle(.borderless)
       }
     }.padding(.horizontal, 14).padding(.vertical, 9)
-      .background((trouble ? Color.orange : .accentColor).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+      .background((fine ? Color.green : .orange).opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
       // Pages scroll beneath it.
       .background(.background, in: RoundedRectangle(cornerRadius: 10))
   }

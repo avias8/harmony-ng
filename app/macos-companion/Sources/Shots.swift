@@ -258,6 +258,23 @@
           await shot("editor-activity", sheet: true) { s.draft = .activity(s.activities.first) }
           s.closeDraft()
           await wait()
+          await shot("editor-new", sheet: true) { s.draft = .activity(nil) }
+          s.closeDraft()
+          await wait()
+          await shot("editor-error", sheet: true) {
+            s.draft = .activity(s.activities.first)
+            Task {
+              await wait(0.3)
+              s.message = "This activity changed on the Hub. Discard your draft and refresh before editing it."
+            }
+          }
+          s.closeDraft()
+          await wait()
+          await shot("saved") {
+            s.selection = .live
+            s.confirm("Saved to Hub.")
+          }
+          s.message = nil
           await shot("editor-device", sheet: true) { s.draft = .device(s.devices[0]) }
           s.closeDraft()
           await wait()
@@ -306,6 +323,8 @@
             s.address = "http://living-room.local:8089"
             s.login = true
           }
+          await shot("sign-in-error") { s.message = "Sign-in failed. Check your Hub credentials." }
+          s.message = nil
           s.login = false
           await s.connect("127.0.0.1:\(s.fixturePort)")
           await wait()

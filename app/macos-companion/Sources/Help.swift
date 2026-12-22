@@ -101,7 +101,7 @@ extension Session {
       try await api.deleteDevice(device)
       guard api === self.api else { return }
       try await reload(api)
-      message = "\(device.name) was removed."
+      confirm("\(device.name) was removed.")
     } catch { if api === self.api { failure(error) } }
   }
 }

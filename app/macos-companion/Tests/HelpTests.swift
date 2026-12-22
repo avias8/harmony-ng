@@ -118,6 +118,19 @@ import Testing
   }
 }
 
+@MainActor @Test func goodNewsLeavesByItselfAndTroubleStays() async throws {
+  let s = Session(ephemeral: true)
+  s.confirm("Saved to Hub.")
+  #expect(s.succeeded)
+  s.message = "The Hub is busy."
+  #expect(!s.succeeded)
+  try await Task.sleep(for: .seconds(4.3))
+  #expect(s.message == "The Hub is busy.")
+  s.confirm("Saved to Hub.")
+  try await Task.sleep(for: .seconds(4.3))
+  #expect(s.message == nil && !s.succeeded)
+}
+
 @MainActor @Test func helpEndsWithItsActivity() async throws {
   try await fixture { s, get in
     s.help = ActivityHelp(activity: try #require(s.active))

@@ -55,7 +55,7 @@ activities=[dict(id=str(i),name=n,order=i,deviceIds=["1","2",str(i+1)] if i in (
 status={"hub_name":"Living Room","role":"admin","auth_enabled":True,"hub_id":"12345678901234-123456",
  "capabilities":["input_switching","device_inputs","input_switching_list","activity_help_fix"]}
 state={"activity":"2","state":2}
-# HNG_FIXTURE_SCENE: "many" for long names and long lists, "empty" for a new Hub.
+# HNG_FIXTURE_SCENE: "many" for long names and long lists, "empty" for a new Hub, "operator" for a person without admin rights.
 scene=os.environ.get("HNG_FIXTURE_SCENE")
 if scene=="many":
     activities[1]["name"]="Watch the late movie in the living room with everyone"
@@ -65,6 +65,7 @@ if scene=="many":
         devices.append(dict(copy.deepcopy(devices[1]),id=str(i),name="Bedroom %d Soundbar"%i,plugin=None))
         devices[-1].pop("plugin")
         activities.append(dict(copy.deepcopy(activities[0]),id=str(i),name="Bedroom %d"%i,order=i,deviceIds=["1","2",str(i)]))
+if scene=="operator":status["role"]="user"
 # How this Hub keeps inputs. HNG_FIXTURE_INPUTS: "list" (default), "inside" (released 4.1.9),
 # "none" (older still), or stored data that doesn't match the capabilities: "list-mismatch"
 # (4.1.9's data) and "inside-mismatch" (the newer data).

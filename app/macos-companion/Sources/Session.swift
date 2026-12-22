@@ -70,6 +70,17 @@ enum Action {
   var online = false
   var busy = false
   var message: String?
+  /// Set while `message` says that something worked. It then goes away by itself.
+  private(set) var success: String?
+  var succeeded: Bool { message != nil && message == success }
+  func confirm(_ text: String) {
+    message = text
+    success = text
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(4))
+      if let self, self.message == text { self.message = nil }
+    }
+  }
   @ObservationIgnored private var accessGeneration = 0
   @ObservationIgnored private(set) var logoutTask: Task<Void, Never>?
   var feedback = ""
@@ -470,7 +481,7 @@ enum Action {
     draft = nil
     do {
       try await reload(api)
-      message = "Saved to Hub."
+      confirm("Saved to Hub.")
     } catch {
       guard api === self.api else { return }
       failure(error)
