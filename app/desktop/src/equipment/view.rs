@@ -7,7 +7,7 @@ use super::switching::Exit;
 use crate::scroll::Control;
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
-    icons::{device_icon, glyph, icon_tone, MUTED},
+    icons::{device_icon, glyph, icon_tone, LIGHT, MUTED},
     remote_art, theme,
 };
 use gpui::{
@@ -342,7 +342,15 @@ impl Panel {
             })
             .when(!idle, |v| v.opacity(0.5))
             .tooltip(move |_, cx| cx.new(|_| Tip(label.clone())).into())
-            .child(glyph(art, MUTED, 17.))
+            // Round and filled with a bright sign, like Back in the rest of the Android app.
+            .when(cfg!(target_os = "android") && matches!(art, "DirectionLeft" | "refresh"), |v| {
+                v.rounded_full().bg(theme::key())
+            })
+            .child(if cfg!(target_os = "android") && art == "DirectionLeft" {
+                glyph(art, LIGHT, 18.)
+            } else {
+                glyph(art, MUTED, 17.)
+            })
             .into_any_element()
     }
     fn overview(&self, cx: &mut Context<Self>) -> Div {

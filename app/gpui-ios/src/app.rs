@@ -3957,9 +3957,27 @@ impl Render for HngApp {
         let insets = window.insets();
         #[cfg(target_os = "android")]
         if let Some(panel) = self.equipment.clone() {
-            return div().size_full().bg(hng_desktop::equipment::page()).pt(insets.safe_area.top)
-                .pb(insets.safe_area.bottom.max(insets.ime.bottom))
-                .child(panel);
+            let bottom = insets.safe_area.bottom.max(insets.ime.bottom);
+            return div()
+                .size_full()
+                .relative()
+                .bg(hng_desktop::equipment::page())
+                .pt(insets.safe_area.top)
+                .pb(bottom)
+                // Held sideways, the camera or the buttons can be at a side.
+                .pl(insets.safe_area.left)
+                .pr(insets.safe_area.right)
+                .child(panel)
+                // The list goes out of sight instead of stopping at a hard edge.
+                .when(insets.ime.bottom <= insets.safe_area.bottom, |d| {
+                    d.child(div().absolute().bottom(bottom).left_0().right_0().h(px(20.)).bg(
+                        gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(theme::canvas().opacity(0.), 0.),
+                            gpui::linear_color_stop(theme::canvas(), 1.),
+                        ),
+                    ))
+                });
         }
         let top = insets.safe_area.top;
         let safe_bottom = insets.safe_area.bottom;
