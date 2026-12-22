@@ -245,35 +245,164 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(volume.hasFocus)
     }
 
-    func testActivitySettings() {
+    private func press(_ button: XCUIRemote.Button, until element: XCUIElement, _ limit: Int = 8) {
+        for _ in 0..<limit where !element.hasFocus { remote.press(button) }
+        XCTAssertTrue(element.wait(for: \.hasFocus, toEqual: true, timeout: 3), element.debugDescription)
+    }
+
+    /// Opens "Movie night" out of its card.
+    private func openActivity() -> XCUIApplication {
         let app = launch("EditActivities")
+        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        press(.right, until: app.buttons["Movie night"], 1)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Devices"].firstMatch.exists)
+        return app
+    }
+
+    /// The tab, not the pane of the same name on the first page.
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == %@ AND value == ''", name)).firstMatch
+    }
+
+    func testActivityDevicesSave() {
+        continueAfterFailure = false
+        let app = openActivity()
+        remote.press(.select)
+        let player = app.buttons["Media player"]
+        XCTAssertTrue(player.waitForExistence(timeout: 4))
+        press(.right, until: player, 3)
+        XCTAssertEqual(player.value as? String, "Not included")
+        remote.press(.select)
+        XCTAssertEqual(player.value as? String, "Included")
+        // Back goes to the first page, then asks about the change.
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 4) || app.textFields.firstMatch.waitForExistence(timeout: 2))
+        Thread.sleep(forTimeInterval: 0.6)
+        remote.press(.menu)
+        XCTAssertTrue(app.buttons["Keep editing"].waitForExistence(timeout: 4))
+        press(.up, until: app.buttons["Save to Hub"].firstMatch, 1)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Movie night"].wait(for: \.hasFocus, toEqual: true, timeout: 6))
+    }
+
+    func testActivityUsedDeviceAsksBeforeItsStepsGo() {
+        continueAfterFailure = false
+        let app = openActivity()
+        remote.press(.select)
+        let television = app.buttons["Living Room TV"]
+        XCTAssertTrue(television.wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Remove with its steps"].waitForExistence(timeout: 4))
+        remote.press(.menu)
+        XCTAssertTrue(television.waitForExistence(timeout: 4))
+        XCTAssertEqual(television.value as? String, "Included")
+    }
+
+    func testActivitySteps() {
+        continueAfterFailure = false
+        let app = openActivity()
+        press(.right, until: app.buttons["Turning on"].firstMatch, 1)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Step 1, Power On"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        // The tools of the step are below it.
+        remote.press(.down)
+        XCTAssertTrue(app.buttons["Move later"].waitForExistence(timeout: 4))
+        press(.left, until: app.buttons["Move earlier"], 6)
+        press(.right, until: app.buttons["Move later"], 1)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Step 2, Power On"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Move later"].hasFocus)
+        press(.right, until: app.buttons["Add after"], 1)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Living Room TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        let input = app.buttons["Input HDMI 1"]
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        press(.right, until: input, 3)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Step 3, Input HDMI 1"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        remote.press(.down)
+        press(.right, until: app.buttons["Remove step"], 9)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Step 3, Input HDMI 1"].waitForNonExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["Save to Hub"].exists)
+    }
+
+    func testActivityOrder() {
+        continueAfterFailure = false
+        let app = launch("EditActivities")
+        let running = app.buttons["Apple TV"]
+        XCTAssertTrue(running.wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        press(.up, until: app.buttons["Change order"], 2)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Watch TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        let before = app.buttons["Watch TV"].frame.minX
+        remote.press(.select)
+        XCTAssertEqual(app.buttons["Watch TV"].value as? String, "Picked up")
+        remote.press(.right)
+        Thread.sleep(forTimeInterval: 0.8)
         XCTAssertTrue(app.buttons["Watch TV"].hasFocus)
-        remote.press(.down)
-        XCTAssertTrue(app.buttons["Apple TV"].hasFocus)
-        remote.press(.select)
-        XCTAssertTrue(app.textFields.firstMatch.hasFocus)
-        remote.press(.down)
-        XCTAssertTrue(app.buttons["Display order"].hasFocus)
-        remote.press(.select)
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 4))
+        XCTAssertGreaterThan(app.buttons["Watch TV"].frame.minX, before + 200)
+        // Back puts it down, and then leaves the order as it was.
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["Included devices"].waitForExistence(timeout: 4))
-        remote.press(.down)
-        remote.press(.select)
-        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 4))
-        let player = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Media player'")).firstMatch
-        XCTAssertTrue(player.exists)
-        for _ in 0..<3 where !player.hasFocus { remote.press(.down) }
-        XCTAssertTrue(player.hasFocus)
-        remote.press(.select)
         remote.press(.menu)
-        XCTAssertTrue(app.buttons["Save to Hub"].waitForExistence(timeout: 4))
-        XCTAssertTrue(app.staticTexts["Apple TV"].exists)
-        for _ in 0..<4 where !app.buttons["Save to Hub"].hasFocus { remote.press(.down) }
-        if !app.buttons["Save to Hub"].hasFocus { remote.press(.right) }
-        XCTAssertTrue(app.buttons["Save to Hub"].hasFocus)
+        XCTAssertTrue(app.buttons["Change order"].waitForExistence(timeout: 4))
+    }
+
+    func testNewActivityAndDelete() {
+        continueAfterFailure = false
+        let app = launch("EditActivities")
+        let new = app.buttons["New activity"]
+        for _ in 0..<3 where !new.hasFocus { remote.press(.down) }
+        press(.left, until: new, 4)
         remote.press(.select)
-        XCTAssertTrue(app.staticTexts["Saved to Hub"].waitForExistence(timeout: 5))
+        let field = app.textFields.firstMatch
+        XCTAssertTrue(field.wait(for: \.hasFocus, toEqual: true, timeout: 4))
+        remote.press(.select)
+        let entry = app.textFields.firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 4))
+        entry.typeText("Morning radio")
+        remote.press(.menu)
+        XCTAssertTrue(app.staticTexts["Morning radio"].firstMatch.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !app.buttons["Devices"].firstMatch.hasFocus && field.hasFocus { remote.press(.down) }
+        remote.press(.select)
+        let receiver = app.buttons["Receiver"]
+        XCTAssertTrue(receiver.waitForExistence(timeout: 4))
+        press(.right, until: receiver, 2)
+        remote.press(.select)
+        XCTAssertEqual(receiver.value as? String, "Included")
+        press(.up, until: tab("Devices", in: app), 2)
+        press(.right, until: app.buttons["Create"], 4)
+        remote.press(.select)
+        let card = app.buttons["Morning radio"]
+        XCTAssertTrue(card.wait(for: \.hasFocus, toEqual: true, timeout: 6))
+        remote.press(.select)
+        XCTAssertTrue(field.waitForExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 0.6)
+        remote.press(.up)
+        press(.right, until: app.buttons["Delete"], 3)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Delete activity"].waitForExistence(timeout: 4))
+        remote.press(.select)
+        XCTAssertTrue(card.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["Watch TV"].wait(for: \.hasFocus, toEqual: true, timeout: 4))
+    }
+
+    func testEditFromHomeComesBackThere() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-fixture"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Apple TV"].wait(for: \.hasFocus, toEqual: true, timeout: 10))
+        remote.press(.up)
+        let edit = app.buttons["Edit"]
+        press(.right, until: edit, 3)
+        remote.press(.select)
+        XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 4))
+        Thread.sleep(forTimeInterval: 0.6)
+        remote.press(.menu)
+        XCTAssertTrue(edit.wait(for: \.hasFocus, toEqual: true, timeout: 5))
     }
 
     func testDeviceDraft() {
@@ -302,17 +431,5 @@ final class ConfigurationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Save to Hub"].hasFocus)
         remote.press(.select)
         XCTAssertTrue(app.staticTexts["Saved to Hub"].waitForExistence(timeout: 5))
-    }
-
-    func testActivitySequence() {
-        let app = launch("EditActivities")
-        remote.press(.select)
-        for _ in 0..<3 { remote.press(.down) }
-        XCTAssertTrue(app.buttons["Start sequence"].hasFocus)
-        remote.press(.select)
-        XCTAssertTrue(app.buttons["Add command"].waitForExistence(timeout: 5))
-        remote.press(.menu)
-        XCTAssertTrue(app.buttons["Start sequence"].waitForExistence(timeout: 4))
-        XCTAssertFalse(app.buttons["Save to Hub"].exists)
     }
 }

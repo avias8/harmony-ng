@@ -48,14 +48,23 @@ enum Place: String, CaseIterable {
         }?.0
     }
 
+    /// What decides the picture of an activity.
+    struct Subject {
+        let id, name, icon: String
+        /// Picked by a person on this Apple TV.
+        var chosen: Place?
+    }
+
     /// One picture for each activity. A second one of a kind gets another that fits, if one is free.
-    static func all(for activities: [Activity]) -> [String: Place] {
-        let wanted = activities.map { fitting(kind($0.name) ?? kind($0.icon) ?? .tv) }
+    static func all(for activities: [Subject]) -> [String: Place] {
+        let wanted = activities.map { $0.chosen.map { [$0] } ?? fitting(kind($0.name) ?? kind($0.icon) ?? .tv) }
         var used = Set(wanted.map { $0[0] })
-        var seen = Set<Place>()
+        var seen = Set(activities.compactMap(\.chosen))
         var out: [String: Place] = [:]
         for (item, places) in zip(activities, wanted) {
-            if seen.insert(places[0]).inserted {
+            if item.chosen != nil {
+                out[item.id] = places[0]
+            } else if seen.insert(places[0]).inserted {
                 out[item.id] = places[0]
             } else {
                 let free = places.first { !used.contains($0) }
@@ -64,6 +73,20 @@ enum Place: String, CaseIterable {
             }
         }
         return out
+    }
+
+    var title: String {
+        switch self {
+        case .cinema: "Cinema"
+        case .living: "Living room"
+        case .evening: "Evening"
+        case .game: "Games"
+        case .speaker: "Speaker"
+        case .record: "Record player"
+        case .lamp: "Night lamp"
+        case .desk: "Desk"
+        case .morning: "Morning"
+        }
     }
 
     /// The colour of its light, for small parts that need one.
@@ -139,7 +162,7 @@ struct Backdrop: View {
             }
             Look.scrim(dim)
         }
-        .animation(.easeInOut(duration: 0.7), value: room.place)
+        .animation(.easeInOut(duration: 0.5), value: room.place)
         .animation(.easeInOut(duration: 0.45), value: sharp)
         .frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
         .ignoresSafeArea()

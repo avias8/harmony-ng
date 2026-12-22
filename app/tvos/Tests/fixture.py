@@ -56,8 +56,18 @@ class Hub(BaseHTTPRequestHandler):
                 current = next(row for row in items if str(row["id"]) == str(body["id"]))
                 current.update(body)
             else:
-                items.append(dict(body, id=len(items) + 1))
+                free = min(set(range(1, 100)) - {int(row["id"]) for row in items})
+                items.append(dict(body, id=free))
             items.sort(key=lambda item: item["order"])
+        elif self.path == "/api/activity-delete":
+            items = data["activities"]["activities"]
+            if data["activity"]["activity"] == str(body["id"]) and data["activity"]["state"]:
+                return self.reply({"ok": False, "error": "running"}, 409)
+            left = [row for row in items if str(row["id"]) != str(body["id"])]
+            found = len(left) < len(items)
+            items[:] = left
+            if not found:
+                return self.reply({"ok": False})
         elif self.path == "/api/device-save":
             key = body.pop("deviceId")
             current = next(row for row in data["inventory"]["devices"] if str(row["id"]) == key)

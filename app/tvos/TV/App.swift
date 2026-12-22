@@ -74,6 +74,7 @@ struct PickerScreen: View {
     @State private var login = HubLogin()
     private enum Field { case username, password, signIn }
     @FocusState private var focus: Field?
+    @FocusState private var typing: Bool
     @Namespace private var loginScope
     @Environment(\.resetFocus) private var resetFocus
     @State private var host = ""
@@ -125,7 +126,8 @@ struct PickerScreen: View {
             }
             Divider()
             HStack(spacing: 22) {
-                TextField("IP address or host name", text: $host, prompt: hint("IP address or host name")).keyboardType(.URL).autocorrectionDisabled().paper()
+                TextField("IP address or host name", text: $host, prompt: hint("IP address or host name")).keyboardType(.URL).autocorrectionDisabled()
+                    .focused($typing).paper(focused: typing)
                 Button("Connect") { Task { await model.connect(host) } }
                     .buttonStyle(ActionButton(prominent: true)).disabled(host.isEmpty)
             }.focusSection()
@@ -134,6 +136,12 @@ struct PickerScreen: View {
 
     /// A grey that reads on the field and on the white one it becomes with focus.
     private func hint(_ text: String) -> Text { Text(text).foregroundStyle(Look.adapt(Color(white: 0.22), Color(white: 0.50))) }
+
+    /// The system draws the hint of a password field too pale to read by day, whatever its colour.
+    private func caption(_ text: String) -> some View {
+        Text(text).font(.system(size: 25, weight: .semibold)).foregroundStyle(Look.quiet)
+            .padding(.leading, 6).padding(.bottom, -14).accessibilityHidden(true)
+    }
 
     private func short(_ address: String) -> String { address.replacingOccurrences(of: "http://", with: "") }
 
@@ -179,12 +187,14 @@ struct PickerScreen: View {
                 .buttonStyle(ActionButton())
             }
             // Keep these adjacent native fields for Remote / Continuity Keyboard.
+            caption("Username")
             TextField("Username", text: $login.username, prompt: hint("Username"))
-                .paper().textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
+                .paper(focused: focus == .username).textContentType(.username).autocorrectionDisabled().textInputAutocapitalization(.never)
                 .focused($focus, equals: .username)
                 .submitLabel(.next).onSubmit { focus = login.isComplete ? .signIn : .password }
+            caption("Password")
             SecureField("Password", text: $login.password, prompt: hint("Password"))
-                .paper().textContentType(.password)
+                .paper(focused: focus == .password).textContentType(.password)
                 .focused($focus, equals: .password)
                 .prefersDefaultFocus(!login.username.isEmpty, in: loginScope)
                 .submitLabel(.done).onSubmit {

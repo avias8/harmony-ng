@@ -5,10 +5,6 @@ enum SectionTab: String, CaseIterable {
     case home = "Home", devices = "Devices", remotes = "Remotes", settings = "Settings"
 }
 
-enum Selection: Hashable {
-    case activity(String), device(String), create
-}
-
 struct Dashboard: View {
     let hub: HubStatus
     @Environment(Session.self) var model
@@ -19,7 +15,10 @@ struct Dashboard: View {
     /// A page is open on top of the home screen or the devices, so the tabs step back.
     @State private var remote = false
     @State private var device: Device?
-    @State private var editing: Editor.Kind?
+    @State private var editing = false
+    /// Activities are edited on top of the page, in the same place, so that the picture can stay.
+    @State private var studio: Studio.Entry?
+    @Environment(\.accessibilityReduceMotion) private var still
     @FocusState private var tabFocus: SectionTab?
 
     private func show(_ section: SectionTab) {
@@ -31,13 +30,20 @@ struct Dashboard: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header.disabled(model.busy && tab == .settings)
-            page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        ZStack {
+            Backdrop(sharp: tab == .home && !remote, dim: tab == .settings ? 0.18 : 0)
+            VStack(spacing: 0) {
+                header.disabled(model.busy && tab == .settings)
+                page.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            // Back climbs to the tabs first. From there the system takes the person out of the app.
+            .onExitCommand(perform: tabFocus == nil ? { opening = false; tabFocus = tab } : nil)
+            .opacity(studio == nil ? 1 : 0).disabled(studio != nil).accessibilityHidden(studio != nil)
+            if let studio {
+                Studio(entry: studio, hub: hub) { self.studio = nil }.transition(.opacity)
+            }
         }
-        .background { Backdrop(sharp: tab == .home && !remote, dim: tab == .settings ? 0.18 : 0) }
-        // Back climbs to the tabs first. From there the system takes the person out of the app.
-        .onExitCommand(perform: tabFocus == nil ? { opening = false; tabFocus = tab } : nil)
+        .animation(.easeOut(duration: still ? 0.1 : 0.22), value: studio)
         .task(id: phase) { if phase == .active { await model.monitor() } else { model.resetControl() } }
         .onDisappear { model.resetControl() }
         .onAppear {
@@ -50,11 +56,12 @@ struct Dashboard: View {
                 else if args.contains("Devices") { tab = .devices }
                 else if args.contains("Remotes") { tab = .remotes }
                 else if args.contains("Settings") { tab = .settings }
-                else if args.contains("EditActivities") { tab = .settings; editing = .activities }
-                else if args.contains("EditDevices") { tab = .settings; editing = .devices }
+                else if args.contains("EditActivities") { tab = .settings; studio = .all }
+                else if args.contains("EditActivity"), let id = model.shown.dropFirst().first?.id { studio = .one(id) }
+                else if args.contains("EditDevices") { tab = .settings; editing = true }
             }
             #endif
-            if tab != .home && device == nil { tabFocus = tab }
+            if tab != .home && device == nil && studio == nil { tabFocus = tab }
         }
         .onChange(of: tabFocus) { before, value in
             guard let value else { return }
@@ -63,16 +70,16 @@ struct Dashboard: View {
             // Coming up from the page lands on whichever tab is above. That must not change the page.
             if before == nil && value != tab { tabFocus = tab } else { show(value) }
         }
-        .fullScreenCover(item: $editing) { kind in Editor(kind: kind, hub: hub) }
+        .fullScreenCover(isPresented: $editing) { DeviceEditor(hub: hub) }
     }
 
     @ViewBuilder private var page: some View {
         switch tab {
-        case .home: Home(opening: $opening, remote: $remote)
+        case .home: Home(opening: $opening, remote: $remote, away: studio != nil) { studio = .one($0) }
         case .devices: DevicesPage(chosen: $device)
         case .remotes:
             Handsets().padding(.top, 34).task { if hub.isAdmin, let api = model.client { await model.loadRemotes(api) } }
-        case .settings: SettingsPage(hub: hub) { editing = $0 }.padding(.top, 34)
+        case .settings: SettingsPage(hub: hub, away: studio != nil, activities: { studio = .all }) { editing = true }.padding(.top, 34)
         }
     }
 
@@ -120,41 +127,48 @@ struct Dashboard: View {
     }
 }
 
-/// Changing activities or devices: the list on the left, what can be set on the right.
-struct Editor: View {
-    enum Kind: String, Identifiable {
-        case activities = "Activities", devices = "Devices"
-        var id: String { rawValue }
-    }
-
-    let kind: Kind
+/// Changing devices: the list on the left, what can be set on the right.
+struct DeviceEditor: View {
     let hub: HubStatus
     @Environment(Session.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var selected: Selection?
+    @State private var selected: String?
     @State private var dirty = false
     @State private var revision = 0
-    @FocusState private var row: Selection?
+    @FocusState private var row: String?
     @FocusState private var firstSetting: Bool
 
-    private var initial: Selection? {
-        switch kind {
-        case .activities: model.activities.first.map { .activity($0.id) }
-        case .devices: model.devices.first.map { .device($0.id) }
-        }
-    }
+    private var initial: String? { model.devices.first?.id }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(hub.name).font(.system(size: 28, weight: .semibold)).foregroundStyle(Look.quiet)
-                    Text(kind.rawValue).font(.system(size: 56, weight: .bold)).tracking(-0.8)
+                    Text("Devices").font(.system(size: 56, weight: .bold)).tracking(-0.8)
                 }
                 Spacer()
                 Button("Done") { dismiss() }.buttonStyle(ActionButton()).disabled(dirty || model.busy)
             }.focusSection()
-            columns
+            HStack(alignment: .top, spacing: 56) {
+                sidebar.disabled(dirty || model.busy)
+                Group {
+                    if let device = model.devices.first(where: { $0.id == selected ?? initial }) {
+                        DevicePane(model: model, device: device, dirty: $dirty, first: $firstSetting) {
+                            dirty = false
+                            revision += 1
+                            row = device.id
+                        }
+                        .id(device.id)
+                        .id(revision)
+                        .transition(.opacity)
+                    } else {
+                        Notice(symbol: "tv", title: "No devices yet", detail: "Add devices in Harmony-NG Setup, then refresh under Settings.")
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: selected)
+                .frame(maxWidth: .infinity, maxHeight: .infinity).focusSection()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Backdrop(dim: 0.22))
@@ -162,95 +176,47 @@ struct Editor: View {
         .defaultFocus($row, initial)
         .onExitCommand(perform: dirty ? nil : { dismiss() })
         .onChange(of: row) { _, value in
-            guard let value, !dirty, value != .create else { return }
+            guard let value, !dirty else { return }
             if selected != value { model.savedMessage = nil }
             selected = value
         }
     }
 
-    private var columns: some View {
-        HStack(alignment: .top, spacing: 56) {
-            sidebar.disabled(dirty || model.busy)
-            Group {
-                if let selection = selected ?? initial {
-                    SettingsPane(model: model, selection: selection, dirty: $dirty, first: $firstSetting) {
-                        dirty = false
-                        revision += 1
-                        if selection == .create { selected = initial }
-                        row = selected ?? initial
-                    }
-                    .id(selection)
-                    .id(revision)
-                    .transition(.opacity)
-                } else if kind == .activities {
-                    Notice(symbol: "square.stack.3d.up", title: "No activities yet",
-                           detail: !model.devices.isEmpty && hub.isAdmin ? "Select New activity to make the first one."
-                                                                         : "Add devices in Harmony-NG Setup, then refresh under Settings.")
-                } else {
-                    Notice(symbol: "tv", title: "No devices yet", detail: "Add devices in Harmony-NG Setup, then refresh under Settings.")
-                }
-            }
-            .animation(.easeOut(duration: 0.18), value: selected)
-            .frame(maxWidth: .infinity, maxHeight: .infinity).focusSection()
-        }
-    }
-
     private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            ScrollView {
-                VStack(spacing: 12) {
-                    if kind == .activities {
-                        ForEach(model.activities) { item in
-                            entry(.activity(item.id), item.name) { SceneTile(place: places[item.id] ?? .living, size: 56) }
-                        }
-                    } else {
-                        ForEach(model.devices) { item in
-                            entry(.device(item.id), item.name) { Image(systemName: deviceIcon(item.type + " " + item.name)).frame(width: 56) }
+        ScrollView {
+            VStack(spacing: 12) {
+                ForEach(model.devices) { item in
+                    Button {
+                        selected = item.id
+                        if hub.isAdmin { firstSetting = true }
+                    } label: {
+                        HStack(spacing: 20) {
+                            Image(systemName: deviceIcon(item.type + " " + item.name)).frame(width: 56)
+                            Text(item.name).lineLimit(1).minimumScaleFactor(0.75)
+                            Spacer(minLength: 0)
                         }
                     }
-                }.padding(.horizontal, 16).padding(.vertical, 14)
-            }.scrollIndicators(.hidden)
-                .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.018),
-                                             .init(color: .white, location: 0.94), .init(color: .clear, location: 1)],
-                                     startPoint: .top, endPoint: .bottom))
-            if kind == .activities && hub.isAdmin && !model.devices.isEmpty {
-                Button {
-                    selected = .create
-                    dirty = true
-                    model.savedMessage = nil
-                    firstSetting = true
-                } label: {
-                    Label("New activity", systemImage: "plus").frame(maxWidth: .infinity)
-                }.buttonStyle(SetupButton(selected: selected == .create))
-                .padding(.horizontal, 16)
-            }
-        }.frame(width: 540).padding(.leading, -16).focusSection()
-    }
-
-    private var places: [String: Place] { Place.all(for: model.activities.filter { $0.id != "-1" }) }
-
-    private func entry(_ target: Selection, _ name: String, @ViewBuilder picture: () -> some View) -> some View {
-        let picture = picture()
-        return Button {
-            selected = target
-            if hub.isAdmin { firstSetting = true }
-        } label: {
-            HStack(spacing: 20) {
-                picture
-                Text(name).lineLimit(1).minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
-            }
-        }
-        .buttonStyle(SetupButton(selected: selected == target, tint: Look.ink))
-        .focused($row, equals: target)
-        .accessibilityLabel(name)
+                    .buttonStyle(SetupButton(selected: selected == item.id, tint: Look.ink))
+                    .focused($row, equals: item.id)
+                    .accessibilityLabel(item.name)
+                }
+            }.padding(.horizontal, 16).padding(.vertical, 14)
+        }.scrollIndicators(.hidden)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .white, location: 0.018),
+                                         .init(color: .white, location: 0.94), .init(color: .clear, location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
+            .frame(width: 540).padding(.leading, -16).focusSection()
     }
 }
 
 /// The Hub itself: what it is, how it is doing, and leaving it.
 struct SettingsPage: View {
     let hub: HubStatus
-    let edit: (Editor.Kind) -> Void
+    /// The activities are open on top of this page.
+    let away: Bool
+    let activities: () -> Void
+    let devices: () -> Void
+    @FocusState private var onActivities: Bool
     @Environment(Session.self) private var model
     @State private var plugins = false
     @State private var note: String?
@@ -280,8 +246,9 @@ struct SettingsPage: View {
             }
             .padding(44).frame(width: 680, alignment: .leading).panel()
             VStack(spacing: 14) {
-                setting("Edit activities", "square.stack.3d.up.fill", "\(model.activities.filter { $0.id != "-1" }.count)") { edit(.activities) }
-                setting("Edit devices", "tv.fill", "\(model.devices.count)") { edit(.devices) }
+                setting("Edit activities", "square.stack.3d.up.fill", "\(model.shown.count)") { activities() }
+                    .focused($onActivities)
+                setting("Edit devices", "tv.fill", "\(model.devices.count)") { devices() }
                 setting("Refresh", "arrow.clockwise", note ?? "Activities and devices", chevron: false) {
                     Task {
                         await model.refresh()
@@ -306,6 +273,7 @@ struct SettingsPage: View {
             guard hub.isAdmin, let sample = try? await model.readPlugins() else { return }
             withAnimation(Look.settle) { room = sample.capacity }
         }
+        .onChange(of: away) { _, now in if !now { Task { @MainActor in onActivities = true } } }
         .fullScreenCover(isPresented: $plugins) {
             PluginPage().id(model.hub?.identity)
         }

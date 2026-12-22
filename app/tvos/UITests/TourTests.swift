@@ -84,28 +84,75 @@ class TourTests: XCTestCase {
     }
 
     func testSettings() {
-        open("-fixture", "EditActivities", until: "New activity")
-        keep("edit-activities")
-        press(.select)
-        press(.down)
-        keep("edit-activities-row")
-        press(.select)
-        keep("order")
-        press(.menu)
-        press(.down)
-        press(.select)
-        keep("included-devices")
-        press(.menu)
-        press(.down)
-        press(.select)
-        keep("sequence")
-        press(.menu)
         open("-fixture", "EditDevices", until: "Done")
         keep("edit-devices")
         press(.select)
         press(.down)
         press(.select)
         keep("edit-devices-unsaved")
+    }
+
+    func testActivities() {
+        open("-fixture", "EditActivities", until: "New activity")
+        keep("activities")
+        press(.right)
+        press(.select)
+        XCTAssertTrue(app.buttons["Overview"].waitForExistence(timeout: 5))
+        keep("activity")
+        press(.select)
+        keep("activity-devices")
+        press(.menu)
+        press(.right)
+        press(.select)
+        keep("activity-steps")
+        press(.down)
+        keep("activity-steps-tools")
+        let after = app.buttons["Add after"]
+        for _ in 0..<6 where !after.hasFocus { press(.left) }
+        for _ in 0..<3 where !after.hasFocus { press(.right) }
+        press(.select)
+        keep("activity-add-step")
+        press(.right)
+        keep("activity-add-step-command")
+        press(.menu)
+        press(.menu)
+        press(.up)
+        let picture = app.buttons["Picture"].firstMatch
+        for _ in 0..<3 where !picture.hasFocus { press(.right) }
+        press(.up)
+        for _ in 0..<2 { press(.right) }
+        keep("activity-tabs")
+    }
+
+    func testActivityPicture() {
+        open("-fixture", "EditActivity", until: "Overview")
+        keep("activity-from-home")
+        press(.up)
+        press(.right)
+        press(.select)
+        keep("activity-picture")
+        press(.right)
+        keep("activity-picture-next")
+        press(.select)
+        press(.down)
+        keep("activity-picture-icons")
+        press(.menu)
+        press(.menu)
+        keep("activity-save-question")
+        app.terminate()
+        open("-fixture", "EditActivities", until: "Change order")
+        press(.up)
+        press(.select)
+        press(.select)
+        press(.right)
+        keep("activities-order")
+        press(.menu)
+        press(.menu)
+        let new = app.buttons["New activity"]
+        for _ in 0..<3 where !new.hasFocus { press(.down) }
+        for _ in 0..<3 where !new.hasFocus { press(.left) }
+        press(.select)
+        keep("activity-new")
     }
 
     func testRemotesAndMapper() {

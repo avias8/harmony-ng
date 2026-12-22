@@ -143,6 +143,34 @@ final class Session {
         await connect(origin, automatic: true)
     }
 
+    // MARK: Pictures
+
+    /// Pictures picked by a person, for this Apple TV only: the Hub has no place to keep them.
+    private(set) var scenes: [String: String] = [:]
+    private var keepsScenes = false
+
+    /// The Hub can list its off state as an activity.
+    var shown: [Activity] { activities.filter { $0.id != "-1" } }
+    var places: [String: Place] {
+        Place.all(for: shown.map { .init(id: $0.id, name: $0.name, icon: $0.icon, chosen: scene(of: $0.id)) })
+    }
+
+    func scene(of id: String) -> Place? { scenes[address + " " + id].flatMap(Place.init) }
+
+    func setScene(_ place: Place?, of id: String) {
+        scenes[address + " " + id] = place?.rawValue
+        if keepsScenes { defaults.set(scenes, forKey: "scenes") }
+    }
+
+    /// The Hub gives the number of a deleted activity to the next new one.
+    private func forgetScenes() {
+        let present = Set(activities.map { address + " " + $0.id })
+        let left = scenes.filter { !$0.key.hasPrefix(address + " ") || present.contains($0.key) }
+        guard left != scenes else { return }
+        scenes = left
+        if keepsScenes { defaults.set(scenes, forKey: "scenes") }
+    }
+
     private var accessGeneration = 0
     func connect(_ input: String, username: String? = nil, password: String = "",
                  remember: Bool = false, automatic: Bool = false, fixture: Bool = false) async {
@@ -194,6 +222,9 @@ final class Session {
                 }
             }
             hasLogin = restoring || username != nil
+            keepsScenes = !fixture
+            scenes = fixture ? [:] : defaults.dictionary(forKey: "scenes") as? [String: String] ?? [:]
+            forgetScenes()
             client = api
             hub = info
             needsLogin = false
@@ -351,6 +382,7 @@ final class Session {
         guard api === client, !Task.isCancelled else { return }
         activities = updatedActivities
         devices = updatedDevices
+        forgetScenes()
     }
 
     func readPlugins() async throws -> PluginSnapshot {

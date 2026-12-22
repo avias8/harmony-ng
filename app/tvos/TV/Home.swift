@@ -8,6 +8,9 @@ struct Home: View {
     @Binding var opening: Bool
     /// The remote or a device covers the place, so the page behind it goes out of focus.
     @Binding var remote: Bool
+    /// The activity is being edited on top of this page.
+    let away: Bool
+    let edit: (String) -> Void
     @Environment(Session.self) private var model
     @Environment(Room.self) private var room
     @Environment(\.colorScheme) private var scheme
@@ -18,10 +21,10 @@ struct Home: View {
     @State private var line = KeyLine()
     @FocusState private var spot: Spot?
 
-    enum Spot: Hashable { case activity(String), remote, power, start }
+    enum Spot: Hashable { case activity(String), remote, power, start, edit }
 
-    private var activities: [Activity] { model.activities.filter { $0.id != "-1" } }
-    private var places: [String: Place] { Place.all(for: activities) }
+    private var activities: [Activity] { model.shown }
+    private var places: [String: Place] { model.places }
     private var looked: Activity? {
         activities.first { $0.id == looking } ?? model.running ?? activities.first
     }
@@ -49,13 +52,17 @@ struct Home: View {
         .confirmationDialog("Turn everything off?", isPresented: Binding(
             get: { stopping != nil }, set: { if !$0 { stopping = nil } }), titleVisibility: .visible) {
             if let expected = stopping {
-                Button("Power off", role: .destructive) {
+                Button("Power off") {
                     launching = nil
                     Task { await model.perform(.stop, expected: expected) }
                 }
             }
         } message: { Text("This ends \(model.running?.name ?? "the activity") and turns off its devices.") }
         .onChange(of: model.current) { before, now in settled(from: before, to: now) }
+        .onChange(of: away) { _, now in
+            guard !now, let looked else { return }
+            Task { @MainActor in spot = model.hub?.isAdmin == true && launching == nil ? .edit : .activity(looked.id) }
+        }
         .onChange(of: model.disconnected) { _, lost in if lost { launching = nil } }
         .onChange(of: spot) { before, value in
             // Going up from a card lands on whatever is nearest. The way in is the remote, never the power.
@@ -64,11 +71,17 @@ struct Home: View {
             looking = id
         }
         // The words change at once. The place waits a moment, so running along the row doesn't flicker.
-        .task(id: unsure ? nil : looked?.id) {
-            guard !unsure, let id = looked?.id, let place = places[id], place != room.place else { return }
+        .task(id: scene) {
+            guard let place = looked.flatMap({ places[$0.id] }), scene != nil, place != room.place else { return }
             if looking != nil { try? await Task.sleep(for: .milliseconds(130)) }
             if !Task.isCancelled { await room.show(place, scheme) }
         }
+    }
+
+    /// Changes whenever the place may have to. While an activity is edited, that page decides it.
+    private var scene: String? {
+        guard !unsure, !away, let looked else { return nil }
+        return looked.id + " " + (places[looked.id]?.rawValue ?? "")
     }
 
     private func settled(from before: ActivityState?, to now: ActivityState?) {
@@ -139,6 +152,10 @@ struct Home: View {
                         Button { choose(item) } label: { Label("Start", systemImage: "play.fill") }
                             .focused($spot, equals: .start)
                             .disabled(launching != nil || model.current?.transitioning == true)
+                    }
+                    if model.hub?.isAdmin == true, launching == nil {
+                        Button { edit(item.id) } label: { Label("Edit", systemImage: "slider.horizontal.3") }
+                            .focused($spot, equals: .edit)
                     }
                 }
                 .buttonStyle(ActionButton(large: true)).padding(.top, 34)
@@ -212,10 +229,11 @@ struct SceneCard: View {
     let place: Place
     var on = false
     var starting = false
+    var width: CGFloat = 330
 
     var body: some View {
         Image(decorative: place.rawValue + "-card").resizable().scaledToFill()
-            .frame(width: 330, height: 206)
+            .frame(width: width, height: (width * 0.624).rounded())
             .overlay(alignment: .bottomLeading) {
                 Text(name).font(.system(size: 28, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                     .foregroundStyle(Look.ink)

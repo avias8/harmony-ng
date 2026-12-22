@@ -77,7 +77,12 @@ extension View {
     }
 
     /// The system draws a text field as a dark tint, which on a bright room is too dim to read.
-    func paper() -> some View { background(Look.adapt(.white, .clear), in: Capsule()) }
+    /// The field it draws for focus is white too, so by day a ring says where the person is.
+    func paper(focused: Bool) -> some View {
+        background(Look.adapt(.white, .clear), in: Capsule())
+            .overlay(Capsule().inset(by: -7).strokeBorder(Look.adapt(Color(red: 0.08, green: 0.09, blue: 0.12), .clear), lineWidth: 5)
+                .opacity(focused ? 1 : 0).animation(Look.lift, value: focused))
+    }
 
     func panel(tint: Color? = nil, radius: CGFloat = Look.card) -> some View {
         modifier(Panel(tint: tint, radius: radius))
