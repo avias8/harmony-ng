@@ -3,31 +3,28 @@
 //! chosen card.
 
 use super::home_screen::Change;
-use super::{Context, HngApp, haptics, theme, ui};
+use super::{
+    Context, HngApp,
+    activity_cards::{STARTING, STARTING_ROUND, light, small, square_in_card},
+    haptics, theme, ui,
+};
 use crate::{
-    artwork,
+    assets,
     hub::Activity,
     platform_actions::{Control, control},
     press,
 };
 use gpui::{
-    Div, FontWeight, Hsla, ObjectFit, RenderImage, SharedString, Window, WindowInsets, div, img,
+    Div, FontWeight, Hsla, ObjectFit, SharedString, Window, WindowInsets, div, img,
     prelude::*, px, relative,
 };
-use std::{
-    collections::HashMap,
-    f32::consts::TAU,
-    sync::{Arc, OnceLock},
-    time::Instant,
-};
+use std::{sync::OnceLock, time::Instant};
 
 /// How long the way in and the way out take, in seconds.
 const ENTER: f32 = 0.85;
 const LEAVE: f32 = 0.46;
 /// The spring a card settles with: how fast it swings, just damped enough not to come back.
 const SPRING: f32 = 13.;
-/// The artwork floats for this long after the last touch, then rests.
-const FLOAT: f32 = 9.;
 
 /// Seconds since the app started.
 fn clock() -> f32 {
@@ -50,37 +47,15 @@ pub(super) struct Carousel {
     ticked: usize,
     drawn: f32,
     entered: Option<f32>,
-    touched: f32,
     /// The card tapped, and when. It stays gone until the page is drawn anew.
     leaving: Option<(String, f32)>,
     left: bool,
-    lights: HashMap<&'static str, Arc<RenderImage>>,
 }
 
 impl Carousel {
     /// Another page is shown, so it comes in anew the next time.
     pub(super) fn put_away(&mut self) {
         self.entered = None;
-    }
-}
-
-/// Three lights of an activity's artwork.
-fn colours(art: &str) -> [u32; 3] {
-    match art {
-        "stream" => [0x5a48ff, 0xff3d8b, 0x18a8ff],
-        "movie" => [0xa23cff, 0x4a2bff, 0xff4fa0],
-        "game" => [0x00c48c, 0x0a6fd8, 0x27e0b0],
-        "film" => [0xff2f5e, 0x6a1fd0, 0xff7a4d],
-        "projector" => [0x2f7dff, 0x5a35ff, 0x19c4e0],
-        "disc" | "satellite" | "pc" => [0x1a8cff, 0x3a3cff, 0x2ad4e8],
-        "bulb" | "sunrise" => [0xffa21f, 0xe0466a, 0xffc84a],
-        "night" => [0x4a4cff, 0x23309a, 0x9a5cff],
-        "fire" => [0xff5a1f, 0xb0204a, 0xffa030],
-        "fan" => [0x12b8b0, 0x1a6fe0, 0x4ae0d0],
-        "power" => [0xe8405a, 0x5a2fd0, 0xff7a5a],
-        "vinyl" => [0xff7430, 0xc0226e, 0xffa62e],
-        "speaker" | "music" | "soundbar" => [0xff3f7f, 0x7a2bff, 0xff7a4d],
-        _ => [0x2a6bff, 0x8a3cff, 0x12b8e9],
     }
 }
 
@@ -150,7 +125,6 @@ impl Room {
         let tile = if w >= 700. { 60. } else { 50. };
         let tiles_y = bottom - tile / 2. - 14.;
         let free = tiles_y - tile / 2. - top;
-        // The artwork stands out over the top of its card.
         let card_h = (free * 0.8).min(620.).min(w * 0.74 / 0.7);
         let card_w = card_h * 0.7;
         Room {
@@ -196,18 +170,13 @@ impl HngApp {
             && !self.activities.is_empty()
     }
 
-    /// The light of an activity's artwork, drawn once.
-    pub(super) fn light(&mut self, art: &'static str) -> Option<Arc<RenderImage>> {
-        let lights = &mut self.home.carousel.lights;
-        if !lights.contains_key(art) {
-            lights.insert(art, artwork::lights(colours(art))?);
-        }
-        lights.get(art).cloned()
+    /// Which activity is in the middle.
+    pub(super) fn carousel_card(&self) -> usize {
+        card_at(self.home.carousel.at, self.activities.len())
     }
 
     fn carousel_middle(&self) -> Option<Activity> {
-        let c = &self.home.carousel;
-        self.activities.get(card_at(c.at, self.activities.len())).cloned()
+        self.activities.get(self.carousel_card()).cloned()
     }
 
     /// Moves everything on by the time since the last frame, and asks for another while it moves.
@@ -223,7 +192,6 @@ impl HngApp {
         let c = &mut self.home.carousel;
         if c.entered.is_none() {
             c.entered = Some(now);
-            c.touched = now;
             c.leaving = None;
             c.left = false;
             c.grabbed = None;
@@ -255,13 +223,12 @@ impl HngApp {
             haptics::tap();
         }
         let entering = now - c.entered.unwrap_or(now) < ENTER;
-        let floating = now - c.touched < FLOAT && !cx.reduce_motion();
         let left = c.leaving.as_ref().map(|(_, at)| now - at);
-        if entering || floating || c.speed != 0. || c.grabbed.is_some() || left.is_some() {
+        if entering || c.speed != 0. || c.grabbed.is_some() || left.is_some() {
             window.request_animation_frame();
         }
         if left.is_some_and(|t| t >= LEAVE) && !c.left {
-            // The page under it shows the same artwork, starting.
+            // The page under it shows the same scene, starting.
             c.left = true;
             let id = c.leaving.as_ref().map(|(id, _)| id.clone()).unwrap_or_default();
             let this = cx.entity().downgrade();
@@ -289,7 +256,6 @@ impl HngApp {
             c.last_pull = (at, now);
         }
         c.at = at;
-        c.touched = now;
         cx.notify();
     }
 
@@ -300,7 +266,6 @@ impl HngApp {
         if c.leaving.is_some() {
             return;
         }
-        c.touched = now;
         let from = c.grabbed.take();
         if by.0.abs() < 8. && by.1.abs() < 8. {
             c.speed = 0.;
@@ -367,9 +332,9 @@ impl HngApp {
         let bar = safe_top + if h < 500. { 52. } else { 52. + 8. + 50. };
         let room = Room::new(w, bar + 6., h - safe_bottom - 6.);
 
-        // The middle of the artwork on the page of a starting activity (`transition_view`).
+        // The middle of the scene on the page of a starting activity (`transition_view`).
         let lowered = if crate::wall::is_ipad() { (h - safe_top - safe_bottom) * 0.2 } else { 32. };
-        let starts_y = safe_top + 60. + lowered + super::activity_cards::STARTING / 2.;
+        let starts_y = safe_top + 60. + lowered + STARTING / 2.;
 
         let still = cx.reduce_motion();
         let c = &self.home.carousel;
@@ -377,8 +342,6 @@ impl HngApp {
         let come = if still { 1. } else { ease_out(since / ENTER) };
         let gone = c.leaving.as_ref().map_or(0., |(_, at)| ((now - at) / LEAVE).min(1.));
         let at = c.at;
-        let float = (1. - (now - c.touched) / FLOAT).clamp(0., 1.);
-        let float = if still { 0. } else { float * float * (3. - 2. * float) };
         let running = self.running_activity().map(|a| a.id.clone());
         let going = self.target.clone().or_else(|| self.pending.clone());
 
@@ -388,15 +351,15 @@ impl HngApp {
         let share = (at - below).clamp(0., 1.);
         let (low, high) = (card_at(below, count), card_at(below + 1., count));
         let share = if !goes_round(count) && below as usize + 1 >= count { 0. } else { share };
+        let scenes = self.scenes();
         let mut backdrop = div().absolute().inset_0().overflow_hidden().bg(gpui::rgb(0x05070f));
         for (i, alpha, off) in [(low, 1., share), (high, share, share - 1.)] {
-            let art = ui::activity_art(&self.activities[i]);
             if alpha <= 0. {
                 continue;
             }
             // Slower than the cards, so that they float in front of it.
             let slide = off * -0.10;
-            backdrop = backdrop.children(self.light(art).map(|light| {
+            backdrop = backdrop.children(light(scenes[i]).map(|light| {
                 img(light)
                     .absolute()
                     .left(relative(slide - 0.15))
@@ -438,22 +401,20 @@ impl HngApp {
             let (cw, ch) = (room.card_w * grow, room.card_h * grow);
             let x = room.w / 2. + d * room.step * apart * (1. - 0.05 * d.abs().min(1.));
             let y = room.y + 26. * (1. - near) + (1. - come) * 90.;
-            let alpha = come * there * (0.5 + 0.5 * near);
+            let alpha = come * there * (0.64 + 0.36 * near);
             let pane = alpha * if picked { 1. - ease_out(gone * 1.2) } else { 1. - gone };
-            let art = ui::activity_art(a);
 
-            // The artwork moves further than its card, and leaves by itself.
-            let phase = now * TAU / 5.2 + i as f32;
-            let side = cw * 0.86;
-            let art_x = cw / 2. - side / 2. + d * cw * 0.05;
-            let art_y = ch * 0.27 - side / 2. + phase.sin() * 6. * float * near + (1. - come) * 70.;
-            // The chosen one goes to where the page of a starting activity shows it.
+            // The chosen card's scene goes to where the page of a starting activity shows it.
             let go = if picked { gone * gone * (3. - 2. * gone) } else { 0. };
+            let to = |from: f32, there: f32| from + (there - from) * go;
             let there_y = starts_y - (y - ch / 2.);
-            let art_x = art_x + (cw / 2. - super::activity_cards::STARTING / 2. - art_x) * go;
-            let art_y = art_y + (there_y - super::activity_cards::STARTING / 2. - art_y) * go;
-            let side = side + (super::activity_cards::STARTING - side) * go;
-            let art_alpha = come * there * (0.6 + 0.4 * near) * if picked { 1. } else { 1. - gone };
+            let (left, top, side) = square_in_card(scenes[i]);
+            let picture = |part: &str, alpha: f32| {
+                img(assets::scene(scenes[i], part))
+                    .absolute()
+                    .object_fit(ObjectFit::Cover)
+                    .opacity(alpha)
+            };
 
             let on = running.as_deref() == Some(a.id.as_str()) && going.is_none();
             let starting = going.as_deref() == Some(a.id.as_str());
@@ -477,20 +438,24 @@ impl HngApp {
                     .top(px(y - ch / 2.))
                     .w(px(cw))
                     .h(px(ch))
+                    .child(picture("", pane).inset_0().size_full().rounded(px(ch * 0.088)))
+                    // It comes in where the card shows the same part, so only that part moves.
+                    .when(go > 0., |d| {
+                        d.child(
+                            picture("-square", alpha * (gone * 7.).min(1.))
+                                .left(px(to(left * cw, (cw - STARTING) / 2.)))
+                                .top(px(to(top * cw, there_y - STARTING / 2.)))
+                                .size(px(to(side * cw, STARTING)))
+                                .rounded(px(to(ch * 0.06, STARTING_ROUND))),
+                        )
+                    })
                     .child(
-                        img(crate::assets::GLASS)
+                        img(assets::CARD_EDGE)
                             .absolute()
                             .inset_0()
                             .size_full()
                             .object_fit(ObjectFit::Fill)
                             .opacity(pane),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(art_x))
-                            .top(px(art_y))
-                            .child(super::activity_cards::artwork(art, side).opacity(art_alpha)),
                     )
                     .child(
                         div()
@@ -587,7 +552,7 @@ impl HngApp {
         let mut tiles = div().absolute().inset_0().opacity(chrome);
         if self.activities.len() > 1 {
             let first = room.tiles_x(at, count);
-            for (i, a) in self.activities.iter().enumerate() {
+            for i in 0..count {
                 let near = (1. - away(i, at, count).abs()).clamp(0., 1.);
                 let side = room.tile * (0.84 + 0.2 * near);
                 let x = first + i as f32 * room.tile_step;
@@ -608,8 +573,8 @@ impl HngApp {
                         .border_1()
                         .border_color(white(0.12 + 0.6 * near))
                         .child(
-                            super::activity_cards::artwork(ui::activity_art(a), side * 1.02)
-                                .opacity(0.6 + 0.4 * near),
+                            small(scenes[i], side - 2.)
+                            .opacity(0.6 + 0.4 * near),
                         ),
                 );
             }

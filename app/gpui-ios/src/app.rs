@@ -1954,7 +1954,7 @@ impl HngApp {
             .collect();
         let id = a.id.clone();
         row(("activity", i), i > 0)
-            .child(activity_cards::small(ui::activity_art(a), 52.))
+            .child(activity_cards::small(self.scene_of(&a.id).unwrap_or("living"), 52.))
             .child(row_text(
                 a.name.clone(),
                 if devices.is_empty() {
@@ -1993,7 +1993,7 @@ impl HngApp {
             .as_deref()
             .filter(|_| !stopping)
             .and_then(|id| self.activities.iter().find(|a| a.id == id));
-        let art = starting.map(ui::activity_art);
+        let scene = starting.and_then(|a| self.scene_of(&a.id));
         let icon = starting.map(ui::activity_icon);
         let (tint, accent) = icon.map_or((0x3a1a26, 0xfda4af), theme::activity_colours);
         let total = self.steps.iter().map(|s| s.total).max().unwrap_or(0);
@@ -2070,8 +2070,8 @@ impl HngApp {
             .gap_5()
             .pt_8()
             .when(lowered > 0., |d| d.w_full().max_w(px(520.)).mx_auto().pt(px(lowered)))
-            .child(match art {
-                Some(art) => activity_cards::starting(art),
+            .child(match scene {
+                Some(scene) => activity_cards::starting(scene),
                 None => ui::pulse("power", 96., tint, accent),
             })
             .child(

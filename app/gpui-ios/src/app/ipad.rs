@@ -99,6 +99,7 @@ impl HngApp {
             list = list.child(side_label("Activities"));
             row += 1;
         }
+        let scenes = self.scenes();
         for (i, a) in self.activities.iter().enumerate() {
             let accent = activity_colours(ui::activity_icon(a)).1;
             let on = running.as_deref() == Some(a.id.as_str());
@@ -110,7 +111,7 @@ impl HngApp {
             let id = a.id.clone();
             list = list.child(
                 side_item(("side-activity", i), &a.name, page && self.tab == Tab::Activity && on)
-                    .child(super::activity_cards::small(ui::activity_art(a), 32.))
+                    .child(super::activity_cards::small(scenes[i], 32.))
                     .child(div().flex_1().min_w_0().truncate().child(a.name.clone()))
                     .when(on, |d| d.child(ui::dot(theme::live())))
                     .when(starting, |d| {

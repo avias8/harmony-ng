@@ -278,6 +278,23 @@ fn backdrop(small: &RgbImage) -> anyhow::Result<Arc<RenderImage>> {
     render(&wide)
 }
 
+/// The light of a scene (assets/scenes): its colours without its shapes, for behind the cards.
+pub fn scene_light(picture: &[u8]) -> Option<Arc<RenderImage>> {
+    let picture = image::load_from_memory(picture).ok()?.to_rgb8();
+    let small = imageops::resize(&picture, 24, 32, FilterType::Triangle);
+    let soft = imageops::blur(&small, 4.4);
+    let mut wide = imageops::resize(&soft, 240, 320, FilterType::CatmullRom);
+    for (x, y, p) in wide.enumerate_pixels_mut() {
+        let [r, g, b] = p.0.map(f32::from);
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        p.0 = [r, g, b].map(|c| {
+            let c = (luma + (c - luma) * 1.75).max(0.) * 0.8;
+            (c + grain(x, y)).clamp(0., 255.) as u8
+        });
+    }
+    render(&wide).ok()
+}
+
 /// A backdrop without a cover: two soft lights of the activity's colour on the canvas.
 pub fn glow(tint: u32) -> Option<Arc<RenderImage>> {
     let channel = |colour: u32, shift: u32| ((colour >> shift) & 0xff) as f32;
@@ -292,35 +309,6 @@ pub fn glow(tint: u32) -> Option<Arc<RenderImage>> {
         image::Rgb([16, 8, 0].map(|shift| {
             let base = channel(0x0a0e17, shift);
             let c = base + (channel(tint, shift) - base) * amount;
-            (c + grain(x, y)).clamp(0., 255.) as u8
-        }))
-    });
-    render(&picture).ok()
-}
-
-/// Three soft lights on near black, for the carousel of activities.
-pub fn lights(colours: [u32; 3]) -> Option<Arc<RenderImage>> {
-    const SIZE: (u32, u32) = (240, 320);
-    let picture = RgbImage::from_fn(SIZE.0, SIZE.1, |x, y| {
-        let (u, v) = (x as f32 / SIZE.0 as f32, y as f32 / SIZE.1 as f32);
-        let light = |cx: f32, cy: f32, r: f32| {
-            let d = ((u - cx).powi(2) + (v - cy).powi(2) * 1.5) / (r * r);
-            (-d * 2.4).exp()
-        };
-        let amounts = [
-            0.74 * light(0.2, 0.2, 0.58),
-            0.62 * light(0.86, 0.5, 0.5),
-            0.5 * light(0.3, 0.95, 0.56),
-        ];
-        image::Rgb([16u32, 8, 0].map(|shift| {
-            let base = ((0x05070fu32 >> shift) & 0xff) as f32;
-            let lit: f32 = colours
-                .iter()
-                .zip(amounts)
-                .map(|(c, amount)| ((c >> shift) & 0xff) as f32 * amount)
-                .sum();
-            // Lights add up without burning out.
-            let c = 255. * (1. - (-(base + lit) / 255.).exp()) * 1.08;
             (c + grain(x, y)).clamp(0., 255.) as u8
         }))
     });
