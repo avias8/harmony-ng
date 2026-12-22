@@ -430,7 +430,7 @@ impl Companion {
             .gap_2()
             .rounded(px(9.))
             .bg(theme::nav())
-            .hover(|s| s.bg(theme::key()))
+            .hover(|s| s.bg(theme::key_raised()))
             .child(div().flex_1().truncate().child(
                 small(label.clone()).when(chosen.is_some(), |v| v.text_color(theme::live())),
             ))

@@ -143,6 +143,19 @@ impl Panel {
             Some(subject) => format!("{label} {subject}").into(),
             None => label.clone(),
         };
+        self.pressable(key, accessible, style, cx, act)
+            .child(label)
+            .into_any_element()
+    }
+    /// A button around whatever the caller puts in it.
+    fn pressable(
+        &self,
+        key: impl Into<SharedString>,
+        accessible: SharedString,
+        style: Style,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> gpui::Stateful<Div> {
         let role = match (self.busy.is_some(), style) {
             (true, _) => AndroidRole::Disabled,
             (_, Style::Selected) => AndroidRole::Selected,
@@ -191,8 +204,6 @@ impl Panel {
                     }))
             })
             .when(self.busy.is_some(), |v| v.opacity(0.5))
-            .child(label)
-            .into_any_element()
     }
     /// The bar at the top of every screen here. A narrow one wraps instead.
     fn bar(&self) -> Div {
@@ -201,7 +212,7 @@ impl Panel {
                 .h(px(64.))
                 .px(px(14.))
                 .flex_none()
-                .bg(theme::nav())
+                .bg(theme::bar())
                 .border_b_1()
                 .border_color(theme::divider())
         } else {
@@ -545,13 +556,12 @@ impl Panel {
                     } else {
                         remote_art::remote_image(rmt.display_model(), 116., |_| false, 0., false)
                     };
-                    body = body.child(
-                        card().child(
-                            line()
-                                .child(div().w(px(60.)).flex().justify_center().child(art))
-                                .child(text.child(actions)),
-                        ),
-                    );
+                    let picture = div().w(px(60.)).flex().justify_center().child(art);
+                    body = body.child(card().child(if self.wide {
+                        line().child(picture).child(text).child(actions)
+                    } else {
+                        line().child(picture).child(text.child(actions))
+                    }));
                 }
                 if hands.list.list().is_empty() {
                     body = body.child(note("No paired remotes reported."))
@@ -971,7 +981,11 @@ impl Panel {
                 "Harmony IR Archive   ·   Infrared only   ·   No plugin required",
             ))
             .child(self.query.clone());
-        let mut options = row();
+        let mut options = if self.wide {
+            div().grid().grid_cols(3).gap(px(8.))
+        } else {
+            col().gap_2()
+        };
         let mut n = 0;
         for (i, item) in items
             .iter()
@@ -983,25 +997,34 @@ impl Panel {
                 break;
             }
             let item = item.clone();
-            let label = if brand.is_some() {
-                item.title.clone()
-            } else {
-                format!("{}   ·   {}", item.title, item.number)
+            let label = item.title.clone();
+            // How many models a brand has. A model's own number says nothing to a person.
+            let count = brand.is_none().then_some(item.number);
+            let accessible = match count {
+                Some(1) => format!("{label}, 1 model"),
+                Some(n) => format!("{label}, {n} models"),
+                None => label.clone(),
             };
             let b = brand.cloned();
-            options = options.child(self.button(
-                format!("result{i}"),
-                label,
-                Style::Plain,
-                cx,
-                move |s, cx| {
-                    if let Some(brand) = b.clone() {
-                        s.select(brand, item.clone(), cx)
-                    } else {
-                        s.browse(Some(item.clone()), cx)
-                    }
-                },
-            ));
+            options = options.child(
+                self.pressable(
+                    format!("result{i}"),
+                    accessible.into(),
+                    Style::Plain,
+                    cx,
+                    move |s, cx| {
+                        if let Some(brand) = b.clone() {
+                            s.select(brand, item.clone(), cx)
+                        } else {
+                            s.browse(Some(item.clone()), cx)
+                        }
+                    },
+                )
+                .justify_between()
+                .min_h(px(48.))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(count.map(|n| note(n.to_string()))),
+            );
         }
         if n == 0 {
             out = out.child(note("No matches. Try a shorter brand or model number."))
@@ -1017,7 +1040,8 @@ impl Panel {
         let count = selected.iter().filter(|v| **v).count();
         let mut head = row()
             .child(title(format!("{} {}", p.brand, p.model)))
-            .child(tag("Infrared", true));
+            .child(tag("Infrared", true))
+            .when(self.wide, |v| v.child(div().flex_1()));
         if count > 0 {
             head = head.child(self.button("add", "Add to Hub", Style::Main, cx, |s, cx| {
                 s.install_ir(cx)

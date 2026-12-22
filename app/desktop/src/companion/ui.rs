@@ -296,7 +296,7 @@ pub fn page_bar(
         .h(px(64.))
         .px(px(14.))
         .gap(px(8.))
-        .bg(theme::nav())
+        .bg(theme::bar())
         .border_b_1()
         .border_color(theme::divider())
         .child(back)
@@ -1281,7 +1281,7 @@ impl Companion {
         let room = self.content_width() - 2. * self.gutter();
         let columns = if room < 520. {
             1
-        } else if room < 960. {
+        } else if room < 960. || hub.activities.len() == 4 {
             2
         } else {
             3
@@ -1491,9 +1491,15 @@ impl Companion {
                 )
             });
         }
+        // Beside each other, the remote and its panel are as wide as the heading.
+        let widest = if split && !(device.is_some() && self.padless(hub)) {
+            PAD.0 * self.pad_scale() + 24. + self.side_panel() + 2. * self.gutter()
+        } else {
+            1240.
+        };
         let mut body = stack()
             .w_full()
-            .max_w(px(1240.))
+            .max_w(px(widest))
             .mx_auto()
             .gap(px(20.))
             .px(px(self.gutter()))
@@ -1626,7 +1632,7 @@ impl Companion {
     }
     /// The width of the panel beside the remote.
     fn side_panel(&self) -> f32 {
-        (self.content_width() * 0.36).clamp(280., 380.)
+        (self.content_width() * 0.36).clamp(280., 440.)
     }
     /// How large the remote is drawn: it follows the window, within reason.
     fn pad_scale(&self) -> f32 {
@@ -1642,7 +1648,7 @@ impl Companion {
         }
         (room / PAD.0)
             .min((self.height - above) / PAD.1)
-            .clamp(0.76, 1.3)
+            .clamp(0.76, 1.5)
     }
 
     fn pad_view(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
@@ -1987,9 +1993,15 @@ impl Companion {
     fn remotes_view(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
         let now = self.now();
         let lights = &self.remote_feedback.lights;
-        let height = (self.height - 350.).clamp(260., 408.);
-        let mut tiles = div().flex().flex_wrap().gap_4();
-        for (i, r) in hub.remotes.list().into_iter().enumerate() {
+        let height = (self.height - 384.).clamp(260., 500.);
+        let list = hub.remotes.list();
+        // As many beside each other as fit, and never one stretched across the page.
+        let room = (self.content_width() - 2. * self.gutter()).min(1080.);
+        let columns = ((room + 16.) / 248.).floor().max(1.);
+        let columns = columns.min(list.len().max(3) as f32);
+        let width = (room - 16. * (columns - 1.)) / columns;
+        let mut tiles = div().grid().grid_cols(columns as u16).gap_4();
+        for (i, r) in list.into_iter().enumerate() {
             let battery = r
                 .battery
                 .map(|b| {
@@ -2009,13 +2021,12 @@ impl Companion {
                 .map(|(_, key)| key.clone());
             let image = remote_art::remote_image(
                 display,
-                display.design().fit(181., height).1,
+                display.design().fit((width - 50.).min(240.), height).1,
                 |k| k.names.iter().any(|n| lights.lit(&r.id, n, now)),
                 lights.glow(&r.id, now),
                 false,
             );
             let mut tile = card()
-                .w(px(232.))
                 .items_center()
                 .gap_3()
                 .child(
@@ -2100,9 +2111,9 @@ impl Companion {
         } else {
             "Press any button on a paired remote to test it."
         };
-        stack()
-            .px(px(self.gutter()))
-            .py(px(self.gutter() + 4.))
+        let body = stack()
+            .w_full()
+            .max_w(px(1080.))
             .gap(px(22.))
             .child(
                 line()
@@ -2127,7 +2138,12 @@ impl Companion {
                         ))
                     }),
             )
-            .child(tiles)
+            .child(tiles);
+        line()
+            .justify_center()
+            .px(px(self.gutter()))
+            .py(px(self.gutter() + 4.))
+            .child(body)
             .into_any_element()
     }
 }

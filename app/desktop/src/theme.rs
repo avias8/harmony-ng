@@ -45,6 +45,10 @@ pub fn canvas() -> Rgba {
 pub fn nav() -> Rgba {
     pick(0x0f1522, 0xeaeff6)
 }
+/// The bar above a page that has no sidebar. Its buttons are keys, which `nav` hides in light.
+pub fn bar() -> Rgba {
+    pick(0x0f1522, 0xffffff)
+}
 pub fn card() -> Rgba {
     pick(0x161f2e, 0xffffff)
 }
