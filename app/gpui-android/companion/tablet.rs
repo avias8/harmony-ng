@@ -8,7 +8,7 @@ use gpui::{
 
 /// The remote keeps a phone's proportions. The Hub takes what is left.
 pub(super) fn remote_width(available: f32) -> f32 {
-    (available * 0.36).clamp(380., 460.)
+    (available * 0.36).clamp(404., 460.)
 }
 
 /// A portrait tablet, tall enough for the activities above a whole remote.
