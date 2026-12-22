@@ -3,7 +3,8 @@
 use super::*;
 use hng_core::hub::plugins::{self as p, api as calls, matter, text, Entry, OnHub};
 use ui::{
-    button, card, icon_button, icon_tile, line, numbered, page_bar, segment, segments, small, stack, title, Style,
+    button, card, icon_button, icon_tile, line, numbered, page_bar, segment, segments, small,
+    stack, title, Style,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -358,15 +359,16 @@ impl Companion {
                     }
                     let mut row = card()
                         .child(
-                            line()
-                                .gap_3()
-                                .child(icon_tile(icon, 42.))
-                                .child(
-                                    stack()
-                                        .flex_1()
-                                        .child(title(e.name().to_owned()).text_size(px(16.)).line_height(px(22.)))
-                                        .child(small(line_two)),
-                                ),
+                            line().gap_3().child(icon_tile(icon, 42.)).child(
+                                stack()
+                                    .flex_1()
+                                    .child(
+                                        title(e.name().to_owned())
+                                            .text_size(px(16.))
+                                            .line_height(px(22.)),
+                                    )
+                                    .child(small(line_two)),
+                            ),
                         )
                         .child(small(e.description().to_owned()).text_color(theme::text()));
                     if let Some(why) = text::incompatible(e) {
@@ -375,7 +377,8 @@ impl Companion {
                     if !advice.detail.is_empty() {
                         let note = [advice.label, advice.detail.as_str()].map(str::trim);
                         let note: Vec<_> = note.into_iter().filter(|s| !s.is_empty()).collect();
-                        row = row.child(small(note.join(" · ").trim_start_matches(" · ").to_owned()))
+                        row =
+                            row.child(small(note.join(" · ").trim_start_matches(" · ").to_owned()))
                     }
                     let mut buttons = line().flex_wrap().gap_2();
                     for (j, action) in c.choices(e).into_iter().enumerate() {
@@ -412,13 +415,11 @@ impl Companion {
         stack()
             .size_full()
             .child(bar)
-            .child(
-                scroll::area(
-                    "plugins-scroll",
-                    div().flex_1().min_h_0(),
-                    body.mx_auto(),
-                ),
-            )
+            .child(scroll::area(
+                "plugins-scroll",
+                div().flex_1().min_h_0(),
+                body.mx_auto(),
+            ))
             .into_any_element()
     }
 }

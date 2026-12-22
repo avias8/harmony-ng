@@ -35,8 +35,8 @@ use hng_desktop::{
     text_field::{self, TextField},
     theme, window_frame,
 };
-use prefs::Look;
 use model::{Command, Hub, Page, State};
+use prefs::Look;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

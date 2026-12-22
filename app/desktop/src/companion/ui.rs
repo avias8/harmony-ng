@@ -269,12 +269,11 @@ pub fn warning(message: &str) -> Div {
         .py(px(11.))
         .text_size(px(13.))
         .line_height(px(19.))
-        .child(
-            div()
-                .flex_none()
-                .pt(px(2.))
-                .child(glyph("alert", theme::hex(theme::warning()), 15.)),
-        )
+        .child(div().flex_none().pt(px(2.)).child(glyph(
+            "alert",
+            theme::hex(theme::warning()),
+            15.,
+        )))
         .child(div().flex_1().min_w_0().child(message.to_owned()))
 }
 /// A [`warning`] under the bar of a screen.
@@ -286,7 +285,11 @@ pub fn notice(message: &str) -> Div {
         .child(warning(message))
 }
 /// The bar of a screen that covers the main window: the way back, what it is, and its actions.
-pub fn page_bar(back: AnyElement, name: impl Into<SharedString>, about: impl Into<SharedString>) -> Div {
+pub fn page_bar(
+    back: AnyElement,
+    name: impl Into<SharedString>,
+    about: impl Into<SharedString>,
+) -> Div {
     let about = about.into();
     line()
         .flex_none()
@@ -310,7 +313,12 @@ pub fn page_bar(back: AnyElement, name: impl Into<SharedString>, about: impl Int
                         .child(name.into()),
                 )
                 .when(!about.is_empty(), |v| {
-                    v.child(small(about).text_size(px(12.)).line_height(px(17.)).truncate())
+                    v.child(
+                        small(about)
+                            .text_size(px(12.))
+                            .line_height(px(17.))
+                            .truncate(),
+                    )
                 }),
         )
 }
@@ -352,7 +360,12 @@ fn label_row(name: &str, icon: &'static str, selected: bool) -> Div {
 }
 /// A thin bar that moves while the Hub works.
 fn progress(active: bool) -> Div {
-    let track = div().relative().w_full().h(px(2.)).flex_none().overflow_hidden();
+    let track = div()
+        .relative()
+        .w_full()
+        .h(px(2.))
+        .flex_none()
+        .overflow_hidden();
     track.when(active, |v| {
         v.child(
             div()
@@ -381,7 +394,8 @@ pub fn command_words(name: &str) -> String {
         let before = i.checked_sub(1).map(|n| chars[n]);
         let after = chars.get(i + 1);
         // HDMI1, but not F1: a letter alone and its number are one name.
-        let words = i >= 2 && chars[i - 1].is_ascii_alphabetic() && chars[i - 2].is_ascii_alphabetic();
+        let words =
+            i >= 2 && chars[i - 1].is_ascii_alphabetic() && chars[i - 2].is_ascii_alphabetic();
         if c == '_' {
             out.push(' ');
         } else if c.is_ascii_digit() && words {
@@ -427,9 +441,14 @@ fn commands_read_as_words() {
 /// it is sent. `query` is in lower case.
 fn found(cmd: &crate::model::Command, query: &str) -> bool {
     query.is_empty()
-        || format!("{} {} {}", cmd.name, command_words(&cmd.name), cmd.subtitle())
-            .to_lowercase()
-            .contains(query)
+        || format!(
+            "{} {} {}",
+            cmd.name,
+            command_words(&cmd.name),
+            cmd.subtitle()
+        )
+        .to_lowercase()
+        .contains(query)
 }
 
 /// The sidebar's width.
@@ -438,9 +457,29 @@ const SIDEBAR: f32 = 256.;
 const PAD: (f32, f32) = (420., 540.);
 /// Every key of the remote.
 const PAD_KEYS: [&str; 24] = [
-    "Back", "Home", "Menu", "VolumeUp", "VolumeMute", "VolumeDown", "ChannelUp", "Exit",
-    "ChannelDown", "DirectionUp", "DirectionDown", "DirectionLeft", "DirectionRight", "Select",
-    "Rewind", "Play", "PlayPause", "Pause", "Stop", "FastForward", "SkipBack", "Guide", "Info",
+    "Back",
+    "Home",
+    "Menu",
+    "VolumeUp",
+    "VolumeMute",
+    "VolumeDown",
+    "ChannelUp",
+    "Exit",
+    "ChannelDown",
+    "DirectionUp",
+    "DirectionDown",
+    "DirectionLeft",
+    "DirectionRight",
+    "Select",
+    "Rewind",
+    "Play",
+    "PlayPause",
+    "Pause",
+    "Stop",
+    "FastForward",
+    "SkipBack",
+    "Guide",
+    "Info",
     "SkipForward",
 ];
 
@@ -536,11 +575,15 @@ impl Companion {
                         .border_dashed()
                         .border_color(theme::border_subtle())
                         .child(glyph("hub", MUTED, 24.))
-                        .child(small(if self.searching {
-                            "Hubs on this network appear here."
-                        } else {
-                            "No Hubs found yet. Check Wi-Fi or enter the address below."
-                        }).flex_1().min_w_0()),
+                        .child(
+                            small(if self.searching {
+                                "Hubs on this network appear here."
+                            } else {
+                                "No Hubs found yet. Check Wi-Fi or enter the address below."
+                            })
+                            .flex_1()
+                            .min_w_0(),
+                        ),
                 );
             }
             for (n, hub) in self.nearby.iter().enumerate() {
@@ -704,9 +747,11 @@ impl Companion {
                     .text_size(px(30.))
                     .line_height(px(37.)),
             )
-            .child(small(
-                "Control activities, devices and remotes on a Hub running Harmony-NG.",
-            ).text_size(px(15.)).line_height(px(23.)))
+            .child(
+                small("Control activities, devices and remotes on a Hub running Harmony-NG.")
+                    .text_size(px(15.))
+                    .line_height(px(23.)),
+            )
             .child(div().my_2().child(hub_art()))
             .child(small(
                 "For a stock Logitech Hub, use Harmony-NG Setup first.",
@@ -714,33 +759,33 @@ impl Companion {
         scroll::area(
             "connect-scroll",
             div().size_full(),
-                line()
-                    .w_full()
-                    .min_h_full()
-                    .justify_center()
-                    .p(px(if narrow { 20. } else { 38. }))
-                    .gap(px(72.))
-                    .when(!narrow, |v| v.child(info))
-                    .child(
-                        stack()
-                            .w_full()
-                            .max_w(px(472.))
-                            .gap_5()
-                            .when(narrow, |v| {
-                                v.child(
-                                    line()
-                                        .gap_3()
-                                        .child(mark(36.))
-                                        .child(title("Harmony-NG Companion")),
-                                )
-                            })
-                            .child(
-                                card()
-                                    .rounded(px(24.))
-                                    .p(px(if narrow { 19. } else { 28. }))
-                                    .child(content),
-                            ),
-                    ),
+            line()
+                .w_full()
+                .min_h_full()
+                .justify_center()
+                .p(px(if narrow { 20. } else { 38. }))
+                .gap(px(72.))
+                .when(!narrow, |v| v.child(info))
+                .child(
+                    stack()
+                        .w_full()
+                        .max_w(px(472.))
+                        .gap_5()
+                        .when(narrow, |v| {
+                            v.child(
+                                line()
+                                    .gap_3()
+                                    .child(mark(36.))
+                                    .child(title("Harmony-NG Companion")),
+                            )
+                        })
+                        .child(
+                            card()
+                                .rounded(px(24.))
+                                .p(px(if narrow { 19. } else { 28. }))
+                                .child(content),
+                        ),
+                ),
         )
         .into_any_element()
     }
@@ -875,7 +920,11 @@ impl Companion {
                 stack()
                     .px(px(10.))
                     .py(px(6.))
-                    .child(div().font_weight(FontWeight::MEDIUM).child("Harmony-NG Hub"))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .child("Harmony-NG Hub"),
+                    )
                     .child(small(about).text_size(px(12.))),
             )
             .child(rule())
@@ -991,9 +1040,7 @@ impl Companion {
                         .justify_center()
                         .rounded_full()
                         .bg(theme::power_container())
-                        .hover(|s| {
-                            s.bg(theme::mix(theme::power_container(), theme::error(), 0.2))
-                        })
+                        .hover(|s| s.bg(theme::mix(theme::power_container(), theme::error(), 0.2)))
                         .child(glyph("power", RED, 17.)),
                     "all-off",
                     "Turn everything off",
@@ -1113,12 +1160,15 @@ impl Companion {
                 v.w(px(SIDEBAR))
                     .border_r_1()
                     .border_color(theme::divider())
-                    .child(line().flex_none().p(px(10.)).child(self.hub_button(hub, cx)))
+                    .child(
+                        line()
+                            .flex_none()
+                            .p(px(10.))
+                            .child(self.hub_button(hub, cx)),
+                    )
             })
             .bg(theme::nav())
-            .child(
-                scroll::area("nav-scroll", div().flex_1().min_h_0(), items),
-            )
+            .child(scroll::area("nav-scroll", div().flex_1().min_h_0(), items))
             .into_any_element()
     }
     pub fn console(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
@@ -1145,19 +1195,16 @@ impl Companion {
             .when_some(self.problem.as_ref(), |v, p| {
                 v.child(div().flex_none().px(px(16.)).pt(px(12.)).child(warning(p)))
             })
-            .child(
-                scroll::area(
-                    format!("view-{key}"),
-                    div().flex_1().min_h_0(),
-                    // A new page fades in, so that the eye notices the change.
-                    div().w_full().child(body).with_animation(
-                        ElementId::Name(key.into()),
-                        Animation::new(Duration::from_millis(160))
-                            .with_easing(gpui::ease_out_quint()),
-                        |page, t| page.opacity(0.25 + 0.75 * t),
-                    ),
+            .child(scroll::area(
+                format!("view-{key}"),
+                div().flex_1().min_h_0(),
+                // A new page fades in, so that the eye notices the change.
+                div().w_full().child(body).with_animation(
+                    ElementId::Name(key.into()),
+                    Animation::new(Duration::from_millis(160)).with_easing(gpui::ease_out_quint()),
+                    |page, t| page.opacity(0.25 + 0.75 * t),
                 ),
-            );
+            ));
         stack()
             .relative()
             .size_full()
@@ -1379,7 +1426,12 @@ impl Companion {
                 stack()
                     .flex_1()
                     .pl(px(6.))
-                    .child(title(name.clone()).text_size(px(22.)).line_height(px(30.)).truncate())
+                    .child(
+                        title(name.clone())
+                            .text_size(px(22.))
+                            .line_height(px(30.))
+                            .truncate(),
+                    )
                     .when(!sub.is_empty(), |v| {
                         v.child(
                             line()
@@ -1909,15 +1961,11 @@ impl Companion {
             } else {
                 "Click a command to send it at once."
             }))
-            .child(
-                scroll::area(
-                    "command-scroll",
-                    div()
-                        .mx(px(-8.))
-                        .max_h(px((self.height - above).max(225.))),
-                    list,
-                ),
-            )
+            .child(scroll::area(
+                "command-scroll",
+                div().mx(px(-8.)).max_h(px((self.height - above).max(225.))),
+                list,
+            ))
             .into_any_element()
     }
     fn remotes_view(&self, hub: &Hub, cx: &mut Context<Self>) -> AnyElement {
@@ -1979,12 +2027,7 @@ impl Companion {
                                 .when(!battery.is_empty(), |v| v.child(small(battery))),
                         ),
                 )
-                .child(
-                    line()
-                        .h(px(height + 16.))
-                        .justify_center()
-                        .child(image),
-                )
+                .child(line().h(px(height + 16.)).justify_center().child(image))
                 // Always there, so that a press doesn't move the buttons below it.
                 .child(
                     small(last.unwrap_or_default())

@@ -60,12 +60,12 @@ pub fn frame(
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 mod own {
     use super::BAR;
+    use crate::{icons::glyph, theme};
     #[cfg(target_os = "linux")]
     use gpui::MouseButton;
-    use crate::{icons::glyph, theme};
     use gpui::{
-        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, Role,
-        SharedString, Stateful, Window, WindowControlArea,
+        div, prelude::*, px, rgb, Div, FontWeight, IntoElement, Role, SharedString, Stateful,
+        Window, WindowControlArea,
     };
 
     pub fn column(
@@ -266,8 +266,12 @@ mod own {
                     .border_1()
                     .border_color(theme::border_subtle())
                     .when(!tiling.is_tiled(), |v| {
-                        v.shadow(vec![BoxShadow::new(px(0.), px(2.), gpui::hsla(0., 0., 0., 0.4))
-                            .blur_radius(px(SHADOW / 2.))])
+                        v.shadow(vec![BoxShadow::new(
+                            px(0.),
+                            px(2.),
+                            gpui::hsla(0., 0., 0., 0.4),
+                        )
+                        .blur_radius(px(SHADOW / 2.))])
                     }),
             )
     }
@@ -316,7 +320,10 @@ fn the_room_around_the_window_resizes_it() {
     let free = Tiling::default();
     assert!(matches!(at(200., 4., free), Some(ResizeEdge::Top)));
     assert!(matches!(at(15., 4., free), Some(ResizeEdge::TopLeft)));
-    assert!(matches!(at(396., 295., free), Some(ResizeEdge::BottomRight)));
+    assert!(matches!(
+        at(396., 295., free),
+        Some(ResizeEdge::BottomRight)
+    ));
     assert!(matches!(at(396., 150., free), Some(ResizeEdge::Right)));
     assert!(at(200., 150., free).is_none());
     assert!(at(200., 4., Tiling::tiled()).is_none());

@@ -29,7 +29,9 @@ pub fn family(cx: &App) -> SharedString {
         let _ = cx;
         None
     };
-    NAME.get_or_init(|| find().unwrap_or(".SystemUIFont")).to_owned().into()
+    NAME.get_or_init(|| find().unwrap_or(".SystemUIFont"))
+        .to_owned()
+        .into()
 }
 
 #[cfg(any(test, target_os = "linux"))]
@@ -42,7 +44,13 @@ fn first(installed: &[String]) -> Option<&'static str> {
 #[test]
 fn a_font_that_is_installed_is_chosen() {
     let fonts = |names: &[&str]| names.iter().map(|n| n.to_string()).collect::<Vec<_>>();
-    assert_eq!(first(&fonts(&["DejaVu Sans", "Noto Sans Mono"])), Some("DejaVu Sans"));
-    assert_eq!(first(&fonts(&["Noto Sans", "Cantarell"])), Some("Cantarell"));
+    assert_eq!(
+        first(&fonts(&["DejaVu Sans", "Noto Sans Mono"])),
+        Some("DejaVu Sans")
+    );
+    assert_eq!(
+        first(&fonts(&["Noto Sans", "Cantarell"])),
+        Some("Cantarell")
+    );
     assert_eq!(first(&fonts(&["Comic Neue"])), None);
 }

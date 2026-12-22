@@ -195,7 +195,10 @@ fn changes_that_are_not_saved_are_asked_about() {
     win.update(&mut cx, |app, w, cx| {
         app.page = Page::Device("1".into());
         app.open_editor(false, w, cx);
-        assert!(app.step_back(w, cx) && app.editor.is_none(), "nothing to lose");
+        assert!(
+            app.step_back(w, cx) && app.editor.is_none(),
+            "nothing to lose"
+        );
 
         app.open_editor(false, w, cx);
         app.editor.as_mut().unwrap().draft.value["hideOnRemote"] = serde_json::json!(true);
@@ -208,7 +211,10 @@ fn changes_that_are_not_saved_are_asked_about() {
         assert!(!app.leaving && app.editor.is_none());
 
         app.open_editor(true, w, cx);
-        assert!(app.step_back(w, cx) && app.editor.is_none(), "an empty activity");
+        assert!(
+            app.step_back(w, cx) && app.editor.is_none(),
+            "an empty activity"
+        );
         assert!(!app.step_back(w, cx));
     })
     .unwrap();

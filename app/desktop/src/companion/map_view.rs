@@ -348,9 +348,7 @@ impl Companion {
                 move |this, _, cx| this.change_map(cx, |d| d.scope = scope.clone()),
             ));
         }
-        let mut panel = card()
-            .child(caption("Where this applies"))
-            .child(choices);
+        let mut panel = card().child(caption("Where this applies")).child(choices);
         if d.remote.touchscreen.is_some() {
             let mut devices = row();
             for (i, dev) in h
@@ -561,19 +559,18 @@ impl Companion {
             cx,
             |this, w, cx| this.leave(w, cx),
         );
-        let bar = page_bar(close, "Map buttons", d.remote.name.clone())
-            .child(button(
-                "save-map",
-                self.pending.unwrap_or(if self.demo() {
-                    "Save demo"
-                } else {
-                    "Save to Hub"
-                }),
-                Style::Accent,
-                d.dirty() && self.pending.is_none() && self.online,
-                cx,
-                |this, _, cx| this.save_map(cx),
-            ));
+        let bar = page_bar(close, "Map buttons", d.remote.name.clone()).child(button(
+            "save-map",
+            self.pending.unwrap_or(if self.demo() {
+                "Save demo"
+            } else {
+                "Save to Hub"
+            }),
+            Style::Accent,
+            d.dirty() && self.pending.is_none() && self.online,
+            cx,
+            |this, _, cx| this.save_map(cx),
+        ));
         let left = self.map_remote(h, d, cx);
         let mut details=stack().gap_3().p(px(20.))
             .max_w(px(860.))
@@ -611,13 +608,11 @@ impl Companion {
             ));
         }
         if self.width < 700. {
-            view.child(
-                scroll::area(
-                    "mapper-small",
-                    div().flex_1().min_h_0(),
-                    div().child(left).child(details),
-                ),
-            )
+            view.child(scroll::area(
+                "mapper-small",
+                div().flex_1().min_h_0(),
+                div().child(left).child(details),
+            ))
             .into_any_element()
         } else {
             view.child(
@@ -625,21 +620,17 @@ impl Companion {
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .child(
-                        scroll::area(
-                            "handset",
-                            div()
-                                .w(px(300.))
-                                .flex_none()
-                                .bg(theme::surface_elevated())
-                                .border_r_1()
-                                .border_color(theme::divider()),
-                            div().py(px(20.)).child(left),
-                        ),
-                    )
-                    .child(
-                        scroll::area("actions", div().flex_1().min_w_0(), details),
-                    ),
+                    .child(scroll::area(
+                        "handset",
+                        div()
+                            .w(px(300.))
+                            .flex_none()
+                            .bg(theme::surface_elevated())
+                            .border_r_1()
+                            .border_color(theme::divider()),
+                        div().py(px(20.)).child(left),
+                    ))
+                    .child(scroll::area("actions", div().flex_1().min_w_0(), details)),
             )
             .into_any_element()
         }
