@@ -27,10 +27,18 @@ defaults:
 jobs:
   test:
     if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
-    name: Apple TV simulator
+    name: Apple TV ${{ matrix.part }}
     # Intel, because the Apple silicon pool is often full.
     runs-on: macos-15-intel
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: tests
+            only: -skip-testing:HarmonyTVUITests/TourTests
+          - part: pictures
+            only: -only-testing:HarmonyTVUITests/TourTests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,13 +60,16 @@ jobs:
 
       - name: Run unit and UI tests against the simulated Hub
         # An ad-hoc signature is enough for the simulator Keychain. No account is involved.
+        # A test that stalls is stopped on its own, so the others still report.
+        timeout-minutes: 40
         run: |
           python3 -B Tests/fixture.py > "$RUNNER_TEMP/hub.log" 2>&1 &
           xcodebuild -project HarmonyTV.xcodeproj -scheme HarmonyTV \
-            -destination "platform=tvOS Simulator,id=$TV_ID" -parallel-testing-enabled NO \
+            -destination "platform=tvOS Simulator,id=$TV_ID" -parallel-testing-enabled NO ${{ matrix.only }} \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 240 \
             -derivedDataPath "$RUNNER_TEMP/tv" -resultBundlePath "$RUNNER_TEMP/tv.xcresult" \
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES test \
-            | grep -vE '^\s+(cd|export|builtin-|/Applications)' | tail -n 400
+            | grep --line-buffered -E '^Test |^Testing|error:|warning:|Restarting|\*\*'
 
       - name: Export screenshots
         if: always()
@@ -71,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tvOS-screens-${{ github.run_number }}.${{ github.run_attempt }}
+          name: tvOS-screens-${{ matrix.part }}-${{ github.run_number }}.${{ github.run_attempt }}
           path: ${{ runner.temp }}/shots
           if-no-files-found: ignore
           retention-days: 7
