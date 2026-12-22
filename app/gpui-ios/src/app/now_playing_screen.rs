@@ -47,8 +47,10 @@ const WAKE: f32 = 0.35;
 const KEYS: (f32, f32) = (96., 172.);
 /// Room for all keys in one row.
 const ONE_ROW: f32 = 760.;
-/// The question's height with the space above it.
-const QUESTION: f32 = 122.;
+/// The question's height with the space above it, in one line and in two.
+const QUESTION: (f32, f32) = (122., 148.);
+/// Room for the question in one line.
+const ONE_LINE: f32 = 470.;
 /// Shorter items say no time they end at.
 const LONG: f64 = 600.;
 /// How often the cover and the text change places at rest, and how long that takes.
@@ -727,12 +729,16 @@ impl HngApp {
         let asking = art.is_none()
             && self.now.allowed.is_none()
             && !artwork::queries(media).is_empty();
-        let question = if asking { QUESTION * (1. - grown) } else { 0. };
         let room = resting_room(w, h) * grown;
+        let question = |width: f32| {
+            let high = if width >= ONE_LINE { QUESTION.0 } else { QUESTION.1 };
+            if asking { high * (1. - grown) } else { 0. }
+        };
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
             (w * (0.45 + 0.03 * grown), (h - 150. - keys - room).max(180.))
         } else {
+            let question = question(w * 0.9);
             (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question + room))
         };
         let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
@@ -848,7 +854,7 @@ impl HngApp {
             .when(asking, |d| {
                 d.child(
                     div()
-                        .h(px(question))
+                        .h(px(question(text_w)))
                         .overflow_hidden()
                         .opacity(1. - faded)
                         .child(self.ask_for_covers(wide, cx)),
@@ -1155,7 +1161,7 @@ mod tests {
         assert_eq!(third, "Season 2, Episode 4");
         let plain = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1);
         assert!(plain > 480., "{plain}");
-        let asking = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1 + QUESTION);
+        let asking = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1 + QUESTION.0);
         assert!((300. ..plain).contains(&asking), "{asking}");
         let resting = portrait_cover(1150., 680., "Severance", "Woe's Hollow", 0.);
         assert!(resting > plain, "{resting}");

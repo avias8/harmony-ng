@@ -225,7 +225,8 @@ def full_screen(device):
     device.shot("playing")
     assert device.stays_lit(), "The screen may turn off while something plays"
     device.find("Show controls", 40)
-    time.sleep(4)
+    # It fades by frames, of which an emulator draws few.
+    time.sleep(16)
     device.shot("resting")
     device.press("Show controls")
     if device.layout == "tablet":

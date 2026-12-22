@@ -177,7 +177,11 @@ class AndroidHub(model.Hub):
         def feedback():
             try:
                 pressed = False
+                told = model.routes["now-playing"]
                 while active.is_set() and current == epoch:
+                    if model.routes["now-playing"] is not told:
+                        told = model.routes["now-playing"]
+                        model.send_frame(self.wfile, dict(told, type="now_playing", ts=int(time.time())))
                     pressed = not pressed
                     model.send_frame(self.wfile, dict(type="button",slot=1,button="Ha1",
                         action="press" if pressed else "release", source="remote_rf"))
