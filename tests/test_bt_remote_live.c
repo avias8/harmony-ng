@@ -10,7 +10,12 @@
  * hub_daemon is a listener on 127.0.0.1:DAEMON_PORT here that keeps every request body. */
 #define TEST_DIR "/tmp/hng_bt_remote_live_test"
 #define DAEMON_PORT 9689
+#define ACTIVITY_TARGET_FILE TEST_DIR "/activity_target"
+#define ACTIVITY_NOW_FILE TEST_DIR "/current_activity"
 #define BT_FAKE_WITH_REMOTE
+#define INPUT_PLUGINS_DIR TEST_DIR "/plugins"
+#define SLOT_MAP_FMT TEST_DIR "/remote_slot%d_map.json"
+#define ACTIVITIES_FILE TEST_DIR "/activities.json"
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
@@ -192,48 +197,87 @@ int main(void) {
           "the binding's value goes with the command: %s", valued ? valued : "(none)");
     cJSON_Delete(jvb);
 
-    /* Same physical key, independent targets. Keep the legacy mapping as fallback. */
-    cJSON *activities = cJSON_GetObjectItemCaseSensitive(get_cached_map(), "activities");
-    cJSON *base = cJSON_GetObjectItemCaseSensitive(activities, "-1");
-    cJSON_AddItemToObject(base, "ps3:up", cJSON_Parse(
-        "{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Cursor Up\","
-        "\"plugin\":\"player\",\"commandId\":\"up2\",\"transport\":\"ip\"}"));
-    cJSON_AddItemToObject(base, "ps3:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
-    cJSON_AddItemToObject(base, "ps3:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
-    cJSON *movie = cJSON_AddObjectToObject(activities, "4");
-    cJSON_AddItemToObject(movie, "ps3:up", cJSON_Parse(
-        "{\"action\":\"device_cmd\",\"deviceId\":\"2\",\"command\":\"VolumeUp\"}"));
-    CHECK(binding_for(activities, "4", "ps3:up") != binding_for(activities, "-1", "ps3:up"),
-          "a specific Sony activity overrides its default");
+    /* Scoped Classic HID bindings (classic:<btn>), fallback to shared map, activity start/stop,
+     * unassigned key, and classic:* passthrough (keyCode "PS3:<code>", press/hold/release). */
+    reset_requests();
+    cJSON *map = get_cached_map();
+    cJSON *acts = cJSON_GetObjectItemCaseSensitive(map, "activities");
+    cJSON *base = cJSON_GetObjectItemCaseSensitive(acts, "-1");
+    cJSON_AddItemToObject(base, "classic:up",
+        cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Up\",\"commandId\":\"up2\",\"plugin\":\"player\",\"transport\":\"ip\"}"));
+    cJSON_AddItemToObject(base, "classic:home", cJSON_Parse("{\"action\":\"activity_start\",\"activityId\":\"4\"}"));
+    cJSON_AddItemToObject(base, "classic:stop", cJSON_Parse("{\"action\":\"activity_stop\"}"));
+    cJSON *act4 = cJSON_AddObjectToObject(acts, "4");
+    cJSON_AddItemToObject(act4, "classic:up", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Up4\"}"));
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("4\n", f); fclose(f); }
     dispatch_bd_button_event("up", 1);
-    cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:up");
+    wait_requests(1);
     dispatch_bd_button_event("up", 0);
+    wait_requests(2);
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("-1\n", f); fclose(f); }
+    dispatch_bd_button_event("up", 1);
+    wait_requests(3);
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:up");
+    dispatch_bd_button_event("up", 0);
+    wait_requests(4);
     dispatch_button_event(&s_inputs[0], "up", 1);
+    wait_requests(6);
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("home", 0);
     dispatch_bd_button_event("stop", 1);
-    wait_requests(19);
-    const char *bd = find_body("/api/ir-send", 4);
+    wait_requests(9);
+    const char *bd4 = find_body("/api/ir-send", 0);
+    CHECK(bd4 && strstr(bd4, "\"deviceId\":\"9\"") && strstr(bd4, "\"command\":\"Up4\""),
+          "a specific Sony activity overrides its default: %s", bd4 ? bd4 : "(none)");
+    const char *bd = find_body("/api/ir-send", 2);
     CHECK(bd && strstr(bd, "\"deviceId\":\"8\"") && strstr(bd, "\"commandId\":\"up2\"") &&
-        strstr(bd, "\"plugin\":\"player\"") && strstr(bd, "\"transport\":\"ip\""),
-        "PS3 sends the selected network device and command selectors");
-    CHECK(find_body("/api/ir-send", 5) && strstr(find_body("/api/ir-send", 5), "\"release\"") &&
-        strstr(find_body("/api/ir-send", 5), "\"deviceId\":\"8\""),
-        "PS3 releases its original device after a map change");
-    CHECK(find_body("/api/ir-send", 6) && strstr(find_body("/api/ir-send", 6), "\"63\""),
-        "the BLE remote still controls its own device");
+          strstr(bd, "\"plugin\":\"player\"") && strstr(bd, "\"transport\":\"ip\""),
+          "PS3 sends the selected network device and command selectors: %s", bd ? bd : "(none)");
+    const char *bd_rel = find_body("/api/ir-send", 3);
+    CHECK(bd_rel && strstr(bd_rel, "\"release\"") && strstr(bd_rel, "\"deviceId\":\"8\""),
+          "PS3 releases its original device after a map change: %s", bd_rel ? bd_rel : "(none)");
+    const char *ble_up = find_body("/api/ir-send", 4);
+    CHECK(ble_up && strstr(ble_up, "\"63\""),
+          "the BLE remote still controls its own device: %s", ble_up ? ble_up : "(none)");
     CHECK(find_body("/api/activity-start", 0) && strstr(find_body("/api/activity-start", 0), "\"4\"") &&
-        !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
-        "Sony buttons start and stop activities only on press");
-    /* "right" is in neither map ("left" has a shared binding, which a PS3 key falls back to) */
+          !find_body("/api/activity-start", 1) && find_body("/api/activity-stop", 0),
+          "Sony buttons start and stop activities only on press");
     dispatch_bd_button_event("right", 1);
-    wait_requests(20);
-    CHECK(!find_body("/api/ir-send", 7), "unassigned buttons never send a command");
+    usleep(100 * 1000);
+    CHECK(!find_body("/api/ir-send", 5), "unassigned buttons never send a command");
 
-    /* "ps3:*" passthrough: a key with no binding of its own goes to the PlayStation 3 device by its
-     * code, holds included; a key bound on its own keeps its binding */
+    /* A map saved by the fork's firmware up to 4.1.x, and by its apps, names the bindings ps3:<btn> */
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("4\n", f); fclose(f); }
+    reset_requests();
+    cJSON_AddItemToObject(base, "classic:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"New\"}"));
+    cJSON_AddItemToObject(base, "ps3:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Old\"}"));
+    dispatch_bd_button_event("red", 1);
+    dispatch_bd_button_event("red", 0);
+    wait_requests(2);
+    cJSON_AddItemToObject(act4, "ps3:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Old4\"}"));
+    dispatch_bd_button_event("red", 1);
+    dispatch_bd_button_event("red", 0);
+    wait_requests(4);
+    const char *lnew = find_body("/api/ir-send", 0), *lact = find_body("/api/ir-send", 2);
+    CHECK(lnew && strstr(lnew, "\"New\""), "classic:<btn> goes before ps3:<btn>: %s", lnew ? lnew : "(none)");
+    CHECK(lact && strstr(lact, "\"Old4\""), "an activity's ps3:<btn> goes before a default classic:<btn>: %s", lact ? lact : "(none)");
+    cJSON_DeleteItemFromObjectCaseSensitive(act4, "ps3:red");
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "classic:red");
+    reset_requests();
+    dispatch_bd_button_event("red", 1);
+    dispatch_bd_button_event("red", 0);
+    wait_requests(2);
+    const char *lold = find_body("/api/ir-send", 0);
+    CHECK(lold && strstr(lold, "\"Old\""), "a saved ps3:<btn> still works: %s", lold ? lold : "(none)");
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:red");
+    f = fopen(CURRENT_ACT_FILE, "w");
+    if (f) { fputs("-1\n", f); fclose(f); }
+
+    /* classic:* passthrough: a key with no binding of its own goes to the output device by its code */
     {
-        /* the input plugin's decoder, as the plugin manager publishes it: bt_bdr.c names the codes */
         char path[512], text[8192];
         const char *tail = strstr(__FILE__, "tests/test_bt_remote_live.c");
         snprintf(path, sizeof(path), "%.*stests/fixtures/ps3-bd-remote/manifest.json", tail ? (int)(tail - __FILE__) : 0, __FILE__);
@@ -245,30 +289,131 @@ int main(void) {
         remote_input_t p;
         CHECK(m && remote_input_parse(m, &p), "ps3-bd-remote profile parses");
         cJSON_Delete(m);
-        FILE *pf = fopen(BD_INPUT_PATH, "wb");
+        FILE *pf = fopen(CLASSIC_INPUT_PATH, "wb");
         CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish the input profile");
         if (pf) fclose(pf);
-        CHECK(bt_bdr_button_code("left") == 0x57 && bt_bdr_button_code("nokey") == -1,
+        CHECK(bt_classic_input_button_code("left") == 0x57 && bt_classic_input_button_code("nokey") == -1,
               "the input plugin gives each button name its code");
     }
+    reset_requests();
     cJSON_AddItemToObject(base, "ps3:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
     dispatch_bd_button_event("left", 1);
-    dispatch_bd_button_event("left", 2);
     dispatch_bd_button_event("left", 0);
+    wait_requests(2);
+    const char *lp = find_body("/api/ir-send", 0);
+    CHECK(lp && strstr(lp, "\"deviceId\":\"9\"") && strstr(lp, "\"keyCode\":\"PS3:57\""),
+          "a saved ps3:* still passes the keys through: %s", lp ? lp : "(none)");
+    cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:*");
+    reset_requests();
+    cJSON_AddItemToObject(base, "classic:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
+    dispatch_bd_button_event("left", 1);
+    wait_requests(1);
+    dispatch_bd_button_event("left", 2);
+    wait_requests(2);
+    dispatch_bd_button_event("left", 0);
+    wait_requests(3);
     dispatch_bd_button_event("home", 1);
     dispatch_bd_button_event("nokey", 1);
-    wait_requests(27);
-    const char *pp = find_body("/api/ir-send", 7), *ph = find_body("/api/ir-send", 8),
-               *pr = find_body("/api/ir-send", 9);
+    wait_requests(4);
+    const char *pp = find_body("/api/ir-send", 0), *ph = find_body("/api/ir-send", 1),
+               *pr = find_body("/api/ir-send", 2);
     CHECK(pp && strstr(pp, "\"deviceId\":\"9\"") && strstr(pp, "\"keyCode\":\"PS3:57\"") &&
           strstr(pp, "\"action\":\"press\"") && !strstr(pp, "\"command\""),
           "passthrough sends the key's own code to the PS3 device: %s", pp ? pp : "(none)");
     CHECK(ph && strstr(ph, "\"action\":\"hold\"") && strstr(ph, "PS3:57") &&
           pr && strstr(pr, "\"action\":\"release\"") && strstr(pr, "PS3:57"),
           "passthrough holds and releases the same key");
-    CHECK(find_body("/api/activity-start", 1) && !find_body("/api/ir-send", 10),
+    CHECK(find_body("/api/activity-start", 0) && !find_body("/api/ir-send", 3),
           "an own binding wins over the passthrough, and a key the input plugin lacks sends nothing");
+    /* an input whose codes are not the BD Remote's: its key keeps the shared map's binding */
+    {
+        remote_input_t p = s_profile;
+        p.ps3_codes = 0;
+        FILE *pf = fopen(CLASSIC_INPUT_PATH ".new", "wb");
+        CHECK(pf && fwrite(&p, sizeof(p), 1, pf) == 1, "publish an input with other codes");
+        if (pf) fclose(pf);
+        rename(CLASSIC_INPUT_PATH ".new", CLASSIC_INPUT_PATH);
+    }
+    reset_requests();
+    dispatch_bd_button_event("left", 1);
+    dispatch_bd_button_event("left", 0);
+    usleep(200 * 1000);
+    for (int i = 0; i < 4; i++) {
+        const char *b = find_body("/api/ir-send", i);
+        CHECK(!b || !strstr(b, "PS3:"), "other codes are never passed through as PS3: codes: %s", b ? b : "(none)");
+    }
+    unlink(CLASSIC_INPUT_PATH);
     bt_remote_invalidate_map();
+    reset_requests();
+
+    /* A key nobody mapped does what its plugin gives it in the running activity (6.2d), also with
+     * no map saved. One bound to nothing stays silent. */
+    {
+        mkdir(INPUT_PLUGINS_DIR, 0755);
+        mkdir(INPUT_PLUGINS_DIR "/ps3-bd-remote", 0755);
+        static const char *const files[][2] = {
+            { ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"4\",\"deviceIds\":[\"70\"]}]}" },
+            { CLASSIC_OWNER_PATH, "ps3-bd-remote" },
+            { ACTIVITY_NOW_FILE, "4" },
+            { INPUT_PLUGINS_DIR "/ps3-bd-remote/manifest.json",
+              "{\"remote_definition\":{\"buttons\":{\"32\":\"play\",\"38\":\"stop\"},"
+              "\"default_bindings\":{\"play\":[\"Play\"],\"stop\":[\"Mute\"]}}}" } };
+        for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+            FILE *df = fopen(files[i][0], "w");
+            if (!df) return 2;
+            fputs(files[i][1], df);
+            fclose(df);
+        }
+        unlink(ACTIVITY_TARGET_FILE);
+        rename(MAP_FILE, MAP_FILE ".saved");
+        dispatch_bd_button_event("play", 1);
+        dispatch_bd_button_event("play", 2);
+        unlink(ACTIVITY_NOW_FILE);
+        dispatch_bd_button_event("play", 0);
+        wait_requests(6);
+        const char *dp = find_body("/api/ir-send", 0), *dh = find_body("/api/ir-send", 1), *dr = find_body("/api/ir-send", 2);
+        CHECK(dp && strstr(dp, "\"deviceId\":\"70\"") && strstr(dp, "\"command\":\"Play\"") && strstr(dp, "\"press\""),
+              "an unmapped key sends the plugin's default to the activity's device: %s", dp ? dp : "(none)");
+        CHECK(dh && strstr(dh, "\"hold\"") && dr && strstr(dr, "\"release\"") && strstr(dr, "\"70\""),
+              "held and released on the same device, also when the activity ends");
+        const char *de = find_body("/api/button-press", 0);
+        CHECK(de && strstr(de, "\"command\":\"Play\""), "its button event names the command");
+        int released = 0;
+        usleep(200 * 1000);
+        for (int i = 0; i < 3; i++) {
+            const char *ev = find_body("/api/button-press", i);
+            if (ev && strstr(ev, "\"release\"") && strstr(ev, "\"command\":\"Play\"") && strstr(ev, "\"70\""))
+                released++;
+        }
+        CHECK(released == 1, "its release event follows, naming the same command and device");
+
+        rename(MAP_FILE ".saved", MAP_FILE);
+        FILE *df = fopen(ACTIVITY_NOW_FILE, "w");
+        if (!df) return 2;
+        fputs("4", df);
+        fclose(df);
+        cJSON *four = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(get_cached_map(), "activities"), "4");
+        cJSON_AddItemToObject(four, "classic:play", cJSON_CreateObject());
+        cJSON_AddItemToObject(four, "stop", cJSON_CreateNull());
+        reset_requests();
+        static const char *const off[] = { "play", "stop" };
+        for (int i = 0; i < 2; i++) {
+            dispatch_bd_button_event(off[i], 1);
+            dispatch_bd_button_event(off[i], 0);
+        }
+        usleep(300 * 1000);
+        CHECK(!find_body("/api/ir-send", 0), "a key bound to nothing sends nothing, whatever its default is");
+        cJSON_DeleteItemFromObjectCaseSensitive(four, "stop");
+        dispatch_button_event(&s_inputs[0], "stop", 1);
+        dispatch_button_event(&s_inputs[0], "stop", 0);
+        usleep(300 * 1000);
+        CHECK(!find_body("/api/ir-send", 0), "the BLE remote has no plugin, so no defaults");
+        unlink(ACTIVITY_NOW_FILE);
+        unlink(CLASSIC_OWNER_PATH);
+        unlink(ACTIVITIES_FILE);
+        bt_remote_invalidate_map();
+        reset_requests();
+    }
 
     /* two connected hosts; the device's is the target: sent from here, by the code */
     static const uint8_t box[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x01 }, tv[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x02 };
@@ -292,7 +437,7 @@ int main(void) {
         dispatch_button_event(&s_inputs[0], keys[i].btn, 0);
     }
     usleep(300 * 1000);
-    CHECK(find_body("/api/ir-send", 10) == NULL, "none of them went to hub_daemon too");
+    CHECK(find_body("/api/ir-send", 0) == NULL, "none of them went to hub_daemon too");
 
     /* "Auto" target: the first connected host is the current one. A press and its release, as a
      * remote sends them: a release goes with its press, and one with no press sends nothing. */
@@ -333,7 +478,7 @@ int main(void) {
     shutdown(s_listen_fd, SHUT_RDWR);
     close(s_listen_fd);
     unlink(MAP_FILE);
-    unlink(BD_INPUT_PATH);
+    unlink(CLASSIC_INPUT_PATH);
     if (s_fail) {
         printf("BLE remote live: FAILED\n");
         return 1;
