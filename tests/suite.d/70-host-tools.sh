@@ -26,3 +26,8 @@ sh "$SCRIPT_DIR/test_prebuilt_hashes.sh"
 python3 "$SCRIPT_DIR/test_webui_sync.py"
 # tools/remote_render: --select kept inside the activity list (UBSan), unreadable input files
 sh "$SCRIPT_DIR/test_remote_render_select.sh"
+# tools/migrate_hub_configs.py: a stock PS3 comes in as a Bluetooth device with its BD Remote keys
+python3 "$SCRIPT_DIR/test_migrate_playstation.py"
+# The stock Hub's backup commands, against a fake Hub and with the native tar
+python3 "$SCRIPT_DIR/test_stock_backup_commands.py"
+python3 "$SCRIPT_DIR/test_stock_backup_native.py"

@@ -218,7 +218,9 @@ class UpdateApply(unittest.TestCase):
 
     def sandboxed(self, text: str) -> str:
         """A Hub script with its paths moved into the temporary root"""
-        return re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
+        text = re.sub(r"(?<![\w./])/(data|cache|etc|tmp|usr)/", lambda m: f"{self.root}/{m.group(1)}/", text)
+        # no such file: the RAM is unknown, so nothing waits there, unless a test writes one
+        return text.replace("/proc/meminfo", f"{self.root}/proc_meminfo")
 
     def restart_script(self, tag: str = "") -> str:
         return self.records_restart(f'echo "{tag}$0 $*"')

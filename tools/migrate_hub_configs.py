@@ -773,11 +773,19 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
         # (docs/API.md 3.10) with IR first, so steps and keys that name no transport stay on IR;
         # commands of a transport Harmony-NG has no equivalent for are left out and listed.
         default_tr = _stock_command_transport(transport, plugin_id)
+        # A PS3 is the one classic Bluetooth device the Hub drives: its PlayStation codes go over
+        # Bluetooth (playstation_key below), never over another transport
+        is_ps3 = bool(transport & TRANSPORT_BT_CLASSIC) and any(
+            str(c.get("KeyCode") or "").startswith("G:PlayStationBT") for _, c in raw_cmds)
+        if is_ps3 and not default_tr:
+            default_tr = "bt"
         cmd_trs: List[Optional[str]] = []
         for _, c in raw_cmds:
             ctt = c.get("TransportType")
             if is_mqtt:
                 cmd_trs.append("mqtt")
+            elif is_ps3 and str(c.get("KeyCode") or "").startswith("G:PlayStationBT"):
+                cmd_trs.append("bt" if _int(ctt, transport) & TRANSPORT_BT_CLASSIC else None)
             elif isinstance(ctt, int) and not isinstance(ctt, bool) and ctt:
                 cmd_trs.append(_stock_command_transport(ctt, plugin_id))
             else:

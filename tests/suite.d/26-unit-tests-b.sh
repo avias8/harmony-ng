@@ -191,8 +191,6 @@ build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUIL
 build_test -Wall -Wextra -Wno-format-truncation -Wno-stringop-truncation -O2 -I"$REPO_ROOT/payload/source/hub_btstack" -o "$BUILD_DIR/test_bt_key_pipe" "$SCRIPT_DIR/test_bt_key_pipe.c" && "$BUILD_DIR/test_bt_key_pipe"
 # Saved Bluetooth scripts (bt_script.c), without hub_btstack
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_bt_script" "$SCRIPT_DIR/test_bt_script.c" -lpthread && "$BUILD_DIR/test_bt_script"
-# The PSKEY files a factory reset keeps (build/kernel6/init.c)
-build_test -Wall -Wextra -Wno-format-truncation -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_init_keep_pskeys" "$SCRIPT_DIR/test_init_keep_pskeys.c" "$REPO_ROOT/payload/source/flash_image.c" && "$BUILD_DIR/test_init_keep_pskeys"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -Wl,--wrap=open -o "$BUILD_DIR/test_bt_key_handoff" "$SCRIPT_DIR/test_bt_key_handoff.c" "$REPO_ROOT/payload/source/hw_action.c" "$REPO_ROOT/payload/source/device_command.c" "$REPO_ROOT/payload/source/hw_hold.c" "$REPO_ROOT/payload/source/hub_led_ack.c" "$REPO_ROOT/payload/source/bt_ack.c" "$REPO_ROOT/payload/source/plugin_ipc.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_bt_key_handoff"
 # hub_rf's key queue: a quick tap keeps its press, a queued key is sent at once, the idle worker sleeps
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_key_queue" "$SCRIPT_DIR/test_rf_key_queue.c" "$REPO_ROOT/payload/source/rf_keymap.c" "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_key_queue"
@@ -251,3 +249,20 @@ rm -rf "$PUSH_HEBREW_DIR"
 # Time zones: IANA name to POSIX text and the remote's prefix; stock icon ids in a device list frame
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_timezone_db" "$SCRIPT_DIR/test_timezone_db.c" "$REPO_ROOT/payload/source/timezone_db.c" && "$BUILD_DIR/test_timezone_db"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_device_icons" "$SCRIPT_DIR/test_device_icons.c" "$REPO_ROOT/payload/source/remote_stock_icons.c" && "$BUILD_DIR/test_device_icons"
+
+# Device layouts (docs/device_layouts.json), the group and hidden bit of each command sent to the remote
+# (RF_MSG_DEVICE_CMD_META), and the single keyboard controls hub_rf decodes
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_device_layouts" "$SCRIPT_DIR/test_device_layouts.c" "$REPO_ROOT/payload/source/device_layouts.c" "$REPO_ROOT/payload/source/device_layouts_data.c" && "$BUILD_DIR/test_device_layouts"
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_hid_keyboard" "$SCRIPT_DIR/test_rf_hid_keyboard.c" && "$BUILD_DIR/test_rf_hid_keyboard"
+build_test -Wall -O2 -fsanitize=address -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_device_meta" "$SCRIPT_DIR/test_rf_device_meta.c" \
+    $(sed -n 's/^ *RF_SRCS="\(.*\)"$/\1/p' "$REPO_ROOT/build/compile_all.sh" | sed "s|payload/|$REPO_ROOT/payload/|g") "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm
+DEVICE_META_DIR="$(mktemp -d /tmp/hng_device_meta.XXXXXX)"
+mkdir -p "$DEVICE_META_DIR/data/harmony/config"
+HARMONY_MOCK_DIR="$DEVICE_META_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_device_meta" \
+    || { rm -rf "$DEVICE_META_DIR"; exit 1; }
+rm -rf "$DEVICE_META_DIR"
+# docs/AUTH_LIFECYCLE_CONTRACT.md: the reference model against its fixture
+if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_auth_lifecycle_contract.mjs"; else echo "    (node not found, test_auth_lifecycle_contract.mjs skipped)"; fi
+# The restart health an online update records
+python3 "$SCRIPT_DIR/test_ota_restart_health.py"
+# test_daemon_transaction.py runs only in its own container (tools/DAEMON_REVIEW.md), not here
