@@ -3,14 +3,22 @@
  * and how they pair come from their Hub plugins: nothing here knows a brand.
  *
  * Opened from a device page (entry "device", HNG_ARGS the device id) it starts at once; from
- * Apps it lists the devices first. */
+ * Apps it lists the devices first. A device that controls several things (a pick list) ends the
+ * search with that list: tick them and save. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "hng_app.h"
 
-enum { S_LOAD, S_PICK, S_BUSY, S_PIN, S_CONFIRM, S_DONE, S_ERROR };
+enum { S_LOAD, S_PICK, S_BUSY, S_PIN, S_CONFIRM, S_CHOOSE, S_DONE, S_ERROR };
+
+/* One thing of a pick list: a view holds 16 items, the title line and Save among them */
+#define THINGS_MAX 14
+typedef struct {
+    char id[64], label[40];
+    bool was, on, found;
+} thing_t;
 
 static int state = S_LOAD, pin_digits = 8;
 static char device[8], name[48], message[96], busy_key[16] = "connecting", error_key[16] = "failed";
@@ -18,11 +26,24 @@ static int call_list = -1, call_step = -1, call_status = -1;
 static uint64_t poll_ms;
 static char devices_json[2048]; /* the items of the device list, already as view items */
 static char shown[3000];
+static thing_t things[THINGS_MAX];
+static int nthings;
+static bool saved;
 
 /* Text from the Hub goes into a JSON string: what would end or break it becomes a space */
 static void clean(char *s) {
     for (; *s; s++)
         if (*s == '"' || *s == '\\' || (unsigned char)*s < 0x20) *s = ' ';
+}
+
+/* The list's items and Save */
+static void choose_items(char *body, size_t sz) {
+    size_t used = (size_t)snprintf(body, sz, "{\"type\":\"text\",\"text\":\"%s\"}", name);
+    for (int i = 0; i < nthings && used < sz; i++)
+        used += (size_t)snprintf(body + used, sz - used,
+                                 ",{\"type\":\"item\",\"id\":\"%d\",\"label\":\"%s\",\"detail\":\"@%s\"}", i,
+                                 things[i].label, !things[i].on ? "off" : things[i].found ? "on" : "gone");
+    if (used < sz) snprintf(body + used, sz - used, ",{\"type\":\"button\",\"id\":\"save\",\"label\":\"@save\"}");
 }
 
 static void show(hng_app_t *a) {
@@ -49,9 +70,12 @@ static void show(hng_app_t *a) {
                      "{\"type\":\"progress\",\"value\":-1},{\"type\":\"button\",\"id\":\"cancel\",\"label\":\"@cancel\"}",
                      message);
             break;
+        case S_CHOOSE:
+            choose_items(body, sizeof(body));
+            break;
         case S_DONE:
-            snprintf(body, sizeof(body), "{\"type\":\"text\",\"text\":\"%s\"},{\"type\":\"text\",\"text\":\"@done\"},"
-                     "{\"type\":\"button\",\"id\":\"close\",\"label\":\"@close\"}", name);
+            snprintf(body, sizeof(body), "{\"type\":\"text\",\"text\":\"%s\"},{\"type\":\"text\",\"text\":\"@%s\"},"
+                     "{\"type\":\"button\",\"id\":\"close\",\"label\":\"@close\"}", name, saved ? "saved" : "done");
             break;
         default:
             snprintf(body, sizeof(body), "{\"type\":\"text\",\"text\":\"@%s\"},{\"type\":\"text\",\"text\":\"%s\"},"
@@ -83,7 +107,52 @@ static int step(hng_app_t *a, const char *call, const char *pin) {
     return hng_hub_call(a, call, args);
 }
 
+/* plugin.pair.status' "items" -> the list. Ids go back to the Hub as they are. */
+static void take_things(const char *json) {
+    nthings = 0;
+    const char *p = strstr(json, "\"items\":[");
+    while (p && nthings < THINGS_MAX && (p = strstr(p, "{\"id\":\"")) != NULL) {
+        thing_t *t = &things[nthings];
+        const char *end = strchr(p, '}');
+        char one[220];
+        if (!end || (size_t)(end - p) + 2 > sizeof(one)) break;
+        snprintf(one, sizeof(one), "%.*s", (int)(end - p + 1), p);
+        p = end;
+        memset(t, 0, sizeof(*t));
+        hng_json_str(one, "id", t->id, sizeof(t->id));
+        hng_json_str(one, "label", t->label, sizeof(t->label));
+        clean(t->label);
+        t->was = t->on = strstr(one, "\"picked\":true") != NULL;
+        t->found = strstr(one, "\"found\":true") != NULL;
+        if (t->id[0] && !strpbrk(t->id, "\"\\")) nthings++;
+    }
+}
+
+/* Sends what was ticked and unticked; what the list does not show stays as it is */
+static void save(hng_app_t *a) {
+    char args[2200];
+    size_t used = (size_t)snprintf(args, sizeof(args), "{\"deviceId\":\"%s\"", device);
+    for (int l = 0; l < 2; l++) {
+        const char *sep = "";
+        used += (size_t)snprintf(args + used, sizeof(args) - used, ",\"%s\":[", l ? "remove" : "add");
+        for (int i = 0; i < nthings; i++) {
+            thing_t *t = &things[i];
+            if (t->on == t->was || t->on == (l == 1)) continue;
+            used += (size_t)snprintf(args + used, sizeof(args) - used, "%s\"%s\"", sep, t->id);
+            sep = ",";
+        }
+        used += (size_t)snprintf(args + used, sizeof(args) - used, "]");
+    }
+    snprintf(args + used, sizeof(args) - used, "}");
+    call_step = hng_hub_call(a, "plugin.pair.pick", args);
+    state = S_BUSY;
+    snprintf(busy_key, sizeof(busy_key), "saving");
+    poll_ms = hng_now_ms();
+    show(a);
+}
+
 static void start(hng_app_t *a) {
+    saved = false;
     call_step = step(a, "plugin.pair.start", NULL);
     state = S_BUSY;
     snprintf(busy_key, sizeof(busy_key), "connecting");
@@ -116,7 +185,13 @@ static void take_state(hng_app_t *a, const char *json) {
         state = S_BUSY;
         snprintf(busy_key, sizeof(busy_key), "%s", stage[0] == 'a' ? "saving" : "connecting");
     } else if (strcmp(stage, "done") == 0) {
-        state = S_DONE;
+        saved = strstr(json, "\"saved\":true") != NULL;
+        if (strstr(json, "\"pick\":true") && !saved) {
+            take_things(json);
+            state = S_CHOOSE;
+        } else {
+            state = S_DONE;
+        }
     } else { /* error, or idle: someone else cancelled it */
         snprintf(error_key, sizeof(error_key), "failed");
         state = S_ERROR;
@@ -188,6 +263,12 @@ static void on_view(hng_app_t *a, const char *json) {
             quit(a);
         } else if (strcmp(id, "again") == 0) {
             start(a);
+        } else if (strcmp(id, "save") == 0 && state == S_CHOOSE) {
+            save(a);
+        } else if (state == S_CHOOSE) {
+            int i = atoi(id);
+            if (i >= 0 && i < nthings) things[i].on = !things[i].on;
+            show(a);
         } else if (state == S_PICK) {
             snprintf(device, sizeof(device), "%s", id);
             start(a);

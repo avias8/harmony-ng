@@ -13,5 +13,10 @@
   "denied": "Accepteer eerst de rechten van deze app op de Hub",
   "cancel": "Annuleren",
   "again": "Opnieuw proberen",
-  "close": "Klaar"
+  "close": "Klaar",
+  "on": "Gebruikt",
+  "off": "Niet gebruikt",
+  "gone": "Gebruikt, niet gevonden",
+  "save": "Opslaan",
+  "saved": "Opgeslagen"
 }

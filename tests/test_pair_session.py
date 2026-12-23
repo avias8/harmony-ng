@@ -328,31 +328,65 @@ def main():
         install(hub, "finder", FINDER)
         finder = PluginSocket("finder")
         st, ids = hub.http_get("/api/pair-session/devices")
-        check("6" not in ids, "a device without an address is not listed yet", str(ids))
-        st, res = hub.http_post("/api/pair-session", {"action": "pair_device", "device_id": "6", "client": "app"})
-        check(st == 200, "a pick-list device without an address can search", str((st, res)))
-        dg = finder.recv()
-        check(dg.get("action") == "start_pair" and not dg.get("host"), "the search needs no host", str(dg))
-        found = [{"id": "10.0.0.2", "label": "Console", "detail": "10.0.0.2", "secret": "x"},
-                 {"id": "", "label": "no id"}, "text", {"id": "a, b"}, {"id": "10.0.0.3", "label": 5, "detail": "d" * 200}]
+        check("6" not in ids, "a device without an address is not listed for every client", str(ids))
+        st, ids = hub.http_get("/api/pair-session/devices?pick=1")
+        check("6" in ids, "it is listed for a caller that shows pick lists", str(ids))
+
+        def search(client):
+            write_status("finder", {})
+            hub.http_post("/api/pair-session", {"action": "pair_device", "device_id": "6", "client": client})
+            dg = finder.recv()
+            check(dg.get("action") == "start_pair" and not dg.get("host"), "the search needs no host", str(dg))
+            write_status("finder", {"ok": True, "action": "start_pair", "stage": "done", "message": "Found",
+                                    "config": {"hosts": "10.0.0.2"}, "items": found})
+            return wait_stage(hub, ("done", "error"))
+
+        def saved_config():
+            _, devs = hub.http_get("/api/devices")
+            d = next(d for d in devs["devices"] if str(d["id"]) == "6")
+            return d["config"], d.get("name")
+
+        found = [{"id": "10.0.0.2", "label": "Console", "detail": "webMAN", "secret": "x"},
+                 {"id": "", "label": "no id"}, "text", {"id": "a, b"},
+                 {"id": "10.0.0.3", "label": 5, "detail": "d" * 200}]
         found += [{"id": "n%d" % i} for i in range(40)]
-        write_status("finder", {"ok": True, "action": "start_pair", "stage": "done", "message": "Found",
-                                "config": {"hosts": "10.0.0.2"}, "items": found})
-        res = wait_stage(hub, ("done", "error"))
+        res = search("app")
         items = res.get("items") or []
-        check(res.get("stage") == "done" and res.get("result") is None, "the search ends without saving", str(res)[:300])
-        check(len(items) == 32 and items[0] == {"id": "10.0.0.2", "label": "Console", "detail": "10.0.0.2"}
-              and items[1] == {"id": "10.0.0.3"}, "items: at most 32, ids and short text only", str(items[:3]))
+        check(res.get("stage") == "done" and res.get("result") is None and res.get("pick") is True
+              and res.get("saved") is False, "the search ends without saving", str(res)[:300])
+        check(items[:3] == [
+            {"id": "10.0.0.1", "label": "10.0.0.1", "picked": True, "found": False},
+            {"id": "10.0.0.2", "label": "Console", "detail": "webMAN", "picked": False, "found": True},
+            {"id": "10.0.0.3", "label": "10.0.0.3", "picked": False, "found": True}],
+              "the saved ids first, then what was found, as short text", str(items[:3]))
+        check(len(items) == 33, "at most 32 found, with the saved one", str(len(items)))
         st, res = hub.http_post("/api/plugins/pair", {"id": "finder", "action": "status"})
         check(len(res.get("items") or []) == 32 and res["items"][1] == {"id": "10.0.0.3"},
-              "the plugin route gives the same items", str(res)[:300])
-        _, devs = hub.http_get("/api/devices")
-        six = next(d for d in devs["devices"] if str(d["id"]) == "6")
-        check(six["config"] == {"hosts": "10.0.0.1"}, "the saved setting is unchanged", str(six["config"]))
+              "the plugin route gives the filtered items", str(res)[:300])
+        check(saved_config()[0] == {"hosts": "10.0.0.1"}, "the saved setting is unchanged", str(saved_config()))
+
+        st, res = hub.http_post("/api/pair-session",
+                                {"action": "pick", "device_id": "6", "client": "app", "add": ["192.0.2.9"]})
+        check(st == 400, "only an id of the list can be added", str((st, res))[:300])
+        st, res = hub.http_post("/api/pair-session",
+                                {"action": "pick", "device_id": "6", "client": "web", "add": ["10.0.0.2"]})
+        check(st == 409, "another client cannot choose", str((st, res))[:300])
+        st, res = hub.http_post("/api/pair-session", {"action": "pick", "device_id": "6", "client": "app",
+                                                      "add": ["10.0.0.2", "10.0.0.3"], "remove": ["10.0.0.1"]})
+        check(st == 200, "the choice is taken", str((st, res))[:300])
+        res = wait_stage(hub, ("done", "error"))
+        check(res.get("stage") == "done" and res.get("saved") is True, "saved", str(res)[:300])
+        check(saved_config() == ({"hosts": "10.0.0.2, 10.0.0.3"}, "Consoles"),
+              "the setting holds the choice and the name stays", str(saved_config()))
+
+        res = search("device:1:7")
+        check(res.get("stage") == "error" and "web app" in res.get("error", ""),
+              "a remote's built-in screen is sent to the web app", str(res)[:300])
+        check(saved_config()[0] == {"hosts": "10.0.0.2, 10.0.0.3"}, "and nothing changes", str(saved_config()))
         finder.close()
-        hub.http_post("/api/pair-session", {"action": "cancel", "device_id": "6", "client": "app"})
+        hub.http_post("/api/pair-session", {"action": "cancel", "device_id": "6", "client": "device:1:7"})
         st, res = hub.http_get("/api/pair-session")
-        check("items" not in res, "a cancel drops the items", str(res)[:200])
+        check("items" not in res and "pick" not in res, "a cancel drops the list", str(res)[:200])
 
         # Block the last existing map's backup even when the harness runs as root.
         # A late failure must precede the first write to the live configuration.

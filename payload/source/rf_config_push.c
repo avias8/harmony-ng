@@ -853,7 +853,7 @@ static void *config_push_once(void *arg) {
     for (int t = 0; dev_count && t < num_targets; t++) {
         if (!(g_remote_versions[target_slots[t] - 1].caps & RF_CAP_NET_PAIR)) continue;
         char ids[1024];
-        if (http_request_local(DAEMON_PORT, "GET", "/api/pair-session/devices", NULL, ids, sizeof(ids), 500) == 200)
+        if (http_request_local(DAEMON_PORT, "GET", "/api/pair-session/devices?pick=1", NULL, ids, sizeof(ids), 500) == 200)
             pairable = cJSON_Parse(ids);
         break;
     }

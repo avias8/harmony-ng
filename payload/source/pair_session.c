@@ -38,7 +38,7 @@
 #define HARMONY_DATA_DIR "/data/harmony"
 #endif
 
-enum ps_job { JOB_NONE, JOB_DISCOVER, JOB_START, JOB_PIN, JOB_FINISH };
+enum ps_job { JOB_NONE, JOB_DISCOVER, JOB_START, JOB_PIN, JOB_FINISH, JOB_PICK };
 
 static struct {
     pthread_mutex_t lock;
@@ -58,6 +58,8 @@ static struct {
     cJSON *activities;   /* suggestions */
     cJSON *result;
     cJSON *items;        /* what the plugin found, for a pick list */
+    int picking;         /* a saved pick-list device: "items" is its list, saved by "pick" */
+    int picked_saved;    /* a "pick" was saved */
     time_t updated;
     time_t touched;
     unsigned gen;        /* bumped by a cancel or a new session: a running job's result is dropped */
@@ -172,6 +174,10 @@ static cJSON *state_json_locked(void) {
     cJSON_AddStringToObject(o, "device_id", S.device_id);
     cJSON_AddStringToObject(o, "device_name", S.device_name);
     if (S.items) cJSON_AddItemToObject(o, "items", cJSON_Duplicate(S.items, 1));
+    if (S.picking) {
+        cJSON_AddBoolToObject(o, "pick", 1);
+        cJSON_AddBoolToObject(o, "saved", S.picked_saved);
+    }
     cJSON_AddItemToObject(o, "activities", S.activities ? cJSON_Duplicate(S.activities, 1) : cJSON_CreateArray());
     if (S.result) cJSON_AddItemToObject(o, "result", cJSON_Duplicate(S.result, 1));
     else cJSON_AddNullToObject(o, "result");
@@ -259,6 +265,7 @@ static void reset_locked(void) {
     cJSON_Delete(S.activities); S.activities = NULL;
     cJSON_Delete(S.result); S.result = NULL;
     cJSON_Delete(S.items); S.items = NULL;
+    S.picking = S.picked_saved = 0;
     cJSON_Delete(S.job_finish); S.job_finish = NULL;
     S.gen++;
 }
@@ -376,18 +383,141 @@ static int device_for_host(const char *plugin, const char *host, char *out, size
     return ok;
 }
 
-/* Whether the plugin's device has a setting the user fills from a pick list of what the pairing
- * finds (config_fields "picker": {"source": "pairing"}, docs/PLUGINS.md) */
-static int has_pick_list(const char *plugin) {
+/* The plugin's device setting the user fills from a pick list of what the pairing finds
+ * (config_fields "picker": {"source": "pairing"}, docs/PLUGINS.md). Returns 0 when none. */
+static int pick_field(const char *plugin, char *key, size_t key_sz) {
     cJSON *def = plugin_mgr_get_device_definition(plugin);
     int found = 0;
     const cJSON *f = NULL;
     cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(def, "config_fields")) {
         const char *src = json_str(cJSON_GetObjectItemCaseSensitive(f, "picker"), "source");
-        found |= src && strcmp(src, "pairing") == 0;
+        const char *k = json_str(f, "key");
+        if (!found && k && src && strcmp(src, "pairing") == 0 && strlen(k) < key_sz) {
+            copy_s(key, key_sz, k);
+            found = 1;
+        }
     }
     cJSON_Delete(def);
     return found;
+}
+
+static int has_pick_list(const char *plugin) {
+    char key[64];
+    return pick_field(plugin, key, sizeof(key));
+}
+
+/* The next id of a pick-list value ("a, b; left=c d; right=e") and the group it is in. Updates
+ * *p; group holds the open group between calls. Returns 0 at the end. */
+static int pick_next(const char **p, char group[64], char *id, size_t id_sz) {
+    while (**p) {
+        *p += strspn(*p, ", \t\r\n");
+        if (**p == ';') {
+            group[0] = '\0';
+            (*p)++;
+            continue;
+        }
+        size_t n = strcspn(*p, ",; \t\r\n=");
+        const char *tok = *p;
+        *p += n;
+        if (**p == '=') {
+            snprintf(group, 64, "%.*s", (int)(n < 63 ? n : 63), tok);
+            (*p)++;
+            continue;
+        }
+        if (!n) continue;
+        snprintf(id, id_sz, "%.*s", (int)n, tok);
+        return 1;
+    }
+    return 0;
+}
+
+typedef struct {
+    char *out;
+    size_t cap, len;
+    char group[64];
+    int count;
+} pick_out_t;
+
+static void pick_put(pick_out_t *o, const char *group, const char *id) {
+    int same = o->count && strcmp(o->group, group) == 0;
+    int n = snprintf(o->out + o->len, o->cap - o->len, "%s%s%s%s", o->count ? (same ? ", " : "; ") : "",
+                     !same && group[0] ? group : "", !same && group[0] ? "=" : "", id);
+    if (n < 0 || (size_t)n >= o->cap - o->len) {
+        o->out[o->len] = '\0';
+        o->cap = o->len + 1; /* full: nothing more goes in */
+        return;
+    }
+    o->len += (size_t)n;
+    o->count++;
+    copy_s(o->group, sizeof(o->group), group);
+}
+
+/* value without the ids of remove and with those of add, as the web app writes it: what stays
+ * keeps its place and group, a new id goes at the end outside any group. Unchanged when the ids
+ * are the same. Returns 0 when out is too small. */
+static int pick_value(const char *value, const cJSON *add, const cJSON *remove, char *out, size_t out_sz) {
+    pick_out_t o = { .out = out, .cap = out_sz };
+    char group[64] = "", id[64];
+    const char *p = value;
+    int changed = 0;
+    out[0] = '\0';
+    while (pick_next(&p, group, id, sizeof(id))) {
+        if (list_has(remove, id)) changed = 1;
+        else pick_put(&o, group, id);
+    }
+    const cJSON *a = NULL;
+    cJSON_ArrayForEach(a, add) {
+        if (!cJSON_IsString(a)) continue;
+        char g2[64] = "", id2[64];
+        const char *q = value;
+        int have = 0;
+        while (!have && pick_next(&q, g2, id2, sizeof(id2))) have = strcasecmp(id2, a->valuestring) == 0;
+        if (have || list_has(remove, a->valuestring)) continue;
+        pick_put(&o, "", a->valuestring);
+        changed = 1;
+    }
+    if (o.cap != out_sz) return 0;
+    if (!changed) {
+        if (strlen(value) >= out_sz) return 0;
+        copy_s(out, out_sz, value);
+    }
+    return 1;
+}
+
+static void pick_item(cJSON *list, const char *id, const cJSON *found, int picked) {
+    cJSON *o = cJSON_CreateObject();
+    const char *label = json_str(found, "label"), *detail = json_str(found, "detail");
+    cJSON_AddStringToObject(o, "id", id);
+    cJSON_AddStringToObject(o, "label", label ? label : id);
+    if (detail) cJSON_AddStringToObject(o, "detail", detail);
+    cJSON_AddBoolToObject(o, "picked", picked);
+    cJSON_AddBoolToObject(o, "found", found != NULL);
+    cJSON_AddItemToArray(list, o);
+}
+
+static const cJSON *item_by_id(const cJSON *items, const char *id) {
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, items) {
+        const char *i = json_str(it, "id");
+        if (i && strcasecmp(i, id) == 0) return it;
+    }
+    return NULL;
+}
+
+/* The list of a saved device: what its setting names (ticked), then what else was found */
+static cJSON *pick_list(const char *value, const cJSON *found) {
+    cJSON *list = cJSON_CreateArray();
+    char group[64] = "", id[64];
+    const char *p = value;
+    while (pick_next(&p, group, id, sizeof(id))) {
+        if (!item_by_id(list, id)) pick_item(list, id, item_by_id(found, id), 1);
+    }
+    const cJSON *f = NULL;
+    cJSON_ArrayForEach(f, found) {
+        const char *i = json_str(f, "id");
+        if (i && !item_by_id(list, i)) pick_item(list, i, f, 0);
+    }
+    return list;
 }
 
 /* Keeps a status's "items" for the session, unless it was cancelled meanwhile */
@@ -608,7 +738,8 @@ static int pair_target(const cJSON *dev, char plugin[64], const char **host) {
     return ok;
 }
 
-static cJSON *pairable_ids(void) {
+/* pick: also the pick-list devices without an address, for a caller that can show their list */
+static cJSON *pairable_ids(int pick) {
     cJSON *ids = cJSON_CreateArray();
     cfg_snap_t *snap = NULL;
     const cJSON *root = config_store_devices_acquire(&snap);
@@ -617,10 +748,10 @@ static cJSON *pairable_ids(void) {
         char id[32], plugin[64];
         const char *host;
         id_of(cJSON_GetObjectItemCaseSensitive(dev, "id"), id, sizeof(id));
-        /* Without an address: not listed until the screens that read this list can show a pick
-         * list, or "done" would read as paired with nothing changed */
+        /* Without an address: only for a caller that shows pick lists, or "done" would read as
+         * paired with nothing changed */
         if (id[0] && strlen(id) <= 4 && strspn(id, "0123456789") == strlen(id) &&
-            pair_target(dev, plugin, &host) && host[0])
+            pair_target(dev, plugin, &host) && (pick || host[0]))
             cJSON_AddItemToArray(ids, cJSON_CreateString(id));
     }
     config_store_release(&snap);
@@ -686,9 +817,22 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
     pthread_mutex_unlock(&S.lock);
 
     if (device_only) {
-        if (has_pick_list(plugin)) {
-            /* what the device controls is the user's choice from "items": nothing is saved here */
-            set_stage(gen, "done", "Search finished. Nothing was changed.");
+        char key[64];
+        if (pick_field(plugin, key, sizeof(key))) {
+            /* what the device controls is the user's choice: nothing is saved until "pick" */
+            pthread_mutex_lock(&S.lock);
+            /* a remote's built-in screen has no list to show */
+            int builtin = strncmp(S.started_by, "device:", 7) == 0 || strncmp(S.started_by, "remote:", 7) == 0;
+            if (gen == S.gen && !builtin) {
+                const char *value = json_str(S.config, key);
+                cJSON *list = pick_list(value ? value : "", S.items);
+                cJSON_Delete(S.items);
+                S.items = list;
+                S.picking = 1;
+            }
+            pthread_mutex_unlock(&S.lock);
+            if (builtin) set_stage(gen, "error", "Choose them in the web app");
+            else set_stage(gen, "done", "Search finished");
             return;
         }
         job_finish(NULL, gen); /* keep name, commands and every activity as-is */
@@ -1210,6 +1354,66 @@ static void job_finish(cJSON *req, unsigned gen) {
     publish();
 }
 
+/* "pick": {"add": [ids], "remove": [ids]} of the list on screen, saved as the device's setting */
+static void job_pick(const cJSON *req, unsigned gen) {
+    pthread_mutex_lock(&S.lock);
+    char plugin[64], dev_id[32];
+    copy_s(plugin, sizeof(plugin), S.plugin);
+    copy_s(dev_id, sizeof(dev_id), S.device_id);
+    pthread_mutex_unlock(&S.lock);
+    char key[64] = "", value[1024];
+    cJSON *config = NULL;
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(root, "devices")) {
+        char pid[64];
+        if (str_eq(cJSON_GetObjectItemCaseSensitive(d, "id"), dev_id) &&
+            plugin_mgr_device_plugin_id(d, pid, sizeof(pid)) && strcmp(pid, plugin) == 0)
+            config = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(d, "config"), 1);
+    }
+    config_store_release(&snap);
+    const cJSON *add = cJSON_GetObjectItemCaseSensitive(req, "add");
+    const cJSON *remove = cJSON_GetObjectItemCaseSensitive(req, "remove");
+    const char *stored = config && pick_field(plugin, key, sizeof(key)) ? json_str(config, key) : NULL;
+    if (!config || !key[0] || !pick_value(stored ? stored : "", add, remove, value, sizeof(value))) {
+        cJSON_Delete(config);
+        set_stage(gen, "error", "The device changed or its list is too long. Nothing was saved.");
+        return;
+    }
+    cJSON_DeleteItemFromObjectCaseSensitive(config, key);
+    cJSON_AddStringToObject(config, key, value);
+    if (!backup_file(HARMONY_DATA_DIR "/config/devices.json")) {
+        cJSON_Delete(config);
+        set_stage(gen, "error", "Backup failed. Nothing was saved.");
+        return;
+    }
+    cJSON *save = cJSON_CreateObject();
+    cJSON_AddStringToObject(save, "deviceId", dev_id);
+    cJSON_AddStringToObject(save, "plugin", plugin);
+    cJSON_AddItemToObject(save, "config", config);
+    int code = 0;
+    cJSON *resp = loop_json("POST", "/api/device-save", save, &code);
+    cJSON_Delete(save);
+    cJSON_Delete(resp);
+    if (code != 200) {
+        set_stage(gen, "error", "The device could not be saved");
+        return;
+    }
+    pthread_mutex_lock(&S.lock);
+    if (gen == S.gen) {
+        cJSON *it = NULL;
+        cJSON_ArrayForEach(it, S.items) {
+            const char *id = json_str(it, "id");
+            if (!id || (!list_has(add, id) && !list_has(remove, id))) continue;
+            cJSON_ReplaceItemInObjectCaseSensitive(it, "picked", cJSON_CreateBool(!list_has(remove, id)));
+        }
+        S.picked_saved = 1;
+    }
+    pthread_mutex_unlock(&S.lock);
+    set_stage(gen, "done", "Saved");
+}
+
 /* ---- threads: each job runs on its own thread, so a cancel frees the session at once (a step
  * that still waits for its plugin ends later and its result is dropped: gen changed) ---- */
 
@@ -1227,6 +1431,7 @@ static void *job_thread(void *arg) {
         case JOB_START: job_start(j->gen); break;
         case JOB_PIN: job_pin(j->pin, j->gen); break;
         case JOB_FINISH: job_finish(j->fin, j->gen); break;
+        case JOB_PICK: job_pick(j->fin, j->gen); break;
         default: break;
     }
     cJSON_Delete(j->fin);
@@ -1305,7 +1510,7 @@ static void queue_locked(enum ps_job job) {
 int pair_session_request(const cJSON *j, cJSON **out) {
     const char *action = json_str(j, "action");
     if (!cJSON_IsObject(j) || !action) {
-        *out = state_with_error("Give an action: discover, start, pin, finish or cancel");
+        *out = state_with_error("Give an action: discover, start, pin, pick, finish or cancel");
         return 400;
     }
     int force = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "force"));
@@ -1333,7 +1538,7 @@ int pair_session_request(const cJSON *j, cJSON **out) {
             changed = 1;
         }
     } else if ((target && (!S.device_only || strcmp(target, S.device_id) || strcmp(who, S.started_by))) ||
-               (S.device_only && !target && !strcmp(action, "pin"))) {
+               (S.device_only && !target && (!strcmp(action, "pin") || !strcmp(action, "pick")))) {
         code = 409;
         err = "Pairing changed";
     } else if (strcmp(action, "cancel") == 0) {
@@ -1435,6 +1640,29 @@ int pair_session_request(const cJSON *j, cJSON **out) {
             queue_locked(JOB_PIN);
             changed = 1;
         }
+    } else if (strcmp(action, "pick") == 0) {
+        /* only ids of the list on screen */
+        int valid = 1;
+        const char *lists[2] = { "add", "remove" };
+        for (int l = 0; l < 2; l++) {
+            const cJSON *ids = cJSON_GetObjectItemCaseSensitive(j, lists[l]), *id = NULL;
+            valid &= !ids || cJSON_IsArray(ids);
+            cJSON_ArrayForEach(id, ids) valid &= cJSON_IsString(id) && item_by_id(S.items, id->valuestring) != NULL;
+        }
+        if (strcmp(S.stage, "done") != 0 || !S.picking) {
+            err = "No list is waiting for a choice";
+            code = 409;
+        } else if (!valid) {
+            err = "Not in the list";
+            code = 400;
+        } else {
+            cJSON_Delete(S.job_finish);
+            S.job_finish = cJSON_Duplicate(j, 1);
+            copy_s(S.stage, sizeof(S.stage), "applying");
+            copy_s(S.message, sizeof(S.message), "Saving");
+            queue_locked(JOB_PICK);
+            changed = 1;
+        }
     } else if (strcmp(action, "finish") == 0) {
         if (strcmp(S.stage, "paired") != 0) {
             err = "Nothing is paired yet";
@@ -1458,14 +1686,13 @@ int pair_session_request(const cJSON *j, cJSON **out) {
     return code;
 }
 
-cJSON *pair_session_devices(void) { return pairable_ids(); }
+cJSON *pair_session_devices(void) { return pairable_ids(1); }
 
 int http_api_pair_session_handle(int client_fd, const char *method, const char *path,
                                  const char *query, const char *body, const char *req) {
-    (void)query;
     (void)req;
     if (!strcmp(path, "/api/pair-session/devices") && !strcmp(method, "GET")) {
-        cJSON *ids = pairable_ids();
+        cJSON *ids = pairable_ids(query && strstr(query, "pick=1"));
         send_cjson_resp(client_fd, 200, ids);
         cJSON_Delete(ids);
         close(client_fd);

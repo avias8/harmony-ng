@@ -321,7 +321,8 @@ so an app cannot reach users, tokens, network settings or updates.
 | `plugin.pair.targets` | `plugin.pair` | | `devices`: `id`, `name` of the saved network devices that can pair again |
 | `plugin.pair.start`, `plugin.pair.cancel` | `plugin.pair` | `deviceId` | as `plugin.pair.status` |
 | `plugin.pair.pin` | `plugin.pair` | `deviceId`, `pin` | as `plugin.pair.status` |
-| `plugin.pair.status` | `plugin.pair` | | `stage`, `device_id`, `device_name`, `plugin_name`, `pin_length`, `message`, `error`; only `stage: "idle"` when the session is not this app's |
+| `plugin.pair.pick` | `plugin.pair` | `deviceId`, `add`, `remove` (ids of `items`) | as `plugin.pair.status` |
+| `plugin.pair.status` | `plugin.pair` | | `stage`, `device_id`, `device_name`, `plugin_name`, `pin_length`, `message`, `error`, and for a pick list `pick`, `saved`, `items` (at most 16: `id`, `label`, `picked`, `found`); only `stage: "idle"` when the session is not this app's |
 | `rf.wake`, `rf.sleep` | `rf.sleep` | | the app's own remote only |
 | `mqtt.publish` | `mqtt` | `topic`, `payload` | see below |
 | `events.subscribe` | `events` | `events`: names | `expires_in` |
