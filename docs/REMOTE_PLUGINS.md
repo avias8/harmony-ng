@@ -317,6 +317,10 @@ so an app cannot reach users, tokens, network settings or updates.
 | `bt.pair.start` | `bt.pair` | `deviceId`, `name`, `profile`, `pages` | as `POST /api/bt-pairing` |
 | `bt.pair.stop` | `bt.pair` | | |
 | `bt.pair.pin` | `bt.pair` | `pin` or `cancel` | as `POST /api/bt-pairing-pin` |
+| `plugin.pair.targets` | `plugin.pair` | | `devices`: `id`, `name` of the saved network devices that can pair again |
+| `plugin.pair.start`, `plugin.pair.cancel` | `plugin.pair` | `deviceId` | as `plugin.pair.status` |
+| `plugin.pair.pin` | `plugin.pair` | `deviceId`, `pin` | as `plugin.pair.status` |
+| `plugin.pair.status` | `plugin.pair` | | `stage`, `device_id`, `device_name`, `plugin_name`, `pin_length`, `message`, `error`; only `stage: "idle"` when the session is not this app's |
 | `rf.wake`, `rf.sleep` | `rf.sleep` | | the app's own remote only |
 | `mqtt.publish` | `mqtt` | `topic`, `payload` | see below |
 | `events.subscribe` | `events` | `events`: names | `expires_in` |
@@ -324,7 +328,9 @@ so an app cannot reach users, tokens, network settings or updates.
 | `storage.set`, `storage.delete` | `storage` | `key`, `value` | |
 
 - Only the listed args reach the Hub's command code; anything else is left out.
-- Sensitive permissions, marked at install: `bt.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
+- `plugin.pair.*` is the pairing session of the web app and the apps (docs/API.md), one at a time
+  on the Hub: a start while another runs gets 409.
+- Sensitive permissions, marked at install: `bt.pair`, `plugin.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
 - **MQTT.** An app may always publish under `<base>/remote_plugins/<id>/`. With `mqtt.any` it may
   also publish on any topic outside the Hub's own `<base>/` tree that the Hub does not subscribe
   to itself: `harmony/ir/pronto`, `<discovery>/status` and every other topic of
@@ -339,7 +345,7 @@ so an app cannot reach users, tokens, network settings or updates.
 - **Storage.** One JSON object for each app on each remote, at most 16 KB, in
   `/data/harmony/remote_plugin_storage/<remote>_<id>.json`. Removing the app from that remote
   (`POST /api/remote-plugins/remove`) deletes it; an update keeps it.
-- Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins) and `plugin.pair.*`. Each
+- Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins). Each
   is one more row (section 10).
 
 ## 9. Views

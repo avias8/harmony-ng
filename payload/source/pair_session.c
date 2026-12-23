@@ -1224,15 +1224,13 @@ int pair_session_init(int http_port) {
 
 /* ---- the route ---- */
 
-static void reply_state(int client_fd, int code, const char *error) {
+static cJSON *state_with_error(const char *error) {
     cJSON *o = pair_session_state();
     if (error && o) {
         cJSON_ReplaceItemInObjectCaseSensitive(o, "ok", cJSON_CreateFalse());
         cJSON_ReplaceItemInObjectCaseSensitive(o, "error", cJSON_CreateString(error));
     }
-    send_cjson_resp(client_fd, code, o);
-    cJSON_Delete(o);
-    close(client_fd);
+    return o;
 }
 
 static void client_label(const cJSON *body, char *out, size_t out_sz) {
@@ -1262,33 +1260,11 @@ static void queue_locked(enum ps_job job) {
     }
 }
 
-int http_api_pair_session_handle(int client_fd, const char *method, const char *path,
-                                 const char *query, const char *body, const char *req) {
-    (void)query;
-    (void)req;
-    if (!strcmp(path, "/api/pair-session/devices") && !strcmp(method, "GET")) {
-        cJSON *ids = pairable_ids();
-        send_cjson_resp(client_fd, 200, ids);
-        cJSON_Delete(ids);
-        close(client_fd);
-        return 1;
-    }
-    if (strcmp(path, "/api/pair-session") != 0) return 0;
-    if (strcmp(method, "GET") == 0) {
-        reply_state(client_fd, 200, NULL);
-        return 1;
-    }
-    if (strcmp(method, "POST") != 0) {
-        send_json_error(client_fd, 405, "GET or POST");
-        close(client_fd);
-        return 1;
-    }
-    cJSON *j = body ? cJSON_Parse(body) : NULL;
+int pair_session_request(const cJSON *j, cJSON **out) {
     const char *action = json_str(j, "action");
     if (!cJSON_IsObject(j) || !action) {
-        cJSON_Delete(j);
-        reply_state(client_fd, 400, "Give an action: discover, start, pin, finish or cancel");
-        return 1;
+        *out = state_with_error("Give an action: discover, start, pin, finish or cancel");
+        return 400;
     }
     int force = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(j, "force"));
     char who[24];
@@ -1435,8 +1411,42 @@ int http_api_pair_session_handle(int client_fd, const char *method, const char *
     }
     if (!err) S.touched = time(NULL);
     pthread_mutex_unlock(&S.lock);
-    cJSON_Delete(j);
     if (changed) publish();
-    reply_state(client_fd, code, err);
+    *out = state_with_error(err);
+    return code;
+}
+
+cJSON *pair_session_devices(void) { return pairable_ids(); }
+
+int http_api_pair_session_handle(int client_fd, const char *method, const char *path,
+                                 const char *query, const char *body, const char *req) {
+    (void)query;
+    (void)req;
+    if (!strcmp(path, "/api/pair-session/devices") && !strcmp(method, "GET")) {
+        cJSON *ids = pairable_ids();
+        send_cjson_resp(client_fd, 200, ids);
+        cJSON_Delete(ids);
+        close(client_fd);
+        return 1;
+    }
+    if (strcmp(path, "/api/pair-session") != 0) return 0;
+    if (strcmp(method, "GET") == 0) {
+        cJSON *state = pair_session_state();
+        send_cjson_resp(client_fd, 200, state);
+        cJSON_Delete(state);
+        close(client_fd);
+        return 1;
+    }
+    if (strcmp(method, "POST") != 0) {
+        send_json_error(client_fd, 405, "GET or POST");
+        close(client_fd);
+        return 1;
+    }
+    cJSON *j = body ? cJSON_Parse(body) : NULL, *out = NULL;
+    int code = pair_session_request(j, &out);
+    cJSON_Delete(j);
+    send_cjson_resp(client_fd, code, out);
+    cJSON_Delete(out);
+    close(client_fd);
     return 1;
 }

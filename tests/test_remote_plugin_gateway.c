@@ -91,6 +91,24 @@ int bt_pairing_pin_request(const cJSON *in, cJSON **out) {
     return 409;
 }
 
+static cJSON *s_pair_in, *s_pair_state;
+
+int pair_session_request(const cJSON *in, cJSON **out) {
+    cJSON_Delete(s_pair_in);
+    s_pair_in = cJSON_Duplicate(in, 1);
+    cJSON_Delete(s_pair_state);
+    s_pair_state = cJSON_CreateObject();
+    cJSON_AddStringToObject(s_pair_state, "stage", "pairing");
+    cJSON_AddStringToObject(s_pair_state, "host", "10.0.0.9");
+    cJSON_AddItemToObject(s_pair_state, "started_by", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(in, "client"), 1));
+    *out = cJSON_Duplicate(s_pair_state, 1);
+    return 200;
+}
+
+cJSON *pair_session_state(void) { return cJSON_Duplicate(s_pair_state, 1); }
+
+cJSON *pair_session_devices(void) { return cJSON_Parse("[\"5\"]"); }
+
 int hub_mqtt_publish_plain(const char *topic, const char *payload) {
     snprintf(s_published, sizeof(s_published), "%s=%s", topic, payload);
     return 0;
@@ -299,6 +317,23 @@ static void test_bt_status(void) {
     CHECK(call("{\"id\":1,\"call\":\"bt.pair.status\"}") == 503);
 }
 
+static void test_pairing(void) {
+    app(true, "bt.pair");
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 403);
+    app(true, "plugin.pair");
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.targets\"}") == 200);
+    /* every step names its device, so no step reaches a session the app did not start */
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.cancel\"}") == 400 && !s_pair_in);
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.start\",\"args\":{\"deviceId\":\"5\",\"client\":\"web\"}}") == 200);
+    char *in = cJSON_PrintUnformatted(s_pair_in);
+    CHECK(strstr(in, "\"action\":\"pair_device\"") && strstr(in, "\"client\":\"app:2:demo\""));
+    free(in);
+    CHECK(strstr(s_sent, "\"stage\":\"pairing\"") && !strstr(s_sent, "10.0.0.9"));
+    /* someone else's session: nothing of it */
+    cJSON_ReplaceItemInObject(s_pair_state, "started_by", cJSON_CreateString("web"));
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 200 && strstr(s_sent, "\"stage\":\"idle\""));
+}
+
 static void test_events(void) {
     /* each event needs the permission that gates the same data as a call */
     app(true, "events");
@@ -347,6 +382,7 @@ int main(void) {
     test_rate_limit();
     test_storage();
     test_bt_status();
+    test_pairing();
     test_events();
     char cmd[200];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", g_storage_dir);
@@ -354,6 +390,8 @@ int main(void) {
     cJSON_Delete(s_entry);
     cJSON_Delete(s_last_req);
     cJSON_Delete(s_bt_in);
+    cJSON_Delete(s_pair_in);
+    cJSON_Delete(s_pair_state);
     if (failures) {
         fprintf(stderr, "test_remote_plugin_gateway: %d failure(s)\n", failures);
         return 1;

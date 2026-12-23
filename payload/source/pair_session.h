@@ -28,6 +28,13 @@ int pair_session_init(int http_port);
 int http_api_pair_session_handle(int client_fd, const char *method, const char *path,
                                  const char *query, const char *body, const char *req);
 
+/* POST /api/pair-session with its body parsed (may be NULL): also the remote plugin gateway's
+ * plugin.pair.* services. Returns the HTTP code, *out the state (caller frees). */
+int pair_session_request(const cJSON *in, cJSON **out);
+
+/* GET /api/pair-session/devices: the ids of the saved devices that can pair again (caller frees) */
+cJSON *pair_session_devices(void);
+
 /* The current state (caller frees) */
 cJSON *pair_session_state(void);
 
