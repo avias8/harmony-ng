@@ -35,6 +35,7 @@ typedef enum {
     HUB_EV_PAIR_SESSION,  /* the network device pairing session changed (pair_session.c) */
     HUB_EV_NOW_PLAYING,   /* live media Now Playing metadata reported by a plugin */
     HUB_EV_DEVICE_COMMAND, /* a command sent to a device, with its origin and result (docs/API.md 14) */
+    HUB_EV_IR_LEARNED,    /* a screen remote learned an IR code: it is in the inbox (GET /api/ir-learned) */
     HUB_EV_COUNT
 } hub_event_type_t;
 

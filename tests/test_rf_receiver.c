@@ -83,10 +83,12 @@ int main(void) {
     memset(raw, 0, sizeof(raw));
     raw[0] = RF_REPORT_ID; raw[2] = RF_SUBID_HUB; raw[4] = 0x40; raw[5] = RF_MSG_RECEIVER_INFO;
     CHECK(rf_is_valid_frame(raw, 32), "and the long one");
-    CHECK(rf_report_now_playing(0xB7) && rf_report_now_playing(0xB3) && rf_report_now_playing(0xB1) && !rf_report_now_playing(0x05),
-          "the tagged capability byte still says now playing with the new bit");
-    CHECK(rf_report_caps9(0xB7) == (RF_CAP9_DEVICE_ICONS | RF_CAP9_RECEIVER) && rf_report_caps9(0xB3) == RF_CAP9_DEVICE_ICONS &&
-          rf_report_caps9(0x04) == RF_CAP9_RECEIVER, "caps9 has the bit from a tagged and an untagged remote");
+    uint8_t report[25] = {0};
+    report[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_RECEIVER;
+    CHECK(rf_report_caps9(report) & RF_CAP9_RECEIVER, "caps9 has the bit");
+    report[7] = 0xA0;
+    report[9] = 0xB7;
+    CHECK(!(rf_report_caps9(report) & RF_CAP9_RECEIVER), "a fork remote from before it is not taken for one");
 
     snprintf(s_path, sizeof(s_path), "/tmp/test_rf_receiver.%d", (int)getpid());
     snprintf(s_tmp, sizeof(s_tmp), "%s.tmp", s_path);

@@ -407,7 +407,7 @@ Any plugin (`apple-tv`, `roku-ecp`, `android-tv`, `lg-webos`, `openwebif`, etc.)
 **Behavior:**
 - `hub_daemon` keeps a RAM-only table keyed by `device_id`, rejects cross-plugin device spoofing, and expires silent entries after 15 minutes.
 - When multiple devices report media, the Hub automatically resolves the active one for the currently running activity's `deviceIds` (`playing` > `loading` > `paused`, newest update wins).
-- Changes broadcast on WebSocket event `now_playing`, are readable at `GET /api/now-playing[?device=<id>]`, and relay compactly over `RF_MSG_NOW_PLAYING` (`0x3C`) to paired touchscreen remotes reporting `RF_CAP_NOW_PLAYING`. When only `elapsed_s`/`duration_s` changes for the same item, the Hub sends a single `PART_TIME` frame.
+- Changes broadcast on WebSocket event `now_playing`, are readable at `GET /api/now-playing[?device=<id>]`, and relay compactly over `RF_MSG_NOW_PLAYING` (`0x85`) to paired touchscreen remotes reporting `RF_CAP_NOW_PLAYING`. When only `elapsed_s`/`duration_s` changes for the same item, the Hub sends a single `PART_TIME` frame.
 
 Minimal shell example:
 ```sh

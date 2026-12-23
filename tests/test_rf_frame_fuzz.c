@@ -64,7 +64,8 @@ int main(void) {
     int frames = 0;
     for (int round = 0; round < 3; round++) {
         for (size_t s = 0; s < sizeof(slots); s++) {
-            for (int type = 0; type < 0x40; type++) {
+            for (int type = 0; type <= RF_MSG_LAST; type++) {
+                if (type >= 0x40 && type < RF_MSG_FORK_FIRST) continue;
                 /* the OTA and icon transfers start sender threads on request: kept out, their
                  * frame layouts are covered by test_rf_ota_lifecycle and test_rf_push_targets */
                 if (type == RF_MSG_OTA_REQUEST) continue;

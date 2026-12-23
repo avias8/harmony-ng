@@ -219,6 +219,23 @@ API void set_now_playing(int state, const char *dev_id, const char *title, const
     (void)app; (void)elapsed_s; (void)duration_s;
 #endif
 }
+#ifdef SIM_HAS_IR
+/* IR from the remote (remote_ir.h): the simulator has no emitter and no receiver */
+#include "remote_ir.h"
+uint32_t remote_ir_caps(void) { return 0; }
+uint8_t remote_ir_key(uint16_t key_code, int value) { (void)key_code; (void)value; return 0; }
+uint8_t remote_ir_screen_button(const char *act_id, uint8_t idx, bool favorite, int value) {
+    (void)act_id; (void)idx; (void)favorite; (void)value;
+    return 0;
+}
+uint8_t remote_ir_device_cmd(const char *dev_id, uint8_t idx, int value) { (void)dev_id; (void)idx; (void)value; return 0; }
+void ui_ir_learn_open(void) {}
+void ui_ir_learn_close(void) {}
+void ui_ir_learn_info(ir_learn_info_t *info) { memset(info, 0, sizeof(*info)); }
+int ui_ir_learn_button_count(void) { return 1; }
+void ui_ir_learn_action(int idx) { (void)idx; }
+#endif
+
 /* The receiver on the volume keys */
 API void set_receiver(int shown, const char *dev, int percent, int muted, const char *level,
                       const char *mode, const char *signal) {
