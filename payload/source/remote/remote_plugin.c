@@ -776,7 +776,10 @@ void remote_plugin_bundled_install(const rplugin_bundled_t *apps, int count) {
         int rc = RF_PLUGIN_ERR_IO;
         /* marked first: after a power cut in between, the copy is still known as the firmware's */
         mkdir(RPLUGIN_APP_DIR, 0755);
-        if (!write_text(mark, "pending")) continue;
+        if (!write_text(mark, "pending")) {
+            printf("[!] Remote plugin: bundled app %s not installed: %s not written\n", a->id, mark);
+            continue;
+        }
         s_bundled_installing = true;
         if (work_dir_ok() && bundled_unpack(a)) rc = remote_plugin_install_dir(RPLUGIN_UNPACK_DIR, err, sizeof(err));
         s_bundled_installing = false;

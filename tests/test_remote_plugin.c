@@ -577,9 +577,6 @@ int main(void) {
           "a request file of another uid is ignored, and removed");
     CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"), "remote_ui's own request installs");
 
-    snprintf(p, sizeof(p), "%s", TEST_ROOT);
-    rmrf(p);
-
     /* the apps of the firmware: installed at start, updated, and left alone once the user
      * removed them or installed their own */
     {
@@ -615,6 +612,8 @@ int main(void) {
         CHECK(file_has(app, "9.0.0"), "which the firmware leaves alone");
     }
 
+    snprintf(p, sizeof(p), "%s", TEST_ROOT);
+    rmrf(p);
     if (failed) {
         printf("[-] %d check(s) failed\n", failed);
         return 1;
