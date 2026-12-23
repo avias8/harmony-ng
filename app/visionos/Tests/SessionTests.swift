@@ -13,6 +13,7 @@ private final class Fixture: URLProtocol {
     static let lock = NSLock()
     static let pat = "pat_" + String(repeating: "b", count: 32)
     static var routes: [String] = []
+    static var refuseActivity = false
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -60,6 +61,8 @@ private final class Fixture: URLProtocol {
             default: break
             }
         }
+        if route == "GET /api/activity", Self.lock.withLock({ Self.refuseActivity }) { code = 403 }
+        if route == "POST /api/ir-send", url.host == "stuck.local" { return } // Never answers.
         let response = HTTPURLResponse(url: url, statusCode: code, httpVersion: nil, headerFields: nil)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
@@ -184,6 +187,87 @@ final class SessionTests: XCTestCase {
         XCTAssertFalse(saved)
         hub.leave()
         XCTAssertNil(hub.feedback)
+    }
+
+    func testHeldKeyNeverBuildsABacklog() async throws {
+        let hub = makeSession()
+        hub.connect("open.local")
+        try await waitUntil { !hub.working }
+        Fixture.lock.withLock { Fixture.routes = [] }
+        for _ in 0..<10 { hub.send("2", "OK") }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(Fixture.lock.withLock { Fixture.routes.filter { $0 == "POST /api/ir-send" }.count }, 3)
+        // Once those are delivered, the next press goes through.
+        hub.send("2", "OK")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(Fixture.lock.withLock { Fixture.routes.filter { $0 == "POST /api/ir-send" }.count }, 4)
+    }
+
+    func testKeysWorkOnTheNextHubWhileAnOldRequestHangs() async throws {
+        let hub = makeSession()
+        hub.connect("stuck.local")
+        try await waitUntil { !hub.working }
+        for _ in 0..<3 { hub.send("2", "OK") }
+        try await Task.sleep(for: .milliseconds(100))
+        hub.leave()
+        hub.connect("open.local")
+        try await waitUntil { !hub.working && hub.status != nil }
+        Fixture.lock.withLock { Fixture.routes = [] }
+        hub.send("2", "OK")
+        try await waitUntil { Self.count("POST /api/ir-send") == 1 }
+    }
+
+    func testTwoWindowsShareOneConnection() async throws {
+        let hub = makeSession()
+        hub.connect("http://127.0.0.1:1") // Its event socket is refused at once.
+        try await waitUntil { !hub.working }
+        Fixture.lock.withLock { Fixture.routes = [] }
+        let first = Task { await hub.attend() }
+        try await waitUntil { Self.count("GET /api/activity") == 1 }
+        let second = Task { await hub.attend() }
+        defer { first.cancel(); second.cancel() }
+        try await Task.sleep(for: .milliseconds(1500))
+        XCTAssertEqual(Self.count("GET /api/activity"), 1)
+        // Closing the window that was following hands over to the other one.
+        first.cancel()
+        Fixture.lock.withLock { Fixture.routes = [] }
+        try await waitUntil { Self.count("GET /api/activity") >= 1 }
+    }
+
+    func testAttendFollowsTheNextHub() async throws {
+        let hub = makeSession()
+        hub.connect("http://127.0.0.1:1")
+        try await waitUntil { !hub.working }
+        let window = Task { await hub.attend() }
+        defer { window.cancel() }
+        try await Task.sleep(for: .milliseconds(300))
+        hub.leave()
+        hub.connect("http://127.0.0.1:2")
+        try await waitUntil { !hub.working && hub.status != nil }
+        Fixture.lock.withLock { Fixture.routes = [] }
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertGreaterThan(Self.count("GET /api/activity"), 0)
+    }
+
+    func testFollowingResumesAfterTheHubRefusesOnce() async throws {
+        let hub = makeSession()
+        hub.connect("http://127.0.0.1:1")
+        try await waitUntil { !hub.working }
+        Fixture.lock.withLock { Fixture.refuseActivity = true }
+        defer { Fixture.lock.withLock { Fixture.refuseActivity = false } }
+        let window = Task { await hub.attend() }
+        defer { window.cancel() }
+        try await waitUntil { hub.current == nil }
+        XCTAssertNotNil(hub.problem)
+        hub.problem = nil
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertNil(hub.problem) // Say it once, not on every poll.
+        Fixture.lock.withLock { Fixture.refuseActivity = false }
+        try await waitUntil { hub.running?.id == "1" }
+    }
+
+    private static func count(_ route: String) -> Int {
+        Fixture.lock.withLock { Fixture.routes.filter { $0 == route }.count }
     }
 
     func testRejectsEmbeddedCredentials() {
