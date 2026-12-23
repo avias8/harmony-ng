@@ -199,7 +199,7 @@ fn tint(icon: &str) -> u32 {
 }
 
 /// `1:02:09` or `4:05`
-fn clock(seconds: f64) -> String {
+pub(super) fn clock(seconds: f64) -> String {
     let s = seconds.max(0.) as u64;
     match s / 3600 {
         0 => format!("{}:{:02}", s / 60, s % 60),
@@ -308,7 +308,7 @@ impl HngApp {
     }
 
     /// What the running activity plays: what the Hub resolved, else a Home Assistant player's.
-    fn media(&self) -> Option<NowPlaying> {
+    pub(super) fn media(&self) -> Option<NowPlaying> {
         if self.now.reported.has_media() {
             return Some(self.now.reported.clone());
         }

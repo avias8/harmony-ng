@@ -215,8 +215,10 @@ impl Element for Pull {
                     }
                 }
                 TouchPhase::Ended => {
-                    if let Some(start) = from.take() {
+                    // Still known to `on_end`, unlike after a cancelled touch.
+                    if let Some(start) = from.get() {
                         ended(event.position - start, window, cx);
+                        from.set(None);
                     }
                 }
                 TouchPhase::Cancelled => {
@@ -248,9 +250,10 @@ impl Element for Pull {
         let (from, ended) = (self.from.clone(), self.on_end.clone());
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && event.button == MouseButton::Left
-                && let Some(start) = from.take()
+                && let Some(start) = from.get()
             {
                 ended(event.position - start, window, cx);
+                from.set(None);
             }
         });
     }

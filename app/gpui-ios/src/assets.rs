@@ -17,6 +17,18 @@ macro_rules! product {
     };
 }
 
+macro_rules! scene {
+    ($name:literal) => {
+        (
+            concat!("scenes/", $name, ".webp"),
+            include_bytes!(concat!("../assets/scenes/", $name, ".webp")),
+        )
+    };
+}
+
+/// The lit edge of a card, 0.7 times as wide as high (scripts/scenes/finish.py).
+pub const CARD_EDGE: &str = "scenes/edge.webp";
+
 macro_rules! icons {
     ($($name:literal),* $(,)?) => {
         const ASSETS: &[(&str, &[u8])] = &[
@@ -30,6 +42,34 @@ macro_rules! icons {
             product!("harmony-companion.png"),
             product!("harmony-smart-control.png"),
             product!("ps3-bd.png"),
+            scene!("edge"),
+            scene!("cinema"),
+            scene!("cinema-square"),
+            scene!("cinema-tile"),
+            scene!("living"),
+            scene!("living-square"),
+            scene!("living-tile"),
+            scene!("evening"),
+            scene!("evening-square"),
+            scene!("evening-tile"),
+            scene!("game"),
+            scene!("game-square"),
+            scene!("game-tile"),
+            scene!("desk"),
+            scene!("desk-square"),
+            scene!("desk-tile"),
+            scene!("record"),
+            scene!("record-square"),
+            scene!("record-tile"),
+            scene!("speaker"),
+            scene!("speaker-square"),
+            scene!("speaker-tile"),
+            scene!("lamp"),
+            scene!("lamp-square"),
+            scene!("lamp-tile"),
+            scene!("morning"),
+            scene!("morning-square"),
+            scene!("morning-tile"),
             $((concat!("icons/", $name, ".svg"), include_bytes!(concat!("../assets/icons/", $name, ".svg")))),*
         ];
     };
@@ -119,6 +159,15 @@ pub fn icon(name: &'static str) -> SharedString {
             == Some(name)
     });
     SharedString::new_static(found.unwrap_or("icons/alert.svg"))
+}
+
+/// A scene of an activity (`activity_cards`, scripts/scenes): "" for its card, "-square" for the page while it starts and "-tile" for a small tile.
+pub fn scene(name: &str, part: &str) -> SharedString {
+    let found = ASSETS.iter().map(|(p, _)| *p).find(|p| {
+        p.strip_prefix("scenes/").and_then(|p| p.strip_suffix(".webp")).and_then(|p| p.strip_prefix(name))
+            == Some(part)
+    });
+    SharedString::new_static(found.unwrap_or("scenes/living.webp"))
 }
 
 #[cfg(test)]
