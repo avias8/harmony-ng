@@ -6,7 +6,8 @@
  *   ./hng_emu [-a] [-o DIR] ./examples/snake/build/snake-host
  *
  * Keys: up down left right ok back 0-9 play pause red green yellow blue, or a Linux key code;
- * "pause" / "resume" blank and light the screen, "touch X Y", "stop", "quit". */
+ * "pause" / "resume" blank and light the screen, "touch X Y", "view <json>" (a view app's event),
+ * "stop", "quit". */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -174,6 +175,13 @@ int main(int argc, char **argv) {
                 if (n + 1 > sizeof(m)) continue;
                 m[0] = HNG_UI_HUB;
                 memcpy(m + 1, line + 4, n);
+                send_msg(m, n + 1);
+            } else if (strncmp(line, "view ", 5) == 0) { /* what a view app hears of a pick */
+                uint8_t m[HNG_MSG_MAX];
+                size_t n = strlen(line + 5);
+                if (n + 1 > sizeof(m)) continue;
+                m[0] = HNG_UI_VIEW_EVENT;
+                memcpy(m + 1, line + 5, n);
                 send_msg(m, n + 1);
             } else if (strncmp(line, "touch ", 6) == 0) {
                 int x = 0, y = 0;

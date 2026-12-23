@@ -348,6 +348,11 @@ so an app cannot reach users, tokens, network settings or updates.
 - Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins). Each
   is one more row (section 10).
 
+**The device page.** Pair on a saved network device opens the installed app with the `device`
+entry and the permission `plugin.pair` (`HNG_ARGS` the device id). Without one, or when it does not
+start, the remote's built-in screen opens, so remotes that run no apps keep pairing.
+`tools/remote_plugin_sdk/examples/net-pair` is that app.
+
 ## 9. Views
 
 An app with `"draw": "view"` sends no pixels. It describes a screen (`hng_view()`), and
