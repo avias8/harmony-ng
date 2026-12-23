@@ -68,6 +68,7 @@ header (at most 240x320), `.faa` fonts by their tables, JSON files must parse (6
 | `entries` | App only: where it shows: `apps` (the Apps screen), `settings` (Settings > Plugins), `device` (an action on a device's page), `activity` (a page of a running activity) |
 | `keys` | App only: the keys it takes: `dpad`, `ok`, `back`, `digits`, `media`, `colours`, `channel`, `touch`. Every other key still goes to the Hub; Activities and Off always belong to `remote_ui` |
 | `memory_kb` | App only: its address space limit (256 to 16384, default 4096) |
+| `bt_profiles` | App only: what it pairs the Hub as, `keyboard` and/or `ps3` (section 9, the device page) |
 | `permissions` | App only: the gateway services it may call (section 8) |
 
 ## 2. Themes
@@ -317,6 +318,10 @@ so an app cannot reach users, tokens, network settings or updates.
 | `bt.pair.start` | `bt.pair` | `deviceId`, `name`, `profile`, `pages` | as `POST /api/bt-pairing` |
 | `bt.pair.stop` | `bt.pair` | | |
 | `bt.pair.pin` | `bt.pair` | `pin` or `cancel` | as `POST /api/bt-pairing-pin` |
+| `plugin.pair.targets` | `plugin.pair` | | `devices`: `id`, `name` of the saved network devices that can pair again |
+| `plugin.pair.start`, `plugin.pair.cancel` | `plugin.pair` | `deviceId` | as `plugin.pair.status` |
+| `plugin.pair.pin` | `plugin.pair` | `deviceId`, `pin` | as `plugin.pair.status` |
+| `plugin.pair.status` | `plugin.pair` | | `stage`, `device_id`, `device_name`, `plugin_name`, `pin_length`, `message`, `error`; only `stage: "idle"` when the session is not this app's |
 | `rf.wake`, `rf.sleep` | `rf.sleep` | | the app's own remote only |
 | `mqtt.publish` | `mqtt` | `topic`, `payload` | see below |
 | `events.subscribe` | `events` | `events`: names | `expires_in` |
@@ -324,7 +329,9 @@ so an app cannot reach users, tokens, network settings or updates.
 | `storage.set`, `storage.delete` | `storage` | `key`, `value` | |
 
 - Only the listed args reach the Hub's command code; anything else is left out.
-- Sensitive permissions, marked at install: `bt.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
+- `plugin.pair.*` is the pairing session of the web app and the apps (docs/API.md), one at a time
+  on the Hub: a start while another runs gets 409.
+- Sensitive permissions, marked at install: `bt.pair`, `plugin.pair`, `ir.raw`, `mqtt.any`, `rf.sleep`.
 - **MQTT.** An app may always publish under `<base>/remote_plugins/<id>/`. With `mqtt.any` it may
   also publish on any topic outside the Hub's own `<base>/` tree that the Hub does not subscribe
   to itself: `harmony/ir/pronto`, `<discovery>/status` and every other topic of
@@ -339,8 +346,27 @@ so an app cannot reach users, tokens, network settings or updates.
 - **Storage.** One JSON object for each app on each remote, at most 16 KB, in
   `/data/harmony/remote_plugin_storage/<remote>_<id>.json`. Removing the app from that remote
   (`POST /api/remote-plugins/remove`) deletes it; an update keeps it.
-- Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins) and `plugin.pair.*`. Each
+- Not yet: `ha.*`, `plugin.send`/`plugin.on` (messages to Hub plugins). Each
   is one more row (section 10).
+
+**The device page.** Pair on a saved network device opens the installed app with the `device`
+entry and the permission `plugin.pair` (`HNG_ARGS` the device id). Without one, or when it does not
+start, the remote's built-in screen opens, so remotes that run no apps keep pairing.
+`tools/remote_plugin_sdk/examples/net-pair` is that app.
+
+Bluetooth pairing works the same way, on a Bluetooth device's page and when the Hub prompts for a
+device with no paired host: the app needs the `device` entry, the permission `bt.pair` and the
+pairing in `bt_profiles` (`HNG_ARGS` `ps3:<id>` or `keyboard:<id>`). It asks before it starts.
+`examples/bt-pair` is that app. Registering a real BD Remote stays on the built-in screen
+(Settings).
+
+**Apps of the firmware.** `net-pair` and `bt-pair` come with `remote_ui`, which carries their
+files (`build/gen_bundled_apps.py`) and installs them at start on a Linux 6.18 remote, so an
+update from any version brings them, with nothing to upload. The Hub grants them the permissions
+of `payload/source/remote_bundled_apps.h` without a record; a record from an install through the
+Hub goes first. A newer firmware updates them. One the user removed stays removed, and one the
+user installed under the same id stays as it is. If one cannot be installed (no room, a failed
+`--check`), the built-in screen pairs, and the next start tries again.
 
 ## 9. Views
 
@@ -359,19 +385,22 @@ the focus with the arrows and types PIN digits itself:
  "focus": "start"}
 ```
 
+- A focused `pin` shows a keypad under its boxes (1-9, delete, 0, OK), worked with the arrows and
+  OK or by touch, so a remote without number keys can type a code. The items after the pin are
+  off the screen while it shows; down from the keypad's last row goes to them.
 - At most 16 items. `progress` -1 means busy. A list longer than the screen scrolls with the
   focus.
 - A text that starts with `@` comes from the package's `locale/<lang>.json`, with
   `locale/en.json` as fallback, so a view needs no translation code.
 - The app gets `HNG_EV_VIEW` events: `{"event":"select","id":...}` for OK or a tap,
-  `{"event":"pin","id":...,"value":"123456"}` when the digits are in, and `{"event":"back"}`
+  `{"event":"pin","id":...,"value":"123456"}` when the digits are in (or at the keypad's OK), and `{"event":"back"}`
   for the back arrow, when the app takes Back (`"keys": ["back"]`). An app that does not take
   Back is left by it.
 - A new view keeps the focus on the item with the same id, unless `focus` names another.
 
-`tools/remote_plugin_sdk/examples/bt-pair` pairs the Hub as a Bluetooth keyboard from the remote
-this way: device list, start, PIN, paired, cancel, a 2-minute timeout, and the messages for a
-missing service (404) or permissions that were not accepted (403). In `hng_emu` the Hub's answers
+`tools/remote_plugin_sdk/examples/bt-pair` pairs the Hub as a Bluetooth keyboard or a PS3 remote
+this way: the choice, device list, start, the time left, PIN, paired, cancel, and the messages for
+a missing service (404) or permissions that were not accepted (403). In `hng_emu` the Hub's answers
 are typed as `hub {...}` lines.
 
 ## 10. Adding a gateway service

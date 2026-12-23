@@ -1,0 +1,17 @@
+{
+  "title": "Apparaat koppelen",
+  "pick": "Opnieuw koppelen:",
+  "none": "Geen netwerkapparaat op deze Hub kan opnieuw koppelen",
+  "connecting": "Verbinden",
+  "saving": "Opslaan",
+  "pin": "Voer de code in die het apparaat toont",
+  "confirm": "Accepteer de koppeling op het apparaat",
+  "done": "Gekoppeld",
+  "failed": "Koppelen mislukt",
+  "busy": "Er loopt al een andere koppeling",
+  "missing": "Werk de Hub bij om vanuit deze app te koppelen",
+  "denied": "Accepteer eerst de rechten van deze app op de Hub",
+  "cancel": "Annuleren",
+  "again": "Opnieuw proberen",
+  "close": "Klaar"
+}

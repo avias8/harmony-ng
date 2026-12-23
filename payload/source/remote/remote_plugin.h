@@ -86,6 +86,23 @@ int remote_plugin_remove(const char *id);
 /* Sets a plugin or built-in theme by name (RF_THEME_SLOT_*), saves the settings */
 int remote_plugin_set_theme(const char *id, int slot);
 
+/* An app that comes with the firmware (remote_bundled_apps.h): its package as files in memory */
+typedef struct {
+    const char *path;          /* within the package */
+    const unsigned char *data;
+    size_t len;
+} rplugin_bundled_file_t;
+typedef struct {
+    const char *id;
+    const rplugin_bundled_file_t *files;
+    int file_count;
+} rplugin_bundled_t;
+/* Installs or updates those of apps that are due: not one the user removed, or installed
+ * themselves under the same id (exposed for tests) */
+void remote_plugin_bundled_install(const rplugin_bundled_t *apps, int count);
+/* The same for the apps this build carries; at start, before the RF thread */
+void remote_plugin_bundled_start(void);
+
 /* Recursive helpers (exposed for tests): copy a package tree, remove one */
 int rplugin_copy_tree(const char *src, const char *dst);
 int rplugin_remove_tree(const char *path);

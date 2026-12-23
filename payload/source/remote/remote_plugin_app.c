@@ -676,7 +676,7 @@ bool remote_plugin_app_key(int code, int value) {
     bool view_taken = s_view_taken[code / 8] & (1u << (code % 8));
     if (value != HNG_KEY_PRESS && view_taken) {
         /* a held arrow keeps moving the focus; the release ends it, sent to no one */
-        if (value == HNG_KEY_REPEAT && fg && (code == 103 || code == 108) &&
+        if (value == HNG_KEY_REPEAT && fg && (code == 103 || code == 108 || code == 105 || code == 106) &&
             rview_key(code, view_ev + 1, sizeof(view_ev) - 1))
             g_screen_dirty = true;
         if (value == HNG_KEY_RELEASE) s_view_taken[code / 8] &= (uint8_t)~(1u << (code % 8));
@@ -1043,6 +1043,27 @@ static int scan_apps(app_entry_t *out, int max) {
     }
     if (d) closedir(d);
     return n;
+}
+
+bool remote_plugin_app_open_for(const char *permission, unsigned bt_profile, const char *args) {
+    if (!remote_plugin_api_version()) return false;
+    char best[RF_PLUGIN_ID_MAX + 1] = "";
+    DIR *d = opendir(RPLUGIN_APP_DIR);
+    struct dirent *e;
+    while (d && (e = readdir(d)) != NULL) {
+        if (!rf_plugin_id_valid(e->d_name) || (best[0] && strcmp(e->d_name, best) >= 0)) continue;
+        char dir[96], err[64];
+        rpkg_manifest_t m;
+        snprintf(dir, sizeof(dir), RPLUGIN_APP_DIR "/%.16s", e->d_name);
+        if (rpkg_read_manifest(dir, &m, err, sizeof(err)) != 0 || m.type != RF_PLUGIN_TYPE_APP ||
+            strcmp(m.id, e->d_name) != 0 || !(m.entries & RPKG_ENTRY_DEVICE) ||
+            (m.bt_profiles & bt_profile) != bt_profile) continue;
+        for (int i = 0; i < RPKG_PERMISSIONS_MAX; i++)
+            if (strcmp(m.permissions[i], permission) == 0) snprintf(best, sizeof(best), "%s", m.id);
+    }
+    if (d) closedir(d);
+    /* a failed start says nothing: the built-in screen follows */
+    return best[0] && remote_plugin_app_launch(best, RF_PLUGIN_ENTRY_DEVICE, args, true) == 0;
 }
 
 int remote_plugin_app_count(void) {

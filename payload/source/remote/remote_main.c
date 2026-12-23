@@ -513,6 +513,7 @@ int main(int argc, char **argv) {
     mount_stock_assets_if_needed();
     load_settings_conf();
     load_activity_usage();
+    remote_plugin_bundled_start();
 
     bool usb_known = read_usb_hardware_connected(&g_usb_connected);
     if (!usb_known) {

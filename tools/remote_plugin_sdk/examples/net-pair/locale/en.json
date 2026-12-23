@@ -1,0 +1,17 @@
+{
+  "title": "Pair device",
+  "pick": "Pair again:",
+  "none": "No network device on this Hub can pair again",
+  "connecting": "Connecting",
+  "saving": "Saving",
+  "pin": "Enter the code the device shows",
+  "confirm": "Accept the pairing on the device",
+  "done": "Paired",
+  "failed": "Pairing failed",
+  "busy": "Another pairing is running",
+  "missing": "Update the Hub to pair from this app",
+  "denied": "Accept this app's permissions on the Hub first",
+  "cancel": "Cancel",
+  "again": "Try again",
+  "close": "Done"
+}
