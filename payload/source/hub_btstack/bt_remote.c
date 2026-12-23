@@ -1297,31 +1297,42 @@ static void bt_kd_arm_timer(void) {
  * must reach the device that received the press. */
 static cJSON *bd_held;
 static void bd_send_device(int press) {
-    char body[352];
     cJSON *action = cJSON_GetObjectItemCaseSensitive(bd_held, "action");
-    if (action && cJSON_SetValuestring(action, press == 2 ? "hold" : press ? "press" : "release") &&
-        cJSON_PrintPreallocated(bd_held, body, sizeof(body), 0))
-        trigger_http_post("/api/ir-send", body);
+    if (action && cJSON_SetValuestring(action, press == 2 ? "hold" : press ? "press" : "release")) {
+        char *body = cJSON_PrintUnformatted(bd_held);
+        if (body) trigger_http_post("/api/ir-send", body);
+        cJSON_free(body);
+    }
     if (!press) {
         cJSON_Delete(bd_held);
         bd_held = NULL;
     }
 }
 
-static void bd_press_device(cJSON *binding, const char *target, const char *cmd) {
+/* What every request of a Classic HID key carries: live, and the key it came from (12.4, 14.2) */
+static bool bd_add_origin(cJSON *req, const char *btn) {
+    return cJSON_AddStringToObject(req, "action", "release") && cJSON_AddBoolToObject(req, "live", 1) &&
+           cJSON_AddStringToObject(req, "origin", "bt_remote") && cJSON_AddStringToObject(req, "button", btn);
+}
+
+static void bd_press_device(cJSON *binding, const char *btn, const char *target, const char *cmd) {
     const char *fields[] = { "commandId", "transport", "plugin" };
-    char check[352];
     cJSON *req = cJSON_CreateObject();
-    /* Check the longest form before sending anything. */
     if (!req || !cJSON_AddStringToObject(req, "deviceId", target) ||
-        !cJSON_AddStringToObject(req, "command", cmd) ||
-        !cJSON_AddStringToObject(req, "action", "release") ||
-        !cJSON_AddBoolToObject(req, "live", 1)) goto fail;
+        !cJSON_AddStringToObject(req, "command", cmd) || !bd_add_origin(req, btn)) goto fail;
     for (size_t i = 0; i < sizeof(fields)/sizeof(fields[0]); i++) {
         cJSON *v = cJSON_GetObjectItemCaseSensitive(binding, fields[i]);
         if (v && (!cJSON_IsString(v) || !cJSON_AddStringToObject(req, fields[i], v->valuestring))) goto fail;
     }
-    if (!cJSON_PrintPreallocated(req, check, sizeof(check), 0)) goto fail;
+    /* the binding's fixed value of a Home Assistant slider or select (12.4) */
+    cJSON *value = cJSON_GetObjectItemCaseSensitive(binding, "value");
+    if (value && (cJSON_IsNumber(value) || cJSON_IsString(value))) {
+        cJSON *copy = cJSON_Duplicate(value, 1);
+        if (!copy || !cJSON_AddItemToObject(req, "value", copy)) {
+            cJSON_Delete(copy);
+            goto fail;
+        }
+    }
     bd_held = req;
     bd_send_device(1);
     return;
@@ -1332,16 +1343,12 @@ fail:
 /* "classic:*": a Classic HID remote input passed straight through to a compatible output device.
  * The key's code goes out as it is, to the device's command with keyCode "PS3:<code>", holds
  * included. Only for an input whose plugin declares those codes (bt_classic_input_ps3_code). */
-static void bd_press_code(const char *target, int code) {
+static void bd_press_code(const char *btn, const char *target, int code) {
     char keycode[8];
     snprintf(keycode, sizeof(keycode), "PS3:%02X", code & 0xFF);
     cJSON *req = cJSON_CreateObject();
-    char check[352];
     if (!req || !cJSON_AddStringToObject(req, "deviceId", target) ||
-        !cJSON_AddStringToObject(req, "keyCode", keycode) ||
-        !cJSON_AddStringToObject(req, "action", "release") ||
-        !cJSON_AddBoolToObject(req, "live", 1) ||
-        !cJSON_PrintPreallocated(req, check, sizeof(check), 0)) {
+        !cJSON_AddStringToObject(req, "keyCode", keycode) || !bd_add_origin(req, btn)) {
         cJSON_Delete(req);
         return;
     }
@@ -1416,11 +1423,11 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
     }
 
     if (bd && bd_held) {
-        /* Of these keys only one with its plugin's default had a press event: its hold and release
-         * follow it, also the release a new press stands in for */
-        if (in->held_binding) bt_button_event(in->held_btn, is_press == 2 ? 2 : 0, in->held_binding);
-        bd_send_device(is_press == 2 ? 2 : 0);
-        if (is_press != 2) bt_held_set(in, "", NULL);
+        /* The hold and release of a classic: key, and the release a new press stands in for */
+        int press = is_press == 2 ? 2 : 0;
+        bt_button_event(in->held_btn, press, in->held_binding);
+        bd_send_device(press);
+        if (!press) bt_held_set(in, "", NULL);
         if (is_press != 1) return;
     }
     kd_emit_t emits[4];
@@ -1456,10 +1463,15 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         const char *pass_dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "deviceId"));
         int code = bt_classic_input_ps3_code(btn);
         if (pass_act && !strcmp(pass_act, "passthrough") && pass_dev && pass_dev[0] && code >= 0) {
-            bd_press_code(pass_dev, code);
+            bt_held_set(in, btn, NULL);
+            bt_button_event(btn, 1, NULL);
+            bd_press_code(btn, pass_dev, code);
             return;
         }
         if (ps3_obj) {
+            /* kept for the release: the map may be another one by then */
+            bt_held_set(in, btn, cJSON_Duplicate(ps3_obj, 1));
+            bt_button_event(btn, 1, ps3_obj);
             if (!cJSON_IsObject(ps3_obj)) return;
             cJSON *type = cJSON_GetObjectItemCaseSensitive(ps3_obj, "action");
             if (!type) type = cJSON_GetObjectItemCaseSensitive(ps3_obj, "type");
@@ -1470,7 +1482,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
                 if (!target) target = cJSON_GetObjectItemCaseSensitive(ps3_obj, "targetDevice");
                 const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(ps3_obj, "command"));
                 if (cJSON_IsString(target) && target->valuestring[0] && cmd && cmd[0])
-                    bd_press_device(ps3_obj, target->valuestring, cmd);
+                    bd_press_device(ps3_obj, btn, target->valuestring, cmd);
             } else if (!strcmp(action, "activity_start")) {
                 cJSON *target = cJSON_GetObjectItemCaseSensitive(ps3_obj, "activityId");
                 if (!target) target = cJSON_GetObjectItemCaseSensitive(ps3_obj, "targetActivity");
@@ -1497,7 +1509,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         if (def) {
             bt_button_event(btn, 1, def);
             bt_held_set(in, btn, cJSON_Duplicate(def, 1)); /* for its release: def is the table's */
-            bd_press_device(def, id_str(def, "deviceId"), id_str(def, "command"));
+            bd_press_device(def, btn, id_str(def, "deviceId"), id_str(def, "command"));
             return;
         }
     }
