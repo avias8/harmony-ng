@@ -14,7 +14,7 @@
  * A text that starts with '@' is looked up in the package's locale/<lang>.json, then
  * locale/en.json; else it is shown as it is. Events to the app (HNG_UI_VIEW_EVENT):
  *   {"event": "select", "id": "start"}      OK or a tap on an item or button
- *   {"event": "pin", "id": "pin", "value": "123456"}   all digits in, or OK on the pin
+ *   {"event": "pin", "id": "pin", "value": "123456"}   all digits in, or OK on the keypad
  *   {"event": "back"}                       the heading's back arrow, when the app takes Back
  */
 
@@ -34,6 +34,15 @@
 #define VIEW_ITEMS_MAX  16
 #define VIEW_Y          (UI_CONTENT_Y + 36)
 #define PIN_MAX         16
+/* The keypad under a focused pin (1-9, delete, 0, OK), for remotes without number keys. The
+ * items after the pin are off the screen while it shows; down from its last row goes to them. */
+#define PIN_H           56
+#define PAD_W           70
+#define PAD_H           32
+#define PAD_GAP         4
+#define PAD_X           ((FB_WIDTH - 3 * PAD_W - 2 * PAD_GAP) / 2)
+#define PAD_DEL         9
+#define PAD_OK          11
 
 typedef enum { VI_TEXT, VI_ITEM, VI_BUTTON, VI_PROGRESS, VI_PIN } vi_type_t;
 
@@ -53,16 +62,17 @@ static struct {
     int focus;          /* index of a focusable item, -1 none */
     int top;            /* the first item shown (scroll) */
     char pin[PIN_MAX + 1];
+    int sel;            /* the keypad cell, 0..11 */
     cJSON *locale, *locale_en;
     char locale_dir[128];
 } s_v = { .focus = -1 };
 
 static bool focusable(const vi_t *it) { return it->type == VI_ITEM || it->type == VI_BUTTON || it->type == VI_PIN; }
 
-static int item_h(const vi_t *it) {
-    switch (it->type) {
+static int item_h(int i) {
+    switch (s_v.items[i].type) {
         case VI_PROGRESS: return 20;
-        case VI_PIN: return 56;
+        case VI_PIN: return PIN_H + (i == s_v.focus ? 4 * PAD_H + 3 * PAD_GAP + 4 : 0);
         default: return 44;
     }
 }
@@ -122,7 +132,7 @@ static void keep_focus_visible(void) {
     if (s_v.focus < s_v.top) s_v.top = s_v.focus;
     for (;;) {
         int y = VIEW_Y;
-        for (int i = s_v.top; i <= s_v.focus; i++) y += item_h(&s_v.items[i]);
+        for (int i = s_v.top; i <= s_v.focus; i++) y += item_h(i);
         if (y <= FB_HEIGHT || s_v.top >= s_v.focus) break;
         s_v.top++;
     }
@@ -134,6 +144,7 @@ void rview_clear(void) {
     s_v.focus = -1;
     s_v.top = 0;
     s_v.pin[0] = '\0';
+    s_v.sel = 0;
 }
 
 bool rview_set(const char *pkg_dir, const char *lang, const char *json, size_t len) {
@@ -145,7 +156,7 @@ bool rview_set(const char *pkg_dir, const char *lang, const char *json, size_t l
     load_locale(pkg_dir, lang);
     char old_focus[24] = "";
     if (s_v.focus >= 0) snprintf(old_focus, sizeof(old_focus), "%s", s_v.items[s_v.focus].id);
-    int old_top = s_v.top;
+    int old_top = s_v.top, old_sel = s_v.sel;
     rview_clear();
     s_v.set = true;
     text_copy(s_v.title, sizeof(s_v.title), cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(v, "title")));
@@ -186,7 +197,10 @@ bool rview_set(const char *pkg_dir, const char *lang, const char *json, size_t l
             }
         }
     }
-    if (!want && old_focus[0] && s_v.focus >= 0 && strcmp(s_v.items[s_v.focus].id, old_focus) == 0) s_v.top = old_top;
+    if (old_focus[0] && s_v.focus >= 0 && strcmp(s_v.items[s_v.focus].id, old_focus) == 0) {
+        s_v.sel = old_sel;
+        if (!want) s_v.top = old_top;
+    }
     keep_focus_visible();
     cJSON_Delete(v);
     return true;
@@ -196,8 +210,18 @@ bool rview_active(void) { return s_v.set; }
 
 static int item_y(int idx) {
     int y = VIEW_Y;
-    for (int i = s_v.top; i < idx; i++) y += item_h(&s_v.items[i]);
+    for (int i = s_v.top; i < idx; i++) y += item_h(i);
     return y;
+}
+
+static void pad_rect(int pin_y, int cell, int *x, int *y) {
+    *x = PAD_X + (cell % 3) * (PAD_W + PAD_GAP);
+    *y = pin_y + PIN_H + (cell / 3) * (PAD_H + PAD_GAP);
+}
+
+static const char *pad_label(int cell) {
+    static const char *const l[12] = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "<", "0", "OK" };
+    return l[cell];
 }
 
 void rview_draw(void) {
@@ -205,7 +229,7 @@ void rview_draw(void) {
     bool rtl = remote_lang_is_rtl();
     for (int i = s_v.top; i < s_v.n; i++) {
         const vi_t *it = &s_v.items[i];
-        int y = item_y(i), h = item_h(it);
+        int y = item_y(i), h = item_h(i);
         if (y + h > FB_HEIGHT) break;
         bool f = i == s_v.focus;
         switch (it->type) {
@@ -237,11 +261,17 @@ void rview_draw(void) {
                 int filled = f ? (int)strlen(s_v.pin) : 0;
                 for (int d = 0; d < n; d++) {
                     int bx = rtl ? x0 + (n - 1 - d) * (bw + gap) : x0 + d * (bw + gap);
-                    ui_cell(bx, y + 8, bw, h - 16, f && d == filled, false);
+                    ui_cell(bx, y + 8, bw, PIN_H - 16, f && d == filled, false);
                     if (d < filled) {
                         char c[2] = { s_v.pin[d], 0 };
-                        ui_label(bx, y + 8, bw, h - 16, c, &g_font_title, RGB_WHITE, true);
+                        ui_label(bx, y + 8, bw, PIN_H - 16, c, &g_font_title, RGB_WHITE, true);
                     }
+                }
+                for (int cell = 0; f && cell < 12; cell++) {
+                    int cx, cy;
+                    pad_rect(y, cell, &cx, &cy);
+                    ui_cell(cx, cy, PAD_W, PAD_H, cell == s_v.sel, ui_panel_pressed(cx, cy, PAD_W, PAD_H));
+                    ui_label(cx + 4, cy, PAD_W - 8, PAD_H, pad_label(cell), &g_font_title, RGB_WHITE, true);
                 }
                 break;
             }
@@ -276,6 +306,7 @@ static void move_focus(int dir) {
         if (focusable(&s_v.items[i])) {
             s_v.focus = i;
             s_v.pin[0] = '\0';
+            s_v.sel = dir > 0 ? 0 : 10; /* from below: onto the keypad's last row */
             break;
         }
     }
@@ -288,36 +319,65 @@ static void move_focus(int dir) {
     keep_focus_visible();
 }
 
+static void pin_digit(const vi_t *it, char d, char *ev, size_t sz) {
+    size_t n = strlen(s_v.pin);
+    if ((int)n < it->value) {
+        s_v.pin[n] = d;
+        s_v.pin[n + 1] = '\0';
+    }
+    if ((int)strlen(s_v.pin) == it->value) {
+        event_select(it, ev, sz);
+        s_v.pin[0] = '\0';
+    }
+}
+
+static void pin_delete(void) {
+    if (s_v.pin[0]) s_v.pin[strlen(s_v.pin) - 1] = '\0';
+}
+
+static void pad_press(const vi_t *it, char *ev, size_t sz) {
+    if (s_v.sel == PAD_DEL) {
+        pin_delete();
+    } else if (s_v.sel == PAD_OK) {
+        if (s_v.pin[0]) {
+            event_select(it, ev, sz);
+            s_v.pin[0] = '\0';
+        }
+    } else {
+        pin_digit(it, pad_label(s_v.sel)[0], ev, sz);
+    }
+}
+
 bool rview_key(int code, char *ev, size_t sz) {
     ev[0] = '\0';
     if (!s_v.set) return false;
     vi_t *f = s_v.focus >= 0 ? &s_v.items[s_v.focus] : NULL;
+    bool pin = f && f->type == VI_PIN;
     int d = digit_of(code);
     switch (code) {
-        case 103: move_focus(-1); return true;
-        case 108: move_focus(1); return true;
-        case 28: case 352:
-            if (f) event_select(f, ev, sz);
+        case 103:
+            if (pin && s_v.sel >= 3) s_v.sel -= 3;
+            else move_focus(-1);
             return true;
-        case 105: case 14: /* left or backspace: one digit back */
-            if (f && f->type == VI_PIN && s_v.pin[0]) {
-                s_v.pin[strlen(s_v.pin) - 1] = '\0';
-                return true;
-            }
-            return f && f->type == VI_PIN;
+        case 108:
+            if (pin && s_v.sel < 9) s_v.sel += 3;
+            else move_focus(1);
+            return true;
+        case 105: case 106: /* left, right: along the keypad's row */
+            if (pin) s_v.sel = s_v.sel / 3 * 3 + (s_v.sel + (code == 106 ? 1 : 2)) % 3;
+            return pin;
+        case 28: case 352:
+            if (pin) pad_press(f, ev, sz);
+            else if (f) event_select(f, ev, sz);
+            return true;
+        case 14: /* backspace */
+            if (pin) pin_delete();
+            return pin;
         default:
             break;
     }
-    if (d && f && f->type == VI_PIN) {
-        size_t n = strlen(s_v.pin);
-        if ((int)n < f->value) {
-            s_v.pin[n] = (char)d;
-            s_v.pin[n + 1] = '\0';
-        }
-        if ((int)strlen(s_v.pin) == f->value) {
-            event_select(f, ev, sz);
-            s_v.pin[0] = '\0';
-        }
+    if (d && pin) {
+        pin_digit(f, (char)d, ev, sz);
         return true;
     }
     return false;
@@ -328,11 +388,28 @@ int rview_tap(int x, int y, char *ev, size_t sz) {
     if (!s_v.set) return 0;
     if (y >= UI_CONTENT_Y && y < VIEW_Y && x < FB_WIDTH / 2) return -1; /* the back arrow */
     for (int i = s_v.top; i < s_v.n; i++) {
-        int iy = item_y(i), h = item_h(&s_v.items[i]);
+        int iy = item_y(i), h = item_h(i);
         if (iy + h > FB_HEIGHT) break;
+        if (i == s_v.focus && s_v.items[i].type == VI_PIN) {
+            for (int cell = 0; cell < 12; cell++) {
+                int cx, cy;
+                pad_rect(iy, cell, &cx, &cy);
+                if (x >= cx && x < cx + PAD_W && y >= cy && y < cy + PAD_H) {
+                    s_v.sel = cell;
+                    pad_press(&s_v.items[i], ev, sz);
+                    return 1;
+                }
+            }
+        }
         if (y >= iy && y < iy + h && focusable(&s_v.items[i])) {
-            s_v.focus = i;
-            if (s_v.items[i].type != VI_PIN) event_select(&s_v.items[i], ev, sz);
+            if (s_v.items[i].type != VI_PIN) {
+                s_v.focus = i;
+                event_select(&s_v.items[i], ev, sz);
+            } else if (s_v.focus != i) {
+                s_v.focus = i;
+                s_v.sel = 0;
+                keep_focus_visible();
+            }
             return 1;
         }
     }

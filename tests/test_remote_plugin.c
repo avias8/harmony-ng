@@ -577,6 +577,41 @@ int main(void) {
           "a request file of another uid is ignored, and removed");
     CHECK(strcmp(usb_install(), "ok\n") == 0 && remote_plugin_theme_installed("evil"), "remote_ui's own request installs");
 
+    /* the apps of the firmware: installed at start, updated, and left alone once the user
+     * removed them or installed their own */
+    {
+        static const char man1[] =
+            "{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"net-pair\",\"name\":\"N\",\"version\":\"1.0.0\","
+            "\"platform\":\"v4-time64\",\"libc\":\"static\",\"entrypoint\":\"bin/app\",\"draw\":\"canvas\","
+            "\"entries\":[\"apps\"],\"keys\":[\"back\"],\"memory_kb\":1024,\"permissions\":[\"plugin.pair\"]}";
+        /* a program is at least an ELF header (52 bytes) */
+        static const unsigned char exe1[64] = "\177ELF one", exe2[64] = "\177ELF two";
+        const rplugin_bundled_file_t v1[] = { { "manifest.json", (const unsigned char *)man1, sizeof(man1) - 1 },
+                                              { "bin/app", exe1, sizeof(exe1) } };
+        const rplugin_bundled_file_t v2[] = { v1[0], { "bin/app", exe2, sizeof(exe2) } };
+        const rplugin_bundled_t one = { "net-pair", v1, 2 }, two = { "net-pair", v2, 2 };
+        const char *app = RPLUGIN_APP_DIR "/net-pair/bin/app", *mark = RPLUGIN_APP_DIR "/.net-pair.bundled";
+        s_running = false;
+        s_check_rc = RF_PLUGIN_ERR_CHECK;
+        remote_plugin_bundled_install(&one, 1);
+        CHECK(!exists(app), "a bundled app that fails its check is not installed");
+        s_check_rc = 0;
+        remote_plugin_bundled_install(&one, 1);
+        CHECK(file_has(app, "one") && exists(mark), "and is at the next start");
+        s_checked[0] = '\0';
+        remote_plugin_bundled_install(&one, 1);
+        CHECK(!s_checked[0], "an unchanged one is not installed again");
+        remote_plugin_bundled_install(&two, 1);
+        CHECK(file_has(app, "two"), "newer firmware updates it");
+        CHECK(remote_plugin_remove("net-pair") == 0, "it can be removed");
+        remote_plugin_bundled_install(&two, 1);
+        CHECK(!exists(app), "and no start brings it back");
+        app_pkg(pkg, "net-pair", "9.0.0");
+        CHECK(install(pkg, err, sizeof(err)) == 0 && !exists(mark), "the user can install their own under the id");
+        remote_plugin_bundled_install(&two, 1);
+        CHECK(file_has(app, "9.0.0"), "which the firmware leaves alone");
+    }
+
     snprintf(p, sizeof(p), "%s", TEST_ROOT);
     rmrf(p);
     if (failed) {

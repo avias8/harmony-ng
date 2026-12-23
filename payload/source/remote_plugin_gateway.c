@@ -34,10 +34,13 @@
 #include "config_store.h"
 #include "harmony_version.h"
 #include "http_api_remote_plugins.h"
+#include "state_watch.h"
+#include "remote_bundled_apps.h"
 #include "http_api_remotes.h"
 #include "http_auth.h"
 #include "http_util.h"
 #include "mqtt_client.h"
+#include "pair_session.h"
 #include "hub_cmd.h"
 #include "hub_events.h"
 #include "hub_mqtt.h"
@@ -51,6 +54,9 @@
 #define GW_REFILL_MS    250     /* then one call every 250 ms */
 #define GW_SUB_TTL_S    600     /* a subscription ends unless renewed */
 #define GW_KEY_CACHE_S  10
+#ifndef GW_BT_STATUS_PATH
+#define GW_BT_STATUS_PATH "/tmp/hub_btstack_status.json"
+#endif
 #ifndef GW_STORAGE_DIR /* the unit test puts it elsewhere */
 #define GW_STORAGE_DIR  "/data/harmony/remote_plugin_storage"
 #endif
@@ -134,6 +140,18 @@ static bool permitted(const gw_ctx_t *c, const char *perm) {
         if (cJSON_IsString(p) && strcmp(p->valuestring, perm) == 0) return true;
     }
     return false;
+}
+
+/* The record of an app that came with the firmware, which no install through the Hub made */
+static cJSON *bundled_entry(const char *plugin) {
+    const remote_bundled_app_t *a = remote_bundled_app(plugin);
+    if (!a) return NULL;
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "type", "app");
+    cJSON_AddBoolToObject(e, "accepted", 1);
+    cJSON *perms = cJSON_AddArrayToObject(e, "permissions");
+    for (int i = 0; a->permissions[i]; i++) cJSON_AddItemToArray(perms, cJSON_CreateString(a->permissions[i]));
+    return e;
 }
 
 static bool rate_ok(int slot, const char *plugin) {
@@ -394,12 +412,14 @@ static int svc_bt_mouse(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t 
 /* hub_btstack's status (GET /api/bt-status), the parts an app needs within its 4 KB */
 static int svc_bt_status(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
     (void)c; (void)a;
-    cJSON *st = read_json_file("/tmp/hub_btstack_status.json", 32768);
+    cJSON *st = read_json_file(GW_BT_STATUS_PATH, 32768);
     if (!cJSON_IsObject(st)) {
         cJSON_Delete(st);
         snprintf(e, es, "Bluetooth is off");
         return 503;
     }
+    /* the file says these only under "host" and "hosts": as GET /api/bt-status answers */
+    bt_status_normalize(st);
     static const char *const keep[] = { "pairing", "profile", "pin", "hosts", "connected", "powered", NULL };
     *r = cJSON_CreateObject();
     for (int i = 0; keep[i]; i++) {
@@ -454,6 +474,106 @@ static int svc_bt_pair_pin(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size
     int code = bt_pairing_pin_request(in, &out);
     cJSON_Delete(in);
     return bt_answer(code, out, r, e, es);
+}
+
+/* plugin.pair.*: pairing a saved network device again, on the pairing session the web app and the
+ * apps use (pair_session.c). The session is named after the app and its remote, so an app steps,
+ * reads and cancels only its own, and names the device with each step. */
+static void pair_client(const gw_ctx_t *c, char *out, size_t sz) {
+    snprintf(out, sz, "app:%d:%s", c->slot, c->plugin);
+}
+
+static int svc_pair_targets(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    (void)c; (void)a; (void)e; (void)es;
+    cJSON *ids = pair_session_devices();
+    *r = cJSON_CreateObject();
+    cJSON *list = cJSON_AddArrayToObject(*r, "devices");
+    cfg_snap_t *snap = NULL;
+    const cJSON *root = config_store_devices_acquire(&snap);
+    const cJSON *d, *devs = root ? cJSON_GetObjectItemCaseSensitive(root, "devices") : NULL;
+    cJSON_ArrayForEach(d, devs) {
+        cJSON *o = cJSON_CreateObject();
+        add_id(o, cJSON_GetObjectItemCaseSensitive(d, "id"));
+        const char *id = arg_str(o, "id");
+        int pairable = 0;
+        const cJSON *x;
+        cJSON_ArrayForEach(x, ids) pairable |= id && cJSON_IsString(x) && strcmp(x->valuestring, id) == 0;
+        if (!pairable) {
+            cJSON_Delete(o);
+            continue;
+        }
+        const char *n = arg_str(d, "name");
+        cJSON_AddStringToObject(o, "name", n ? n : "");
+        cJSON_AddItemToArray(list, o);
+    }
+    config_store_release(&snap);
+    cJSON_Delete(ids);
+    return 200;
+}
+
+/* The session's state as an app reads it: its own, else idle */
+static cJSON *pair_answer(const gw_ctx_t *c, const cJSON *state) {
+    static const char *const keep[] = { "stage", "device_id", "device_name", "plugin_name", "pin_length",
+                                        "message", "error", NULL };
+    char me[24];
+    pair_client(c, me, sizeof(me));
+    cJSON *o = cJSON_CreateObject();
+    const char *by = arg_str(state, "started_by");
+    if (!by || strcmp(by, me) != 0) {
+        cJSON_AddStringToObject(o, "stage", "idle");
+        return o;
+    }
+    for (int i = 0; keep[i]; i++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(state, keep[i]);
+        if (v) cJSON_AddItemToObject(o, keep[i], cJSON_Duplicate(v, 1));
+    }
+    return o;
+}
+
+static int pair_step(gw_ctx_t *c, const cJSON *a, const char *action, cJSON **r, char *e, size_t es) {
+    const char *dev = arg_str(a, "deviceId");
+    if (!dev || !dev[0]) {
+        snprintf(e, es, "args.deviceId required");
+        return 400;
+    }
+    char me[24];
+    pair_client(c, me, sizeof(me));
+    cJSON *in = cJSON_CreateObject(), *out = NULL;
+    cJSON_AddStringToObject(in, "action", action);
+    cJSON_AddStringToObject(in, "device_id", dev);
+    cJSON_AddStringToObject(in, "client", me);
+    const char *pin = arg_str(a, "pin");
+    if (pin) cJSON_AddStringToObject(in, "pin", pin);
+    int code = pair_session_request(in, &out);
+    cJSON_Delete(in);
+    if (code != 200) {
+        const char *m = arg_str(out, "error");
+        snprintf(e, es, "%s", m ? m : "refused");
+    } else {
+        *r = pair_answer(c, out);
+    }
+    cJSON_Delete(out);
+    return code;
+}
+
+static int svc_pair_start(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    return pair_step(c, a, "pair_device", r, e, es);
+}
+
+static int svc_pair_pin(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    return pair_step(c, a, "pin", r, e, es);
+}
+
+static int svc_pair_cancel(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    return pair_step(c, a, "cancel", r, e, es);
+}
+
+static int svc_pair_status(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    (void)a; (void)e; (void)es;
+    cJSON *state = pair_session_state();
+    *r = pair_answer(c, state);
+    cJSON_Delete(state);
+    return 200;
 }
 
 /* Wake or sleep: only the caller's own remote */
@@ -685,6 +805,11 @@ static const gw_service_t SERVICES[] = {
     { "bt.pair.start", 1, "bt.pair", svc_bt_pair_start },
     { "bt.pair.stop", 1, "bt.pair", svc_bt_pair_stop },
     { "bt.pair.pin", 1, "bt.pair", svc_bt_pair_pin },
+    { "plugin.pair.targets", 1, "plugin.pair", svc_pair_targets },
+    { "plugin.pair.start", 1, "plugin.pair", svc_pair_start },
+    { "plugin.pair.status", 1, "plugin.pair", svc_pair_status },
+    { "plugin.pair.pin", 1, "plugin.pair", svc_pair_pin },
+    { "plugin.pair.cancel", 1, "plugin.pair", svc_pair_cancel },
     { "rf.wake", 1, "rf.sleep", svc_rf_wake },
     { "rf.sleep", 1, "rf.sleep", svc_rf_sleep },
     { "mqtt.publish", 1, "mqtt", svc_mqtt_publish },
@@ -740,6 +865,7 @@ static void handle(int slot, const char *plugin, const char *msg) {
         snprintf(err, sizeof(err), "too many calls: slow down");
     } else {
         if (record_key_for(slot, c.key, sizeof(c.key))) c.entry = remote_plugins_record_entry(c.key, plugin);
+        if (!c.entry) c.entry = bundled_entry(plugin); /* an install through the Hub goes first */
         if (!permitted(&c, s->permission)) {
             code = 403;
             if (!c.entry) snprintf(err, sizeof(err), "install the app through the Hub to use %s", s->name);

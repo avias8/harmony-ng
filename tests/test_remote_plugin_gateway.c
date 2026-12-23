@@ -12,6 +12,8 @@
 
 static char g_storage_dir[128];
 #define GW_STORAGE_DIR g_storage_dir
+static char g_bt_status[300];
+#define GW_BT_STATUS_PATH g_bt_status
 
 #include "../payload/source/remote_plugin_gateway.c"
 #include "../payload/source/hub_mqtt_topics.h"
@@ -88,6 +90,24 @@ int bt_pairing_pin_request(const cJSON *in, cJSON **out) {
     cJSON_AddStringToObject(*out, "error", "No PIN request is waiting");
     return 409;
 }
+
+static cJSON *s_pair_in, *s_pair_state;
+
+int pair_session_request(const cJSON *in, cJSON **out) {
+    cJSON_Delete(s_pair_in);
+    s_pair_in = cJSON_Duplicate(in, 1);
+    cJSON_Delete(s_pair_state);
+    s_pair_state = cJSON_CreateObject();
+    cJSON_AddStringToObject(s_pair_state, "stage", "pairing");
+    cJSON_AddStringToObject(s_pair_state, "host", "10.0.0.9");
+    cJSON_AddItemToObject(s_pair_state, "started_by", cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(in, "client"), 1));
+    *out = cJSON_Duplicate(s_pair_state, 1);
+    return 200;
+}
+
+cJSON *pair_session_state(void) { return cJSON_Duplicate(s_pair_state, 1); }
+
+cJSON *pair_session_devices(void) { return cJSON_Parse("[\"5\"]"); }
 
 int hub_mqtt_publish_plain(const char *topic, const char *payload) {
     snprintf(s_published, sizeof(s_published), "%s=%s", topic, payload);
@@ -284,6 +304,53 @@ static void test_storage(void) {
     CHECK(call("{\"id\":1,\"call\":\"storage.get\",\"args\":{\"key\":\"best\"}}") == 200 && strstr(s_sent, "\"value\":null"));
 }
 
+/* hub_btstack says "pairing" only under "host": an app gets it as GET /api/bt-status does */
+static void test_bt_status(void) {
+    app(true, "bt.pair");
+    FILE *f = fopen(g_bt_status, "w");
+    fputs("{\"host\":{\"connected\":false,\"pairing\":true},\"hosts\":[{\"name\":\"TV\",\"connected\":true,"
+          "\"link_ms\":5}]}", f);
+    fclose(f);
+    CHECK(call("{\"id\":1,\"call\":\"bt.pair.status\"}") == 200);
+    CHECK(strstr(s_sent, "\"pairing\":true") && strstr(s_sent, "\"connected\":true") && !strstr(s_sent, "link_ms"));
+    unlink(g_bt_status);
+    CHECK(call("{\"id\":1,\"call\":\"bt.pair.status\"}") == 503);
+}
+
+static void test_pairing(void) {
+    app(true, "bt.pair");
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 403);
+    app(true, "plugin.pair");
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.targets\"}") == 200);
+    /* every step names its device, so no step reaches a session the app did not start */
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.cancel\"}") == 400 && !s_pair_in);
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.start\",\"args\":{\"deviceId\":\"5\",\"client\":\"web\"}}") == 200);
+    char *in = cJSON_PrintUnformatted(s_pair_in);
+    CHECK(strstr(in, "\"action\":\"pair_device\"") && strstr(in, "\"client\":\"app:2:demo\""));
+    free(in);
+    CHECK(strstr(s_sent, "\"stage\":\"pairing\"") && !strstr(s_sent, "10.0.0.9"));
+    /* someone else's session: nothing of it */
+    cJSON_ReplaceItemInObject(s_pair_state, "started_by", cJSON_CreateString("web"));
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 200 && strstr(s_sent, "\"stage\":\"idle\""));
+}
+
+/* An app of the firmware has no record: it gets its own permissions, nothing else */
+static void test_bundled(void) {
+    cJSON_Delete(s_entry);
+    s_entry = NULL;
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":1,\"call\":\"plugin.pair.targets\"}");
+    CHECK(strstr(s_sent, "\"ok\":true"));
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":2,\"call\":\"activity.list\"}");
+    CHECK(strstr(s_sent, "\"code\":403"));
+    /* a record, from an install through the Hub, goes first */
+    app(false, "plugin.pair");
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":3,\"call\":\"plugin.pair.targets\"}");
+    CHECK(strstr(s_sent, "\"code\":403"));
+}
+
 static void test_events(void) {
     /* each event needs the permission that gates the same data as a call */
     app(true, "events");
@@ -323,6 +390,7 @@ int main(void) {
     const char *tmp = getenv("TMPDIR");
     snprintf(g_storage_dir, sizeof(g_storage_dir), "%s/test_gw_%d", tmp && tmp[0] ? tmp : "/tmp", (int)getpid());
     mkdir(g_storage_dir, 0700);
+    snprintf(g_bt_status, sizeof(g_bt_status), "%s/bt_status.json", g_storage_dir);
     test_unknown_app();
     test_permissions();
     test_devices_and_bt();
@@ -330,6 +398,9 @@ int main(void) {
     test_mqtt();
     test_rate_limit();
     test_storage();
+    test_bt_status();
+    test_pairing();
+    test_bundled();
     test_events();
     char cmd[200];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", g_storage_dir);
@@ -337,6 +408,8 @@ int main(void) {
     cJSON_Delete(s_entry);
     cJSON_Delete(s_last_req);
     cJSON_Delete(s_bt_in);
+    cJSON_Delete(s_pair_in);
+    cJSON_Delete(s_pair_state);
     if (failures) {
         fprintf(stderr, "test_remote_plugin_gateway: %d failure(s)\n", failures);
         return 1;

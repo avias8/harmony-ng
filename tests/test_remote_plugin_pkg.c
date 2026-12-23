@@ -73,6 +73,18 @@ int main(void) {
     clean();
 
     /* ids */
+    {   /* "bt_profiles": the pairings a device-page app covers */
+        const char *fmt = "{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"bt\",\"name\":\"Bt\",\"version\":\"1.0.0\","
+                          "\"platform\":\"v4-time64\",\"libc\":\"static\",\"entrypoint\":\"bin/bt\"%s}";
+        char json[400], err[96];
+        rpkg_manifest_t m;
+        snprintf(json, sizeof(json), fmt, ",\"bt_profiles\":[\"keyboard\",\"ps3\"]");
+        CHECK(rpkg_parse_manifest(json, &m, err, sizeof(err)) == 0 && m.bt_profiles == (RPKG_BT_KEYBOARD | RPKG_BT_PS3));
+        snprintf(json, sizeof(json), fmt, "");
+        CHECK(rpkg_parse_manifest(json, &m, err, sizeof(err)) == 0 && m.bt_profiles == 0);
+        snprintf(json, sizeof(json), fmt, ",\"bt_profiles\":[\"mouse\"]");
+        CHECK(rpkg_parse_manifest(json, &m, err, sizeof(err)) != 0);
+    }
     CHECK(rf_plugin_id_valid("neon"));
     CHECK(rf_plugin_id_valid("a-b-9"));
     CHECK(rf_plugin_id_valid("abcdefghijklmnop"));

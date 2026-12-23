@@ -1,6 +1,7 @@
 #include "remote_plugin.h"
 #include "remote_plugin_app.h"
 #include "remote_plugin_pkg.h"
+#include "remote_bundled_apps.h"
 #include "remote_config.h"
 #include "remote_rf.h"
 #include "remote_rf_ota.h"
@@ -53,6 +54,10 @@ int remote_theme_need_ok(const char *feature) {
 }
 
 /* ---------------------------------------------------------------- file helpers */
+
+static void put_le32(uint8_t *p, uint32_t v) {
+    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
+}
 
 #define REMOVE_DEPTH_MAX 32 /* folders held open at once; deeper, remove_flat() takes over */
 
@@ -343,6 +348,20 @@ static bool theme_in_use(const char *id) {
            strcmp(g_theme_day, id) == 0 || strcmp(g_theme_night, id) == 0;
 }
 
+/* <apps>/.<id>.bundled holds the sha256 of the firmware's copy as installed; <apps>/.<id>.removed
+ * says the user removed it. Neither is a plugin id, so no list shows them. */
+static bool s_bundled_installing; /* the install now running is the firmware's own */
+
+static void bundled_mark(const char *id, const char *kind, char *out, size_t sz) {
+    snprintf(out, sz, RPLUGIN_APP_DIR "/.%s.%s", id, kind);
+}
+
+static void bundled_mark_drop(const char *id, const char *kind) {
+    char mark[128];
+    bundled_mark(id, kind, mark, sizeof(mark));
+    unlink(mark);
+}
+
 int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
     rpkg_manifest_t m;
     int rc = rpkg_read_manifest(dir, &m, err, err_sz);
@@ -398,6 +417,11 @@ int remote_plugin_install_dir(const char *dir, char *err, size_t err_sz) {
     if (rc) {
         rplugin_remove_tree(staged);
         return rc;
+    }
+    /* installed this way, it is the user's: a firmware update leaves it alone */
+    if (!s_bundled_installing) {
+        bundled_mark_drop(m.id, "bundled");
+        bundled_mark_drop(m.id, "removed");
     }
     char data_dir[128];
     mkdir(RPLUGIN_DATA_DIR, 0755);
@@ -458,6 +482,14 @@ int remote_plugin_remove(const char *id) {
             return RF_PLUGIN_ERR_IO;
         }
         remote_plugin_app_forget(id);
+        /* a firmware update brings back no app the user removed */
+        if (remote_bundled_app(id)) {
+            char mark[128];
+            bundled_mark(id, "removed", mark, sizeof(mark));
+            int fd = open(mark, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+            if (fd >= 0) close(fd);
+            bundled_mark_drop(id, "bundled");
+        }
         sync();
         printf("[*] Remote plugin: app %s removed\n", id);
         g_screen_dirty = true;
@@ -675,6 +707,103 @@ static int install_archive(const char *archive, char *err, size_t err_sz) {
 
 static int blob_install(char *err, size_t err_sz) { return install_archive(RPLUGIN_BLOB_PATH, err, err_sz); }
 
+/* ---------------------------------------------------------------- apps of the firmware */
+
+static void bundled_sha(const rplugin_bundled_t *a, char hex[65]) {
+    sha256_ctx_t ctx;
+    sha256_init(&ctx);
+    for (int i = 0; i < a->file_count; i++) {
+        const rplugin_bundled_file_t *f = &a->files[i];
+        sha256_update(&ctx, (const uint8_t *)f->path, strlen(f->path) + 1);
+        uint8_t len[4];
+        put_le32(len, (uint32_t)f->len);
+        sha256_update(&ctx, len, sizeof(len));
+        sha256_update(&ctx, f->data, f->len);
+    }
+    uint8_t digest[32];
+    sha256_final(digest, &ctx);
+    for (int i = 0; i < 32; i++) snprintf(hex + 2 * i, 3, "%02x", digest[i]);
+}
+
+/* The app's files into RPLUGIN_UNPACK_DIR, as a received package is unpacked */
+static bool bundled_unpack(const rplugin_bundled_t *a) {
+    rplugin_remove_tree(RPLUGIN_UNPACK_DIR);
+    if (mkdir(RPLUGIN_UNPACK_DIR, 0700) != 0) return false;
+    for (int i = 0; i < a->file_count; i++) {
+        char path[192];
+        snprintf(path, sizeof(path), RPLUGIN_UNPACK_DIR "/%s", a->files[i].path);
+        for (char *p = path + sizeof(RPLUGIN_UNPACK_DIR); (p = strchr(p, '/')) != NULL; p++) {
+            *p = '\0';
+            int rc = mkdir(path, 0755);
+            *p = '/';
+            if (rc != 0 && errno != EEXIST) return false;
+        }
+        FILE *f = fopen(path, "wbx");
+        if (!f) return false;
+        bool ok = fwrite(a->files[i].data, 1, a->files[i].len, f) == a->files[i].len;
+        if (fclose(f) != 0 || !ok) return false;
+    }
+    return true;
+}
+
+static bool write_text(const char *path, const char *text) {
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+    bool ok = fputs(text, f) >= 0;
+    return fclose(f) == 0 && ok;
+}
+
+void remote_plugin_bundled_install(const rplugin_bundled_t *apps, int count) {
+    if (!remote_plugin_api_version()) return; /* the stock kernel runs no apps */
+    for (int i = 0; i < count; i++) {
+        const rplugin_bundled_t *a = &apps[i];
+        if (!remote_bundled_app(a->id)) continue;
+        char removed[128], mark[128], want[65], have[65] = "";
+        bundled_mark(a->id, "removed", removed, sizeof(removed));
+        bundled_mark(a->id, "bundled", mark, sizeof(mark));
+        struct stat st;
+        if (lstat(removed, &st) == 0) continue;
+        FILE *f = fopen(mark, "r");
+        if (f) {
+            if (!fgets(have, sizeof(have), f)) have[0] = '\0';
+            fclose(f);
+        }
+        bool installed = app_installed(a->id);
+        if (installed && !have[0]) continue; /* the user's own app of this id */
+        bundled_sha(a, want);
+        if (installed && strcmp(have, want) == 0) continue;
+        char err[96] = "cannot unpack";
+        int rc = RF_PLUGIN_ERR_IO;
+        /* marked first: after a power cut in between, the copy is still known as the firmware's */
+        mkdir(RPLUGIN_APP_DIR, 0755);
+        if (!write_text(mark, "pending")) {
+            printf("[!] Remote plugin: bundled app %s not installed: %s not written\n", a->id, mark);
+            continue;
+        }
+        s_bundled_installing = true;
+        if (work_dir_ok() && bundled_unpack(a)) rc = remote_plugin_install_dir(RPLUGIN_UNPACK_DIR, err, sizeof(err));
+        s_bundled_installing = false;
+        rplugin_remove_tree(RPLUGIN_UNPACK_DIR);
+        if (rc) {
+            /* the built-in screens still pair; tried again at the next start */
+            printf("[!] Remote plugin: bundled app %s not installed: %s\n", a->id, err);
+            continue;
+        }
+        write_text(mark, want);
+        sync();
+    }
+}
+
+#ifdef HNG_BUNDLED_APPS
+#include "remote_bundled_apps_data.h" /* build/compile_all.sh remote */
+#endif
+
+void remote_plugin_bundled_start(void) {
+#ifdef HNG_BUNDLED_APPS
+    remote_plugin_bundled_install(BUNDLED_APP_FILES, (int)(sizeof(BUNDLED_APP_FILES) / sizeof(BUNDLED_APP_FILES[0])));
+#endif
+}
+
 /* ---------------------------------------------------------------- over USB (tools/remote_plugin.py) */
 
 /* A developer's request over SSH, as root: a trigger file in /tmp that root made, holding one
@@ -763,10 +892,6 @@ static int list_dir(const char *base, uint8_t type, plugin_entry_t *out, int n, 
     }
     if (d) closedir(d);
     return n;
-}
-
-static void put_le32(uint8_t *p, uint32_t v) {
-    p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24);
 }
 
 static uint32_t kb_clamp(uint64_t bytes) {

@@ -1,3 +1,4 @@
+#include "remote_plugin_app.h"
 #include "remote_ir.h"
 #include "remote_ui.h"
 #include "remote_fb.h"
@@ -1228,6 +1229,12 @@ static bool can_pair(void) {
     return g_browse_dev >= 0 && g_browse_dev < g_rf_device_count && g_rf_devices[g_browse_dev].pairable;
 }
 
+/* An installed pairing app takes the place of the built-in screen */
+static void open_pairing(void) {
+    const rf_device_t *dev = &g_rf_devices[g_browse_dev];
+    if (!remote_plugin_app_open_for("plugin.pair", 0, dev->id)) ui_netpair_start(dev);
+}
+
 static int pair_width(void) {
     int w = fb_text_width_aa(tr(STR_NETPAIR_ACTION), &g_font_main) + 16;
     return w < 56 ? 56 : w;
@@ -1235,7 +1242,7 @@ static int pair_width(void) {
 
 bool device_browser_pair_tap(int x, int y) {
     if (!can_pair() || y < UI_CONTENT_Y || y >= SETTINGS_LIST_Y || x < FB_WIDTH - 8 - pair_width()) return false;
-    ui_netpair_start(&g_rf_devices[g_browse_dev]);
+    open_pairing();
     return true;
 }
 
@@ -1278,7 +1285,7 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
 /* Open a device from the list, or send the chosen command to the Hub */
 void device_browser_activate(int n) {
     if (can_pair() && (n == -1 || browser_item_count() == 0)) {
-        ui_netpair_start(&g_rf_devices[g_browse_dev]);
+        open_pairing();
         return;
     }
     /* a Bluetooth device with no commands: OK pairs the Hub with it */

@@ -308,6 +308,7 @@ build_daemon() {
         payload/source/bt_script.c \
         payload/source/ws_server.c \
         payload/source/state_watch.c \
+        payload/source/bt_status_api.c \
         payload/source/device_state.c \
         payload/source/bt_ack.c \
         payload/source/hub_events.c \
@@ -402,8 +403,26 @@ build_remote() {
     ${HOSTCC:-cc} -Os -Ipayload/source tools/hebrew/export_font.c -o "$OUT/remote/export_font"
     "$OUT/remote/export_font" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin"
     cp -f "$REPO_ROOT/remote/bin/remote_bidi_v1" "$REPO_ROOT/remote/bin/remote_fonts_v1.bin" "$REPO_ROOT/build/output/remote/"
+    # The pairing apps remote_ui carries and installs (payload/source/remote_bundled_apps.h). Not
+    # with 2017.05: apps need the Linux 6.18 system and its 64-bit time.
+    local BUNDLED_FLAGS=""
+    # relative paths, so that the list of apps needs no quoting (/bin/sh has no arrays)
+    local bundled_dir="build/tmp/bundled-apps"
+    rm -rf "$bundled_dir"
+    if [ "$ARM_TC_VER" != "2017.05" ]; then
+        echo "[-] Building the bundled remote apps (ARM)..."
+        mkdir -p "$bundled_dir"
+        local bundled_args="" id src
+        for id in net-pair bt-pair; do
+            src="tools/remote_plugin_sdk/examples/$id"
+            "$ARM_CC" -static $NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source/remote -Itools/remote_plugin_sdk "$src/src/$(echo "$id" | tr - _).c" -o "$bundled_dir/$id"
+            bundled_args="$bundled_args $id=$src=$bundled_dir/$id"
+        done
+        python3 build/gen_bundled_apps.py "$bundled_dir/remote_bundled_apps_data.h" $bundled_args
+        BUNDLED_FLAGS="-DHNG_BUNDLED_APPS -I$bundled_dir"
+    fi
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -426,7 +445,7 @@ build_remote() {
         # release builds the Hub and the remote in separate jobs)
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
-        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
+        ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
         "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)
