@@ -33,6 +33,7 @@ class RemoteBackup(unittest.TestCase):
         self.folder = self.folder / "remote"
         self.folder.mkdir()
         ctx.enter_context(patch.object(tool, "remote_ssh_cmd", return_value=["fake"]))
+        ctx.enter_context(patch.object(tool.link_speed, "check"))
         ctx.enter_context(patch.object(tool, "find_remote_tar_busybox", return_value="/bin/busybox"))
         ctx.enter_context(patch.object(tool.shutil, "disk_usage", return_value=Mock(free=1 << 30)))
         ctx.enter_context(patch.object(tool.subprocess, "run", side_effect=self.transfer))

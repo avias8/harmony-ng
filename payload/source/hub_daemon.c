@@ -13,6 +13,7 @@
 #include "state_watch.h"
 #include "device_state.h"
 #include "hub_events.h"
+#include "remote_plugin_gateway.h"
 #include "hub_info.h"
 #include "hub_mdns.h"
 #include "pair_session.h"
@@ -31,6 +32,7 @@
 #include "http_api_remotes.h"
 #include "remote_map_compact.h"
 #include "http_api_ota.h"
+#include "ota_autocheck.h"
 #include "hub_key_channel.h"
 #include "key_latency.h"
 #include "net_action.h"
@@ -316,6 +318,7 @@ int main(int argc, char **argv) {
      * hub_rf and hub_btstack, started at the same time, load a rewritten map at their next read */
     remote_maps_compact_stored(HARMONY_DIR, NULL);
     hub_info_init(mfg_file);
+    ota_autocheck_daemon_init();   /* the daily time comes from the Hub's id */
     if (hub_info_ir_outputs() == 7) {
         /* Hub Pro 2400 (issue #827): a send fails when the IR port controller is missing, and the
          * old "All" (7) takes jacks 3 to 6 too, once */
@@ -360,6 +363,7 @@ int main(int argc, char **argv) {
     if (pair_session_init(port) != 0) {
         fprintf(stderr, "[-] Could not start the pairing session thread\n");
     }
+    remote_plugin_gateway_init(); /* events.subscribe of the remote apps */
     /* Device state (docs/API.md 13): its table, and the probe thread; before the state watcher,
      * which feeds it the Bluetooth links */
     if (device_state_init() != 0) {
@@ -368,6 +372,7 @@ int main(int argc, char **argv) {
     /* hub_btstack's replies and link events (bt_ack.h, roadmap 3.3): its links drive the
      * bt_link device state from here on; without it the state watcher reads its status file */
     bt_ack_set_links_listener(device_state_feed_bt_links);
+    hw_bt_events_init();
     if (bt_reply_sock && bt_ack_start(bt_reply_sock) != 0) {
         fprintf(stderr, "[-] Bluetooth reply socket not started: Bluetooth commands go unacknowledged\n");
     }
@@ -517,6 +522,7 @@ int main(int argc, char **argv) {
         /* Tick MQTT client packet reader, keepalive, and periodic state poll */
         hub_mqtt_tick();
         hub_cmd_poll();     /* replies of slow command-channel actions (update_check) */
+        ota_autocheck_tick(); /* the Hub's own update check: at start, then once a day */
 
         static time_t s_last_plug_tick = 0;
         if (time(NULL) != s_last_plug_tick) {

@@ -11,10 +11,13 @@
   const TICK_MS = 30_000;
   const CANCEL = 'cancel';
 
-  let {
-    control,
-    compact = false,
-  }: { compact?: boolean; control: Pick<ActivityControl, 'hub' | 'setSleepTimer'> } = $props();
+  interface Props {
+    control: Pick<ActivityControl, 'hub' | 'setSleepTimer'>;
+    /** A small button, an icon alone while no timer runs: a running one says the time left. */
+    compact?: boolean;
+  }
+
+  let { control, compact = false }: Props = $props();
 
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);
@@ -57,25 +60,19 @@
   <Menu
     label={t('activity.sleep_timer')}
     {items}
+    size={compact ? 'small' : undefined}
+    trigger={compact && timer === null ? icon : iconAndText}
     onselect={(id) => void control.setSleepTimer(id === CANCEL ? 0 : Number(id))}
-  >
-    {#snippet trigger()}
-      <Icon paths={timerPaths} size={20} />
-      <span class:concealed={compact && !timer}>{label}</span>
-    {/snippet}
-  </Menu>
+  />
 </div>
 
-<style>
-  .concealed {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-    overflow: hidden;
-    white-space: nowrap;
-  }
+{#snippet icon()}<Icon paths={timerPaths} size={20} />{/snippet}
+{#snippet iconAndText()}
+  {@render icon()}
+  <span>{label}</span>
+{/snippet}
 
+<style>
   .compact:not(.active) :global(button[aria-haspopup]) {
     width: var(--touch-min);
     height: var(--touch-min);

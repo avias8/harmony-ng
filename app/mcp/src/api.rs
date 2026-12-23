@@ -2632,7 +2632,7 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                 "key_ack_enabled": cfg["keyAckEnabled"].as_bool().or_else(|| cfg["key_ack"].as_bool()),
                 "long_press_ms": cfg["longPressMs"].as_u64().or_else(|| cfg["long_press_ms"].as_u64()),
                 "double_press_ms": cfg["doublePressMs"].as_u64().or_else(|| cfg["double_press_ms"].as_u64()),
-                "physical_nav_enabled": cfg["physicalNavEnabled"].as_bool().or_else(|| cfg["physical_nav"].as_bool()),
+                "nav_keys_active": cfg["navKeysActive"].as_bool(),
                 "usb_eth": cfg["usbEth"].as_bool().or_else(|| cfg["usbeth"].as_bool()),
             });
             if include_direct_buttons {
@@ -2907,7 +2907,6 @@ pub(crate) fn execute(hub: &Hub, api: &impl Api, op: Operation) -> Reply {
                     "language",
                     "theme",
                     "layout",
-                    "physicalNavEnabled",
                     "fontSize",
                     "numpadEnabled",
                     "keyAckEnabled",

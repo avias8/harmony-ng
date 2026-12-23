@@ -445,12 +445,19 @@
       max-width: 205px;
     }
   }
+
+  /* The Remote route is wide for the running remote; its grids are on an expanded window only. */
   .state {
     display: flex;
     flex-direction: column;
     gap: var(--space-5);
-    max-width: 960px;
+    max-width: var(--page);
     margin-inline: auto;
+  }
+  @media (min-width: 840px) and (min-height: 480px) {
+    .state {
+      max-width: none;
+    }
   }
 
   .note {

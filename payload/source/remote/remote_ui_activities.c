@@ -155,6 +155,7 @@ void request_activity_switch_with_confirm(int act_idx) {
     } else {
         g_confirm_pending_idx = act_idx;
         g_confirm_pending_deadline_ms = now + 4000;
+        g_confirm_by_key = g_nav_key_input;
         /* Every layout renders the instruction in place. A second notice
          * would cover the selected activity near the bottom of the list. */
         show_notice(NULL, 0);
@@ -162,12 +163,21 @@ void request_activity_switch_with_confirm(int act_idx) {
     }
 }
 
+const char *activity_confirm_prompt(void) {
+    static char buf[64];
+    uint16_t sel = g_confirm_by_key ? nav_role_key(RF_NAV_ROLE_SELECT) : 0;
+    if (!g_confirm_by_key) return tr(STR_TAP_AGAIN_TO_CONFIRM);
+    if (!sel) return tr(STR_PRESS_AGAIN_TO_CONFIRM);
+    snprintf(buf, sizeof(buf), tr(STR_PRESS_KEY_TO_CONFIRM), nav_key_label(sel));
+    return buf;
+}
+
 int activity_list_count(void) {
     return g_activity_count;
 }
 
 int home_layout(void) {
-    if (g_physical_nav_enabled) return HOME_LAYOUT_LIST;
+    if (nav_keys_lock_list()) return HOME_LAYOUT_LIST;
     if (g_home_layout != HOME_LAYOUT_THEME) return g_home_layout;
     return g_theme.layout == THEME_LAYOUT_GRID ? HOME_LAYOUT_GRID
          : g_theme.layout == THEME_LAYOUT_CAROUSEL ? HOME_LAYOUT_CAROUSEL : HOME_LAYOUT_LIST;
@@ -336,7 +346,7 @@ static void render_grid_tile_content(int idx, int x, int y, int w, int h, bool c
         }
     }
     snprintf(label, sizeof(label), "%s", full_label);
-    const char *second_line = confirm ? tr(STR_CONFIRM_PRESS_OK) : NULL;
+    const char *second_line = confirm ? activity_confirm_prompt() : NULL;
     if (!confirm && fb_text_width_aa(label, &g_font_main) > w - 8) {
         for (char *space = strrchr(label, ' '); space && space != label; space = strrchr(label, ' ')) {
             *space = '\0';
@@ -416,10 +426,10 @@ static void render_grid_tile(int idx, int x, int y, int w, int h, const font_aa_
     bool confirm = g_confirm_pending_idx == idx;
     if (g_theme.textured_grid &&
         render_textured_grid_activity(idx, x, y, w, h, active,
-                                      idx == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled),
+                                      idx == g_selected_activity && ui_key_focus(),
                                       confirm)) return;
     const char *name = g_activities[idx].name;
-    const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+    const char *status = confirm ? activity_confirm_prompt()
                                 : active ? tr(STR_ACTIVE) : NULL;
     uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
     if (confirm) ui_glass(x, y, w, h, GLASS_CONFIRM, tint, focused, pressed);
@@ -462,7 +472,7 @@ static void render_activity_page(int page_start, int y_off) {
             bool active = !strcmp(g_activities[idx].id, g_active_activity_id);
             bool confirm = g_confirm_pending_idx == idx;
             const char *name = g_activities[idx].name;
-            const char *status = confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM)
+            const char *status = confirm ? activity_confirm_prompt()
                                         : active ? tr(STR_ACTIVE) : NULL;
             uint16_t tint = confirm ? RGB_YELLOW : RGB_GREEN;
             bool more = i + 1 < page_size && idx + 1 < total;
@@ -528,7 +538,7 @@ static void render_carousel_page(int idx, int x_off) {
     bool active = strcmp(g_activities[idx].id, g_active_activity_id) == 0;
     bool confirm = g_confirm_pending_idx == idx;
     draw_activity_card(act, x_off, home_page_bottom(),
-                       confirm ? tr(ui_key_focus() ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM) : active ? tr(STR_ACTIVE) : NULL,
+                       confirm ? activity_confirm_prompt() : active ? tr(STR_ACTIVE) : NULL,
                        confirm ? RGB_YELLOW : RGB_GREEN);
 }
 
@@ -568,7 +578,7 @@ void render_activities_screen(void) {
             else if (!g_theme.flat_rows)
                 fb_fill_rect(4, y + 2, FB_WIDTH - 8, STOCK_ROW_PITCH - 4,
                              i == g_selected_activity ? RGB_CARD_SEL : RGB_CARD);
-            if (i == g_selected_activity && (g_physical_nav_enabled || !g_touch_enabled))
+            if (i == g_selected_activity && ui_key_focus())
                 fb_fill_rect(0, y, 4, STOCK_ROW_PITCH - 1, RGB_WHITE);
             if (active && g_theme.glass_rows) fb_glass_card(12, y + 15, 44, 42, g_theme.pal.icon_well_sel);
             else if(active)fb_fill_rect(9,y+12,48,48,g_theme.pal.icon_well_sel);
@@ -592,7 +602,7 @@ void render_activities_screen(void) {
             int label_w = g_theme.glass_rows ? 154 : 166;
             if (confirm) {
                 const font_aa_t *detail = g_theme.font_main_base;
-                const char *hint = tr(ui_key_focus() && !active ? STR_CONFIRM_PRESS_OK : STR_PRESS_AGAIN_TO_CONFIRM);
+                const char *hint = activity_confirm_prompt();
                 int hint_h = detail->height * (fb_text_width_aa(hint, detail) > label_w ? 2 : 1);
                 int title_h = STOCK_ROW_PITCH - hint_h - 8;
                 if (fb_text_width_aa(g_activities[i].name, &g_font_title) <= label_w &&

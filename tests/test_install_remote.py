@@ -25,7 +25,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -34,6 +33,7 @@ sys.path.insert(0, str(REPO_DIR / "tools"))
 import install_core  # noqa: E402
 import install_remote as ir  # noqa: E402
 from test_progress import COUNTS, check_counts  # noqa: E402
+from test_uncut import slow_to_end  # noqa: E402
 
 UsbMode = ir.usb_state.UsbMode
 IP = ir.REMOTE_IP
@@ -131,6 +131,8 @@ class FakeRemote:
         self.root_rc = self.prepare_rc = self.kernel6_rc = self.deploy_rc = 0
         self.kernel6_out = ""            # what install_remote_kernel6.py prints
         self.root_backup = True          # setup_remote.py takes the backup
+        self.root_out = "[+] SUCCESS\n"  # what setup_remote.py prints
+        self.backup_out = ""             # what setup_remote.py --backup prints
         self.backup_works = True         # setup_remote.py --backup
         self.ssh_after_root = True
         self.driver_works = True
@@ -177,6 +179,7 @@ class FakeInstaller(ir.Installer):
         super().__init__(ui, args)
         self.remote, self.timeline, self.tmp = remote, timeline, tmp
         self.calls: list[tuple[str, list[str]]] = []
+        self.envs: list[dict[str, str]] = []   # the environment each tool got from the script
         self.driver_runs = 0
         self.addressed: list[str] = []   # the adapters given a static address
         self.pinged_from: list[str] = []
@@ -211,22 +214,34 @@ class FakeInstaller(ir.Installer):
         return local
 
     def run_tool(self, script, argv, env=None):
+        """Installer.run_tool (what it reads in the output), over fake_tool instead of the tools"""
+        def run(_, *a):   # as the real one: each whole line goes to track() as it comes
+            rc, out = self.fake_tool(*a)
+            for line in out.splitlines():
+                self.track(line.encode())
+            return rc, out
+
+        with mock.patch.object(install_core.ToolSteps, "run_tool", run):
+            return super().run_tool(script, argv, env)
+
+    def fake_tool(self, script, argv, env=None):
         name, r = script.name, self.remote
         self.calls.append((name, list(argv)))
+        self.envs.append(dict(env or {}))
         self.timeline.append(("tool", name, "--backup" in argv))
         if r.interrupt_in == name:
             raise KeyboardInterrupt
         if name == "setup_remote.py" and "--backup" in argv:
             if r.backup_works:
                 r.write_backup()
-            return 0, ""
+            return 0, r.backup_out
         if name == "setup_remote.py":
             if r.root_rc:
                 return r.root_rc, "[-] Error\n"
             r.rooted = r.ssh_after_root
             if r.root_backup:
                 r.write_backup()
-            return 0, "[+] SUCCESS\n"
+            return 0, r.root_out
         if name == "deploy_remote.py" and r.rel == STOCK_REL:
             return r.prepare_rc, ""
         if name == "deploy_remote.py":
@@ -735,7 +750,7 @@ class Detect(Base):
 # A tool that writes the kernel in a part a stop must not cut, and would restart the remote after it
 UNCUT_TOOL = (f"import sys, time\nsys.path.insert(0, {str(REPO_DIR / 'tools')!r})\nimport uncut\n"
               "with uncut.section('writing the kernel'):\n    time.sleep(1)\n    print('kernel written', flush=True)\n"
-              "time.sleep(1)\nprint('restarting', flush=True)\n")
+              "time.sleep(30)\nprint('restarting', flush=True)\n")
 
 
 class Stops(Base):
@@ -744,7 +759,7 @@ class Stops(Base):
     def started(self, code: str) -> subprocess.Popen:
         proc = subprocess.Popen([sys.executable, "-c", "print('ready', flush=True)\n" + code],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                start_new_session=True)
+                                start_new_session=True, bufsize=0)   # stop_tool reads the pipe itself
         self.addCleanup(lambda: (proc.kill(), proc.wait(), proc.stdout.close()))
         self.assertEqual(proc.stdout.readline(), b"ready\n")
         return proc
@@ -781,12 +796,14 @@ class Stops(Base):
         proc = self.started(UNCUT_TOOL)
         inst, chunks = self.installer(), []
         inst.current = "kernel6"
+        pending = b""
         if read:
             inst.track(proc.stdout.readline().rstrip(b"\n"))
         else:
-            time.sleep(0.3)
-        with mock.patch.object(ir.Installer, "stop_wait", 0.2), mock.patch.object(ir.Installer, "windows", windows):
-            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False)
+            pending = proc.stdout.read(1)   # the line has come: only its first byte is read
+        with mock.patch.object(ir.Installer, "stop_wait", 0.5), mock.patch.object(ir.Installer, "windows", windows), \
+                slow_to_end(proc, inst):
+            inst.stop_tool(proc, pathlib.Path("install_remote_kernel6.py"), chunks, interrupted=False, pending=pending)
         return inst, b"".join(chunks)
 
     @unittest.skipIf(os.name == "nt", "POSIX signals")
@@ -877,6 +894,110 @@ class ToolQuestions(unittest.TestCase):
                     self.assertEqual(ids[:1], known)
 
 
+class SkippedBackups(Base):
+    """Issue #805 section 8.4: --no-backup and the skip of a running backup reach the 6.18 switch,
+    which decides (and asks) itself, never setup_remote.py; a backup for a way back that none replaces
+    ends in rollback "none"."""
+
+    def test_options_reach_the_switch_only(self):
+        skip = str(self.tmp / "skip")
+        self.run_json("--no-backup", "--no-backup-without-rollback", "--skip-file", skip, answers=SWITCH)
+        backup_args = ["--no-backup", "--no-backup-without-rollback", "--skip-file", skip]
+        for name, argv in self.inst.calls:
+            if name == "install_remote_kernel6.py":
+                self.assertEqual(argv[3:7], backup_args, (name, argv))
+            else:
+                self.assertNotIn("--no-backup", argv, name)
+
+    def test_backup_skipped_without_any_goes_on_and_says_so(self):
+        r = self.remote
+        r.root_backup = False
+        r.root_out = "[+] SUCCESS\n" + ir.backup_skip.SKIPPED_NONE + "\n"
+        self.assertEqual(self.run_json(answers=SWITCH), 0)
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        step = next(e for e in self.events if e["type"] == "step" and e["id"] == "backup" and e["status"] == "skipped")
+        self.assertEqual(step["key"], "backup.skipped_none")
+        self.assertNotIn("setup_remote.py --backup", self.tools())
+        self.assertEqual(self.result["rollback"], "none")
+        self.assertNotIn("backup", self.result)
+
+    def test_skip_of_the_backup_run_afterwards(self):
+        r = self.remote
+        r.opened(STOCK_REL)
+        r.backup_works = False
+        r.backup_out = ir.backup_skip.SKIPPED_NONE + "\n"
+        self.run_json(answers=SWITCH)
+        self.assertEqual(self.final_status()["backup"], "skipped")
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_the_switch_keeping_a_complete_backup_is_no_lost_rollback(self):
+        self.remote.kernel6_out = ir.backup_skip.SKIPPED_KEPT + "/b/remote-1\n"
+        self.run_json(answers=SWITCH)
+        self.assertNotIn("rollback", self.result)
+
+    def test_switch_without_a_backup_is_a_lost_rollback(self):
+        self.remote.kernel6_out = ir.backup_skip.SKIPPED_NONE + "\n"
+        self.run_json(answers=SWITCH)
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_a_failure_after_the_skip_says_it_too(self):
+        self.remote.kernel6_out, self.remote.kernel6_rc = ir.backup_skip.SKIPPED_NONE + "\n", 1
+        self.assertEqual(self.run_json(answers=SWITCH), 1)
+        self.assertEqual(self.result["rollback"], "none")
+
+    def test_text_mode_says_there_is_no_way_back(self):
+        self.remote.kernel6_out = ir.backup_skip.SKIPPED_NONE + "\n"
+        rc, out = self.run_text("--yes")
+        self.assertEqual(rc, 0)
+        self.assertIn("no way back to its original firmware", out)
+
+
+class LinkSpeed(Base):
+    """Issue #805 section 8.1: the speed a tool measured goes to the result, a slow link to a warning, and
+    the later tools do not measure again"""
+
+    def test_speed_in_the_result_and_measured_once(self):
+        self.remote.root_out = "[+] SUCCESS\nLink speed: up 900 KB/s, down 1100 KB/s\n"
+        self.run_json(answers=SWITCH)
+        self.assertEqual(self.result["speed"], {"up_kbps": 900, "down_kbps": 1100, "slow": False})
+        self.assertNotIn(ir.link_speed.CHECKED_ENV, self.inst.envs[0])
+        self.assertTrue(all(env.get(ir.link_speed.CHECKED_ENV) == "1" for env in self.inst.envs[1:]))
+        self.assertFalse(any(e["type"] == "log" and e["level"] == "warn" and "slow" in e["message"]
+                             for e in self.events))
+
+    def test_slow_link_warns(self):
+        self.remote.root_out = "[+] SUCCESS\nLink speed: up 20 KB/s, down 21 KB/s\n"
+        self.run_json(answers=SWITCH)
+        self.assertTrue(self.result["speed"]["slow"])
+        warn = [e["message"] for e in self.events if e["type"] == "log" and e["level"] == "warn"]
+        self.assertTrue(any("20 KB/s" in m and "not a hub, dock or monitor" in m for m in warn), warn)
+
+    def test_speed_comes_with_a_failure_too(self):
+        self.remote.root_out = "[+] SUCCESS\nLink speed: up 20 KB/s, down 21 KB/s\n"
+        self.remote.kernel6_rc = 1
+        self.assertEqual(self.run_json(answers=SWITCH), 1)
+        self.assertEqual(self.result["speed"], {"up_kbps": 20, "down_kbps": 21, "slow": True})
+
+    def test_the_warning_comes_while_the_tool_still_runs(self):
+        """The slow backup it is about has not begun: not at the tool's end"""
+        out = EventSink([])
+        inst = ir.Installer(ir.Ui(True, out=out, err=io.StringIO()), ir.parse_args(["--key", "/k/id"]))
+        tool = self.tmp / "tool.py"
+        tool.write_text("print('Link speed: up 20 KB/s, down 21 KB/s'); print('backup ' + input())\n")
+        with mock.patch.object(inst.ui, "log", side_effect=lambda level, *_: level == "warn" and self.stop(inst)), \
+                self.assertRaises(KeyboardInterrupt):
+            inst.run_tool(tool, [])   # the tool waits for an answer nobody gives
+
+    @staticmethod
+    def stop(inst):
+        raise KeyboardInterrupt
+
+    def test_no_measure_no_speed(self):
+        self.run_json(answers=SWITCH)
+        self.assertNotIn("speed", self.result)
+        self.assertFalse(any(self.inst.envs))
+
+
 class Keys(unittest.TestCase):
     """The texts a window translates: one English per key in install_remote.py, install_core.py and
     install_hub.py together (the window has one text per key)"""
@@ -916,10 +1037,18 @@ class Core(unittest.TestCase):
         out = EventSink([])
         inst = ir.Installer(ir.Ui(True, out=out, err=io.StringIO()), ir.parse_args(["--key", "/k/id"]))
         done = subprocess.CompletedProcess([], 0, "6.18.2-harmony\n", "")
-        with mock.patch.object(install_core.subprocess, "run", return_value=done) as run:
+        with mock.patch.object(install_core.ssh_session.Session, "run", autospec=True, return_value=done) as run:
             inst.ssh(ir.PROBE)
-        self.assertEqual(run.call_args.args[0][-2:], [f"root@{IP}", ir.PROBE])
-        self.assertIn("/k/id", run.call_args.args[0])
+            inst.ssh(ir.PROBE)
+            first = run.call_args_list[0].args[0]
+            self.assertIs(run.call_args.args[0], first, "one session (one login) for the commands")
+            inst.key = "/k/other"
+            inst.ssh(ir.PROBE)
+        session, command = run.call_args_list[0].args[:2]
+        self.assertEqual((session.ssh_base[-1], command), (f"root@{IP}", ir.PROBE))
+        self.assertIn("/k/id", session.ssh_base)
+        self.assertIsNot(run.call_args.args[0], first, "another key: another login")
+        out.events = out.events[:2]
         self.assertEqual([(e["source"], e["message"]) for e in out.events],
                          [("ssh", f"$ {ir.PROBE}"), ("remote", "6.18.2-harmony")])
 

@@ -81,17 +81,21 @@ void numpad_press(int n) {
 
 void render_numpad_screen(void) {
     if (g_theme.telephone_keypad) {
-        const char *letters[]={"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
-        for(int n=0;n<NUMPAD_KEYS;n++) {
-            if(n==9 || n==11)continue;
-            int x,y;cell_rect(n,&x,&y);
-            if(n==g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled))fb_draw_rect(x+1,y+1,78,61,RGB_WHITE);
-            const font_aa_t *digits=theme_keypad_font();
-            const char *text=k_labels[n];int w=fb_text_width_aa(text,digits);
-            fb_draw_text_aa(x+(80-w)/2,y+1,text,RGB_WHITE,digits);
-            w=fb_text_width_aa(letters[n],&g_font_main);
-            fb_draw_text_aa(x+(80-w)/2,y+39,letters[n],RGB_WHITE,&g_font_main);
-            fb_fill_rect(x,y+62,80,1,RGB_DIVIDER);fb_fill_rect(x+79,y,1,63,RGB_DIVIDER);
+        const char *letters[] = {"","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ","","",""};
+        for (int n = 0; n < NUMPAD_KEYS; n++) {
+            if (n == 9 || n == 11) continue;
+            int x, y;
+            cell_rect(n, &x, &y);
+            if (n == g_numpad_sel && ui_key_focus())
+                fb_draw_rect(x + 1, y + 1, 78, 61, RGB_WHITE);
+            const font_aa_t *digits = theme_keypad_font();
+            const char *text = k_labels[n];
+            int w = fb_text_width_aa(text, digits);
+            fb_draw_text_aa(x + (80 - w) / 2, y + 1, text, RGB_WHITE, digits);
+            w = fb_text_width_aa(letters[n], &g_font_main);
+            fb_draw_text_aa(x + (80 - w) / 2, y + 39, letters[n], RGB_WHITE, &g_font_main);
+            fb_fill_rect(x, y + 62, 80, 1, RGB_DIVIDER);
+            fb_fill_rect(x + 79, y, 1, 63, RGB_DIVIDER);
         }
         return;
     }
@@ -103,7 +107,7 @@ void render_numpad_screen(void) {
         uint16_t code = k_codes[n];
         bool confirming = (g_confirm_pending_rf_code == (int)code && now < g_confirm_pending_rf_deadline_ms);
         /* The selection shows only where the rocker drives the screen */
-        bool sel = n == g_numpad_sel && (g_physical_nav_enabled || !g_touch_enabled);
+        bool sel = n == g_numpad_sel && ui_key_focus();
         bool pressed = ui_pressed(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
         if (confirming) ui_confirm_key(x, y, NUMPAD_CELL_W, NUMPAD_CELL_H);
         else if (n == 11 && !g_theme.flat_rows && !ui_key_focus())

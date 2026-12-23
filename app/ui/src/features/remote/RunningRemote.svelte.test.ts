@@ -89,6 +89,15 @@ function setup({
   return { ...harness, inventory, router, sends, user: userEvent.setup() };
 }
 
+/** A window this wide, and tall enough not to be a phone on its side; jsdom has no media queries. */
+function windowWidth(width: number): void {
+  vi.stubGlobal('matchMedia', (query: string) =>
+    Object.assign(new EventTarget(), {
+      matches: width >= Number(/min-width: (\d+)px/.exec(query)![1]),
+    }),
+  );
+}
+
 describe('RunningRemote', () => {
   beforeEach(async () => {
     initRemoteLayout().setPreference('standard');
@@ -97,6 +106,7 @@ describe('RunningRemote', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     for (const stop of stops.splice(0)) stop();
   });
 
@@ -312,6 +322,16 @@ describe('RunningRemote', () => {
     await user.click(screen.getByRole('button', { name: 'Turn everything off' }));
 
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
+  });
+
+  it.each([839, 840, 1100])('has its whole header at %i px', async (width) => {
+    windowWidth(width);
+    setup();
+    await findKeypad();
+
+    expect(screen.getByRole('button', { name: 'Watch a Movie' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit on-screen buttons' })).toBeInTheDocument();
   });
 
   it('sends a key when it is let go, and says what it sent', async () => {

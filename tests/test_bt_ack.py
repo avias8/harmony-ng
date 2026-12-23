@@ -99,6 +99,7 @@ class FakeBtstack:
                     self.cmds.append(data.decode())
                 if data.startswith(b"pair_req ") and self.pair_answer:
                     self.send(self.pair_answer % data.split()[1].decode())
+                self.asked(data.decode())
             except (socket.timeout, OSError):
                 pass
             if self.pipe_fd is None:
@@ -130,7 +131,15 @@ class FakeBtstack:
                     reply = self.answer(req, target, line)
                     if reply:
                         self.send(reply)
+                elif not req:
+                    self.untracked(line)
                 req = None
+
+    def asked(self, command):
+        """A command on the socket (link_sync): for a subclass"""
+
+    def untracked(self, line):
+        """A command line without a request id (RELEASE, disconnect_host): for a subclass"""
 
     def take_lines(self, wait_for=0):
         """The lines read so far; with wait_for, until that many TARGET lines came (1 s at most)"""

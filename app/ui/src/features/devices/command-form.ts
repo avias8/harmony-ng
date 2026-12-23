@@ -31,6 +31,7 @@ import {
   isLockedCommand,
 } from './devices';
 import { CONTROL_PORTS, IR_PORTS_ALL } from './settings/device-form';
+import { btScriptOfCode } from './tools/bt-macro.svelte';
 
 /**
  * The Hub's bounds (docs/API.md 3.5): the legacy editor stops at 10 but keeps a higher value, so
@@ -52,6 +53,7 @@ export interface CommandForm {
   repeats: number;
   port: number;
   commandClass: CommandClass;
+  icon: string;
   httpMethod: (typeof HTTP_METHODS)[number];
   httpPath: string;
   httpBody: string;
@@ -82,6 +84,7 @@ export function commandForm(command: DeviceCommand): CommandForm {
     repeats: Math.min(COMMAND_REPEATS.max, Number(command.repeats) || COMMAND_REPEATS.hubDefault),
     port: Number.isInteger(port) && port >= 0 && port <= IR_PORTS_ALL ? port : 0,
     commandClass: holdClassOf(command),
+    icon: command.icon ?? '',
     httpMethod: normalizeHttpMethod(command.httpMethod),
     httpPath: command.httpPath ?? '',
     httpBody: command.httpBody ?? '',
@@ -183,6 +186,7 @@ export function formChanged(form: CommandForm, opened: CommandForm): boolean {
     form.repeats !== opened.repeats ||
     form.port !== opened.port ||
     form.commandClass !== opened.commandClass ||
+    form.icon !== opened.icon ||
     form.httpMethod !== opened.httpMethod ||
     form.httpPath !== opened.httpPath ||
     form.httpBody !== opened.httpBody ||
@@ -261,6 +265,7 @@ export function commandFields(
     }),
     // The Hub keeps only the name of a command that points at Home Assistant (12.3).
     ...(transport !== 'ha' && { commandClass: form.commandClass }),
+    ...(form.icon !== opened.icon && { icon: form.icon || null }),
   };
 }
 
@@ -273,7 +278,8 @@ export function canDuplicate(device: Device, command: DeviceCommand): boolean {
 /**
  * What a save of a new command made from `source` sends: every field of the form, as the Hub has
  * no stored command to keep one from, in the slot of `source`. A plugin command's range and
- * infrared alternative belong to its action: another action takes its own from the manifest.
+ * infrared alternative go with its code: with another code, the Hub gives the copy those of the
+ * manifest entry of its name, if there is one (cmd_range.h, cmd_ir_alt.h).
  */
 export function duplicateFields(
   device: Device,
@@ -293,7 +299,7 @@ export function duplicateFields(
       ? netCommandFields(netTransport, netForm(form))
       : {
           name: form.name.trim(),
-          raw: sameCode ? stored : code,
+          ...codeFields(sameCode ? stored : code),
           ...(transport === 'ir' && { repeats: form.repeats, port: form.port }),
           commandClass: form.commandClass,
         }),
@@ -303,6 +309,15 @@ export function duplicateFields(
       sameCode &&
       source.irKeyCode && { repeats: form.repeats, port: form.port }),
   };
+}
+
+/**
+ * The code of a new command. A Bluetooth script goes as `script`: sent as `raw`, the Hub would
+ * store it without `isMacro`, which keeps it out of sequences.
+ */
+function codeFields(code: string): Pick<CommandFields, 'raw' | 'script'> {
+  const script = btScriptOfCode(code);
+  return script ? { script } : { raw: code };
 }
 
 /** A plugin command's value range and infrared alternative, each when it has one. */

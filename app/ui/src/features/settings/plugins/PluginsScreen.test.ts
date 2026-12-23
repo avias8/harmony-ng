@@ -147,7 +147,7 @@ describe('PluginsScreen, installed', () => {
 
     await userEvent.click(within(old).getByRole('button', { name: 'Update' }));
 
-    expect(await screen.findByRole('button', { name: 'Update to v1.0.0' })).toBeEnabled();
+    expect(await screen.findByRole('link', { name: 'Update to v1.0.0 in Updates' })).toBeVisible();
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByRole('searchbox')).toHaveValue('Demo Old');
     expect(gets(http)).toContain('/api/plugins/marketplace');
@@ -260,7 +260,11 @@ describe('PluginsScreen, marketplace', () => {
 
     expect(gets(http)).toContain('/api/plugins/marketplace');
     const tv = screen.getByRole('article', { name: 'Demo TV' });
-    expect(within(tv).getByRole('button', { name: 'Update to v1.3.0' })).toBeEnabled();
+    // Plugins update from the Updates screen, after the Hub.
+    expect(within(tv).getByRole('link', { name: 'Update to v1.3.0 in Updates' })).toHaveAttribute(
+      'href',
+      '#/settings/updates',
+    );
     expect(within(tv).getByRole('link', { name: 'Documentation' })).toHaveAttribute(
       'href',
       'https://example.com/plugins/demo-tv',

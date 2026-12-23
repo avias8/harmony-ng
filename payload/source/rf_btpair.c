@@ -330,7 +330,7 @@ int rf_btpair_prompt(int slot, const char *dev_id, const char *name, uint8_t pro
         for (int i = 0; i < MAX_PAIRED_REMOTES; i++) {
             const paired_remote_t *r = &g_paired_remotes[i];
             if (!r->active || !r->heard || !(g_remote_versions[i].caps & RF_CAP_BT_PAIRING)) continue;
-            if (!slot || r->last_seen_ms > best) { slot = i + 1; best = r->last_seen_ms; }
+            if (!slot || r->last_seen_mono_s > best) { slot = i + 1; best = r->last_seen_mono_s; }
         }
         if (!slot) return -1;
     }

@@ -1,4 +1,5 @@
 #include "remote_ui.h"
+#include "remote_plugin_app.h"
 #include "remote_config.h"
 #include "remote_fb.h"
 #include "remote_status_glyphs.h"
@@ -26,7 +27,7 @@ static ui_view_t s_press_view;
 static bool s_local_keys;
 
 bool ui_key_focus(void) {
-    return g_physical_nav_enabled || !g_touch_enabled;
+    return nav_keys_active() || !g_touch_enabled;
 }
 
 /* Settings and the menu also accept the rocker with physical nav off.
@@ -758,7 +759,7 @@ static void draw_header(ui_view_t page, bool live) {
     if (tm_info) format_clock(tm_info, time_str, sizeof(time_str));
     fb_draw_text_aa(FB_WIDTH - 5 - fb_text_width_aa(time_str, hdr_font), l.clock_y, time_str, RGB_WHITE, hdr_font);
 
-    if (footer) {
+    if (footer && !g_theme.glass_rows) {
         render_footer_title(&l);
         fb_fill_rect(0, 34, FB_WIDTH, 1, RGB_DIVIDER);
     } else {
@@ -1317,6 +1318,9 @@ ui_view_t ui_render_view(void) {
  * actions, history updates or battery reads are allowed on this path. */
 void render_adjacent_page(ui_view_t page) {
     s_preview_view = page;
+    /* Draw the page in the fonts it has when it lands (theme_select_fonts), so its labels do not
+       move at the end of a slide. VIEW_DEVICE_BROWSER is always the device list here. */
+    theme_select_fonts(page, false);
     fb_clip_reset();
     fb_background();
     draw_header(page, false);
@@ -1334,7 +1338,17 @@ void render_adjacent_page(ui_view_t page) {
         default: break;
     }
     s_preview_view = VIEW_COUNT;
+    theme_select_fonts(g_current_view, g_browse_dev >= 0); /* back to the shown page's fonts */
 }
+
+/* The app runtime (remote_plugin_app.c); the host renderer (tools/remote_render) has none and
+ * takes these */
+__attribute__((weak)) bool remote_plugin_app_foreground(void) { return false; }
+__attribute__((weak)) void remote_plugin_app_draw(void) {}
+__attribute__((weak)) bool ui_apps_active(void) { return false; }
+__attribute__((weak)) void render_apps(void) {}
+__attribute__((weak)) int remote_plugin_app_count(void) { return 0; }
+__attribute__((weak)) void ui_apps_open(void) {}
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
@@ -1356,6 +1370,8 @@ void render_frame(void) {
         render_switching_view();
     } else if (ui_charging_page_active()) {
         render_charging_page(); /* full screen: nothing under it is drawn */
+    } else if (remote_plugin_app_foreground()) {
+        remote_plugin_app_draw(); /* an app of a remote plugin owns the whole screen */
     } else {
         render_header();
 
@@ -1376,13 +1392,14 @@ void render_frame(void) {
 
         render_stock_footer();
         /* Overlays may cover the status bar: the send light then waits for whole frames */
-        if (ui_help_active() || ui_sleep_active() || g_menu_open || g_link_panel_open ||
+        if (ui_help_active() || ui_sleep_active() || ui_apps_active() || g_menu_open || g_link_panel_open ||
             (g_key_hint_pending && is_remote_paired()))
             s_dot.valid = false;
         if (ui_help_active()) render_help();
         if (ui_netpair_active()) render_netpair();
         if (ui_sleep_active()) render_sleep();
         if (ui_btpair_active()) render_btpair();
+        if (ui_apps_active()) render_apps();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
         else if (g_link_panel_open) render_link_panel();
@@ -1452,6 +1469,8 @@ static const char *screen_name(void) {
     if (ui_netpair_active()) return "netpair";
     if (ui_sleep_active()) return "sleep";
     if (ui_btpair_active()) return "btpair";
+    if (remote_plugin_app_foreground()) return "app";
+    if (ui_apps_active()) return "apps";
     if (g_current_view == VIEW_SETTINGS) {
         snprintf(name, sizeof(name), "settings/%d", (int)g_settings_subview);
         return name;

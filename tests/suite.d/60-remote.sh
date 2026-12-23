@@ -18,7 +18,7 @@ for f in "$REPO_ROOT"/payload/source/remote/*.c; do
 done
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_crash_handler" \
     "$SCRIPT_DIR/test_remote_crash_handler.c" "${CRASH_SRCS[@]}" \
-    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db}.c \
+    "$REPO_ROOT"/payload/source/{remote_stock_icons,mfg_id,cJSON,sha256,timezone_db,remote_plugin_pkg}.c \
     -Wl,--wrap=fopen,--wrap=localtime,--wrap=system -lpthread -lm
 CRASH_DIR="$(mktemp -d /tmp/hng_crash.XXXXXX)"
 HARMONY_MOCK_DIR="$CRASH_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_crash_handler"
@@ -59,6 +59,11 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$SCRIPT_DIR/test_remote_textured_grid.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
 "$BUILD_DIR/test_remote_textured_grid"
 
+# A wide logo cropped to its ink scales from its own rows (transparent side margins, fast and slow scaler)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_logo_crop" \
+    "$SCRIPT_DIR/test_remote_logo_crop.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+"$BUILD_DIR/test_remote_logo_crop"
+
 # The Vibration setting: a pulse on the capacitive keys and command buttons, none on menus, swipes and hard keys
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_haptic" \
     "$SCRIPT_DIR/test_remote_haptic.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
@@ -67,7 +72,7 @@ HARMONY_MOCK_DIR="$HAPTIC_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUI
 rm -rf "$HAPTIC_DIR"
 
 # Settings pages: texts fit beside values and badges in every language, taps hit the drawn rows,
-# leaving the Suspend page returns to its own Power item, turning Physical Button Nav on names its keys
+# leaving the Suspend page returns to its own Power item, no navigation key switch, the Select key prompt fits
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
     -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=ui_glass,--wrap=execute_settings_action -lpthread -lm
@@ -111,7 +116,8 @@ LAYOUT_DIR="$(mktemp -d /tmp/hng_layout.XXXXXX)"
 ASAN_PRELOAD=$(ldd "$BUILD_DIR/test_remote_device_layout" 2>/dev/null | grep libasan | awk '{print $3}' || true)
 HARMONY_MOCK_DIR="$LAYOUT_DIR" LD_PRELOAD="${ASAN_PRELOAD:+$ASAN_PRELOAD:}$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_device_layout"
 rm -rf "$LAYOUT_DIR"
-# UTF-8/Hebrew rendering, RF round trips and mirrored button geometry.
+# UTF-8/Hebrew rendering, RF round trips and mirrored button geometry (test_remote_hebrew.c,
+# test_remote_hebrew_sync.c, test_remote_hebrew_labels.c).
 for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     hebrew_flags=()
     if [ "$hebrew_test" = hebrew_labels ]; then
@@ -125,7 +131,8 @@ for hebrew_test in hebrew hebrew_sync hebrew_labels; do
     rm -rf "$HEBREW_DIR"
 done
 
-# USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion.
+# USB-only bidi/font support, missing/corrupt assets, bounded fallback and OTA exclusion
+# (builds test_remote_text_external.c).
 python3 "$SCRIPT_DIR/test_remote_text_usb.py"
 
 # USB network on cable plug-in: the 6.18 gadget script (udhcpd kept, replaced or stopped) and
@@ -162,6 +169,14 @@ cp -R "$REPO_ROOT/remote/themes/." "$BATTERY_HEADER_DIR/data/themes/"
 HARMONY_MOCK_DIR="$BATTERY_HEADER_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_header"
 rm -rf "$BATTERY_HEADER_DIR"
 
+# The battery percentage goes on over a restart of remote_ui instead of dropping to the first
+# reading under load.
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_battery_restart" "$SCRIPT_DIR/test_remote_battery_restart.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+BATTERY_RESTART_DIR="$(mktemp -d /tmp/hng_battery_restart.XXXXXX)"
+HARMONY_MOCK_DIR="$BATTERY_RESTART_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_battery_restart"
+rm -rf "$BATTERY_RESTART_DIR"
+
 # The send indicator: the signal bars light while a command waits for the Hub's ACK, turn red
 # without one, and are redrawn on their own in every theme.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_send_indicator" \
@@ -195,3 +210,6 @@ mkdir -p "$CLOCK_FORMAT_DIR/data/themes"
 cp -R "$REPO_ROOT/remote/themes/." "$CLOCK_FORMAT_DIR/data/themes/"
 HARMONY_MOCK_DIR="$CLOCK_FORMAT_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_clock_format"
 rm -rf "$CLOCK_FORMAT_DIR"
+
+# Linux 6.18 remote without remote_ui: BusyBox feeds the hardware watchdog
+python3 "$SCRIPT_DIR/test_remote_rcs_watchdog.py"

@@ -145,6 +145,11 @@
                 : t('plugins.state_incompatible')}
             />
             {#if offer.reason}<span class="meta">{offer.reason}</span>{/if}
+          {:else if offer.kind === 'update'}
+            <!-- Plugins update after the Hub, from the Updates screen (docs/UI_DESIGN.md 10.2). -->
+            <Button size="small" variant="text" href="#/settings/updates">
+              {t('plugins.update_in_updates', { version: offer.version })}
+            </Button>
           {:else if entry.download_url}
             <Button
               size="small"
@@ -152,9 +157,7 @@
               disabled={!canInstall || (installing !== null && installing !== entry.id)}
               onclick={() => void install(entry)}
             >
-              {offer.kind === 'update'
-                ? t('plugins.update_to', { version: offer.version })
-                : t('plugins.install')}
+              {t('plugins.install')}
             </Button>
           {/if}
           {#if entry.homepage}

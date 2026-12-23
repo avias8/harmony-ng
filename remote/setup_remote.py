@@ -48,6 +48,7 @@ for _hk_dir in (SCRIPT_DIR, SCRIPT_DIR.parent / "tools"):
         if str(_hk_dir) not in sys.path:
             sys.path.append(str(_hk_dir))
         break
+import link_speed  # noqa: E402
 import progress  # noqa: E402
 import ssh_hostkeys  # noqa: E402
 from tools import backup_location  # noqa: E402
@@ -506,6 +507,7 @@ def backup_remote(priv_path: pathlib.Path, ip: str = REMOTE_IP) -> pathlib.Path 
                 print(f"[-] Cannot log in to the remote over SSH: {(reach.stderr or '').strip()}")
             print("[-] Backup failed.")
             return None
+        link_speed.check(ssh, ip)
         bb = find_remote_tar_busybox(ssh)
         if not bb:
             local_bb = find_local_arm_busybox()
