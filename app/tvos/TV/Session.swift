@@ -99,8 +99,9 @@ final class Session {
         } catch {
             guard client === api else { return }
             busy = false
+            // The Control screen shows an outage in place, so it needs no alert on top.
             if HubError.isUnavailable(error) || error is URLError { disconnected = true }
-            handle(error, from: api)
+            else { handle(error, from: api) }
         }
     }
 
@@ -118,7 +119,7 @@ final class Session {
     var address = ""
     var saved: [String]
     private(set) var hasLogin = false
-    private var remembered = false
+    private(set) var remembered = false
     private var attemptedResume = false
     private let defaults: UserDefaults
     private let keychain: HubKeychain
@@ -140,6 +141,34 @@ final class Session {
         attemptedResume = true
         guard let origin = defaults.string(forKey: "resumeHub"), saved.contains(origin) else { return }
         await connect(origin, automatic: true)
+    }
+
+    // MARK: Pictures
+
+    /// Pictures picked by a person, for this Apple TV only: the Hub has no place to keep them.
+    private(set) var scenes: [String: String] = [:]
+    private var keepsScenes = false
+
+    /// The Hub can list its off state as an activity.
+    var shown: [Activity] { activities.filter { $0.id != "-1" } }
+    var places: [String: Place] {
+        Place.all(for: shown.map { .init(id: $0.id, name: $0.name, icon: $0.icon, chosen: scene(of: $0.id)) })
+    }
+
+    func scene(of id: String) -> Place? { scenes[address + " " + id].flatMap(Place.init) }
+
+    func setScene(_ place: Place?, of id: String) {
+        scenes[address + " " + id] = place?.rawValue
+        if keepsScenes { defaults.set(scenes, forKey: "scenes") }
+    }
+
+    /// The Hub gives the number of a deleted activity to the next new one.
+    private func forgetScenes() {
+        let present = Set(activities.map { address + " " + $0.id })
+        let left = scenes.filter { !$0.key.hasPrefix(address + " ") || present.contains($0.key) }
+        guard left != scenes else { return }
+        scenes = left
+        if keepsScenes { defaults.set(scenes, forKey: "scenes") }
     }
 
     private var accessGeneration = 0
@@ -193,6 +222,9 @@ final class Session {
                 }
             }
             hasLogin = restoring || username != nil
+            keepsScenes = !fixture
+            scenes = fixture ? [:] : defaults.dictionary(forKey: "scenes") as? [String: String] ?? [:]
+            forgetScenes()
             client = api
             hub = info
             needsLogin = false
@@ -350,6 +382,7 @@ final class Session {
         guard api === client, !Task.isCancelled else { return }
         activities = updatedActivities
         devices = updatedDevices
+        forgetScenes()
     }
 
     func readPlugins() async throws -> PluginSnapshot {
@@ -405,13 +438,13 @@ final class Session {
             remotes = slots
             rfError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api); return }
-        catch { if client === api { rfError = HubError.message(for: error) } }
+        catch { if client === api, !Task.isCancelled { rfError = HubError.message(for: error) } }
         do {
             let state = try await api.bluetooth()
             guard client === api else { return }
             bluetooth = state
             btError = nil
         } catch HubError.unauthorized { handle(HubError.unauthorized, from: api) }
-        catch { if client === api { btError = HubError.message(for: error) } }
+        catch { if client === api, !Task.isCancelled { btError = HubError.message(for: error) } }
     }
 }

@@ -15,68 +15,21 @@ struct Handsets: View {
     @State private var mapperTarget: MapperTarget?
     @State private var note = ""
     var body: some View {
-        if model.hub?.isAdmin == false { Text("Sign in as an administrator to manage remotes.") }
-        else {
-            HStack(spacing: 56) {
-                let heroAsset = model.remotes.first.map { HarmonyRemoteSpec.assetName(for: $0.model) } ?? "harmony-ultimate"
-                Image(heroAsset).resizable().scaledToFit().frame(height: 490)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 25) {
-                        Text("Harmony remotes").font(.title2)
-                        if model.bluetooth?.hasHandset == true {
-                            Text(model.bluetooth?.handsetConnected == true ? "Bluetooth remote · Connected" : "Bluetooth remote · Paired")
-                        }
-                        if model.remotes.isEmpty { Text(model.rfError ?? "No paired RF remotes") }
-                        ForEach(model.remotes) { remote in
-                            VStack(alignment: .leading, spacing: 10) {
-                                Text(remote.name)
-                                Text(remote.linkSummary).font(.caption)
-                                Text(remote.battery.map { "Battery · \($0)%" } ?? "Slot \(remote.id)").foregroundStyle(sky)
-                                Button {
-                                    mapperTarget = MapperTarget(
-                                        id: remote.id,
-                                        pluginID: nil,
-                                        title: remote.name,
-                                        model: remote.model,
-                                        imageName: HarmonyRemoteSpec.assetName(for: remote.model)
-                                    )
-                                } label: {
-                                    Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                        }
-                        Button("Refresh") { Task { if let api = model.client { await model.loadRemotes(api) } } }
-                    }.padding(25)
-                }.frame(width: 570, height: 530)
-                Divider().frame(height: 480)
-                Image("ps3-bd").resizable().scaledToFit().frame(height: 490)
-                VStack(alignment: .leading, spacing: 26) {
-                    Text("PS3 Blu-ray remote").font(.title2)
-                    if model.bluetooth?.paired == true {
-                        Text(model.bluetooth?.mappingAdvice ?? "").font(.caption)
-                        Text(model.bluetooth?.connected == true ? "Connected" : "Paired").foregroundStyle(sky)
-                        Button {
-                            mapperTarget = MapperTarget(
-                                id: 0,
-                                pluginID: "ps3-bd-remote",
-                                title: "PS3 Blu-ray remote",
-                                model: "ps3-bd",
-                                imageName: "ps3-bd"
-                            )
-                        } label: {
-                            Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled")
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else if model.bluetooth?.enabled == false {
-                        Text("Enable Bluetooth on the Hub first.")
-                    } else {
-                        Text("Hold START and ENTER until the light blinks. Select Pair and keep holding both buttons.")
-                        Button(pairing ? "Searching…" : "Pair") { pairing = true }.disabled(pairing)
-                        Text(note.isEmpty ? model.btError ?? "" : note).font(.callout).foregroundStyle(sky)
-                    }
-                }.frame(width: 560)
+        if model.hub?.isAdmin == false {
+            Notice(symbol: "lock.fill", title: "Remotes need an administrator",
+                   detail: "Sign in to this Hub as an administrator to see batteries and map buttons.")
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: 36) {
+                    ForEach(model.remotes) { harmony($0) }
+                    if model.remotes.isEmpty { missing }
+                    ps3
+                }.padding(.vertical, 24)
             }
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .defaultScrollAnchor(.leading)
+            .focusSection()
             .fullScreenCover(item: $mapperTarget) { target in
                 ButtonMapper(
                     pluginID: target.pluginID,
@@ -104,6 +57,103 @@ struct Handsets: View {
                 } catch HubError.unauthorized { model.handle(HubError.unauthorized, from: api) }
                 catch HubError.http(404) { note = "This Hub needs firmware with PS3 remote support." }
                 catch { note = HubError.message(for: error) }
+            }
+        }
+    }
+
+    // MARK: Cards
+
+    private func card<Content: View>(_ image: String, tint: Color, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 40) {
+            Image(image).resizable().scaledToFit().frame(width: 200, height: 620)
+                .shadow(color: Look.shadow(0.6), radius: 26, y: 16)
+                .background(Ellipse().fill(tint.opacity(0.45)).frame(width: 260, height: 460).blur(radius: 70))
+            VStack(alignment: .leading, spacing: 16) { content() }
+                .frame(minWidth: 430, maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, 44).padding(.trailing, 40).frame(height: 740)
+        // Two cards fill the row. More of them scroll.
+        .containerRelativeFrame(.horizontal) { width, _ in max(754, (width - 36) / 2) }
+        .panel(tint: tint.opacity(0.7))
+        .focusSection()
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(text).font(.system(size: 42, weight: .bold)).lineLimit(3).minimumScaleFactor(0.8)
+    }
+
+    private func line(_ text: String, _ symbol: String, _ tint: Color = Look.quiet) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
+            Image(systemName: symbol).frame(width: 40)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }.font(.system(size: 28, weight: .medium)).foregroundStyle(tint)
+    }
+
+    private func mapButton(_ target: MapperTarget) -> some View {
+        Button { mapperTarget = target } label: { Label("Map buttons", systemImage: "square.grid.3x3.topleft.filled") }
+            .buttonStyle(ActionButton(prominent: true)).padding(.top, 20)
+    }
+
+    private func battery(_ percent: Int) -> (String, Color) {
+        switch percent {
+        case ..<15: ("battery.0percent", .orange)
+        case ..<40: ("battery.25percent", Look.quiet)
+        case ..<65: ("battery.50percent", Look.quiet)
+        case ..<90: ("battery.75percent", Look.quiet)
+        default: ("battery.100percent", Look.quiet)
+        }
+    }
+
+    private func harmony(_ remote: Remote) -> some View {
+        let asset = HarmonyRemoteSpec.assetName(for: remote.model)
+        return card(asset, tint: sky) {
+            title(remote.name)
+            if let percent = remote.battery {
+                let look = battery(percent)
+                line("\(percent)% battery", look.0, look.1)
+            }
+            if remote.linkSummary != "Link unknown" { line(remote.linkSummary, "dot.radiowaves.left.and.right") }
+            line("Slot \(remote.id)", "number")
+            if model.bluetooth?.hasHandset == true {
+                line(model.bluetooth?.handsetConnected == true ? "Bluetooth connected" : "Bluetooth paired", "wave.3.right")
+            }
+            mapButton(MapperTarget(id: remote.id, pluginID: nil, title: remote.name, model: remote.model, imageName: asset))
+        }
+    }
+
+    private var missing: some View {
+        card("harmony-ultimate", tint: .white.opacity(0.5)) {
+            title("No Harmony remote")
+            Text(model.rfError ?? "Pair one in Harmony-NG Setup or Companion and it shows up here.")
+                .font(.system(size: 28)).foregroundStyle(model.rfError == nil ? Look.quiet : .orange)
+            Button("Check again", systemImage: "arrow.clockwise") {
+                Task { if let api = model.client { await model.loadRemotes(api) } }
+            }.buttonStyle(ActionButton()).padding(.top, 20)
+        }
+    }
+
+    private var ps3: some View {
+        card("ps3-bd", tint: Place.desk.glow) {
+            title("PS3 Blu-ray remote")
+            if model.bluetooth?.paired == true {
+                line(model.bluetooth?.connected == true ? "Connected" : "Paired", "checkmark.circle.fill", Look.live)
+                if model.bluetooth?.scopedMapping != true {
+                    Text(model.bluetooth?.mappingAdvice ?? "").font(.system(size: 26)).foregroundStyle(Look.quiet)
+                }
+                mapButton(MapperTarget(id: 0, pluginID: "ps3-bd-remote", title: "PS3 Blu-ray remote", model: "ps3-bd", imageName: "ps3-bd"))
+            } else if model.bluetooth?.enabled == false {
+                line("Turn on Bluetooth on the Hub first.", "exclamationmark.circle", .orange)
+            } else {
+                Text("Hold START and ENTER until the light blinks. Select Pair and keep holding both buttons.")
+                    .font(.system(size: 28)).foregroundStyle(Look.quiet)
+                Button { pairing = true } label: {
+                    HStack(spacing: 16) {
+                        if pairing { ProgressView() }
+                        Text(pairing ? "Searching…" : "Pair")
+                    }
+                }.buttonStyle(ActionButton(prominent: true)).padding(.top, 20)
+                let problem = note.isEmpty ? model.btError ?? "" : note
+                if !problem.isEmpty { line(problem, "exclamationmark.circle", .orange) }
             }
         }
     }
