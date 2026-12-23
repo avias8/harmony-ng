@@ -790,6 +790,14 @@ static int load_target_locked(const char *wanted) {
 static void job_finish(cJSON *req, unsigned gen);
 
 static void enter_paired(const cJSON *learned, unsigned gen) {
+    /* A saved pick-list device keeps what it names: what the plugin learned for that setting
+     * (for a client without a list) is not merged in */
+    char plug[64], key[64] = "";
+    pthread_mutex_lock(&S.lock);
+    copy_s(plug, sizeof(plug), S.plugin);
+    int saved_device = S.device_only;
+    pthread_mutex_unlock(&S.lock);
+    int picking = saved_device && pick_field(plug, key, sizeof(key));
     pthread_mutex_lock(&S.lock);
     if (gen != S.gen) {
         pthread_mutex_unlock(&S.lock);
@@ -804,7 +812,7 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
     }
     const cJSON *it = NULL;
     cJSON_ArrayForEach(it, learned) {
-        if (!it->string) continue;
+        if (!it->string || (picking && strcmp(it->string, key) == 0)) continue;
         cJSON_DeleteItemFromObjectCaseSensitive(S.config, it->string);
         cJSON_AddItemToObject(S.config, it->string, cJSON_Duplicate(it, 1));
     }
@@ -817,8 +825,7 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
     pthread_mutex_unlock(&S.lock);
 
     if (device_only) {
-        char key[64];
-        if (pick_field(plugin, key, sizeof(key))) {
+        if (picking) {
             /* what the device controls is the user's choice: nothing is saved until "pick" */
             pthread_mutex_lock(&S.lock);
             /* a remote's built-in screen has no list to show */
