@@ -267,6 +267,7 @@ int gestures_threshold(void);
 /* (x, y) is on the activity screen's handle */
 bool gestures_pull_handle_at(int x, int y);
 /* The bottom of the activity screen's content: above the handle while it is drawn */
+#define HERO_DEVICE_ROWS 4
 int activity_screen_bottom(void);
 int np_matching_dev_idx(const rf_activity_t *act);
 bool now_playing_bar_hit(int x, int y);

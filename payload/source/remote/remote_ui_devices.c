@@ -471,14 +471,20 @@ void render_now_playing_bar(void) {
         fb_draw_text_aa(right_edge - tw_actual, t_y, te, RGB_TEXT_MUTED, f_small);
     }
 
+    int rcv_w = g_receiver.shown ? receiver_level_width(f_small) : 0;
+    if (rcv_w) draw_receiver_level(right_edge, t_y + line_h + gap_y + line_h / 2, f_small);
+
     char sub[128];
     np_build_subtitle(sub, sizeof(sub), true);
+    /* Beside the level the programme matters more than the app it plays in */
+    if (rcv_w && g_now_playing.artist[0] && fb_text_width_aa(sub, f_small) > right_edge - tx - rcv_w - 8)
+        np_build_subtitle(sub, sizeof(sub), false);
     if (sub[0]) {
         char fit_s[64];
-        int room = right_edge - tx;
+        int room = right_edge - tx - (rcv_w ? rcv_w + 8 : 0);
         /* Preserve a complete source name when the combined caption overflows. */
         const char *app = g_now_playing.app;
-        if (app[0] && fb_text_width_aa(sub, f_small) > room &&
+        if (app[0] && !rcv_w && fb_text_width_aa(sub, f_small) > room &&
             fb_text_width_aa(app, f_small) <= room) {
             int remaining = room - fb_text_width_aa(app, f_small) - fb_text_width_aa(" \xC2\xB7 ", f_small);
             char artist[64] = {0};
@@ -494,6 +500,142 @@ void render_now_playing_bar(void) {
     if (dur > 0) {
         np_draw_progress(x + 14, y + h - 5, w - 28, 2, el, dur, accent, track_col);
     }
+}
+
+/* ---- the receiver on the volume keys ---- */
+
+#define RCV_ICON_W 17
+
+static const font_aa_t *rcv_small_font(void) {
+    return g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+}
+
+void receiver_level_text(char *out, size_t sz) {
+    if (g_receiver.muted) snprintf(out, sz, "Muted");
+    else if (g_receiver.level[0]) snprintf(out, sz, "%s", g_receiver.level);
+    else if (g_receiver.percent != RCV_NO_VOLUME) snprintf(out, sz, "%u%%", g_receiver.percent);
+    else out[0] = '\0';
+}
+
+/* A speaker with up to two waves, or a cross when muted. 15 px wide, centred on cy. */
+static void draw_speaker(int x, int cy, uint16_t ink) {
+    fb_fill_rect(x, cy - 2, 3, 5, ink);
+    for (int i = 0; i < 5; i++) fb_fill_rect(x + 3 + i, cy - 2 - i, 1, 5 + 2 * i, ink);
+    if (g_receiver.muted) {
+        for (int i = 0; i < 5; i++) {
+            fb_fill_rect(x + 10 + i, cy - 2 + i, 1, 2, ink);
+            fb_fill_rect(x + 10 + i, cy + 2 - i, 1, 2, ink);
+        }
+        return;
+    }
+    fb_fill_rect(x + 10, cy - 2, 1, 5, ink);
+    if (g_receiver.percent != RCV_NO_VOLUME && g_receiver.percent < 34) return;
+    fb_fill_rect(x + 12, cy - 5, 1, 2, ink);
+    fb_fill_rect(x + 13, cy - 3, 1, 7, ink);
+    fb_fill_rect(x + 12, cy + 4, 1, 2, ink);
+}
+
+int receiver_level_width(const font_aa_t *font) {
+    char level[16];
+    receiver_level_text(level, sizeof(level));
+    return level[0] ? RCV_ICON_W + 2 + fb_text_width_aa(level, font) : 0;
+}
+
+/* The level with its speaker, ending at right. Returns the width it took. */
+int draw_receiver_level(int right, int cy, const font_aa_t *font) {
+    char level[16];
+    receiver_level_text(level, sizeof(level));
+    if (!level[0]) return 0;
+    int w = receiver_level_width(font);
+    draw_speaker(right - w, cy, g_receiver.muted ? RGB_RED : RGB_TEAL);
+    fb_draw_text_aa(right - w + RCV_ICON_W + 2, cy - font->height / 2, level,
+                    g_receiver.muted ? RGB_RED : RGB_WHITE, font);
+    return w;
+}
+
+/* Mode and signal in one line. When both do not fit the mode stays: it is what the user can change. */
+void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w) {
+    char both[64];
+    const char *m = g_receiver.mode, *s = g_receiver.signal;
+    snprintf(both, sizeof(both), "%s%s%s", m, m[0] && s[0] ? " \xC2\xB7 " : "", s);
+    if (m[0] && s[0] && fb_text_width_aa(both, font) > max_w) snprintf(both, sizeof(both), "%s", m);
+    fb_fit_text_aa(out, sz, both, font, max_w);
+}
+
+bool receiver_row_is(const char *device_id) {
+    return g_receiver.shown && g_receiver_style == 2 && !strcmp(device_id, g_receiver.device_id);
+}
+
+/* The device's own row carries the state on the activity card, so only a page without that row
+ * needs a strip; the docked media bar takes the values in. */
+int receiver_strip_h(void) {
+    if (!g_receiver.shown || ui_render_view() != VIEW_DEVICES || now_playing_bar_h()) return 0;
+    if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0 && g_receiver_style == 2) {
+        const rf_activity_t *act = rf_activity_by_id(g_active_activity_id);
+        for (int i = 0; act && i < act->dev_count && i < HERO_DEVICE_ROWS; i++)
+            if (act->devs[i] < g_rf_device_count && receiver_row_is(g_rf_devices[act->devs[i]].id)) return 0;
+    }
+    const font_aa_t *f = rcv_small_font();
+    bool two = g_receiver_style && g_receiver.mode[0] && g_receiver.signal[0];
+    int h = two ? 2 * f->height + 8 : f->height + 13;
+    if (two && h < g_font_title.height + 10) h = g_font_title.height + 10;
+    return h + 6;
+}
+
+static void draw_receiver_panel(int y, int h) {
+    int x = 8, w = FB_WIDTH - 16;
+    const font_aa_t *f = rcv_small_font();
+    bool two = g_receiver_style && g_receiver.mode[0] && g_receiver.signal[0];
+    ui_glass(x, y, w, h, GLASS_MEDIA, g_receiver.muted ? RGB_RED : RGB_TEAL, false, false);
+    const font_aa_t *lf = two ? &g_font_title : f;
+    int lw = receiver_level_width(lf);
+    if (lw) draw_receiver_level(x + 10 + lw, y + h / 2, lf);
+    int left = x + 10 + (lw ? lw + 10 : 0), right = x + w - 10;
+    char fit[64];
+    if (two) {
+        int ty = y + (h - 2 * f->height) / 2;
+        fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, right - left);
+        fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty, fit, RGB_WHITE, f);
+        fb_fit_text_aa(fit, sizeof(fit), g_receiver.signal, f, right - left);
+        fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty + f->height, fit, RGB_TEXT_MUTED, f);
+    } else {
+        receiver_detail_text(fit, sizeof(fit), f, right - left);
+        fb_draw_text_aa(right - fb_text_width_aa(fit, f), y + (h - f->height) / 2, fit, RGB_TEXT_MUTED, f);
+    }
+}
+
+void render_receiver_strip(void) {
+    int h = receiver_strip_h();
+    if (!h) return;
+    fb_clip_reset();
+    draw_receiver_panel(activity_screen_bottom() + 4, h - 6);
+}
+
+/* The receiver's own page opens with its state, above the commands that change it */
+static int receiver_page_h(void) {
+    if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count || !receiver_row_is(g_rf_devices[g_browse_dev].id)) return 0;
+    return 2 * rcv_small_font()->height + 8 + 6;
+}
+
+/* A large level for a moment after it changed, on whichever page is up */
+void render_receiver_hud(void) {
+    if (!g_receiver_hud || !g_receiver.shown) return;
+    int x = 8, w = FB_WIDTH - 16, h = 96, y = UI_CONTENT_Y + 4;
+    const font_aa_t *big = g_theme.font_display ? g_theme.font_display : &g_font_title;
+    const font_aa_t *f = rcv_small_font();
+    ui_glass(x, y, w, h, GLASS_MEDIA, g_receiver.muted ? RGB_RED : RGB_TEAL, false, false);
+    int lw = receiver_level_width(big);
+    draw_receiver_level(x + (w + lw) / 2, y + 28, big);
+    int bw = w - 32, by = y + 54;
+    if (g_receiver.percent != RCV_NO_VOLUME) {
+        fb_round(x + 16, by, bw, 5, 2, fb_mix(RGB_CARD, RGB_TEXT_MUTED, 9), fb_mix(RGB_CARD, RGB_TEXT_MUTED, 9));
+        int fill = bw * g_receiver.percent / 100;
+        uint16_t c = g_receiver.muted ? RGB_TEXT_MUTED : RGB_TEAL;
+        if (fill >= 5) fb_round(x + 16, by, fill, 5, 2, c, c);
+    }
+    char fit[64];
+    receiver_detail_text(fit, sizeof(fit), f, w - 20);
+    fb_draw_text_aa(x + (w - fb_text_width_aa(fit, f)) / 2, y + 72, fit, RGB_TEXT_MUTED, f);
 }
 
 /* A single icon line and two centred words keep the transport keys aligned
@@ -536,6 +678,7 @@ void render_devices_screen(void) {
 
     if (total <= 0) {
         if (render_activity_hero()) {
+            render_receiver_strip();
             render_gestures_pull_handle();
             return;
         }
@@ -696,6 +839,7 @@ void render_devices_screen(void) {
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);
     render_now_playing_bar();
+    render_receiver_strip();
     render_gestures_pull_handle(); /* below the last row: the list ends GESTURE_PULL_H above the edge */
 }
 
@@ -832,7 +976,7 @@ int browser_page_size(void) {
 }
 
 int browser_list_y(void) {
-    return g_browse_dev >= 0 ? SETTINGS_LIST_Y : UI_CONTENT_Y;
+    return g_browse_dev >= 0 ? SETTINGS_LIST_Y + receiver_page_h() : UI_CONTENT_Y;
 }
 
 /* A command's name as the page shows it: words run together are spaced ("VolumeDown" "Volume Down",
@@ -1186,6 +1330,7 @@ void render_device_browser_view(void) {
         if (!total) ui_label(14, start_y + 10, 212, 46, tr(STR_NETPAIR_HINT), &g_font_main, RGB_TEXT_MUTED, false);
     }
     ui_back_heading(g_rf_devices[g_browse_dev].name, width);
+    if (receiver_page_h()) draw_receiver_panel(SETTINGS_LIST_Y, receiver_page_h() - 6);
     if (total <= 0) {
         if (can_pair()) return;
         if (ui_btpair_device_is_bt(g_browse_dev)) {

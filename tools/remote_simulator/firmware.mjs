@@ -292,6 +292,13 @@ export async function firmware(id, options, onEvent, fixture = 'five') {
         ],
       )
     },
+    receiver(r) {
+      if (!m._set_receiver) return
+      m.ccall('set_receiver', null, ['number', 'string', 'number', 'number', 'string', 'string', 'string', 'number', 'number'], [
+        r ? 1 : 0, r?.device_id ?? '', r?.percent ?? -1, r?.muted ? 1 : 0, r?.level ?? '', r?.mode ?? '', r?.signal ?? '',
+        r?.style ?? 1, r?.hud ? 1 : 0,
+      ])
+    },
     matchesPop(from, to) {
       const p = m._malloc(307200)
       try {

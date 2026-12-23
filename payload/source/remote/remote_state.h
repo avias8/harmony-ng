@@ -260,6 +260,31 @@ typedef struct {
 } remote_now_playing_t;
 
 extern remote_now_playing_t g_now_playing;
+
+/* What the receiver on the volume keys reports (RF_MSG_RECEIVER_INFO). The texts are the
+ * reporter's own, so neither the Hub nor the remote knows a brand. */
+typedef struct {
+    bool shown;          /* the volume device reports something */
+    bool muted;
+    uint8_t percent;     /* 0..100, RCV_NO_VOLUME when only the texts are known */
+    char device_id[8];   /* the device the volume keys reach */
+    char level[12];      /* the receiver's own scale ("45.5", "-34 dB"); empty: the percentage */
+    char mode[24];       /* sound mode: "A.F.D. Multi", "Stereo" */
+    char signal[24];     /* incoming format: "Dolby D+ 5.1" */
+} remote_receiver_t;
+#define RCV_NO_VOLUME 0xff
+extern remote_receiver_t g_receiver;
+/* TEMPORARY, for comparing placements: 0 one line, 1 two lines, 2 in the device row */
+extern int g_receiver_style;
+extern bool g_receiver_hud;
+int receiver_strip_h(void);
+void render_receiver_strip(void);
+void render_receiver_hud(void);
+bool receiver_row_is(const char *device_id);
+void receiver_level_text(char *out, size_t sz);
+int draw_receiver_level(int right, int cy, const font_aa_t *font);
+int receiver_level_width(const font_aa_t *font);
+void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w);
 bool np_active(void);
 uint32_t np_live_elapsed(void);
 void np_format_time(char *out, size_t sz, uint32_t s);

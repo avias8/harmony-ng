@@ -12,7 +12,6 @@
 #include <unistd.h>
 
 #define HERO_ICON 70  /* the largest stock activity image */
-#define HERO_DEVICE_ROWS 4
 #define HERO_DEVICE_ICON 28  /* the stock device images are 45 px */
 
 static bool card_shows_now_playing(const rf_activity_t *act) {
@@ -397,7 +396,22 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
             int right_pad = running ? (is_np_row ? 38 : 22) : 16;
             int inset = running && !g_theme.footer_navigation &&
                         fb_text_width_aa(d->name, device) <= x + FB_WIDTH - right_pad - tx - 3 ? 3 : 0;
-            ui_label(tx, ry, x + FB_WIDTH - right_pad - tx, row_h, d->name,
+            if (running && receiver_row_is(d->id)) {
+                /* The receiver's row says what the receiver does: level at the right, mode and signal below */
+                const font_aa_t *sf = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+                const font_aa_t *nf = device;
+                char detail[64];
+                int right = x + FB_WIDTH - right_pad - inset;
+                receiver_detail_text(detail, sizeof(detail), sf, right - tx);
+                if (detail[0] && nf->height + sf->height > row_h && g_theme.font_title_base) nf = g_theme.font_title_base;
+                bool below = detail[0] && nf->height + sf->height <= row_h + 2;
+                if (!below) nf = device;
+                int top = below ? ry + (row_h - nf->height - sf->height) / 2 : ry;
+                int name_h = below ? nf->height : row_h;
+                int lw = draw_receiver_level(right, top + name_h / 2, nf);
+                ui_label(tx, top, right - tx - (lw ? lw + 8 : 0), name_h, d->name, nf, RGB_WHITE, false);
+                if (below) fb_draw_text_aa(tx, top + nf->height, detail, RGB_TEXT_MUTED, sf);
+            } else ui_label(tx, ry, x + FB_WIDTH - right_pad - tx, row_h, d->name,
                      device, running ? RGB_WHITE : RGB_TEXT_MUTED, false);
             if (is_np_row) np_draw_mini_status(x + FB_WIDTH - 32 - inset, ry + row_h / 2, np_accent, g_now_playing.state);
             if (running) fb_chevron(x + FB_WIDTH - 14 - inset, ry + row_h / 2, false, RGB_TEXT_MUTED);
