@@ -5,6 +5,8 @@ import {
   draftChanged,
   draftFromActivity,
   duplicateDraft,
+  chosenInput,
+  inputChoices,
   inputCommands,
   isInputCommand,
   newDraft,
@@ -17,6 +19,7 @@ import {
   inputCount,
   inputTarget,
   withDeviceInput,
+  withInput,
   withInputTarget,
   withoutProposed,
 } from './draft';
@@ -199,10 +202,64 @@ describe('inputs', () => {
   });
 });
 
+describe('step buttons', () => {
+  /** An iFi DAC: its remote only moves the input up and down. */
+  const dac: Device = {
+    id: '9',
+    name: 'DAC',
+    type: 'IR',
+    commands: ['PowerOn', 'InputUp', { name: 'Input Down', class: 'input' }],
+  };
+  const up = commandStep('9', 'InputUp');
+
+  it('are no inputs, and are never proposed', () => {
+    for (const name of ['InputUp', 'InputNext', 'InputPrevious', 'InputToggle', 'input_down']) {
+      expect(isInputCommand(name)).toBe(false);
+    }
+    expect(isInputCommand('InputUpnp')).toBe(true);
+    const draft = { ...newDraft([]), deviceIds: ['9'] };
+    expect(proposeInputs(draft, [dac])).toEqual({ startSequence: [], proposed: new Map() });
+    expect(inputChoices(draft, dac)).toEqual([]);
+    expect(inputCount(draft, [dac])).toEqual({ set: 0, total: 0 });
+  });
+
+  it('stay visible and removable where an activity has them', () => {
+    const draft = { ...newDraft([]), deviceIds: ['9'] };
+    draft.startSequence = [commandStep('9', 'PowerOn'), up, delayStep(), up];
+    expect(inputChoices(draft, dac)).toEqual(['InputUp']);
+    expect(chosenInput(draft, dac)).toBe('InputUp');
+    expect(withInput(draft, dac, null).startSequence).toEqual([
+      commandStep('9', 'PowerOn'),
+      delayStep(),
+    ]);
+  });
+
+  it('go when an input is chosen', () => {
+    const draft = { ...newDraft([]), deviceIds: ['9'], startSequence: [up, up] };
+    const listed: Device = {
+      ...dac,
+      inputs: [{ name: 'USB' }, { name: 'Optical' }],
+      inputSwitching: { mode: 'cycle', next: 'InputUp' },
+    };
+    expect(inputChoices(draft, listed)).toEqual(['USB', 'Optical', 'InputUp']);
+    const next = withInput(draft, listed, 'Optical');
+    expect(next.startSequence).toEqual([]);
+    expect(chosenInput(next, listed)).toBe('Optical');
+    const both: Device = { ...dac, commands: [...dac.commands, 'InputUsb'] };
+    expect(withInput(draft, both, 'InputUsb').startSequence).toEqual([
+      commandStep('9', 'InputUsb'),
+    ]);
+  });
+});
+
 describe('input switching targets', () => {
   const switching: Device = {
     ...tv,
-    inputSwitching: { mode: 'direct', inputs: ['InputHdmi1', 'InputHdmi2'], stepDelayMs: 250 },
+    inputs: [
+      { name: 'InputHdmi1', command: 'InputHdmi1' },
+      { name: 'InputHdmi2', command: 'InputHdmi2' },
+    ],
+    inputSwitching: { mode: 'cycle', next: 'InputHdmi1', stepDelayMs: 250 },
   };
 
   it('replace the input step and are kept with the rest of the activity', () => {
@@ -228,6 +285,44 @@ describe('input switching targets', () => {
     const next = withInputTarget(draft, switching, 'InputHdmi2');
     expect(saveRequest(next)).toMatchObject({ inputTargets: { '3': 'InputHdmi2' } });
     expect(Object.keys(next.rest['inputTargets'] as object)).toEqual(['3']);
+  });
+
+  it('come from a list without input switching too, but not from Home Assistant', () => {
+    const plain: Device = { ...switching, inputSwitching: null };
+    plain.inputs = [{ name: 'HDMI 2', command: 'InputHdmi2' }];
+    const draft = { ...newDraft([]), deviceIds: ['3'] };
+    draft.startSequence = [commandStep('3', 'inputhdmi2')];
+    // The step the activity has shows as the input it selects.
+    expect(chosenInput(draft, plain)).toBe('HDMI 2');
+    expect(inputChoices(draft, plain)).toEqual(['HDMI 2']);
+    const next = withInput(draft, plain, 'HDMI 2');
+    expect(next.startSequence).toEqual([]);
+    expect(saveRequest(next)).toMatchObject({ inputTargets: { '3': 'HDMI 2' } });
+    expect(proposeInputs(next, [plain]).startSequence).toEqual([]);
+    // A step the list has no name for stays visible.
+    draft.startSequence = [commandStep('3', 'InputHdmi1')];
+    expect(inputChoices(draft, plain)).toEqual(['HDMI 2', 'InputHdmi1']);
+    const ha = { ...plain, type: 'HomeAssistant' };
+    expect(saveRequest(withInput(draft, ha, 'InputHdmi2'))).not.toHaveProperty('inputTargets');
+  });
+
+  it('replace a step with a listed command of any name, but never a power step', () => {
+    const plain: Device = {
+      ...switching,
+      commands: ['PowerOn', 'HDMI_A', 'HDMI_B'],
+      inputs: [
+        { name: 'A', command: 'HDMI_A' },
+        { name: 'B', command: 'HDMI_B' },
+        { name: 'Odd', command: 'PowerOn' },
+      ],
+      inputSwitching: null,
+    };
+    const draft = { ...newDraft([]), deviceIds: ['3'] };
+    draft.startSequence = [commandStep('3', 'PowerOn'), commandStep('3', 'HDMI_A')];
+    expect(chosenInput(draft, plain)).toBe('A');
+    for (const input of ['B', null]) {
+      expect(withInput(draft, plain, input).startSequence).toEqual([commandStep('3', 'PowerOn')]);
+    }
   });
 
   it('are never proposed as input steps', () => {

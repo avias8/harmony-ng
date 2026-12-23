@@ -555,6 +555,93 @@ fn the_simulated_hub_remembers_inputs_and_explains_failures() {
     assert!(hub.write("device-delete", json!({"deviceId":"3"})).is_err());
 }
 
+/// The same two televisions on a Hub that lists a device's inputs by themselves.
+fn listed() -> Link {
+    let mut set_up = tv("1", json!({"mode":"cycle","next":"InputNext"}));
+    set_up["inputs"] = json!([{"name":"TV"},{"name":"HDMI 1","command":"InputHDMI1"}]);
+    Link::preview(vec![set_up, tv("2", Value::Null)], vec![])
+        .with_activities(
+            vec![activity(
+                "10",
+                "Watch",
+                json!(["1", "2"]),
+                json!({"1":"TV"}),
+            )],
+            &[("1", "TV")],
+        )
+        .with_input_lists()
+}
+#[test]
+fn a_newer_hub_gets_the_names_as_the_devices_own_list() {
+    let hub = listed();
+    let (link, log) = plain(&hub);
+    let mut f = form(&link, "1");
+    assert_eq!(f.method, Some(Method::Cycle));
+    assert!(!f.dirty() && f.saved.estimate == Estimate::At("TV".into()));
+    f.add("USB").unwrap();
+    f.rename(entry(&f, "TV"), "Tuner").unwrap();
+    assert!(matches!(f.save(&link), Report::Saved(_)));
+    let sent = log
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|(p, _)| p == "/api/device-save")
+        .cloned();
+    assert_eq!(
+        sent.unwrap().1,
+        json!({"deviceId":"1","inputSwitching":{"mode":"cycle","next":"InputNext"},
+            "inputs":[{"name":"Tuner"},{"name":"HDMI 1","command":"InputHDMI1"},{"name":"USB"}]})
+    );
+    assert_eq!(
+        stored_activity(&hub, "10")["inputTargets"],
+        json!({"1":"Tuner"})
+    );
+    assert!(hub.demo_start("10")[0].problem.is_some(), "it needs a sync");
+    // The old shape is what this Hub refuses, and the other way round.
+    let old = json!({"deviceId":"1","inputSwitching":menu()});
+    assert!(hub.write("device-save", old).is_err());
+    let new = json!({"deviceId":"1","inputSwitching":{"mode":"cycle","next":"InputNext"}});
+    assert!(demo().write("device-save", new).is_err());
+}
+#[test]
+fn direct_commands_on_a_newer_hub_have_names_and_no_profile() {
+    let hub = listed();
+    let (link, _) = plain(&hub);
+    let mut f = form(&link, "2");
+    f.set_method(Some(Method::Direct));
+    f.add("InputHDMI1").unwrap();
+    f.add("InputTV").unwrap();
+    assert!(f.add("InputTV").is_err());
+    assert_eq!(f.suggestions(), ["InputHdmi2"]);
+    f.rename(entry(&f, "HDMI 1"), "Console").unwrap();
+    f.step_ms = "no".into();
+    f.choose("10", Choice::Entry(entry(&f, "Console"))).unwrap();
+    assert!(
+        matches!(f.save(&link), Report::Saved(_)),
+        "{:?}",
+        f.issues()
+    );
+    let list = json!([{"name":"Console","command":"InputHDMI1"},{"name":"TV","command":"InputTV"}]);
+    let after = stored(&hub, "2");
+    assert_eq!(after["inputs"], list);
+    assert!(after.get("inputSwitching").is_none());
+    assert!(hub.demo_start("10").iter().all(|s| s.problem.is_none()));
+
+    // Its list carries over to a menu, and only its commands come back.
+    let mut f = form(&link, "2");
+    assert!(f.method == Some(Method::Direct) && !f.dirty());
+    f.set_method(Some(Method::Cycle));
+    f.add("USB").unwrap();
+    assert_eq!(f.profile()["inputs"][0], list[0]);
+    let mut f = form(&link, "1");
+    f.set_method(Some(Method::Direct));
+    assert_eq!(f.entries().len(), 1);
+    f.set_method(None);
+    assert!(matches!(f.save(&link), Report::Saved(_)));
+    let after = stored(&hub, "1");
+    assert!(after.get("inputSwitching").is_none() && after.get("inputs").is_none());
+}
+
 fn open(app: &mut TestAppContext, link: Link, key: &str) -> gpui::WindowHandle<Panel> {
     let key = key.to_owned();
     let win = app.add_window(|_, cx| Panel::inputs(link, false, "Desk".into(), key, cx));
@@ -675,7 +762,7 @@ fn every_state_renders_at_wide_and_narrow_sizes() {
             .then(|| Ok(json!({"hub_id":"demo","role":"user","capabilities":["input_switching"]})))
     })
     .0;
-    for link in [demo(), old, viewer] {
+    for link in [demo(), old, viewer, listed()] {
         let win = open(&mut app, link, "1");
         for wide in [true, false] {
             for method in std::iter::once(None).chain(Method::ALL.map(Some)) {

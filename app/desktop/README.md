@@ -143,6 +143,8 @@ Set up a TV, receiver, projector, switch or soundbar once, then choose the input
 it needs in each activity. The Hub works out the key presses and sends them after
 the activity's start steps. This needs Hub firmware that reports
 `input_switching`. On older firmware the apps ask you to update and change nothing.
+Firmware up to 4.1.9 keeps the names of the inputs in the profile, and later
+firmware (`input_switching_list`) in the device's own list. The apps read and write both.
 
 1. Open **Devices** and select **Input switching** beside the device. In
    Companion it is also under **Edit configuration** on the device's page. It

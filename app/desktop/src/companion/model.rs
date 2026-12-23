@@ -217,6 +217,8 @@ pub struct Hub {
     pub admin: bool,
     pub ir_outputs: u8,
     pub input_switching: bool,
+    /// It lists a device's inputs by themselves (`editor::input_shape`).
+    pub input_list: bool,
     pub activities: Vec<Activity>,
     pub devices: Vec<Device>,
     pub state: State,
@@ -267,6 +269,9 @@ impl Hub {
             input_switching: status["capabilities"]
                 .as_array()
                 .is_some_and(|list| list.iter().any(|c| c == "input_switching")),
+            input_list: status["capabilities"]
+                .as_array()
+                .is_some_and(|list| list.iter().any(|c| c == "input_switching_list")),
             activities,
             devices: rows(inventory, Device::from_row)?,
             state: State::read(&activity)?,

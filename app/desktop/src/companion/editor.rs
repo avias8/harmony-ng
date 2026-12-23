@@ -416,7 +416,7 @@ impl Companion {
         editor: &Editor,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let names = inputs::names(&d.raw);
+        let names = inputs::names(&d.raw, input_shape(hub));
         let chosen = editor.draft.input(&d.id);
         if !hub.input_switching || (names.is_empty() && chosen.is_none()) {
             return None;
@@ -482,7 +482,8 @@ impl Companion {
             }
             out = out.child(options);
         }
-        out = out.children(input_warning(&editor.draft.value, d).map(|m| warning(&m)));
+        out = out
+            .children(input_warning(&editor.draft.value, d, input_shape(hub)).map(|m| warning(&m)));
         Some(out)
     }
     /// Leave the device editor for its input settings. They save on their own,
@@ -597,7 +598,8 @@ impl Companion {
         }
         if let Some(original) = editor.draft.original.as_ref().filter(|d| inputs::listed(d)) {
             let key = text(original, "id").to_owned();
-            let names = inputs::names(original);
+            let shape = self.hub.as_ref().map(input_shape);
+            let names = inputs::names(original, shape.unwrap_or_default());
             let clean = editor.unchanged(cx);
             let free = self.online
                 && self.pending.is_none()
@@ -881,13 +883,23 @@ impl Companion {
     }
 }
 
+/// Where this Hub keeps the names of a device's inputs.
+pub fn input_shape(hub: &Hub) -> inputs::Shape {
+    let devices = hub.devices.iter().map(|d| &d.raw);
+    inputs::Shape::pick(hub.input_list, &hub.version, devices)
+}
 /// A chosen input that can't work as saved, or start steps that repeat it.
-pub fn input_warning(activity: &serde_json::Value, d: &model::Device) -> Option<String> {
+pub fn input_warning(
+    activity: &serde_json::Value,
+    d: &model::Device,
+    shape: inputs::Shape,
+) -> Option<String> {
     let target = inputs::target(activity, &d.id)?;
-    if !inputs::names(&d.raw).contains(&target) {
+    if !inputs::names(&d.raw, shape).contains(&target) {
         return Some(format!("“{target}” isn’t one of the inputs set up for {}. Choose another input, or add it in Input switching.", d.name));
     }
-    inputs::conflict_text(&inputs::conflicts(activity, &d.id, inputs::profile(&d.raw)))
+    let profile = inputs::profile(&d.raw, shape);
+    inputs::conflict_text(&inputs::conflicts(activity, &d.id, profile.as_ref()))
 }
 
 fn toggle_row(

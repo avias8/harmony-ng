@@ -3,7 +3,7 @@
 //! works out key presses: that logic lives on the Hub.
 use super::io::{Link, Result};
 use crate::{
-    inputs::{self, Method},
+    inputs::{self, Method, Shape},
     model::{id, text},
 };
 use serde_json::{json, Value};
@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 pub struct Room {
     pub devices: Vec<Value>,
     pub activities: Vec<Value>,
+    /// The generation of firmware this Hub acts like.
+    pub shape: Shape,
     /// The Hub's estimates. A missing entry is an unknown position.
     pub positions: BTreeMap<String, String>,
     pub next: u64,
@@ -29,6 +31,7 @@ impl Room {
     pub fn new(devices: Vec<Value>) -> Self {
         Self {
             devices,
+            shape: Shape::Inside,
             activities: crate::demo_home::home()
                 .activities
                 .into_iter()
@@ -43,28 +46,50 @@ impl Room {
             .iter()
             .find(|d| id(&d["id"]).as_deref() == Some(key))
     }
+    pub fn capabilities(&self) -> Vec<&'static str> {
+        match self.shape {
+            Shape::Inside => vec![inputs::CAPABILITY],
+            Shape::Listed => vec![inputs::CAPABILITY, inputs::LIST_CAPABILITY],
+        }
+    }
+    /// The firmware's rules for a device's input settings. Each generation
+    /// refuses the other's profile.
+    fn accepts(&self, device: &Value) -> bool {
+        let p = &device["inputSwitching"];
+        let list = device["inputs"].as_array().map_or(&[][..], Vec::as_slice);
+        match self.shape {
+            Shape::Inside => {
+                let names = |p: &Value| p["inputs"].as_array().cloned().unwrap_or_default();
+                p.is_null() || (inputs::valid_profile(p) && names(p).iter().all(Value::is_string))
+            }
+            Shape::Listed if p.is_null() => list.iter().all(|e| e["command"].is_string()),
+            Shape::Listed => {
+                p.get("inputs").is_none()
+                    && Method::read(p) != Some(Method::Direct)
+                    && (list.is_empty()
+                        || inputs::valid_profile(&inputs::settings(device, self.shape)))
+            }
+        }
+    }
     fn profile_changed(&mut self, key: &str) {
         self.positions.remove(key);
     }
     pub fn save_device(&mut self, body: &Value) -> Result<Value> {
         let key = id(&body["deviceId"]).ok_or(BAD)?;
-        if body
-            .get("inputSwitching")
-            .is_some_and(|p| !p.is_null() && !inputs::valid_profile(p))
-        {
-            return Err(BAD.into());
-        }
-        let row = self
+        let at = self
             .devices
-            .iter_mut()
-            .find(|d| id(&d["id"]).as_ref() == Some(&key))
+            .iter()
+            .position(|d| id(&d["id"]).as_ref() == Some(&key))
             .ok_or(BAD)?;
-        let before = row["inputSwitching"].clone();
+        let mut row = self.devices[at].clone();
+        let before = inputs::settings(&row, self.shape);
         let fields = row.as_object_mut().ok_or(BAD)?;
         for (name, value) in body.as_object().ok_or(BAD)? {
             match name.as_str() {
                 "deviceId" | "expectedPairHost" => {}
-                "inputSwitching" if value.is_null() => {
+                "inputSwitching" | "inputs"
+                    if value.is_null() || value.as_array().is_some_and(Vec::is_empty) =>
+                {
                     fields.remove(name);
                 }
                 _ => {
@@ -72,7 +97,12 @@ impl Room {
                 }
             }
         }
-        if fields.get("inputSwitching").unwrap_or(&Value::Null) != &before {
+        if !self.accepts(&row) {
+            return Err(BAD.into());
+        }
+        let changed = inputs::settings(&row, self.shape) != before;
+        self.devices[at] = row;
+        if changed {
             self.profile_changed(&key)
         }
         Ok(json!({"ok":true,"deviceId":key}))
@@ -137,7 +167,12 @@ impl Room {
         let key = id(&body["deviceId"]).ok_or(UNKNOWN)?;
         let names: Vec<String> = self
             .device(&key)
-            .map(|d| inputs::names(d).into_iter().map(str::to_owned).collect())
+            .map(|d| {
+                inputs::names(d, self.shape)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect()
+            })
             .unwrap_or_default();
         if names.is_empty() {
             return Err(UNKNOWN.into());
@@ -169,14 +204,14 @@ impl Room {
             let (Some(device), Some(input)) = (self.device(key), input.as_str()) else {
                 continue;
             };
-            let Some(profile) = inputs::profile(device) else {
+            let Some(profile) = inputs::profile(device, self.shape) else {
                 continue;
             };
-            let problem = if !inputs::names(device).contains(&input) {
+            let problem = if !inputs::names(device, self.shape).contains(&input) {
                 Some("check the device’s input settings".to_owned())
-            } else if !inputs::check_profile(device, profile).is_empty() {
+            } else if !inputs::check_profile(device, &profile).is_empty() {
                 Some("check the input command".to_owned())
-            } else if Method::read(profile).is_some_and(Method::tracks)
+            } else if Method::read(&profile).is_some_and(Method::tracks)
                 && !self.positions.contains_key(key)
             {
                 Some("set the current input first".to_owned())
@@ -211,14 +246,19 @@ impl Link {
         });
         self
     }
+    /// Act like the firmware that lists a device's inputs by themselves.
+    pub fn with_input_lists(self) -> Self {
+        self.room(|r| r.shape = Shape::Listed);
+        self
+    }
     /// Carry edits made elsewhere in the demo into the simulated Hub.
     pub fn demo_load(&self, devices: Vec<Value>, activities: Vec<Value>) {
         self.room(|r| {
             let keep: Vec<_> = devices
                 .iter()
                 .filter(|d| {
-                    id(&d["id"]).and_then(|k| r.device(&k)).map(inputs::profile)
-                        == Some(inputs::profile(d))
+                    let read = |d| inputs::settings(d, r.shape);
+                    id(&d["id"]).and_then(|k| r.device(&k)).map(read) == Some(read(d))
                 })
                 .filter_map(|d| id(&d["id"]))
                 .collect();

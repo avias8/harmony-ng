@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import SelectField from '../../../lib/components/SelectField.svelte';
@@ -14,15 +14,17 @@
     fieldsOf,
     INPUT_MODES,
     inputForm,
-    inputProfile,
+    inputChanges,
     tracksPosition,
     type InputForm,
   } from './input-switching';
+  import { readInputs } from './device-inputs';
 
   /**
    * Input switching (docs/API.md 4.6a): how the Hub selects an input of this device when an
    * activity starts, saved at once with its own button, and the sync of the input the Hub thinks
-   * the device shows. Each activity then picks its input beside the device.
+   * the device shows. The menu's items are the device's inputs, which the Inputs section edits too.
+   * Each activity then picks its input beside the device.
    */
   interface Props {
     device: Device;
@@ -33,7 +35,9 @@
 
   let { device, http, onsaved }: Props = $props();
 
-  let form = $state<InputForm>(inputForm(null));
+  /** The form as last read from the device: a field that differs from it was edited here. */
+  let base: InputForm = inputForm({});
+  let form = $state<InputForm>(inputForm({}));
   let estimate = $state('');
   let position = $state('');
   let line = $state('');
@@ -49,7 +53,7 @@
   ]);
   const uses = $derived(fieldsOf(form.mode));
   const saved = $derived(device.inputSwitching ?? null);
-  const listed = $derived(saved && saved.mode !== 'direct' ? saved.inputs : []);
+  const listed = $derived(readInputs(device).map(({ name }) => name));
   const choice = (none: string) => [
     { value: '', label: none },
     ...commands.map((name) => ({ value: name, label: name })),
@@ -69,20 +73,33 @@
     }
   }
 
-  onMount(() => {
-    form = inputForm(device.inputSwitching);
-    void readEstimate();
+  // The device is read again after a save, here or in the Inputs section: fields not edited here
+  // follow it, so a save never sends an old list. The Hub forgets the input shown when they change.
+  let read = '';
+  $effect(() => {
+    const next = inputForm(device);
+    const text = JSON.stringify(next);
+    if (text === read) return;
+    read = text;
+    untrack(() => {
+      const edited = Object.entries($state.snapshot(form)).filter(
+        ([field, value]) => value !== base[field as keyof InputForm],
+      );
+      base = next;
+      form = { ...next, ...Object.fromEntries(edited) };
+      void readEstimate();
+    });
   });
 
   async function save(): Promise<void> {
-    const built = inputProfile(form);
+    const built = inputChanges(form, device);
     if ('problem' in built) return say(t(built.problem), true);
     busy = true;
     try {
-      await saveDevice(http, device.id, { inputSwitching: built.profile });
+      await saveDevice(http, device.id, built.changes);
       say(t('input_switching.saved'));
+      base = $state.snapshot(form);
       await onsaved();
-      await readEstimate();
     } catch (error) {
       say(t('input_switching.failed', { error: errorMessage(error) }), true);
     } finally {
@@ -100,12 +117,6 @@
     } finally {
       busy = false;
     }
-  }
-
-  function toggleDirect(name: string, on: boolean): void {
-    form.direct = on
-      ? commands.filter((each) => each === name || form.direct.includes(each))
-      : form.direct.filter((each) => each !== name);
   }
 </script>
 
@@ -142,21 +153,6 @@
       ]}
     />
 
-    {#if uses.direct}
-      <fieldset class="direct">
-        <legend class="note">{t('input_switching.discrete')}</legend>
-        {#each commands as name (name)}
-          <label>
-            <input
-              type="checkbox"
-              checked={form.direct.includes(name)}
-              onchange={(event) => toggleDirect(name, event.currentTarget.checked)}
-            />
-            {name}
-          </label>
-        {/each}
-      </fieldset>
-    {/if}
     {#if uses.list}
       <TextField
         label={t('input_switching.order_label')}
@@ -246,23 +242,6 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
     gap: var(--space-3);
-  }
-
-  .direct {
-    display: flex;
-    flex-direction: column;
-    max-height: 220px;
-    margin: 0;
-    padding: 0;
-    overflow: auto;
-    border: none;
-  }
-
-  .direct label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 40px;
   }
 
   .note {

@@ -2,7 +2,7 @@
 //! sends a command to equipment. The Hub decides how to reach each input.
 use super::*;
 use crate::{
-    inputs::{self, Method},
+    inputs::{self, Method, Shape},
     mapper::Source,
     model,
 };
@@ -28,14 +28,19 @@ pub struct Snapshot {
     pub unit: String,
     pub supported: bool,
     pub admin: bool,
+    pub shape: Shape,
     pub device: Value,
+    /// The device's input settings, read the same way from every Hub.
+    settings: Value,
     pub activities: Vec<Value>,
     pub estimate: Estimate,
 }
+fn find(rows: Vec<Value>, key: &str) -> Option<Value> {
+    rows.into_iter()
+        .find(|row| io::id(row).is_ok_and(|k| k == key))
+}
 fn device(link: &Link, key: &str) -> Result<Option<Value>> {
-    Ok(io::inventory(link)?
-        .into_iter()
-        .find(|row| io::id(row).is_ok_and(|k| k == key)))
+    Ok(find(io::inventory(link)?, key))
 }
 fn activities(link: &Link) -> Result<Vec<Value>> {
     match link.get("/api/activities")?["activities"].take() {
@@ -53,11 +58,16 @@ impl Snapshot {
     pub fn read(link: &Link, key: &str) -> Result<Self> {
         let status = link.pin_panel()?;
         let unit = Source::unit_id(&status).ok_or(DIFFERENT)?.to_owned();
+        let rows = io::inventory(link)?;
+        let shape = Shape::of(&status, &rows);
+        let device = find(rows, key).ok_or(GONE)?;
         let mut now = Self {
             admin: Source::admin_for(&status, &unit),
             supported: inputs::supported(&status),
             unit,
-            device: device(link, key)?.ok_or(GONE)?,
+            shape,
+            settings: inputs::settings(&device, shape),
+            device,
             activities: activities(link)?,
             estimate: Estimate::Unavailable,
         };
@@ -70,12 +80,13 @@ impl Snapshot {
         io::id(&self.device).unwrap_or_default()
     }
     pub fn tracks(&self) -> bool {
-        inputs::profile(&self.device)
+        Some(&self.settings)
+            .filter(|p| inputs::offered(&self.device) && inputs::valid_profile(p))
             .and_then(Method::read)
             .is_some_and(Method::tracks)
     }
     fn saved(&self) -> &Value {
-        &self.device["inputSwitching"]
+        &self.settings
     }
     /// The activities that include this device, in display order.
     pub fn uses(&self) -> Vec<&Value> {
@@ -91,9 +102,11 @@ impl Snapshot {
     /// Everything the draft was based on. Other fields can change freely,
     /// because a device save only sends the input settings.
     fn same_device(&self, now: &Self) -> bool {
-        ["name", "type", "inputSwitching"]
+        ["name", "type"]
             .iter()
             .all(|k| self.device[*k] == now.device[*k])
+            && self.shape == now.shape
+            && self.settings == now.settings
             && inputs::commands(&self.device).eq(inputs::commands(&now.device))
     }
     fn same_targets(&self, now: &Self) -> bool {
@@ -151,7 +164,7 @@ pub fn sync(link: &Link, seen: &Snapshot, input: Option<&str>) -> Result<Estimat
         return Err(inputs::READ_ONLY.into());
     }
     let now = device(link, &seen.key())?.ok_or(GONE)?;
-    if now["inputSwitching"] != *seen.saved() {
+    if inputs::settings(&now, seen.shape) != *seen.saved() {
         return Err(STALE.into());
     }
     let reply = position(link, &seen.key(), Some(input.unwrap_or_default()))?;
@@ -166,6 +179,8 @@ pub fn sync(link: &Link, seen: &Snapshot, input: Option<&str>) -> Result<Estimat
 pub struct Entry {
     pub key: u32,
     pub name: String,
+    /// Selects this input by itself, without the menu.
+    pub command: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -265,13 +280,11 @@ impl Form {
             configured: !p.is_null(),
             saved,
         };
-        for name in p["inputs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-        {
-            form.push(name.into());
+        for input in p["inputs"].as_array().into_iter().flatten() {
+            if let Some(name) = inputs::input_name(input) {
+                let command = inputs::input_command(input, method);
+                form.push(name.into(), command.map(str::to_owned));
+            }
         }
         form.choices = form.stored_choices(&form.saved);
         form
@@ -295,6 +308,14 @@ impl Form {
     pub fn editable(&self) -> bool {
         self.saved.supported && self.saved.admin
     }
+    /// The Hub keeps a name and a command for each input.
+    pub fn listed(&self) -> bool {
+        self.saved.shape == Shape::Listed
+    }
+    /// A listed command has no delay of its own.
+    pub fn uses_step(&self) -> bool {
+        !(self.listed() && self.method == Some(Method::Direct))
+    }
     pub fn entries(&self) -> &[Entry] {
         match self.method {
             None => &[],
@@ -309,13 +330,24 @@ impl Form {
             &mut self.menu
         }
     }
-    fn push(&mut self, name: String) {
+    fn push(&mut self, name: String, command: Option<String>) {
         self.last += 1;
         let key = self.last;
-        self.entries_mut().push(Entry { key, name });
+        self.entries_mut().push(Entry { key, name, command });
     }
     pub fn set_method(&mut self, method: Option<Method>) {
         self.method = method;
+        if self.listed() && self.entries().is_empty() {
+            // One list on the Hub, so what it has carries over.
+            match method {
+                Some(Method::Direct) => {
+                    let ready = self.menu.iter().filter(|e| e.command.is_some());
+                    self.direct = ready.cloned().collect();
+                }
+                Some(_) => self.menu = self.direct.clone(),
+                None => {}
+            }
+        }
         for slot in method.map_or(&[][..], Slot::for_method) {
             if !slot.optional() && self.command(*slot).is_none() {
                 let found = inputs::suggest(&self.saved.device, slot.key());
@@ -356,16 +388,31 @@ impl Form {
         Ok(())
     }
     pub fn add(&mut self, name: &str) -> std::result::Result<(), String> {
-        let name = name.trim();
+        let mut name = name.trim();
+        let direct = self.method == Some(Method::Direct);
+        let command = direct.then(|| name.to_owned());
+        let label = inputs::friendly(name);
+        if direct && self.has_command(name) {
+            return Err(format!("“{name}” is already in the list."));
+        }
+        if direct && self.listed() && self.check_name(&label, None).is_ok() {
+            name = &label;
+        }
         self.check_name(name, None)?;
         if self.entries().len() >= inputs::MAX_INPUTS {
             return Err("A device can have up to 32 inputs.".into());
         }
-        if self.method == Some(Method::Direct) {
-            inputs::check_command(&self.saved.device, name)?;
+        if let Some(command) = &command {
+            inputs::check_command(&self.saved.device, command)?;
         }
-        self.push(name.into());
+        self.push(name.into(), command);
         Ok(())
+    }
+    pub fn has_command(&self, command: &str) -> bool {
+        let is = |c: &String| c.eq_ignore_ascii_case(command);
+        self.entries()
+            .iter()
+            .any(|e| e.command.as_ref().is_some_and(is))
     }
     pub fn rename(&mut self, key: u32, name: &str) -> std::result::Result<(), String> {
         let name = name.trim();
@@ -403,9 +450,12 @@ impl Form {
         };
         let mut out: Vec<String> = Vec::new();
         for name in names {
-            if self.check_name(&name, None).is_ok()
-                && !out.iter().any(|o| o.eq_ignore_ascii_case(&name))
-            {
+            let free = if self.method == Some(Method::Direct) {
+                !self.has_command(&name)
+            } else {
+                self.check_name(&name, None).is_ok()
+            };
+            if free && !out.iter().any(|o| o.eq_ignore_ascii_case(&name)) {
                 out.push(name);
             }
         }
@@ -418,8 +468,13 @@ impl Form {
         };
         let old = self.saved.saved();
         let same = Method::read(old) == Some(method);
-        let mut p = json!({"mode":method.key(),
-            "inputs":self.entries().iter().map(|e| &e.name).collect::<Vec<_>>()});
+        let input = |e: &Entry| match &e.command {
+            _ if !self.listed() => json!(e.name),
+            Some(command) => json!({"name":e.name,"command":command}),
+            None => json!({"name":e.name}),
+        };
+        let list: Vec<_> = self.entries().iter().map(input).collect();
+        let mut p = json!({"mode":method.key(),"inputs":list});
         for slot in Slot::for_method(method) {
             if let Some(name) = self.command(*slot) {
                 p[if *slot == Slot::Cycle {
@@ -436,7 +491,12 @@ impl Form {
                 inputs::MENU_DELAY,
                 method.menu(),
             ),
-            ("stepDelayMs", &self.step_ms, inputs::STEP_DELAY, true),
+            (
+                "stepDelayMs",
+                &self.step_ms,
+                inputs::STEP_DELAY,
+                self.uses_step(),
+            ),
         ] {
             if !used {
                 // Valid but unused on the Hub. Keep it, so nothing looks edited.
@@ -480,7 +540,7 @@ impl Form {
         }
         for (label, ms, used) in [
             ("menu", &self.menu_ms, method.menu()),
-            ("step", &self.step_ms, true),
+            ("step", &self.step_ms, self.uses_step()),
         ] {
             if used
                 && !ms
@@ -639,14 +699,13 @@ impl Form {
         let mut written = false;
         if self.profile_changed() {
             let wanted = self.profile();
-            let sent = link.write(
-                "device-save",
-                json!({"deviceId":key,"inputSwitching":wanted}),
-            );
+            let mut body = inputs::save_body(&wanted, now.shape);
+            body["deviceId"] = json!(key);
+            let sent = link.write("device-save", body);
             let seen = device(link, &key)
                 .ok()
                 .flatten()
-                .map(|d| d["inputSwitching"].clone());
+                .map(|d| inputs::settings(&d, now.shape));
             match (sent, seen) {
                 (_, Some(p)) if p == wanted => written = true,
                 (Err(m), Some(p)) if p == *self.saved.saved() => return Err(Stop::Rejected(m)),
@@ -694,6 +753,9 @@ impl Form {
         }
         let wanted = self.profile();
         let current = now.saved().clone();
+        if now.shape != self.saved.shape {
+            return Ok(Report::Stale(STALE.into()));
+        }
         let known = current == wanted || current == *self.saved.saved();
         let mut left = self.clone();
         left.rebase(now.clone());
