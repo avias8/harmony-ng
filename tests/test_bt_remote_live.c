@@ -333,7 +333,7 @@ int main(void) {
         dispatch_bd_button_event("play", 2);
         unlink(ACTIVITY_NOW_FILE);
         dispatch_bd_button_event("play", 0);
-        wait_requests(4);
+        wait_requests(6);
         const char *dp = find_body("/api/ir-send", 0), *dh = find_body("/api/ir-send", 1), *dr = find_body("/api/ir-send", 2);
         CHECK(dp && strstr(dp, "\"deviceId\":\"70\"") && strstr(dp, "\"command\":\"Play\"") && strstr(dp, "\"press\""),
               "an unmapped key sends the plugin's default to the activity's device: %s", dp ? dp : "(none)");
@@ -341,6 +341,14 @@ int main(void) {
               "held and released on the same device, also when the activity ends");
         const char *de = find_body("/api/button-press", 0);
         CHECK(de && strstr(de, "\"command\":\"Play\""), "its button event names the command");
+        int released = 0;
+        usleep(200 * 1000);
+        for (int i = 0; i < 3; i++) {
+            const char *ev = find_body("/api/button-press", i);
+            if (ev && strstr(ev, "\"release\"") && strstr(ev, "\"command\":\"Play\"") && strstr(ev, "\"70\""))
+                released++;
+        }
+        CHECK(released == 1, "its release event follows, naming the same command and device");
 
         rename(MAP_FILE ".saved", MAP_FILE);
         FILE *df = fopen(ACTIVITY_NOW_FILE, "w");
