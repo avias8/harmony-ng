@@ -37,6 +37,8 @@ struct HarmonyVision: App {
                     message: { Text(hub.problem ?? "") }
                 .environmentObject(hub)
         }
+        // Opens only when asked. Otherwise the system brings it back next to the main window at launch.
+        .restorationBehavior(.disabled)
         .defaultSize(width: 460, height: 640)
         .windowResizability(.contentSize)
         .defaultWindowPlacement { _, context in
