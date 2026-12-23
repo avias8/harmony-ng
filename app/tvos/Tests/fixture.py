@@ -1,4 +1,5 @@
 """Loopback-only demo Hub for Debug simulator launches with -fixture."""
+import copy
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,6 +31,8 @@ data = {
     "bt-status": {"enabled": True}, "rf-mapping?slot=1": {"activities": {}},
 }
 
+fresh = copy.deepcopy(data)
+
 class Hub(BaseHTTPRequestHandler):
     def reply(self, value, status=200):
         payload = json.dumps(value).encode()
@@ -48,6 +51,9 @@ class Hub(BaseHTTPRequestHandler):
             data["activity"] = {"activity":body["activity"],"state":2}
         elif self.path == "/api/poweroff":
             data["activity"] = {"activity":"-1","state":0}
+        elif self.path == "/api/fixture-reset":
+            # Every test starts from the same Hub, whatever the one before it saved.
+            data.update(copy.deepcopy(fresh))
         elif self.path == "/api/ir-send":
             pass
         elif self.path == "/api/activity-save":
@@ -56,8 +62,18 @@ class Hub(BaseHTTPRequestHandler):
                 current = next(row for row in items if str(row["id"]) == str(body["id"]))
                 current.update(body)
             else:
-                items.append(dict(body, id=len(items) + 1))
+                free = min(set(range(1, 100)) - {int(row["id"]) for row in items})
+                items.append(dict(body, id=free))
             items.sort(key=lambda item: item["order"])
+        elif self.path == "/api/activity-delete":
+            items = data["activities"]["activities"]
+            if data["activity"]["activity"] == str(body["id"]) and data["activity"]["state"]:
+                return self.reply({"ok": False, "error": "running"}, 409)
+            left = [row for row in items if str(row["id"]) != str(body["id"])]
+            found = len(left) < len(items)
+            items[:] = left
+            if not found:
+                return self.reply({"ok": False})
         elif self.path == "/api/device-save":
             key = body.pop("deviceId")
             current = next(row for row in data["inventory"]["devices"] if str(row["id"]) == key)
