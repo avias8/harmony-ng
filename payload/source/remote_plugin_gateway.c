@@ -511,10 +511,12 @@ static int svc_pair_targets(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, siz
     return 200;
 }
 
+#define GW_PICK_MAX 16
+
 /* The session's state as an app reads it: its own, else idle */
 static cJSON *pair_answer(const gw_ctx_t *c, const cJSON *state) {
     static const char *const keep[] = { "stage", "device_id", "device_name", "plugin_name", "pin_length",
-                                        "message", "error", NULL };
+                                        "message", "error", "pick", "saved", NULL };
     char me[24];
     pair_client(c, me, sizeof(me));
     cJSON *o = cJSON_CreateObject();
@@ -526,6 +528,22 @@ static cJSON *pair_answer(const gw_ctx_t *c, const cJSON *state) {
     for (int i = 0; keep[i]; i++) {
         const cJSON *v = cJSON_GetObjectItemCaseSensitive(state, keep[i]);
         if (v) cJSON_AddItemToObject(o, keep[i], cJSON_Duplicate(v, 1));
+    }
+    /* a pick list, short enough for one answer: what the device has comes first */
+    const cJSON *it = NULL, *items = cJSON_GetObjectItemCaseSensitive(state, "items");
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(state, "pick"))) {
+        cJSON *list = cJSON_AddArrayToObject(o, "items");
+        int n = 0;
+        cJSON_ArrayForEach(it, items) {
+            if (n++ >= GW_PICK_MAX) break;
+            cJSON *x = cJSON_CreateObject();
+            static const char *const item_keys[] = { "id", "label", "picked", "found" };
+            for (size_t k = 0; k < sizeof(item_keys) / sizeof(item_keys[0]); k++) {
+                const cJSON *v = cJSON_GetObjectItemCaseSensitive(it, item_keys[k]);
+                if (v) cJSON_AddItemToObject(x, item_keys[k], cJSON_Duplicate(v, 1));
+            }
+            cJSON_AddItemToArray(list, x);
+        }
     }
     return o;
 }
@@ -544,6 +562,11 @@ static int pair_step(gw_ctx_t *c, const cJSON *a, const char *action, cJSON **r,
     cJSON_AddStringToObject(in, "client", me);
     const char *pin = arg_str(a, "pin");
     if (pin) cJSON_AddStringToObject(in, "pin", pin);
+    static const char *const lists[] = { "add", "remove" };
+    for (int i = 0; i < 2; i++) {
+        const cJSON *v = cJSON_GetObjectItemCaseSensitive(a, lists[i]);
+        if (v) cJSON_AddItemToObject(in, lists[i], cJSON_Duplicate(v, 1));
+    }
     int code = pair_session_request(in, &out);
     cJSON_Delete(in);
     if (code != 200) {
@@ -562,6 +585,10 @@ static int svc_pair_start(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_
 
 static int svc_pair_pin(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
     return pair_step(c, a, "pin", r, e, es);
+}
+
+static int svc_pair_pick(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
+    return pair_step(c, a, "pick", r, e, es);
 }
 
 static int svc_pair_cancel(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
@@ -809,6 +836,7 @@ static const gw_service_t SERVICES[] = {
     { "plugin.pair.start", 1, "plugin.pair", svc_pair_start },
     { "plugin.pair.status", 1, "plugin.pair", svc_pair_status },
     { "plugin.pair.pin", 1, "plugin.pair", svc_pair_pin },
+    { "plugin.pair.pick", 1, "plugin.pair", svc_pair_pick },
     { "plugin.pair.cancel", 1, "plugin.pair", svc_pair_cancel },
     { "rf.wake", 1, "rf.sleep", svc_rf_wake },
     { "rf.sleep", 1, "rf.sleep", svc_rf_sleep },

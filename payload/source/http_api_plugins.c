@@ -62,6 +62,33 @@ static void plugin_pair_filter_config(cJSON *status, const cJSON *dev_def) {
     }
 }
 
+/* A pairing status may also carry "items": what the plugin found, for a pick list ({"id",
+ * "label", "detail"}, docs/PLUGINS.md). Clients show them as they are, so only short text stays:
+ * at most PAIR_ITEMS_MAX objects with an id. */
+#define PAIR_ITEMS_MAX 32
+static void plugin_pair_filter_items(cJSON *status) {
+    static const struct { const char *key; size_t max; } keys[] = { { "id", 64 }, { "label", 64 }, { "detail", 96 } };
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(status, "items");
+    if (!items) return;
+    cJSON *out = cJSON_CreateArray();
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, (cJSON_IsArray(items) ? items : NULL)) {
+        if (cJSON_GetArraySize(out) >= PAIR_ITEMS_MAX) break;
+        const cJSON *id = cJSON_GetObjectItemCaseSensitive(it, "id");
+        /* ids are what a setting stores, as a list: no separators in one */
+        if (!cJSON_IsString(id) || !id->valuestring[0] || strlen(id->valuestring) >= keys[0].max ||
+            strpbrk(id->valuestring, ",;= \t\r\n")) continue;
+        cJSON *o = cJSON_CreateObject();
+        for (size_t k = 0; k < sizeof(keys) / sizeof(keys[0]); k++) {
+            const cJSON *v = cJSON_GetObjectItemCaseSensitive(it, keys[k].key);
+            if (cJSON_IsString(v) && strlen(v->valuestring) < keys[k].max)
+                cJSON_AddStringToObject(o, keys[k].key, v->valuestring);
+        }
+        cJSON_AddItemToArray(out, o);
+    }
+    cJSON_ReplaceItemInObjectCaseSensitive(status, "items", out);
+}
+
 /* The status the plugin wrote, when it answers this request (any action when want is NULL) */
 static cJSON *read_pair_status(const char *stat_path, const char *want, int is_pin) {
     size_t slen = 0;
@@ -205,6 +232,7 @@ cJSON *plugin_pair_step(const char *id, const char *act, const char *host, int p
 
     cJSON *dev_def = plugin_mgr_get_device_definition(id);
     plugin_pair_filter_config(res_obj, dev_def);
+    plugin_pair_filter_items(res_obj);
     cJSON_Delete(dev_def);
     return res_obj;
 }

@@ -329,6 +329,24 @@ static void test_pairing(void) {
     CHECK(strstr(in, "\"action\":\"pair_device\"") && strstr(in, "\"client\":\"app:2:demo\""));
     free(in);
     CHECK(strstr(s_sent, "\"stage\":\"pairing\"") && !strstr(s_sent, "10.0.0.9"));
+    /* a choice from a pick list: only the two lists of ids pass */
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.pick\",\"args\":{\"deviceId\":\"5\",\"add\":[\"a\"],"
+               "\"remove\":[\"b\"],\"config\":{}}}") == 200);
+    in = cJSON_PrintUnformatted(s_pair_in);
+    CHECK(strstr(in, "\"action\":\"pick\"") && strstr(in, "\"add\":[\"a\"]") && strstr(in, "\"remove\":[\"b\"]") &&
+          !strstr(in, "config"));
+    free(in);
+    /* a pick list reaches the app: at most 16, without other keys */
+    cJSON_AddBoolToObject(s_pair_state, "pick", 1);
+    cJSON *items = cJSON_AddArrayToObject(s_pair_state, "items");
+    for (int i = 0; i < 20; i++) {
+        char one[96];
+        snprintf(one, sizeof(one), "{\"id\":\"n%d\",\"label\":\"L\",\"detail\":\"D\",\"picked\":true}", i);
+        cJSON_AddItemToArray(items, cJSON_Parse(one));
+    }
+    CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 200);
+    CHECK(strstr(s_sent, "\"pick\":true") && strstr(s_sent, "\"n15\"") && !strstr(s_sent, "\"n16\"") &&
+          !strstr(s_sent, "detail"));
     /* someone else's session: nothing of it */
     cJSON_ReplaceItemInObject(s_pair_state, "started_by", cJSON_CreateString("web"));
     CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 200 && strstr(s_sent, "\"stage\":\"idle\""));

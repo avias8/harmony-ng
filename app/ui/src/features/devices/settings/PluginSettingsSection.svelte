@@ -1,7 +1,10 @@
 <script lang="ts">
+  import type { PickHttp } from '../pick-list';
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
-  import type { InstalledPlugin } from '../../../lib/services/types';
+  import { pluginPairing } from '../../../lib/services/plugins';
+  import type { InstalledPlugin, PluginConfigField } from '../../../lib/services/types';
+  import PickListButton from '../PickListButton.svelte';
   import PluginConfigFields from '../PluginConfigFields.svelte';
   import { configFields, configValues, typedConfig, type ConfigValue } from '../plugin-config';
 
@@ -11,6 +14,7 @@
    * pairing saved) are kept.
    */
   interface Props {
+    http: PickHttp;
     pluginId: string;
     /** Undefined while the plugins are read, or when the plugin is not installed. */
     plugin: InstalledPlugin | undefined;
@@ -18,9 +22,10 @@
     onchange: (config: Record<string, unknown>) => void;
   }
 
-  let { pluginId, plugin, config, onchange }: Props = $props();
+  let { http, pluginId, plugin, config, onchange }: Props = $props();
 
   const fields = $derived(configFields(plugin));
+  const pairing = $derived(plugin ? pluginPairing(plugin) : undefined);
 
   // What was typed, as long as the stored config is the one it gave: a save trims text, which
   // would otherwise move the caret while typing. A config read again shows as stored.
@@ -50,7 +55,7 @@
   />
   {#if fields.length > 0}
     <div class="fields">
-      <PluginConfigFields {fields} {values} onchange={change} />
+      <PluginConfigFields {fields} {values} onchange={change} extra={pickList} />
     </div>
   {:else}
     <p class="help">
@@ -58,6 +63,20 @@
     </p>
   {/if}
 </section>
+
+{#snippet pickList(field: PluginConfigField)}
+  {#if plugin && pairing}
+    <PickListButton
+      {http}
+      {plugin}
+      {pairing}
+      {field}
+      value={String(values[field.key] ?? '')}
+      port={values.port}
+      onpick={(value) => change(field.key, value)}
+    />
+  {/if}
+{/snippet}
 
 <style>
   .fields {

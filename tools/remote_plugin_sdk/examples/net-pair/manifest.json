@@ -4,7 +4,7 @@
   "api": 1,
   "id": "net-pair",
   "name": "Network pairing",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "platform": "v4-time64",
   "libc": "static",
   "entrypoint": "bin/net-pair",

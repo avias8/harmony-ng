@@ -1559,6 +1559,8 @@ export interface PluginConfigField {
   type?: string;
   placeholder?: string;
   default?: string | number | boolean;
+  /** Filled from a list of what the plugin finds (docs/PLUGINS.md, "Pick lists"). */
+  picker?: { source?: string; button?: string };
 }
 
 /** A command a plugin's device starts with (docs/PLUGINS.md, `default_commands`). */
@@ -1651,6 +1653,13 @@ export interface MarketplacePlugin {
   incompatible_reason?: string;
 }
 
+/** One thing a plugin's search found: `id` is what the setting stores. */
+export interface PluginPairItem {
+  id: string;
+  label?: string;
+  detail?: string;
+}
+
 /** `POST /api/plugins/pair`: the plugin's status file (docs/PLUGINS.md, Pairing Protocol). */
 export interface PluginPairStatus {
   ok: boolean;
@@ -1662,6 +1671,8 @@ export interface PluginPairStatus {
   /** Text to show as a QR code, such as the setup code another app scans. */
   qr?: string;
   timeout_s?: number;
+  /** What the plugin found, for a pick list. */
+  items?: PluginPairItem[];
 }
 
 /** A password or key of a backup (docs/API.md 9.1): of a whole section, or of a field in one. */

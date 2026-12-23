@@ -524,6 +524,31 @@ A plugin that finds its device itself (it hears the device's own radio packets, 
 
 A status may also carry `"qr"`, a text of at most 180 bytes that the web app shows as a QR code under the message, for a pairing that another app scans (a Matter setup code, a link). Put the code to type in `message` too: a Harmony-NG without this field shows only the message. The Hub passes the text on as it is.
 
+#### Pick lists (`"picker"`)
+A setting that names several things the plugin can find (consoles, speakers, bulbs) may declare a picker on its field. The user then ticks what the device controls instead of typing it:
+
+```json
+"config_fields": [
+  { "key": "hosts", "label": "Addresses", "type": "string",
+    "picker": { "source": "pairing", "button": "Find" } }
+]
+```
+
+The field stays a `string` that the user can edit. `source` is `pairing`: the list comes from the plugin's own search, whose status adds `items`:
+
+```json
+{ "ok": true, "action": "start_pair", "stage": "done", "message": "Found 2",
+  "config": { "hosts": "192.168.1.31, 192.168.1.32" },
+  "items": [ { "id": "192.168.1.31", "label": "PlayStation 3", "detail": "192.168.1.31" },
+             { "id": "192.168.1.32", "label": "PlayStation 3", "detail": "192.168.1.32" } ] }
+```
+
+- The Hub passes on at most 32 items, each with an `id` (up to 63 bytes) and optionally a `label` (63) and a `detail` (95). Other keys are dropped. The whole status stays within 4,096 bytes.
+- `id` is what the field stores. The field's value is a list separated by commas. Named groups (`left=a, b; right=c`) are kept: an id already in the value stays where it is, and a new one goes at the end, outside any group, so a target that counts from the start keeps naming the same one. An `id` has no comma, semicolon, `=` or space.
+- A client with a pick list shows the saved ids together with the found ones, ticks the saved ones, and changes the field only when the user saves. It ignores `config` for that field, which keeps filling the field for clients without a pick list. An id that is saved but not found stays ticked until the user unticks it.
+- In the pairing session (`/api/pair-session`), pairing a saved device of such a plugin ends at `done` with `pick: true` and saves nothing. `items` is then the saved ids followed by the other found ones, each with `picked` and `found`. `{"action": "pick", "device_id": "4", "add": [ids], "remove": [ids]}` saves the choice (`saved: true`). The `net-pair` remote app shows this list; a remote's built-in pairing screen says to use the web app.
+- A device without a `config.host` is in `/api/pair-session/devices` only with `?pick=1`, which the remotes use.
+
 #### Pairing confirmed on the device (`"type": "confirm"`)
 For a device that asks the user to accept the Hub on its own screen (a Samsung or LG TV) and then gives the plugin a token: `"pairing": {"supported": true, "type": "confirm", "timeout_s": 45}`. It runs as `listen` above (the route answers within 1 s, here with `stage: confirm_on_device`, and the UIs poll `status`), but a `host` is needed (the device's `host` config field) and no PIN is asked. Keep the token the device gives in `HARMONY_PLUGIN_DATA`, not in the status `config`: `config` is for values the user may see and edit.
 

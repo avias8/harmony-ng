@@ -13,5 +13,10 @@
   "denied": "Accept this app's permissions on the Hub first",
   "cancel": "Cancel",
   "again": "Try again",
-  "close": "Done"
+  "close": "Done",
+  "on": "Used",
+  "off": "Not used",
+  "gone": "Used, not found",
+  "save": "Save",
+  "saved": "Saved"
 }
