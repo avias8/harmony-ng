@@ -107,7 +107,7 @@
           canEdit={isAdmin}
         >
           {#snippet timer()}
-            {#if control.sleepTimerSupported}<SleepTimerMenu {control} compact />{/if}
+            {#if control.sleepTimerSupported}<SleepTimerMenu {control} compact header />{/if}
           {/snippet}
         </RunningRemote>
       {/key}

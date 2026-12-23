@@ -67,7 +67,7 @@ def main():
               latest_text())
         check(r.get("current_version") == cur and ("Current: v%s)" % cur) in r.get("message", ""),
               "the message names the running release", r)
-        check(r.get("release_url") == "%s/tag/v%s-3" % (RELEASES, ver), "its page: the platform's release", r)
+        check(r.get("release_url") == "%s/tag/hub-v%s-3" % (RELEASES, ver), "its page: the platform's release", r)
         st, r = hub.http_get("/api/update-status")
         check(r.get("update_available") is True and r.get("remote_version") == ver + "-3",
               "status: the next revision", r)
@@ -79,11 +79,11 @@ def main():
             check(latest_text() == cur, "latest_version keeps the running release after %s" % older,
                   latest_text())
         check(r.get("remote_version") == cur and ("up to date (v%s)" % cur) in r.get("message", "")
-              and r.get("release_url") == "%s/tag/v%s" % (RELEASES, cur),
+              and r.get("release_url") == "%s/tag/hub-v%s" % (RELEASES, cur),
               "up to date: the running release and its page", r)
         st, r = hub.http_get("/api/update-status")
         check(r.get("update_available") is False and r.get("remote_version") == "v" + cur
-              and r.get("release_url") == "%s/tag/v%s" % (RELEASES, cur), "status: up to date", r)
+              and r.get("release_url") == "%s/tag/hub-v%s" % (RELEASES, cur), "status: up to date", r)
 
     if failures:
         print("[!] %d failure(s): %s" % (len(failures), ", ".join(failures)))

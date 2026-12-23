@@ -32,8 +32,8 @@ async function useFont(page: Page, family: string): Promise<void> {
   });
 }
 
-async function open(page: Page, path: string): Promise<void> {
-  const hub = await fakeHub(page, activityState('-1', 0));
+async function open(page: Page, path: string, state = activityState('-1', 0)): Promise<void> {
+  const hub = await fakeHub(page, state);
   await page.route('**/api/inventory', (route) =>
     route.fulfill({ json: { devices: [receiver, player, ...others] } }),
   );
@@ -63,7 +63,8 @@ for (const width of [840, 1440]) {
     test('the picker and the tabs share one row, in one place on the three tabs', async ({
       page,
     }) => {
-      await open(page, '/devices/2001');
+      // With an activity running, the bar is over all three tabs; else Controls goes without it.
+      await open(page, '/devices/2001', activityState('1001', 2));
       // A font whose 500 and 600 weights differ, as on Linux.
       await useFont(page, 'Arial');
       const places = [];

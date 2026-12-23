@@ -341,12 +341,16 @@ for (const [width, height] of [
   [390, 844],
   [1440, 900],
 ] as const) {
-  test(`has no activity bar over the pages that configure, at ${width} px`, async ({ page }) => {
+  // The fork's Remote tab has its own activity controls: the bar shows on the other tabs.
+  test(`has the activity bar over every page but the Remote tab, at ${width} px`, async ({
+    page,
+  }) => {
     await page.setViewportSize({ width, height });
     await fakeHub(page);
     const bar = page.getByRole('region', { name: 'Activities', exact: true });
     await page.goto('/#/remote');
-    await expect(bar).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(bar).toHaveCount(0);
 
     for (const path of [
       '/activities',
@@ -358,9 +362,9 @@ for (const [width, height] of [
     ]) {
       await page.goto(`/#${path}`);
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      await expect(bar).toHaveCount(0);
+      await expect(bar).toBeVisible();
     }
-    // What the bar did there is on the Activities page itself.
+    // What the bar does is on the Activities page itself too.
     await page.goto('/#/activities');
     await page.getByRole('button', { name: 'Start Music' }).press('Enter');
     await page.getByRole('button', { name: 'Refresh' }).click();

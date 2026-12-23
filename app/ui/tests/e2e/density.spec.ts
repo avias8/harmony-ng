@@ -69,7 +69,7 @@ for (const width of [840, 1440]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     const hub = await fakeHub(page, activityState('1001', 2), { more });
-    await page.goto('/#/remote');
+    await page.goto('/#/devices');
     const bar = page.getByRole('region', { name: 'Activities' });
     const timer = bar.getByRole('button', { name: 'Sleep timer' });
     const powerOff = bar.getByRole('button', { name: 'Power Off' });
@@ -137,7 +137,7 @@ for (const textSize of ['100%', '200%']) {
     await page.route('**/api/activities', (route) =>
       route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
     );
-    await page.goto('/#/remote');
+    await page.goto('/#/devices');
     await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
     hub.send({
       type: 'sleep_timer',
@@ -157,7 +157,7 @@ for (const textSize of ['100%', '200%']) {
 
 test('keeps the text of the sleep timer and Power Off on phones and tablets', async ({ page }) => {
   await fakeHub(page, activityState('1001', 2), { more });
-  await page.goto('/#/remote');
+  await page.goto('/#/devices');
   const bar = page.getByRole('region', { name: 'Activities' });
   for (const width of [390, 700]) {
     await page.setViewportSize({ width, height: 844 });
@@ -255,12 +255,13 @@ const column = (page: Page) =>
     return { x, width, overflow: scrollWidth - clientWidth };
   });
 
-// Beside the 88 px rail and the two 24 px gutters; the page is in the middle of what is left.
+// Beside the rail (88 px, with labels 216 px from 1280 px) and the two 24 px gutters; the page is
+// in the middle of what is left.
 for (const [width, x, wide] of [
   [840, 112, 704],
   [1024, 112, 888],
-  [1440, 164, 1200],
-  [1920, 404, 1200],
+  [1440, 240, 1176],
+  [1920, 468, 1200],
 ] as const) {
   test(`gives lists and grids up to 1200 px at ${width} px, forms 720 px from the same edge`, async ({
     page,
@@ -286,7 +287,7 @@ for (const [width, x, wide] of [
       await expect.poll(() => column(page), path).toEqual({ x, width: expected, overflow: 0 });
     }
     // The activity bar lines up with the page under it.
-    await page.goto('/#/remote');
+    await page.goto('/#/devices');
     const bar = page.getByRole('region', { name: 'Activities' });
     await expect(bar).toBeVisible();
     expect(await box(bar)).toMatchObject({ x, width: wide });
@@ -331,7 +332,7 @@ test('fills the wide Remote page: the activities to start, More keys beside the 
   await page.goto('/#/remote');
   const tiles = page.getByRole('list', { name: 'Activities', exact: true });
   await expect(tiles).toBeVisible();
-  expect((await box(tiles)).width).toBe(1200);
+  expect((await box(tiles)).width).toBe(1176);
 
   hub.send(activityState('1001', 2));
   const moreKeys = page.getByRole('complementary', { name: 'More keys' });
@@ -384,5 +385,5 @@ test('keeps the sign-in card in the middle of a wide window', async ({ page }) =
   await page.goto('/#/settings/network');
   await expect(page.getByLabel('Password', { exact: true })).toBeVisible();
   const { x, width } = await column(page);
-  expect(x + width / 2).toBe(88 + (1440 - 88) / 2);
+  expect(x + width / 2).toBe(216 + (1440 - 216) / 2);
 });

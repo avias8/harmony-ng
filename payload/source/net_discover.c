@@ -173,7 +173,7 @@ int net_disc_mdns_parse(const uint8_t *pkt, size_t len, const char *const *servi
             size_t rd = pos;
             pos += rdlen;
             const char *svc = NULL;
-            char inst[96];
+            char inst[96] = "";
             if (pass == 0 && type == DNS_T_PTR && svc_matches(name, services, n_services, &svc)) {
                 char full[256];
                 size_t p = rd;
