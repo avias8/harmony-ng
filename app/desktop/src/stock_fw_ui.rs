@@ -9,9 +9,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hng_core::stock_fw::{
-    self, DefaultHttpClient, FlashOptions, FlashStage, StockFwError,
-};
+use hng_core::hub::status;
+use hng_core::stock_fw::{self, DefaultHttpClient, FlashOptions, FlashStage, StockFwError};
 use hng_core::usb::device::Model;
 
 use super::*;
@@ -27,11 +26,12 @@ pub(super) struct HubFirmwareInfo {
 pub(super) enum Page {
     Prompt(HubFirmwareInfo),
     Working {
-        info: HubFirmwareInfo,
         progress: Arc<Mutex<String>>,
     },
     Done {
-        version: String,
+        before: String,
+        /// Read from the Hub after its restart; `None` when it gave no version.
+        version: Option<String>,
     },
     Failed {
         info: HubFirmwareInfo,
@@ -40,11 +40,83 @@ pub(super) enum Page {
     },
 }
 
+/// One user of the Hub's USB connection at a time. A look that began just before the update
+/// ends first: on Windows both could have the Hub open and read each other's answers.
+pub(super) fn usb_turn() -> std::sync::MutexGuard<'static, ()> {
+    static USB: Mutex<()> = Mutex::new(());
+    USB.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const LOCAL_FILE_NOTE: &str = "Setup can't read the version of a file you choose. An older file \
+     replaces newer firmware, so check it first.";
+
+/// Whether dotted version `a` is older than `b`; `None` when one is not a dotted number.
+fn older(a: &str, b: &str) -> Option<bool> {
+    let parts = |v: &str| {
+        v.trim()
+            .split('.')
+            .map(|n| n.parse::<u32>().ok())
+            .collect::<Option<Vec<_>>>()
+    };
+    Some(parts(a)? < parts(b)?)
+}
+
+/// The Hub's Logitech version after the restart. It can answer on USB before it knows its
+/// version, so this asks again for a while.
+fn read_version() -> Option<String> {
+    let end = std::time::Instant::now() + Duration::from_secs(90);
+    loop {
+        if let Ok(hub) = status::over_usb() {
+            if let System::Stock {
+                version: Some(version),
+                ..
+            } = hub.system
+            {
+                return Some(version.trim().to_owned());
+            }
+        }
+        if std::time::Instant::now() >= end {
+            return None;
+        }
+        std::thread::sleep(Duration::from_secs(2));
+    }
+}
+
+/// Title, explanation and whether the update did what was asked, from what the Hub answers.
+fn done_words(before: &str, version: Option<&str>) -> (String, String, bool) {
+    let before = before.trim();
+    match version {
+        None => (
+            "Setup could not read the Hub's version".to_owned(),
+            "The update was sent and the Hub is back on USB, but it gave no version. Return to \
+             setup to check it again."
+                .to_owned(),
+            false,
+        ),
+        Some(v) if v == before => (
+            format!("Your Hub still runs Logitech firmware {v}"),
+            "Its version is the same as before the update.".to_owned(),
+            false,
+        ),
+        Some(v) if older(v, before) == Some(true) => (
+            format!("Your Hub now runs Logitech firmware {v}"),
+            format!("This is older than {before}, which it ran before."),
+            false,
+        ),
+        Some(v) => (
+            format!("Logitech firmware updated to {v}"),
+            "Your Hub has reconnected on USB and is ready to continue Harmony-NG setup.".to_owned(),
+            true,
+        ),
+    }
+}
+
 fn firmware_cache_dir() -> PathBuf {
     #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
-    let base = std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
+    let base =
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"));
     #[cfg(target_os = "linux")]
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -57,10 +129,9 @@ fn firmware_cache_dir() -> PathBuf {
 }
 
 fn flash_bundle_path(
-    info: &HubFirmwareInfo,
     bundle_path: &std::path::Path,
     progress: &Arc<Mutex<String>>,
-) -> Result<String, (String, String)> {
+) -> Result<Option<String>, (String, String)> {
     let set = |msg: String| {
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     };
@@ -124,13 +195,14 @@ fn flash_bundle_path(
                 )
             })?;
     }
-    Ok(info.newest.clone())
+    set("Reading the Hub's version".to_owned());
+    Ok(read_version())
 }
 
 fn download_and_flash(
     info: &HubFirmwareInfo,
     progress: &Arc<Mutex<String>>,
-) -> Result<String, (String, String)> {
+) -> Result<Option<String>, (String, String)> {
     let set = |msg: String| {
         *progress.lock().unwrap_or_else(|e| e.into_inner()) = msg;
     };
@@ -179,9 +251,25 @@ fn download_and_flash(
         })?;
     }
 
-    let mut updated = info.clone();
-    updated.newest = release.id;
-    flash_bundle_path(&updated, &dest, progress)
+    flash_bundle_path(&dest, progress)
+}
+
+/// `card`, and what to know about a chosen file where one can be chosen.
+fn with_file_note(card: impl IntoElement) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(card)
+        .when(!cfg!(target_os = "android"), |column| {
+            column.child(
+                div()
+                    .text_size(px(14.0))
+                    .line_height(px(20.0))
+                    .text_color(theme::text_variant())
+                    .child(LOCAL_FILE_NOTE),
+            )
+        })
 }
 
 impl Setup {
@@ -204,7 +292,7 @@ impl Setup {
             return None;
         };
         let newest = stock_fw::known_newest_firmware(*skin)?;
-        if current.trim() == newest {
+        if older(current, newest) == Some(false) {
             return None;
         }
         Some(HubFirmwareInfo {
@@ -281,7 +369,6 @@ impl Setup {
             .to_owned(),
         ));
         self.stock_fw = Some(Page::Working {
-            info: info.clone(),
             progress: progress.clone(),
         });
         cx.notify();
@@ -295,7 +382,7 @@ impl Setup {
                 .update(cx, |view, cx| {
                     let running = matches!(
                         &view.stock_fw,
-                        Some(Page::Working { progress: p, .. }) if Arc::ptr_eq(p, &tick_progress)
+                        Some(Page::Working { progress: p }) if Arc::ptr_eq(p, &tick_progress)
                     );
                     if running {
                         cx.notify();
@@ -316,6 +403,7 @@ impl Setup {
             let result = cx
                 .background_executor()
                 .spawn(async move {
+                    let _usb = usb_turn();
                     if backend == Backend::Simulated {
                         for step in [
                             "Checking firmware bundle…",
@@ -327,9 +415,9 @@ impl Setup {
                                 step.to_owned();
                             std::thread::sleep(Duration::from_millis(450));
                         }
-                        Ok(run_info.newest.clone())
+                        Ok(Some(run_info.newest.clone()))
                     } else if let Some(path) = local_file {
-                        flash_bundle_path(&run_info, &path, &run_progress)
+                        flash_bundle_path(&path, &run_progress)
                     } else {
                         download_and_flash(&run_info, &run_progress)
                     }
@@ -337,7 +425,10 @@ impl Setup {
                 .await;
             let _ = this.update(cx, |view, cx| {
                 view.stock_fw = Some(match result {
-                    Ok(version) => Page::Done { version },
+                    Ok(version) => Page::Done {
+                        before: info.current,
+                        version,
+                    },
                     Err((title, detail)) => Page::Failed {
                         info,
                         title,
@@ -412,11 +503,11 @@ impl Setup {
                         info.skin,
                         info.newest
                     ),
-                    notice_card(
+                    with_file_note(notice_card(
                         theme::warning(),
                         "Keep USB connected during the update",
                         "The Hub will restart into its built-in updater and reconnect on USB automatically. Do not unplug power or the data cable.",
-                    ),
+                    )),
                     footer(
                         Some(
                             secondary_button("stock-fw-back", "Back to setup", cx, |this, _, cx| {
@@ -430,37 +521,58 @@ impl Setup {
                 )
                 .into_any_element()
             }
-            Page::Working { info, progress } => {
+            Page::Working { progress } => {
                 let status = progress.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 step_layout(
                     narrow,
                     hub_illustration(HubLook::Working),
-                    format!("Updating to {}", info.newest),
+                    "Updating the Logitech firmware",
                     "Keep the Hub plugged into USB and this window open until the update finishes.",
                     notice_card(theme::primary(), "USB firmware update", status),
                     div(),
                 )
                 .into_any_element()
             }
-            Page::Done { version } => step_layout(
-                narrow,
-                hub_illustration(HubLook::Live),
-                format!("Stock firmware updated to {version}"),
-                "Your Hub has reconnected on USB and is ready to continue Harmony-NG setup.",
-                notice_card(
-                    theme::live(),
-                    "Update complete",
-                    "Return to setup to verify Wi-Fi and install Harmony-NG.",
-                ),
-                footer(
-                    None,
-                    primary_button("stock-fw-done", "Continue setup", true, cx, |this, _, cx| {
-                        this.stock_fw = None;
-                        cx.notify();
+            Page::Done { before, version } => {
+                let (title, help, updated) = done_words(before, version.as_deref());
+                step_layout(
+                    narrow,
+                    hub_illustration(if updated {
+                        HubLook::Live
+                    } else {
+                        HubLook::Stopped
                     }),
-                ),
-            )
-            .into_any_element(),
+                    title,
+                    help,
+                    if updated {
+                        notice_card(
+                            theme::live(),
+                            "Update complete",
+                            "Return to setup to verify Wi-Fi and install Harmony-NG.",
+                        )
+                    } else {
+                        notice_card(
+                            theme::warning(),
+                            "Check the version before you go on",
+                            "You can return to setup and run the update again.",
+                        )
+                    },
+                    footer(
+                        None,
+                        primary_button(
+                            "stock-fw-done",
+                            "Continue setup",
+                            true,
+                            cx,
+                            |this, _, cx| {
+                                this.stock_fw = None;
+                                cx.notify();
+                            },
+                        ),
+                    ),
+                )
+                .into_any_element()
+            }
             Page::Failed {
                 info,
                 title,
@@ -491,7 +603,11 @@ impl Setup {
                     hub_illustration(HubLook::Stopped),
                     title.clone(),
                     "You can try again, select a local .hfw2 file, or return to setup and continue with your current firmware.",
-                    notice_card(theme::warning(), title.clone(), detail.clone()),
+                    with_file_note(notice_card(
+                        theme::warning(),
+                        title.clone(),
+                        detail.clone(),
+                    )),
                     footer(
                         Some(
                             secondary_button(
@@ -510,6 +626,51 @@ impl Setup {
                 )
                 .into_any_element()
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert_eq!(older("4.15.99", "4.15.600"), Some(true));
+        assert_eq!(older("4.15.600", "4.15.600"), Some(false));
+        assert_eq!(older("10.0.230", "4.15.600"), Some(false));
+        assert_eq!(older("unknown", "4.15.600"), None);
+    }
+
+    #[test]
+    fn the_status_check_waits_for_the_update() {
+        let mut app = gpui::TestAppContext::single();
+        let win = app.add_window(|w, cx| Setup::with_backend(Backend::Simulated, w, cx));
+        win.update(&mut app, |view, w, cx| {
+            view.begin(Flow::Install, w, cx);
+            assert!(view.looks_on_usb());
+            view.stock_fw = Some(Page::Working {
+                progress: Default::default(),
+            });
+            assert!(!view.looks_on_usb());
+            view.stock_fw = None;
+            assert!(view.looks_on_usb());
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn the_result_is_what_the_hub_answers() {
+        let (title, _, updated) = done_words("4.15.330", Some("4.15.600"));
+        assert!(updated && title.contains("updated to 4.15.600"));
+        for (before, version, words) in [
+            ("4.15.330", None, "could not read"),
+            ("4.15.330 ", Some("4.15.330"), "still runs"),
+            ("4.15.600", Some("4.15.330"), "now runs"),
+        ] {
+            let (title, _, updated) = done_words(before, version);
+            assert!(!updated, "{title}");
+            assert!(title.contains(words), "{title}");
         }
     }
 }

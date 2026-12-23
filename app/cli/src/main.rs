@@ -1624,6 +1624,7 @@ fn remote_kernel6(folder: Option<&std::path::Path>, yes: bool, json: bool) -> Re
                 }
                 system::Stage::Restarting => "Restarting the remote".to_owned(),
                 system::Stage::Waiting => "Waiting for the remote on its new system".to_owned(),
+                system::Stage::Note(text) => format!("Note: {text}"),
             },
             Kernel6Stage::Deploying => "Installing the 6.18 runtime".to_owned(),
             Kernel6Stage::WaitingForUi => "Waiting for the remote's screen to start".to_owned(),

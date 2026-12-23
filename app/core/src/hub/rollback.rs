@@ -62,6 +62,52 @@ const REACHABLE: Duration = Duration::from_secs(20);
 /// How long the wait goes on without a sign of the write (renewed while it writes).
 const LIMIT: Duration = Duration::from_secs(600);
 
+/// The checksums of a switch backup's images, in `sha256sum` format, written when it is taken.
+pub const SUMS: &str = "sha256sums.txt";
+
+/// Writes [`SUMS`] for the images in `dir`.
+pub(crate) fn write_sums(dir: &Path) -> std::io::Result<()> {
+    let mut text = String::new();
+    for part in super::system::BACKUP_PARTS {
+        let name = format!("{part}.bin");
+        let sum = crate::remote::identity::sha256_hex(&fs::read(dir.join(&name))?);
+        text.push_str(&format!("{sum}  {name}\n"));
+    }
+    fs::write(dir.join(SUMS), text)
+}
+
+/// The checksum [`SUMS`] has for `name`: `None` for a backup from before the list, an error when
+/// the list is there without it.
+fn listed_sum(dir: &Path, name: &str) -> Result<Option<String>, RollbackError> {
+    let path = dir.join(SUMS);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let text = String::from_utf8_lossy(&read(&path)?).into_owned();
+    text.lines()
+        .find_map(|line| line.split_once("  ").filter(|(_, n)| n.trim() == name))
+        .map(|(sum, _)| Some(sum.to_owned()))
+        .ok_or(RollbackError::BadImage {
+            path,
+            reason: format!("no checksum for {name}"),
+        })
+}
+
+/// Reads an image of the backup `dir` and compares it with [`SUMS`].
+fn read_image(dir: &Path, path: &Path) -> Result<Vec<u8>, RollbackError> {
+    let data = read(path)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    match listed_sum(dir, &name)? {
+        Some(sum) if sum != crate::remote::identity::sha256_hex(&data) => {
+            Err(RollbackError::BadImage {
+                path: path.to_owned(),
+                reason: "changed since the backup was made".to_owned(),
+            })
+        }
+        _ => Ok(data),
+    }
+}
+
 /// The static `hub_util` of the Harmony-NG folder: `build/output/kernel6/static` of a checkout,
 /// else `kernel6/static` of a release (the Python tool's `--hub-util` default).
 pub fn hub_util_in(folder: &Path) -> PathBuf {
@@ -203,7 +249,7 @@ impl RollbackRequest {
             path: path.to_owned(),
             reason,
         };
-        let root_image = read(&root)?;
+        let root_image = read_image(bk, &root)?;
         if !root_image.starts_with(b"hsqs") {
             return Err(bad(&root, "not a SquashFS image".to_owned()));
         }
@@ -211,7 +257,7 @@ impl RollbackRequest {
         let (datacache, erased) = if data.is_file() && cache.is_file() {
             let mut image = Vec::with_capacity(2 * STOCK_PART);
             for path in [&data, &cache] {
-                let part = read(path)?;
+                let part = read_image(bk, path)?;
                 if part.len() != STOCK_PART {
                     return Err(bad(
                         path,
@@ -229,11 +275,11 @@ impl RollbackRequest {
         } else {
             return Err(RollbackError::NoDataCache { backup: bk.clone() });
         };
-        let mut kernels = read(&kernel)?;
+        let mut kernels = read_image(bk, &kernel)?;
         if !kernels.starts_with(&[0x27, 0x05, 0x19, 0x56]) {
             return Err(bad(&kernel, "not a U-Boot kernel image".to_owned()));
         }
-        kernels.extend(read(&kernel2)?);
+        kernels.extend(read_image(bk, &kernel2)?);
         let hub_util = read(&self.hub_util)?;
         if !is_hub_program(&hub_util) {
             return Err(bad(
@@ -1200,6 +1246,29 @@ mod tests {
             refused(&request),
             RollbackError::NoDataCache { .. }
         ));
+    }
+
+    #[test]
+    fn a_backup_changed_since_it_was_made_is_refused() {
+        let dir = Dir::new("sums");
+        let request = dir.backup(false);
+        request.load().unwrap(); // a backup from before the list
+        write_sums(&request.backup).unwrap();
+        request.load().unwrap();
+        for part in ["kernel", "kernel2", "root", "data", "cache"] {
+            let path = request.backup.join(format!("{part}.bin"));
+            let good = fs::read(&path).unwrap();
+            let mut bad = good.clone();
+            *bad.last_mut().unwrap() ^= 1;
+            fs::write(&path, bad).unwrap();
+            assert!(
+                matches!(request.load(), Err(RollbackError::BadImage { path: p, .. }) if p == path),
+                "{part}"
+            );
+            fs::write(&path, good).unwrap();
+        }
+        fs::write(request.backup.join(SUMS), "").unwrap();
+        assert!(matches!(request.load(), Err(RollbackError::BadImage { .. })));
     }
 
     #[test]

@@ -1643,6 +1643,24 @@ fn restore_bluetooth(target: &Target, progress: &mut dyn FnMut(String)) -> Resul
     }
 }
 
+/// The rescue tool writes the Hub's flash, so it must be the one this Setup was built with. Only
+/// this file is checked: a fault in the others must not block the way back.
+fn check_rescue_tool(tool: &Path, manifest: &str) -> Result<(), Stop> {
+    let pins: std::collections::BTreeMap<String, String> =
+        serde_json::from_str(manifest).map_err(|e| install::files_stop(e.to_string()))?;
+    let found = std::fs::read(tool)
+        .map(|data| hng_core::remote::identity::sha256_hex(&data))
+        .map_err(|e| install::files_stop(format!("Could not read {}: {e}", tool.display())))?;
+    if pins.get("kernel6/static/hub_util") == Some(&found) {
+        Ok(())
+    } else {
+        Err(install::files_stop(format!(
+            "{} is not the file this Setup came with. Nothing was written to the Hub",
+            tool.display()
+        )))
+    }
+}
+
 /// The partitions the switch saved, written back by the Hub's rescue tool; then the wait for
 /// the Logitech firmware (about 15 minutes).
 fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, Stop> {
@@ -1655,6 +1673,7 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
         return Err(install::identity_stop());
     }
     let request = rollback::RollbackRequest::new(dir, &setup.folder, false);
+    check_rescue_tool(&request.hub_util, install::bundle_manifest())?;
     let host = install::host_at(&target.address)?;
     let mut last = None;
     let done = rollback::rollback(
@@ -1688,10 +1707,19 @@ fn roll_back(target: &Target, progress: &mut dyn FnMut(String)) -> Result<Ran, S
         },
     )
     .map_err(|e| rollback_stop(&e))?;
-    Ok(Ran::done(match &done.kernel {
-        Some(kernel) => format!("Logitech firmware, kernel {kernel}"),
-        None => "written; the Hub restarted".to_owned(),
-    }))
+    Ok(rolled_back(done.kernel.as_deref()))
+}
+
+/// Without a kernel version the Hub stopped answering: the core cannot tell a finished write
+/// from one that still runs, so neither may the screen.
+fn rolled_back(kernel: Option<&str>) -> Ran {
+    match kernel {
+        Some(kernel) => Ran::done(format!("Logitech firmware, kernel {kernel}")),
+        None => Ran {
+            unconfirmed: true,
+            ..Ran::done("not confirmed: keep the power on")
+        },
+    }
 }
 
 fn rollback_stop(error: &RollbackError) -> Stop {
@@ -2157,6 +2185,34 @@ mod tests {
         assert_eq!(date_label("20260105-090000"), "5 Jan 2026, 09:00 UTC");
         assert_eq!(date_label("garbage"), "garbage");
         assert_eq!(date_label("20261310_194844"), "20261310_194844");
+    }
+
+    #[test]
+    fn a_changed_rescue_tool_stops_a_rollback() {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("hub_util");
+        let manifest = format!(
+            r#"{{"kernel6/static/hub_util":"{}"}}"#,
+            hng_core::remote::identity::sha256_hex(b"tool")
+        );
+        assert!(check_rescue_tool(&tool, &manifest).is_err());
+        std::fs::write(&tool, b"tool").unwrap();
+        assert!(check_rescue_tool(&tool, &manifest).is_ok());
+        assert!(check_rescue_tool(&tool, "{}").is_err());
+        std::fs::write(&tool, b"tooL").unwrap();
+        assert!(check_rescue_tool(&tool, &manifest).is_err());
+        // every Setup must pin it, or no rollback could start
+        assert!(install::bundle_manifest().contains("\"kernel6/static/hub_util\""));
+    }
+
+    #[test]
+    fn a_rollback_without_an_answer_is_not_confirmed() {
+        let done = rolled_back(Some("2.6.31"));
+        assert!(!done.unconfirmed);
+        assert_eq!(done.summary, "Logitech firmware, kernel 2.6.31");
+        let silent = rolled_back(None);
+        assert!(silent.unconfirmed);
+        assert!(silent.summary.contains("keep the power on"));
     }
 
     #[test]

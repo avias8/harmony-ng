@@ -97,7 +97,7 @@ pub(super) fn drawing(model: &str) -> Model {
 const MOVE_STEPS: [&str; 6] = [
     "Verify remote & owner key",
     "Back up settings & flash volumes",
-    "Save original kernel to fallback slot",
+    "Keep a copy of the original kernel",
     "Switch to Linux 6.18 & restart",
     "Install Harmony-NG software",
     "Verify running screen",
@@ -109,6 +109,39 @@ pub struct ProgressState {
     pub step_index: usize,
     pub active: String,
     pub last_verified: Option<String>,
+    /// The settings archive ran. The core skips it on a remote that already has Harmony-NG.
+    settings_saved: bool,
+    /// The stock-kernel tools went on. A remote on Linux 6.18 needs none.
+    tools_staged: bool,
+    /// What the core skipped or found unusual, for the screens during and after the move.
+    notes: Vec<String>,
+}
+
+#[cfg(any(not(target_os = "android"), test))]
+impl ProgressState {
+    /// Takes over a stage of the move. A milestone names only what the core has checked by then.
+    fn record(&mut self, stage: &hng_core::remote::Kernel6Stage) {
+        use hng_core::remote::{system::Stage as Sys, Kernel6Stage as K6};
+        if let K6::System(Sys::Note(text)) = stage {
+            self.notes.push(text.clone());
+            return;
+        }
+        let (step_index, active, verified) = describe_kernel6_stage(stage);
+        self.step_index = step_index;
+        self.active = active;
+        self.settings_saved |= matches!(stage, K6::BackingUpFiles);
+        self.tools_staged |= matches!(stage, K6::Preparing);
+        let verified = match stage {
+            K6::Preparing if !self.settings_saved => Some("Identity and owner access verified"),
+            K6::System(Sys::Checking) if !self.tools_staged => {
+                Some("Identity and owner access verified")
+            }
+            _ => verified,
+        };
+        if let Some(done) = verified {
+            self.last_verified = Some(done.to_owned());
+        }
+    }
 }
 
 /// Preserved device evidence from the last check or interrupted remote operation.
@@ -180,15 +213,17 @@ fn describe_kernel6_stage(
         ),
         K6::System(Sys::KeepingStockKernel) => (
             2,
-            "Keeping original kernel in fallback slot…".into(),
-            Some("Flash volume backup verified"),
+            "Keeping a copy of the original kernel…".into(),
+            // only this one: a mounted volume that could not be read does not stop the core
+            Some("Backup of the original kernel verified"),
         ),
         K6::System(Sys::Sending { what, sent, total }) => {
             let pct = sent.saturating_mul(100) / (*total).max(1);
             (
                 3,
                 format!("Copying {what} ({pct}%)…"),
-                Some("Original kernel saved to fallback slot"),
+                // not that the fallback slot is written: some remotes have none
+                None,
             )
         }
         K6::System(Sys::WritingKernel) => (
@@ -206,6 +241,7 @@ fn describe_kernel6_stage(
             "Waiting for remote on Linux 6.18…".into(),
             Some("Linux 6.18 kernel written and verified"),
         ),
+        K6::System(Sys::Note(text)) => (1, text.clone(), None),
         K6::Deploying => (
             4,
             "Installing Harmony-NG software…".into(),
@@ -217,6 +253,19 @@ fn describe_kernel6_stage(
             Some("Harmony-NG files deployed"),
         ),
     }
+}
+
+/// The core's notes as sentences.
+fn notes_text(notes: Vec<String>) -> String {
+    notes
+        .iter()
+        .map(|note| {
+            let mut chars = note.chars();
+            let first = chars.next().map(|c| c.to_uppercase().to_string());
+            format!("{}{}.", first.unwrap_or_default(), chars.as_str())
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn move_checklist(active_step: usize, detail: Option<&str>, failed: bool) -> impl IntoElement {
@@ -509,13 +558,10 @@ fn run_selected_with_progress(
             image,
             &mut |stage| {
                 if let Some(shared) = &progress {
-                    let (step_index, active, verified) = describe_kernel6_stage(&stage);
-                    let mut state = shared.lock().unwrap_or_else(|e| e.into_inner());
-                    state.step_index = step_index;
-                    state.active = active;
-                    if let Some(done) = verified {
-                        state.last_verified = Some(done.to_owned());
-                    }
+                    shared
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .record(&stage);
                 }
             },
         )
@@ -785,6 +831,7 @@ impl Setup {
                     step_index: 1,
                     active: "Volume root · 48.2 MB (~15–20 min total)".into(),
                     last_verified: Some("Pre-move checks passed".into()),
+                    ..ProgressState::default()
                 })));
                 Page::MovingSystem("Ultimate".into())
             }
@@ -842,7 +889,7 @@ impl Setup {
             Arc::new(Mutex::new(ProgressState {
                 step_index: 0,
                 active: "Checking remote identity and owner key…".to_owned(),
-                last_verified: None,
+                ..ProgressState::default()
             }))
         });
         self.handset_progress = progress.clone();
@@ -954,6 +1001,7 @@ impl Setup {
                     .as_ref()
                     .and_then(|s| s.last_verified.clone());
                 let failed_step = progress_snapshot.as_ref().map(|s| s.step_index);
+                this.handset_notes = progress_snapshot.map(|s| s.notes).unwrap_or_default();
                 this.handset_progress = None;
                 this.handset = Some(match result {
                     Ok(h) if h.state == State::Installed => {
@@ -1630,6 +1678,10 @@ impl Setup {
             _ => "",
         };
         let drawing = drawing(model);
+        let notes = notes_text(match &self.handset_progress {
+            Some(shared) => shared.lock().unwrap_or_else(|e| e.into_inner()).notes.clone(),
+            None => self.handset_notes.clone(),
+        });
         let review = self.flow == Some(Flow::Install);
         let standalone = self.flow.is_none();
         let target_version = self
@@ -1881,6 +1933,11 @@ impl Setup {
                 .when_some(failed_step, |v, step| {
                     v.child(move_checklist(step, None, true))
                 })
+                .when(
+                    !notes.is_empty()
+                        && matches!(page, Page::MovingSystem(_) | Page::Done(_) | Page::Problem(..)),
+                    |v| v.child(notice_card(theme::warning(), "About this backup", notes)),
+                )
                 .when(matches!(page, Page::Problem(..)), |v| {
                     v.children(self.last_evidence_card())
                 })
@@ -2397,6 +2454,49 @@ mod tests {
             }
         }
         assert_eq!(prev_step, MOVE_STEPS.len() - 1);
+    }
+
+    #[test]
+    fn milestones_name_only_what_was_saved() {
+        use hng_core::remote::{system::Stage as Sys, Kernel6Stage as K6};
+        let sending = || {
+            K6::System(Sys::Sending {
+                what: "rootfs.sqfs".into(),
+                sent: 1,
+                total: 2,
+            })
+        };
+        let last = |stages: &[K6]| {
+            let mut state = ProgressState::default();
+            stages.iter().for_each(|s| state.record(s));
+            state.last_verified.unwrap()
+        };
+        assert_eq!(
+            last(&[K6::Checking, K6::BackingUpFiles, K6::Preparing]),
+            "Original settings backup verified"
+        );
+        // a note is kept, and changes neither the step nor the milestone
+        let mut noted = ProgressState::default();
+        noted.record(&K6::System(Sys::KeepingStockKernel));
+        noted.record(&K6::System(Sys::Note("no fallback".into())));
+        noted.record(&K6::System(Sys::Note("data changed".into())));
+        assert_eq!(noted.step_index, 2);
+        assert_eq!(
+            noted.last_verified.as_deref(),
+            Some("Backup of the original kernel verified")
+        );
+        assert_eq!(notes_text(noted.notes), "No fallback. Data changed.");
+        // a remote that already runs Harmony-NG: no settings archive
+        assert!(!last(&[K6::Checking, K6::Preparing]).contains("backup"));
+        assert_eq!(
+            last(&[K6::System(Sys::KeepingStockKernel), sending()]),
+            "Backup of the original kernel verified"
+        );
+        // Linux 6.18 already runs: nothing was kept in this run
+        assert_eq!(
+            last(&[K6::System(Sys::Checking), sending()]),
+            "Identity and owner access verified"
+        );
     }
 
     #[test]
