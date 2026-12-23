@@ -277,4 +277,25 @@ mod tests {
         m["remote_definition"]["mapper"] = json!({"version":1,"setup_steps":["x".repeat(181)]});
         assert!(Profile::parse(&m).is_none());
     }
+
+    /// The plugin's manifest as the Hub's tests hold it, under both names of its transport.
+    #[test]
+    fn real_manifests_parse_alike() {
+        let read = |file: &str| {
+            let path = format!(
+                "{}/../../tests/fixtures/ps3-bd-remote/{file}",
+                env!("CARGO_MANIFEST_DIR")
+            );
+            let text = std::fs::read_to_string(path).unwrap();
+            Profile::parse(&serde_json::from_str(&text).unwrap()).unwrap()
+        };
+        let (new, old) = (read("manifest.json"), read("manifest-bd-v1.json"));
+        assert_eq!(new.transport, "classic-hid-input-v1");
+        assert_eq!(old.transport, "bluetooth-bd-v1");
+        assert_eq!(new.buttons, old.buttons);
+        assert!(!new.default_bindings.is_empty() && !old.default_bindings.is_empty());
+        for key in &crate::design::ps3().keys {
+            assert!(new.buttons.contains_key(key.names[0]), "{}", key.names[0]);
+        }
+    }
 }
