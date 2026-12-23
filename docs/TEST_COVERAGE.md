@@ -214,7 +214,7 @@ The sections are those of HARMONY_RF_PROTOCOL.md.
 | Find Hubs on the network | `test_hub_discovery.py`, `test_hub_discovery_daemon.py` | asserted | |
 | Recover from U-Boot: load a kernel | `test_uboot_loady_boot.py`, `test_uboot_mm_load.py`, `test_serve_dropbear.py` | asserted | |
 | Recover from U-Boot: stop the boot, send files over serial | | none | `tools/uboot_catch.py`, `tools/serial_push.py` |
-| Release: manifest, platform, bundles, installer archives, notes | `test_publish_ota_platform.py`, `test_release_bundle_docs.py`, `test_package_installer.py`, `test_release_notes_length.py`, `test_bump_version.py` | asserted | |
+| Release: manifest, platform, bundles, installer archives, notes | `test_publish_ota_platform.py`, `test_handover_ota.py`, `test_release_bundle_docs.py`, `test_package_installer.py`, `test_release_notes_length.py`, `test_bump_version.py` | asserted | |
 | Builds of the downloaded programs | `test_build_downloads.sh`, `test_build_btstack_patch.sh` | partly | the scripts for BlueZ, e2fsprogs, wpa_supplicant and the plugins |
 
 ## 5. What a machine cannot prove
