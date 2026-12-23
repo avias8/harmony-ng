@@ -5,9 +5,68 @@ use serde_json::{json, Value};
 fn plan(call: api::Call, title: &str) -> Value {
     json!({"title":title,"route":&call.path[5..],"body":call.body})
 }
+/// Start, stop, restart and the switch that starts a plugin with the Hub.
+fn controls(hub: &OnHub, entry: &p::Entry) -> Vec<Value> {
+    let Some(i) = entry
+        .installed
+        .as_ref()
+        .filter(|i| !hub.update_pending(&i.id))
+    else {
+        return vec![];
+    };
+    let mut offered = vec![];
+    if !i.enabled {
+        if i.compatible {
+            offered.push(("Turn on", "enable"));
+        }
+    } else {
+        if i.running {
+            offered.extend([("Restart", "restart"), ("Stop", "stop")]);
+        } else if i.compatible {
+            offered.push(("Start", "start"));
+        }
+        offered.push(("Turn off", "disable"));
+    }
+    // The catalog already offers Enable for this one.
+    if hub.bundled_action(&i.id).is_some() {
+        offered.retain(|(_, action)| !matches!(*action, "enable" | "start"));
+    }
+    offered
+        .into_iter()
+        .map(|(title, action)| {
+            json!({"title":title,"route":"plugins/action",
+                "body":json!({"id":i.id,"action":action}).to_string()})
+        })
+        .collect()
+}
+/// Whether the Hub's list shows what the action asked for. `pid` tells a restart from none.
+fn controlled(
+    action: &str,
+    old: &p::Installed,
+    new: &p::Installed,
+    pids: (&Value, &Value),
+) -> bool {
+    let state = match action {
+        "start" | "restart" | "enable" => (true, true),
+        "stop" => (old.enabled, false),
+        "disable" => (false, false),
+        _ => return false,
+    };
+    let mut rest = new.clone();
+    (rest.enabled, rest.running) = (old.enabled, old.running);
+    rest == *old
+        && (new.enabled, new.running) == state
+        && (action != "restart" || !pids.0.is_number() || pids.0 != pids.1)
+}
+fn pid<'a>(hub: &'a Value, id: &str) -> &'a Value {
+    hub["plugins"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == id))
+        .map_or(&Value::Null, |r| &r["pid"])
+}
 // These receipts belong to the Mac sheet. Never report a write as confirmed based
 // solely on HTTP success. Volatile storage and RSS changes do not change identity.
-fn check_transition(current: &OnHub, check: &Value) -> Result<(), &'static str> {
+fn check_transition(current: &OnHub, now: &Value, check: &Value) -> Result<(), &'static str> {
     let bad = "Refresh the Plugin Library to verify the change.";
     let id = check["id"]
         .as_str()
@@ -56,6 +115,16 @@ fn check_transition(current: &OnHub, check: &Value) -> Result<(), &'static str> 
         .then_some(())
         .ok_or(bad);
     }
+    if controls(&before, &entry).contains(action) {
+        let body: Value =
+            serde_json::from_str(action["body"].as_str().unwrap_or_default()).map_err(|_| bad)?;
+        let asked = body["action"].as_str().unwrap_or_default();
+        let pids = (pid(&original["hub"], id), pid(now, id));
+        return match (old, new) {
+            (Some(old), Some(new)) if controlled(asked, old, new, pids) => Ok(()),
+            _ => Err(bad),
+        };
+    }
     let offer = entry
         .offer
         .as_ref()
@@ -79,7 +148,7 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
     let market =
         api::read_marketplace(200, request["market"].to_string().as_bytes()).unwrap_or_default();
     if let Some(check) = request.get("check") {
-        check_transition(&hub, check)?;
+        check_transition(&hub, &request["hub"], check)?;
     }
     let mut rows = vec![];
     let mut bridge = Value::Null;
@@ -146,7 +215,7 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
                         && i.enabled
                         && entry.offer.as_ref().is_some_and(|o| p::same_source(i, o))
                 }),
-                _ => false,
+                _ => crate::plugin_setup::ready(&hub, &entry),
             };
         if pending {
             state.push_str(" · Update pending");
@@ -155,7 +224,7 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
             "installed":entry.installed.is_some(), "fit":advice.label,"usage":advice.detail,
             "blocked":advice.blocked,"id":entry.id(),"name":entry.name(),"detail":entry.description(),
             "input":kind == Some(Kind::Remote), "state":state,"source":origin,"actions":actions,
-            "setupReady":setup
+            "setupReady":setup,"controls":controls(&hub, &entry)
         });
         if is_bridge {
             bridge = row;
@@ -325,4 +394,60 @@ fn recheck_and_verify_bundled_and_removed_plugins() {
     assert!(catalog(&request).is_err());
     request["hub"]["plugins"] = json!([]);
     assert!(catalog(&request).is_ok());
+}
+
+#[test]
+fn controls_are_offered_by_state_and_need_the_state_they_asked_for() {
+    let hub = |enabled: bool, running: bool, pid: u32| {
+        let mut row = json!({"id":"roku-ecp","name":"Roku","version":"1.0.0",
+            "enabled":enabled,"running":running,"stopped":enabled && !running,
+            "device_definition":{"config_fields":[{"key":"ip_address","label":"IP"}]}});
+        if running {
+            row["pid"] = json!(pid);
+        }
+        json!({"hub":{"plugins":[row]}})
+    };
+    let row = |v: &Value| {
+        let rows = catalog(v).unwrap()["rows"].clone();
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "roku-ecp")
+            .unwrap()
+            .clone()
+    };
+    let titles = |v: &Value| {
+        let row = row(v);
+        let all = row["controls"].as_array().unwrap().iter();
+        all.map(|c| c["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let on = hub(true, true, 10);
+    assert_eq!(row(&on)["setupReady"], true);
+    assert_eq!(titles(&on), ["Restart", "Stop", "Turn off"]);
+    let stopped = hub(true, false, 0);
+    assert_eq!(row(&stopped)["setupReady"], false);
+    assert_eq!(titles(&stopped), ["Start", "Turn off"]);
+    let off = hub(false, false, 0);
+    assert_eq!(titles(&off), ["Turn on"]);
+    let check = |before: &Value, after: &Value, title: &str| {
+        let plan = row(before)["controls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["title"] == title)
+            .unwrap()
+            .clone();
+        let mut request = after.clone();
+        request["check"] = json!({"phase":"readback","id":"roku-ecp","before":before,
+            "plan":plan,"receipt":{"ok":true,"id":"roku-ecp"}});
+        catalog(&request).is_ok()
+    };
+    assert!(check(&on, &stopped, "Stop") && !check(&on, &on, "Stop"));
+    assert!(check(&on, &off, "Turn off") && !check(&on, &stopped, "Turn off"));
+    assert!(check(&off, &on, "Turn on") && check(&stopped, &on, "Start"));
+    assert!(check(&on, &hub(true, true, 11), "Restart") && !check(&on, &on, "Restart"));
+    let mut other = stopped.clone();
+    other["hub"]["plugins"][0]["version"] = json!("2.0.0");
+    assert!(!check(&on, &other, "Stop"));
 }

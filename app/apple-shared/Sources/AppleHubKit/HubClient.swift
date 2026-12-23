@@ -70,7 +70,8 @@ public actor HubClient {
         self.session = session
     }
 
-    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil) async throws -> Object {
+    func request(_ route: String, _ body: [String: Any]? = nil, method: String? = nil,
+                 refused: ((Int, String?) -> HubError?)? = nil) async throws -> Object {
         let stamp = generation
         let signingIn = route == "auth/token"
         guard !rejected || signingIn else { throw HubError.unauthorized }
@@ -105,7 +106,10 @@ public actor HubClient {
             }
             throw HubError.unauthorized
         }
-        guard (200...299).contains(http.statusCode) else { throw HubError.http(http.statusCode) }
+        guard (200...299).contains(http.statusCode) else {
+            let reason = (try? JSONSerialization.jsonObject(with: data) as? Object)?["error"] as? String
+            throw refused?(http.statusCode, reason) ?? .http(http.statusCode)
+        }
         guard let json = try? JSONSerialization.jsonObject(with: data) as? Object else { throw HubError.invalidResponse }
         if json["ok"] as? Bool == false || json["success"] as? Bool == false { throw HubError.rejected(json["error"] as? String ?? "Hub rejected the request.") }
         return json
@@ -218,7 +222,8 @@ public actor HubClient {
             if legacyID == identity { ram = legacyRAM ?? "RAM unknown" }
         }
         let irOutputs = (json["ir_outputs"] as? Int).map { $0 >= 7 ? 7 : 3 } ?? 3
-        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin, irOutputs: irOutputs)
+        return HubStatus(identity: identity, firmware: json["version"] as? String ?? "Unknown", ramLabel: ram, policy: policy, name: name, isAdmin: admin, irOutputs: irOutputs,
+                         capabilities: Set((json["capabilities"] as? [Any] ?? []).compactMap { $0 as? String }))
     }
     public func activities() async throws -> [Activity] {
         guard let list = try await request("activities")["activities"] as? [Object] else { throw HubError.invalidResponse }

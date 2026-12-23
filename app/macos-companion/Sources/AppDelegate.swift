@@ -34,6 +34,8 @@ import SwiftUI
       // macOS may have reopened the window from last time, and macOS 14 always opens it.
       main?.close()
     } else {
+      // macOS 27 doesn’t always open it by itself.
+      if main == nil { openWindow() }
       NSApp.activate(ignoringOtherApps: true)
     }
     options.dockChanged = { [weak self] in self?.applyDock() }
@@ -44,6 +46,10 @@ import SwiftUI
           [weak self] _ in MainActor.assumeIsolated { self?.options.readLogin() }
         })
     }
+    #if DEBUG
+      if MenuCheck.wanted { MenuCheck.run(session, main: { [weak self] in self?.main }) }
+      Shots.run(session, main: { [weak self] in self?.main }, compact: compact)
+    #endif
     Task { [weak self] in
       await self?.session.keepConnected(
         when: { self?.options.autoConnect == true },
