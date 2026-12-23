@@ -95,7 +95,7 @@ pub fn stop_for(error: &PluginError, doing: &str) -> Stop {
         PluginError::Hub(HubError::Locked(seconds)) => Stop::new(
             "Too many wrong passwords",
             format!(
-                "The Hub waits {} seconds before it takes another try from this phone.",
+                "The Hub waits {} seconds before it takes another try from here.",
                 seconds.unwrap_or(2)
             ),
         ),

@@ -101,11 +101,16 @@ impl HngApp {
             finished,
             slot,
         }));
+        self.now.native_sheet = true;
         // GPUI click handlers run on the main thread.
         unsafe { hng_device_library(slot.map_or(-1, i32::from), session.cast(), request, release) };
         self.tasks.push(cx.spawn(async move |this, cx| {
             let _ = rx.recv().await;
-            let _ = this.update(cx, |this, cx| this.reload(true, cx));
+            let _ = this.update(cx, |this, cx| {
+                this.now.native_sheet = false;
+                this.now_playing_touched();
+                this.reload(true, cx)
+            });
         }));
     }
 }

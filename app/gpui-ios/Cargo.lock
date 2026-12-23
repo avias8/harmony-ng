@@ -1452,6 +1452,17 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "wasi",
+]
+
+[[package]]
+name = "getrandom"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "899def5c37c4fd7b2664648c28120ecec138e4d395b459e5ca34f9cce2dd77fd"
@@ -1541,7 +1552,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1603,7 +1614,7 @@ dependencies = [
 [[package]]
 name = "gpui-macros"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "heck",
  "proc-macro2",
@@ -1614,7 +1625,7 @@ dependencies = [
 [[package]]
 name = "gpui_derive_refineable"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1624,7 +1635,7 @@ dependencies = [
 [[package]]
 name = "gpui_http_client"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1641,7 +1652,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -1656,7 +1667,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_apple"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "async-task",
@@ -1688,7 +1699,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_ios"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -1710,7 +1721,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_linux"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -1735,7 +1746,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_macos"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -1774,7 +1785,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_web"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -1803,7 +1814,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform_windows"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -1832,7 +1843,7 @@ dependencies = [
 [[package]]
 name = "gpui_refineable"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "gpui_derive_refineable",
 ]
@@ -1840,7 +1851,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_d3d11"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "etagere",
@@ -1856,7 +1867,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_metal"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -1878,7 +1889,7 @@ dependencies = [
 [[package]]
 name = "gpui_renderer_wgpu"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -1904,7 +1915,7 @@ dependencies = [
 [[package]]
 name = "gpui_scheduler"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "async-task",
  "backtrace",
@@ -1918,7 +1929,7 @@ dependencies = [
 [[package]]
 name = "gpui_shared_string"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "schemars",
  "serde",
@@ -1928,7 +1939,7 @@ dependencies = [
 [[package]]
 name = "gpui_sum_tree"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "heapless",
  "rayon",
@@ -1937,7 +1948,7 @@ dependencies = [
 [[package]]
 name = "gpui_util"
 version = "0.3.0"
-source = "git+https://github.com/avias8/gpui?rev=88f0df4b#88f0df4b1e6e7c310e62476698baab5c3823542b"
+source = "git+https://github.com/avias8/gpui?rev=b452e9d6#b452e9d6c528294b1d33a1e12db7e2caebc1aaea"
 dependencies = [
  "anyhow",
  "log",
@@ -2079,11 +2090,13 @@ dependencies = [
  "hng-input-editor",
  "hng-plugins",
  "hng-remotes",
+ "image",
  "libc",
  "log",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "objc2-ui-kit",
+ "rustls",
  "security-framework",
  "serde",
  "serde_json",
@@ -3919,6 +3932,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "ring"
+version = "0.17.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+dependencies = [
+ "cc",
+ "cfg-if",
+ "getrandom 0.2.17",
+ "libc",
+ "untrusted",
+ "windows-sys 0.52.0",
+]
+
+[[package]]
 name = "roxmltree"
 version = "0.21.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3965,6 +3992,41 @@ dependencies = [
  "libc",
  "linux-raw-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rustls"
+version = "0.23.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
+dependencies = [
+ "log",
+ "once_cell",
+ "ring",
+ "rustls-pki-types",
+ "rustls-webpki",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "rustls-pki-types"
+version = "1.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "102f35f7de7b06d8c61f1cff6592f5253e0dea431c74867aad5dfd70f44663fb"
+dependencies = [
+ "zeroize",
+]
+
+[[package]]
+name = "rustls-webpki"
+version = "0.103.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
+dependencies = [
+ "ring",
+ "rustls-pki-types",
+ "untrusted",
 ]
 
 [[package]]
@@ -4816,6 +4878,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "untrusted"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
 name = "ureq"
 version = "3.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4825,10 +4893,13 @@ dependencies = [
  "cookie_store",
  "log",
  "percent-encoding",
+ "rustls",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "ureq-proto",
  "utf8-zero",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -5070,6 +5141,15 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webpki-roots"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]
@@ -5444,6 +5524,15 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
+version = "0.52.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "282be5f36a8ce781fad8c8ae18fa3f9beff57ec1b52cb3de0789201425d9a33d"
+dependencies = [
+ "windows-targets",
+]
+
+[[package]]
+name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
@@ -5458,6 +5547,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link 0.101.0",
+]
+
+[[package]]
+name = "windows-targets"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
+dependencies = [
+ "windows_aarch64_gnullvm",
+ "windows_aarch64_msvc",
+ "windows_i686_gnu",
+ "windows_i686_gnullvm",
+ "windows_i686_msvc",
+ "windows_x86_64_gnu",
+ "windows_x86_64_gnullvm",
+ "windows_x86_64_msvc",
 ]
 
 [[package]]
@@ -5477,6 +5582,54 @@ checksum = "e4060a1da109b9d0326b7262c8e12c84df67cc0dbc9e33cf49e01ccc2eb63631"
 dependencies = [
  "windows-link 0.2.1",
 ]
+
+[[package]]
+name = "windows_aarch64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
+
+[[package]]
+name = "windows_aarch64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
+
+[[package]]
+name = "windows_i686_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
+
+[[package]]
+name = "windows_i686_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
+
+[[package]]
+name = "windows_i686_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
+
+[[package]]
+name = "windows_x86_64_gnu"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
+
+[[package]]
+name = "windows_x86_64_gnullvm"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
+
+[[package]]
+name = "windows_x86_64_msvc"
+version = "0.52.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "winnow"

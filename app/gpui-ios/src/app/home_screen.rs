@@ -1,6 +1,6 @@
 //! Hub overview and in-place setup. The remote keeps its own navigation state.
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
-use super::{HngApp, Tab, navigation::device_icon, row, row_text};
+use super::{HngApp, Tab, card, navigation::device_icon, row, row_text};
 use crate::{
     haptics,
     hub::{Hub, HubError},
@@ -25,7 +25,29 @@ pub(super) struct Home {
     pub remotes_from_home: bool,
 }
 
+pub(super) use crate::theme::activity_colours;
+
+/// The overview's panel, a little brighter than the activity's tile.
+fn hero_tint(icon: &str) -> u32 {
+    match icon {
+        "game" => 0x2b5a4c,
+        "movie" => 0x4b3d74,
+        "music" => 0x6a3f47,
+        _ => 0x175672,
+    }
+}
+
 impl Home {
+    /// Closes the name editor; false while it saves.
+    #[cfg(not(target_os = "android"))]
+    pub(super) fn close_editor(&mut self) -> bool {
+        if self.editor.as_ref().is_some_and(|editor| editor.saving) {
+            return false;
+        }
+        self.editor = None;
+        true
+    }
+
     pub(super) fn scroll_id(&self) -> &'static str {
         if self.editor.is_some() {
             "editor"
@@ -44,6 +66,12 @@ pub(super) struct Editor {
     change: Change,
     saving: bool,
     error: Option<String>,
+}
+
+impl Editor {
+    pub(super) fn is_saving(&self) -> bool {
+        self.saving
+    }
 }
 
 #[derive(Clone, PartialEq)]
@@ -250,7 +278,7 @@ impl HngApp {
         let mut form = div()
             .flex()
             .flex_col()
-            .gap_3()
+            .gap_4()
             .child(ui::screen_title(match editor.change {
                 Change::Activity { .. } => "Edit activity",
                 Change::Device { .. } => "Edit device",
@@ -263,13 +291,20 @@ impl HngApp {
                     .flex()
                     .items_center()
                     .gap_3()
+                    .pl_4()
+                    .pr_2()
+                    .py_2()
+                    .rounded(px(16.))
+                    .bg(theme::card())
+                    .border_1()
+                    .border_color(theme::border())
                     .child(div().flex_1().child("Display order"));
                 for (icon, delta) in [("minus", -1), ("plus", 1)] {
                     if delta == 1 {
                         line = line.child(order.map(|o| o.to_string()).unwrap_or("–".into()));
                     }
                     line = line.child(
-                        ui::round_button(icon, icon, theme::key(), theme::text()).on_click(
+                        ui::round_button(icon, icon, theme::key(), theme::text()).size(px(44.)).on_click(
                             cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
                                     change: Change::Activity { order, .. },
@@ -299,15 +334,13 @@ impl HngApp {
                         row("visibility", false)
                             .rounded(px(16.))
                             .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
                             .child(row_text(
                                 "Show on remote",
                                 if hidden { "Hidden" } else { "Visible" },
                             ))
-                            .child(ui::icon(
-                                if hidden { "minus" } else { "check" },
-                                22.,
-                                theme::accent(),
-                            ))
+                            .child(ui::switch(!hidden))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
                                     change: Change::Device { hidden, .. },
@@ -350,6 +383,42 @@ impl HngApp {
             })
     }
 
+    /// What can be added or changed, under the list it is about.
+    fn home_links(&self, devices: bool, cx: &mut Context<Self>) -> Div {
+        let link = |i: usize, icon: &'static str, title: &'static str, detail: &'static str, first: bool| {
+            row(("home-link", i), !first)
+                .children(android_node(title, AndroidRole::Button))
+                .child(ui::icon_tile(icon, false))
+                .child(row_text(title, detail))
+                .child(ui::icon("chevron-right", 18., theme::outline()))
+        };
+        let mut list = card();
+        if devices {
+            #[cfg(any(target_vendor = "apple", target_os = "android"))]
+            {
+                list = list.child(
+                    link(0, "plus", "Add or manage devices", "Infrared codes, updates and activities", true)
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))),
+                );
+            }
+            list = list.child(
+                link(1, "download", "Device plugins", "Apple TV and other network devices",
+                    cfg!(not(any(target_vendor = "apple", target_os = "android"))))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx))),
+            );
+        }
+        let title = if cfg!(target_os = "android") { "Open Hub in browser" } else { "Open full setup" };
+        list.child(
+            link(2, "sliders", title, "Create activities and edit their steps", !devices).on_click(
+                cx.listener(|this, _: &ClickEvent, _, cx| {
+                    if let Some(hub) = &this.hub {
+                        crate::platform_actions::open(cx, &hub.origin);
+                    }
+                }),
+            ),
+        )
+    }
+
     pub(super) fn home_view(&self, cx: &mut Context<Self>) -> AnyElement {
         if let Some(editor) = &self.home.editor {
             return self.editor_view(editor, cx).into_any_element();
@@ -358,32 +427,18 @@ impl HngApp {
         let editable = self.login.as_ref().is_none_or(|l| l.role == "admin");
         // Six large cards fit in three rows. Larger collections share one Edit
         // action, keeping each smaller tile a single, unambiguous tap target.
-        let compact = !devices && self.activities.len() > 6;
-        let editing = compact && editable && self.home.editing_activities;
+        let compact = !devices && self.activities.len() > if self.roomy() { 9 } else { 6 };
+        let editing = editable && self.home.editing_activities;
         let mut body = div()
             .flex()
             .flex_col()
             .gap_4()
             .when(compact, |d| d.gap_2p5());
-        let mut sections = div().flex().p_1().rounded(px(16.)).bg(theme::card());
+        let mut sections = ui::segments();
         for (i, title) in ["Activities", "Devices", "Remotes"].into_iter().enumerate() {
             let selected = i == usize::from(devices);
             sections = sections.child(
-                div()
-                    .id(("section", i))
-                    .children(android_node(title, if selected { AndroidRole::Selected } else { AndroidRole::Button }))
-                    .flex_1()
-                    .h(px(42.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(13.))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_size(px(size::BODY))
-                    .text_color(theme::muted())
-                    .when(selected, |d| {
-                        d.bg(theme::key_raised()).text_color(theme::text())
-                    })
+                ui::segment(("section", i), title, selected)
                     .child(title)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         haptics::tap();
@@ -399,7 +454,7 @@ impl HngApp {
             );
         }
 
-        if compact && editable {
+        if editable && if devices { !self.devices.is_empty() } else { !self.activities.is_empty() } {
             sections = div()
                 .flex()
                 .items_center()
@@ -408,18 +463,22 @@ impl HngApp {
                 .child(
                     div()
                         .id("edit-activities")
-                        .children(android_node(if editing { "Done" } else { "Edit activities" }, AndroidRole::Button))
-                        .h(px(46.))
-                        .px_3()
+                        .children(android_node(if editing { "Done" } else if devices { "Edit devices" } else { "Edit activities" }, AndroidRole::Button))
+                        .h(px(48.))
+                        .px_2()
                         .flex()
                         .items_center()
-                        .rounded(px(15.))
-                        .bg(theme::card())
+                        .rounded(px(16.))
+                        .active(|s| s.opacity(0.6))
                         .text_color(theme::accent())
-                        .font_weight(FontWeight::MEDIUM)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_size(px(size::BODY))
                         .when(editing, |d| {
-                            d.bg(theme::accent()).text_color(theme::on_accent())
+                            d.h(px(40.))
+                                .px_4()
+                                .rounded_full()
+                                .bg(theme::action_face())
+                                .text_color(theme::on_accent())
                         })
                         .child(if editing { "Done" } else { "Edit" })
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -453,11 +512,20 @@ impl HngApp {
                 self.activity_name(id).unwrap_or_else(|| "Activity…".into()),
             ),
             None => match running {
-                Some(a) => ("Now playing", a.name.clone()),
+                Some(a) => ("On now", a.name.clone()),
                 None => ("Standby", "Everything’s off".into()),
             },
         };
-        let mut controls = div().flex().items_center().gap_2().child(
+        #[cfg(not(target_os = "android"))]
+        let caption = match self.playing_line().filter(|_| running.is_some() && target.is_none()) {
+            Some(playing) => format!("{caption} · {playing}").into(),
+            None => gpui::SharedString::from(caption),
+        };
+        // Nothing for a remote to work.
+        let idle = running.is_none()
+            && target.is_none()
+            && (crate::wall::is_ipad() || (self.activities.is_empty() && self.devices.is_empty()));
+        let mut controls = div().flex().items_center().gap_2().when(idle, |d| d.hidden()).child(
             div()
                 .id("remote")
                 .children(android_node("Remote", AndroidRole::Button))
@@ -498,9 +566,16 @@ impl HngApp {
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
                 );
         }
-        let wide = self.wide_panel();
+        // Beside the sidebar the overview has one column, with more tiles to a row.
+        let roomy = self.roomy();
+        let wide = self.wide_panel() && !roomy;
+        // The panel takes the colour of what is on.
+        let tint = target
+            .and_then(|id| self.activities.iter().find(|a| &a.id == id))
+            .or(running.filter(|_| target.is_none()))
+            .map_or(0x1b2a40, |a| hero_tint(ui::activity_icon(a)));
         let header = if wide {
-            ui::hub_panel(0x175672)
+            ui::hub_panel(tint)
                 .flex_col()
                 .px_3()
                 .py_4()
@@ -511,11 +586,11 @@ impl HngApp {
                     .font_weight(FontWeight::SEMIBOLD).child(title))
                 .child(controls.w_full().mt_1())
         } else {
-                ui::hub_panel(0x175672)
+                ui::hub_panel(tint)
                     .px_4()
                     .flex_row_reverse()
                     .when(compact, |d| d.py_3())
-                    .child(ui::hub_art(if compact { 76. } else { 88. }))
+                    .child(ui::hub_art_in_card(if compact { 76. } else { 88. }))
                     .child(
                         div()
                             .flex_1()
@@ -526,19 +601,38 @@ impl HngApp {
                             .when(!compact || target.is_some(), |d| {
                                 d.child(
                                     div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_2()
                                         .text_color(theme::on_accent_container())
                                         .text_size(px(size::SUBTITLE))
-                                        .child(caption),
+                                        .when(running.is_some() && target.is_none(), |d| {
+                                            d.child(ui::dot(theme::live()))
+                                        })
+                                        .when(target.is_some(), |d| {
+                                            d.child(ui::dot(theme::warning()))
+                                        })
+                                        .child(div().min_w_0().truncate().child(caption)),
                                 )
                             })
                             .child(
                                 div()
-                                    .text_size(px(size::SHEET_TITLE))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .truncate()
+                                    // A long name gets two smaller lines instead of an end cut off.
+                                    .map(|d| {
+                                        if title.chars().count() > 18 && !compact && !roomy {
+                                            d.text_size(px(18.))
+                                                .line_height(px(22.))
+                                                .line_clamp(2)
+                                                .text_ellipsis()
+                                                .overflow_hidden()
+                                        } else {
+                                            d.text_size(px(22.)).truncate()
+                                        }
+                                    })
+                                    .font_weight(FontWeight::BOLD)
                                     .child(title),
                             )
-                            .child(controls.mt_2()),
+                            .child(controls.mt_2().when(roomy, |d| d.max_w(px(360.)))),
                     )
         };
         let mut side = None;
@@ -548,21 +642,7 @@ impl HngApp {
         } else {
             body = body.child(header);
         }
-        body = body.child(sections)
-            .when(devices, |d| {
-                d.child(
-                    ui::button("device-plugins", "Device plugins", ui::Tone::Tonal).on_click(
-                        cx.listener(|this, _: &ClickEvent, _, cx| this.open_device_plugins(cx)),
-                    ),
-                )
-            });
-        #[cfg(any(target_vendor = "apple", target_os = "android"))]
-        if devices && editable {
-            body = body.child(
-                ui::button("device-library", "Add or manage devices", Tone::Filled)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))),
-            );
-        }
+        body = body.child(sections);
         // Preserve the complete inventory for existing activity bindings.
         let visible: Vec<_> = self
             .devices
@@ -574,18 +654,15 @@ impl HngApp {
         } else {
             self.activities.len()
         };
-        let mut list = if devices {
-            div()
-                .flex()
-                .flex_col()
-                .rounded(px(20.))
-                .bg(theme::card())
-                .overflow_hidden()
+        let mut list = if devices && roomy {
+            div().grid().grid_cols(2).gap_3()
+        } else if devices {
+            card()
         } else {
             // Extra activities flow into new rows in the page's vertical scroller.
             div()
                 .grid()
-                .grid_cols(2)
+                .grid_cols(if roomy { 3 } else { 2 })
                 .gap_3()
                 .when(compact, |d| d.gap_2p5())
         };
@@ -595,11 +672,7 @@ impl HngApp {
                 let detail = if d.hide_on_remote {
                     "Hidden on remote".into()
                 } else {
-                    [d.kind.as_str(), d.model.as_str()]
-                        .into_iter()
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" · ")
+                    crate::profiles::detail(d)
                 };
                 (
                     d.name.clone(),
@@ -616,7 +689,9 @@ impl HngApp {
                 let on = running.is_some_and(|r| r.id == a.id);
                 let n = a.device_ids.len();
                 let detail = if on {
-                    "Now playing".into()
+                    "On now".into()
+                } else if target == Some(&a.id) {
+                    "Starting…".into()
                 } else if cfg!(target_os = "android") && n == 0 {
                     // Older configurations can have command sequences with
                     // devices but no deviceIds list.
@@ -638,41 +713,25 @@ impl HngApp {
                 )
             };
             let name = title.clone();
-            let edit = change.clone();
-            let edit_button = {
-                let name = title.clone();
-                move |cx: &mut Context<Self>| {
-                    ui::round_button(
-                        ("edit", i),
-                        "sliders",
-                        gpui::rgba(0x0a0e173a).into(),
-                        theme::muted(),
-                    )
-                    .size(px(44.))
-                    .on_click(cx.listener(
-                        move |this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.begin_edit(&name, edit.clone(), cx);
-                        },
-                    ))
-                }
-            };
             let item = if devices {
-                row(("item", i), i > 0)
+                row(("item", i), i > 0 && !roomy)
+                    .when(roomy, |d| {
+                        d.min_w_0()
+                            .rounded(px(20.))
+                            .bg(theme::card())
+                            .border_1()
+                            .border_color(theme::border())
+                    })
                     .children(android_node(&title, AndroidRole::Button))
                     .child(ui::icon_tile(icon, on))
                     .child(row_text(title, detail))
-                    .when(editable, |d| d.child(edit_button(cx)))
-                    .when(!editable, |d| {
-                        d.child(ui::icon("chevron-right", 18., theme::muted()))
+                    .child(if editing {
+                        ui::icon("sliders", 20., theme::accent())
+                    } else {
+                        ui::icon("chevron-right", 18., theme::outline())
                     })
             } else {
-                let (tint, accent) = match icon {
-                    "game" => (0x203d37, 0x70e1b6),
-                    "movie" => (0x393052, 0xc4a2ff),
-                    "music" => (0x492f37, 0xffab96),
-                    _ => (0x163953, 0x76d5ff),
-                };
+                let (tint, accent) = activity_colours(icon);
                 let accent = gpui::Hsla::from(gpui::rgb(accent));
                 div()
                     .id(("item", i))
@@ -695,6 +754,8 @@ impl HngApp {
                         gpui::linear_color_stop(theme::card(), 1.),
                     ))
                     .active(|s| s.opacity(0.7))
+                    // The last of an odd number has the row to itself.
+                    .when(!roomy && count % 2 == 1 && i + 1 == count, |d| d.col_span(2))
                     .map(|tile| {
                         if compact {
                             tile.relative()
@@ -740,16 +801,49 @@ impl HngApp {
                                             .child(ui::dot(theme::live())),
                                     )
                                 })
+                        } else if !roomy && count % 2 == 1 && i + 1 == count {
+                            tile.flex_row()
+                                .items_center()
+                                .px_4()
+                                .py_4()
+                                .child(ui::icon(icon, 32., accent))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_0p5()
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(title),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_size(px(size::SUBTITLE))
+                                                .text_color(if on { accent } else { theme::muted() })
+                                                .child(detail),
+                                        ),
+                                )
+                                .when(editing, |d| {
+                                    d.child(ui::icon("sliders", 20., theme::text()))
+                                })
+                                .when(on && !editing, |d| d.child(ui::dot(theme::live())))
                         } else {
                             tile.child(
                                 div()
-                                    .h(px(44.))
+                                    .h(px(40.))
                                     .flex()
                                     .items_center()
-                                    .pl_1()
+                                    .px_1()
                                     .justify_between()
                                     .child(ui::icon(icon, 32., accent))
-                                    .when(editable, |d| d.child(edit_button(cx))),
+                                    .when(editing, |d| {
+                                        d.child(ui::icon("sliders", 20., theme::text()))
+                                    })
+                                    .when(on && !editing, |d| d.child(ui::dot(theme::live()))),
                             )
                             .child(
                                 div()
@@ -760,8 +854,11 @@ impl HngApp {
                                     .pb_1()
                                     .child(
                                         div()
-                                            .truncate()
-                                            .font_weight(FontWeight::MEDIUM)
+                                            .line_height(px(20.))
+                                            .line_clamp(2)
+                                            .text_ellipsis()
+                                            .overflow_hidden()
+                                            .font_weight(FontWeight::SEMIBOLD)
                                             .child(title),
                                     )
                                     .child(
@@ -777,6 +874,10 @@ impl HngApp {
             list = list.child(
                 item.on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| match &change {
+                        Change::Device { .. } if editing => {
+                            this.home.editing_activities = false;
+                            this.begin_edit(&name, change.clone(), cx);
+                        }
                         Change::Device { id, .. } => {
                             this.home_open = false;
                             this.tab = Tab::Devices;
@@ -797,11 +898,11 @@ impl HngApp {
             );
         }
         if count == 0 {
-            body = body.child(ui::subtitle(if devices {
-                "No devices yet."
+            body = body.child(if devices {
+                ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
             } else {
-                "No activities yet."
-            }));
+                ui::empty("tv", "No activities yet", "Make your first one in the full setup.")
+            });
         } else {
             body = body.child(list);
         }
@@ -812,15 +913,7 @@ impl HngApp {
                     this.leave_remote();
                     cx.emit(hng_android_platform::Switch);
                 })));
-            d.child(
-                ui::button("setup", if cfg!(target_os = "android") { "Open Hub in browser" } else { "Open full setup" }, Tone::Tonal).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        if let Some(hub) = &this.hub {
-                            crate::platform_actions::open(cx, &hub.origin);
-                        }
-                    },
-                )),
-            )
+            d.child(self.home_links(devices, cx))
         });
         match side {
             Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),

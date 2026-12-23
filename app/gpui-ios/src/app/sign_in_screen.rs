@@ -6,8 +6,7 @@ use crate::{
     ui,
 };
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, FontWeight, div, linear_color_stop, linear_gradient,
-    prelude::*, px, rgb,
+    AnyElement, ClickEvent, Context, Div, FontWeight, div, prelude::*, px,
 };
 
 impl HngApp {
@@ -22,17 +21,8 @@ impl HngApp {
             .px_4()
             .when(back, |d| {
                 d.child(
-                    div()
-                        .id("other-hub")
-                        .children(crate::platform_actions::control("Hubs", crate::platform_actions::Control::Button))
-                        .flex()
-                        .items_center()
-                        .h(px(44.))
-                        .text_color(theme::accent())
-                        .gap_1()
-                        .child(ui::icon("chevron-left", 18., theme::accent()))
-                        .child("Hubs")
-                        .active(|s| s.opacity(0.65))
+                    ui::round_button("other-hub", "chevron-left", theme::key(), theme::text())
+                        .size(px(40.))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             window.dismiss_virtual_keyboard();
                             if this.screen == Screen::Hubs {
@@ -156,7 +146,7 @@ impl HngApp {
                         div()
                             .max_w_full()
                             .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
+                            .font_weight(FontWeight::BOLD)
                             .text_size(px(if compact {
                                 size::SHEET_TITLE
                             } else {
@@ -176,9 +166,12 @@ impl HngApp {
                         .flex()
                         .flex_col()
                         .min_w_0()
-                        .rounded(px(14.))
-                        .p_3()
-                        .bg(theme::power())
+                        .rounded(px(16.))
+                        .px_4()
+                        .py_3()
+                        .bg(theme::power().opacity(0.55))
+                        .border_1()
+                        .border_color(theme::on_power().opacity(0.2))
                         .child(ui::error_text(error)),
                 )
             })
@@ -198,12 +191,8 @@ impl HngApp {
                     .gap_2()
                     .mt_1()
                     .h(px(54.))
-                    .rounded(px(16.))
-                    .bg(linear_gradient(
-                        100.,
-                        linear_color_stop(rgb(0x65e1ef), 0.),
-                        linear_color_stop(rgb(0x4bb4ff), 1.),
-                    ))
+                    .rounded_full()
+                    .bg(theme::action_face())
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_size(px(17.))
                     .text_color(theme::on_accent())

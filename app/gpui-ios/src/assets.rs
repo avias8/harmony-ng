@@ -36,6 +36,14 @@ macro_rules! icons {
 }
 
 icons!(
+    "devices",
+    "dpad",
+    "gesture",
+    "keyboard",
+    "star",
+    "light",
+    "shade",
+    "touchpad",
     "lock",
     "unlock",
     "arrow-right",
@@ -81,6 +89,7 @@ icons!(
     "remote",
     "download",
     "trash",
+    "expand",
 );
 
 pub struct Assets;

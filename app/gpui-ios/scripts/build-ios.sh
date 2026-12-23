@@ -17,7 +17,8 @@ export IPHONEOS_DEPLOYMENT_TARGET=15.0
 
 case "$mode" in
   sim)
-    target=aarch64-apple-ios-sim; platform=iphonesimulator; profile=debug; flags= ;;
+    target=aarch64-apple-ios-sim; platform=iphonesimulator; profile=debug; flags=
+    [ "$(uname -m)" = arm64 ] || target=x86_64-apple-ios ;;
   device)
     : "${TEAM:?}" "${PROFILE:?}" "${IDENTITY:?}" "${DEVICE:?}"
     target=aarch64-apple-ios; platform=iphoneos; profile=release; flags=--release ;;

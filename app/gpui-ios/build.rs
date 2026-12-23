@@ -12,7 +12,8 @@ fn main() {
     if target.ends_with("apple-darwin") {
         device_library(&target);
     }
-    if target.ends_with("apple-ios-sim") {
+    // An Intel Mac's simulator has no "-sim" in its target.
+    if target.ends_with("apple-ios-sim") || target == "x86_64-apple-ios" {
         let dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         println!(
             "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__entitlements,{dir}/ios/simulator.entitlements"

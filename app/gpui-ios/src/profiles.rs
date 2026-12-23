@@ -494,7 +494,8 @@ pub fn panel(d: &Device, kind: Kind) -> Panel {
         }
         if let Some((_, _, down)) = halves.iter().find(|(s, u, _)| s == stem && !*u) {
             p.steppers.push(Stepper {
-                label: label(&words(stem)),
+                // From the command, as the stem has lost its spaces.
+                label: label(words(name).split_last().map_or(&[][..], |(_, w)| w)),
                 down: down.clone(),
                 up: name.clone(),
             });
@@ -760,6 +761,28 @@ impl Panel {
     }
 }
 
+/// What a device of [`Kind::Other`] is, from its type, for its icon and name alone.
+pub enum Other {
+    Light,
+    Shade,
+    Audio,
+    Unknown,
+}
+
+pub fn other(d: &Device) -> Other {
+    let kind = d.kind.to_lowercase();
+    let is = |words: &[&str]| words.iter().any(|w| kind.contains(w));
+    if is(&["light", "lamp"]) {
+        Other::Light
+    } else if is(&["blind", "shade", "curtain"]) {
+        Other::Shade
+    } else if is(&["audio", "speaker", "subwoofer"]) {
+        Other::Audio
+    } else {
+        Other::Unknown
+    }
+}
+
 /// What a device is, in a word or two, for the head of its remote.
 pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
     let text = format!("{} {}", d.kind, d.name).to_lowercase();
@@ -771,7 +794,77 @@ pub fn kind_label(d: &Device, kind: Kind) -> &'static str {
         Kind::Display => "TV",
         Kind::Tuner => "Cable box",
         Kind::Game => "Console",
-        Kind::Other => "Device",
+        Kind::Other => match other(d) {
+            Other::Light => "Light",
+            Other::Shade => "Shades",
+            Other::Audio => "Audio",
+            Other::Unknown => "Device",
+        },
+    }
+}
+
+/// A command's name with its words apart, for reading: "InputBluRay2" is "Input Blu Ray 2".
+pub fn spaced(name: &str) -> String {
+    // The arrow keys: "DirectionUp" says no more than "Up".
+    if let Some(way @ ("Up" | "Down" | "Left" | "Right")) = name.strip_prefix("Direction") {
+        return way.to_owned();
+    }
+    let mut out = String::with_capacity(name.len() + 4);
+    let mut last: Option<char> = None;
+    for c in name.chars() {
+        if let Some(l) = last
+            && ((l.is_lowercase() && c.is_uppercase())
+                || (l.is_alphabetic() && c.is_ascii_digit() && !name.contains(' '))
+                || (l.is_ascii_digit() && c.is_uppercase() && out.chars().any(char::is_lowercase)))
+        {
+            out.push(' ');
+        }
+        out.push(c);
+        last = Some(c);
+    }
+    // Names that are not the words they are written with.
+    for (apart, read) in [
+        ("You Tube", "YouTube"),
+        ("Blu Ray", "Blu-ray"),
+        ("Hdmi", "HDMI"),
+        ("Cbl Sat", "Cable/Sat"),
+        ("Play Pause", "Play/Pause"),
+        ("Tv", "TV"),
+        ("Usb", "USB"),
+    ] {
+        if let Some(at) = out.find(apart) {
+            let after = out[at + apart.len()..].chars().next();
+            if !after.is_some_and(char::is_lowercase) {
+                out.replace_range(at..at + apart.len(), read);
+            }
+        }
+    }
+    out
+}
+
+/// A device in a list: what it is and its model.
+pub fn detail(d: &Device) -> String {
+    [kind_label(d, kind(d)), d.model.trim()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+#[cfg(test)]
+#[test]
+fn command_names_read_as_words() {
+    for (name, read) in [
+        ("InputBluRay2", "Input Blu-ray 2"),
+        ("InputHdmi1", "Input HDMI 1"),
+        ("YouTube", "YouTube"),
+        ("DirectionUp", "Up"),
+        ("Zone2On", "Zone 2 On"),
+        ("HDR", "HDR"),
+        ("Power Toggle", "Power Toggle"),
+        ("play", "play"),
+    ] {
+        assert_eq!(spaced(name), read);
     }
 }
 

@@ -1,0 +1,66 @@
+name: iPhone and iPad app in the simulator
+
+on:
+  push:
+    branches: ['claude/**']
+    paths:
+      - '.github/workflows/app-ios-ui.yml'
+      - 'app/gpui-ios/**'
+      - 'app/macos-companion/Tests/fixture.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# No run cancels another: a machine can take an hour to come, and a run on it is worth finishing.
+
+jobs:
+  ui:
+    if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
+    name: ${{ matrix.device }}, ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Intel too, because the Apple silicon pool is often full.
+          - { device: 'iPad Pro 11-inch', runner: macos-26 }
+          - { device: 'iPad Pro 11-inch', runner: macos-15-intel }
+          - { device: 'iPhone 17 Pro', runner: macos-15-intel }
+    defaults:
+      run:
+        working-directory: app/gpui-ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/gpui-ios
+          cache-on-failure: true
+
+      - name: Prepare the tools
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          xcodebuild -version
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
+          command -v xcodegen || brew install --quiet xcodegen
+          # These download from static.rust-lang.org, which sometimes stalls.
+          again() { "$@" || { sleep 15; "$@"; } || { sleep 60; "$@"; }; }
+          again rustup show
+          [ "$(uname -m)" = arm64 ] || again rustup target add x86_64-apple-ios
+
+      - name: Build the app and run the UI tests
+        run: scripts/ui-test.sh "${{ matrix.device }}" "$RUNNER_TEMP/ui"
+
+      - name: Save the pictures and results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-${{ matrix.device }}-${{ matrix.runner }}
+          path: |
+            ${{ runner.temp }}/ui/pictures
+            ${{ runner.temp }}/ui/*.log
+          retention-days: 7

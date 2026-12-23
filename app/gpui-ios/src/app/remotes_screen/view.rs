@@ -31,35 +31,6 @@ impl HngApp {
                     .child(ui::screen_title("Remotes"))
                     .when(r.loaded, |d| d.child(status_line(dot, label))),
             );
-        if r.busy.is_none() && !r.remotes.ps3_pairing {
-            body = body.child(
-                ui::button("remote-plugins", "Remote plugins", Tone::Tonal).on_click(
-                    cx.listener(|this, _: &ClickEvent, _, cx| this.open_remote_plugins(cx)),
-                ),
-            );
-        }
-        if r.loaded && r.busy.is_none() && !r.remotes.ps3_pairing && r.confirm.is_none() {
-            body = body.child(
-                ui::button(
-                    "radio-add",
-                    if r.radio_prompt {
-                        "Cancel"
-                    } else {
-                        "Pair Harmony remote"
-                    },
-                    Tone::Tonal,
-                )
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.remotes.radio_prompt = !this.remotes.radio_prompt;
-                    cx.notify();
-                })),
-            );
-            if r.radio_prompt {
-                body = body.child(ui::subtitle("Keep the remote nearby. After starting, hold Menu and Mute together or open RF Pairing on its touchscreen."))
-                    .child(ui::button("radio-search","Start pairing",Tone::Filled)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pair_radio(cx))));
-            }
-        }
         if let Some(stop) = r.problem.as_ref().or(r.bt_issue.as_ref()) {
             body = body.child(self.remotes_error(stop, cx));
         }
@@ -78,9 +49,12 @@ impl HngApp {
         if let Some(message) = &r.notice {
             body = body.child(status_line(theme::live(), message.clone()));
         }
+        // The guide leads while it is in use, and comes after the paired remotes otherwise.
+        let pairing = r.busy == Some(Busy::Pairing) || r.remotes.ps3_pairing;
         if r.bt_issue.is_none()
             && r.remotes.ps3.is_none()
             && !r.problem.as_ref().is_some_and(|s| s.sign_in)
+            && pairing
         {
             body = body.child(self.ps3_card(cx));
         }
@@ -92,7 +66,7 @@ impl HngApp {
             body = body.child(note_card(
                 "remote",
                 "No paired remotes",
-                "Choose Pair Harmony remote to get started.",
+                "Pair one below to get started.",
             ));
         } else if !remotes.is_empty() {
             body = body.child(
@@ -102,10 +76,7 @@ impl HngApp {
                     .justify_between()
                     .pt_1()
                     .child(
-                        div()
-                            .text_color(theme::accent())
-                            .text_size(px(size::SECTION))
-                            .child(format!("Paired · {}", remotes.len())),
+                        ui::section_label(format!("Paired · {}", remotes.len())).pt_0(),
                     )
                     .when(r.link == Some(true), |d| {
                         d.child(ui::subtitle("Press a button to test it"))
@@ -115,7 +86,61 @@ impl HngApp {
                 body = body.child(self.remote_card(i, remote, width, cx));
             }
         }
+        if !pairing {
+            body = body.child(self.add_remotes(cx));
+        }
         div().flex().justify_center().child(body).into_any_element()
+    }
+
+    /// The ways to add a remote.
+    fn add_remotes(&self, cx: &mut Context<Self>) -> Div {
+        let r = &self.remotes;
+        let mut add = div().flex().flex_col().gap_3().child(ui::section_label("Add a remote"));
+        let mut links = crate::app::card();
+        let pair = r.busy.is_none() && r.confirm.is_none();
+        if pair {
+            links = links.child(
+                crate::app::row("radio-add", false)
+                    .children(crate::platform_actions::control("Pair Harmony remote", crate::platform_actions::Control::Button))
+                    .child(ui::icon_tile("signal", r.radio_prompt))
+                    .child(crate::app::row_text("Pair Harmony remote", "Elite, Companion, Touch and more"))
+                    .child(ui::icon(
+                        if r.radio_prompt { "chevron-up" } else { "chevron-down" },
+                        18.,
+                        theme::outline(),
+                    ))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.remotes.radio_prompt = !this.remotes.radio_prompt;
+                        cx.notify();
+                    })),
+            );
+            if r.radio_prompt {
+                links = links.child(
+                    div().flex().flex_col().gap_3().px_4().pb_4()
+                        .child(ui::subtitle("Keep the remote nearby. After starting, hold Menu and Mute together or open RF Pairing on its touchscreen."))
+                        .child(ui::button("radio-search", "Start pairing", Tone::Filled)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pair_radio(cx)))),
+                );
+            }
+        }
+        if r.busy.is_none() {
+            links = links.child(
+                crate::app::row("remote-plugins", pair)
+                    .children(crate::platform_actions::control("Remote plugins", crate::platform_actions::Control::Button))
+                    .child(ui::icon_tile("download", false))
+                    .child(crate::app::row_text("Remote plugins", "Support for other remotes"))
+                    .child(ui::icon("chevron-right", 18., theme::outline()))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_remote_plugins(cx))),
+            );
+            add = add.child(links);
+        }
+        if r.bt_issue.is_none()
+            && r.remotes.ps3.is_none()
+            && !r.problem.as_ref().is_some_and(|s| s.sign_in)
+        {
+            add = add.child(self.ps3_card(cx));
+        }
+        add
     }
 
     fn remotes_error(&self, stop: &Stop, cx: &mut Context<Self>) -> Div {
@@ -375,7 +400,6 @@ impl HngApp {
                             .h(px(44.))
                             .text_size(px(size::SECTION))
                             .text_color(theme::muted())
-                            .child(ui::icon("minus", 16., theme::muted()))
                             .child(if unpairing {
                                 text::UNPAIRING
                             } else {

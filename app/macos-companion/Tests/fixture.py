@@ -1,7 +1,7 @@
 """A loopback-only simulation. No forwarding or hardware access."""
 import sys, os, base64, hashlib, json, time, copy
 from pathlib import Path
-from threading import Event
+from threading import Event, Thread
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 keys = "DirectionUp DirectionDown DirectionLeft DirectionRight Select Back Menu Guide Home Info Exit Play Pause Stop Rewind FastForward ChannelUp ChannelDown PowerOn PowerOff InputHDMI1".split()
@@ -164,9 +164,11 @@ routes={"plugins":{"ok":True,"platform":"v4","ipv6_available":True,"config_migra
   "storage":{"total_bytes":25165824,"free_bytes":11534336},"mem_total_kb":126000,"mem_available_kb":58000},
  "plugins/marketplace":{"ok":True,"marketplace":[]},"auth/me":{"auth_enabled":True,"authenticated":True},"status":status,"activities":{"activities":activities},"activity":state,"inventory":{"devices":devices},"bt-status":bt,
  "rf/status":{"slots":[dict(slot=1,active=True,model="companion",name="Harmony Companion",battery={"percent":84}),dict(slot=2,active=True,model="elite",name="Harmony Elite",has_screen=True,battery={"percent":68})]},
- "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log}
+ "rf-mapping?slot=2":{"activities":{"2":{"DirectionUp":{"deviceId":"3","command":"Up"},"VolumeMute":{"deviceId":"2","command":"Mute"}}}},"log":log,"now-playing":{"state":"stopped"}}
 # Optional shared Companion scenario. Exercise a real drop before the running event.
 reconnect = "--reconnect" in sys.argv
+# Log what a client sends over its WebSocket too, such as the remote's keys.
+socket_log = "--log-socket" in sys.argv
 # Opt-in auth lifecycle shared by Swift and Rust. Never record authorization headers.
 lifecycle = "--lifecycle" in sys.argv
 mode = {"name": "online"}
@@ -246,6 +248,22 @@ def save_plugin(row,device=None):
         device["config"].setdefault(f["key"],f.get("default",False if f["type"]=="boolean" else ""))
     return {"ok":True,"deviceId":device["id"],"id":device["id"]},200
 
+def log_socket(stream):
+    """Logs each text message of a client as [its action, the rest]. Clients mask theirs."""
+    try:
+        while head := stream.read(2):
+            size = head[1] & 0x7f
+            if size > 125:
+                size = int.from_bytes(stream.read(2 if size == 126 else 8), "big")
+            mask, data = stream.read(4), stream.read(size)
+            if head[0] & 0xf == 8:
+                return
+            if head[0] & 0xf == 1:
+                row = json.loads(bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
+                log.append([row.pop("action", "ws"), row])
+    except (OSError, ValueError, IndexError):
+        return
+
 class Hub(BaseHTTPRequestHandler):
  def log_message(self,*args):pass
  def reply(self,v,code=200):
@@ -324,8 +342,14 @@ class Hub(BaseHTTPRequestHandler):
             except OSError:
                 pass
             return
+        if socket_log:
+            Thread(target=log_socket, args=(self.rfile,), daemon=True).start()
         try:
+            told = routes["now-playing"]
             while True:
+                if routes["now-playing"] is not told:
+                    told = routes["now-playing"]
+                    send_frame(self.wfile, dict(told, type="now_playing", ts=int(time.time())))
                 for k in ["Ha1","Ha2","Ha3","Ha4","RockerUp","RockerDown"]:
                     for a in ["press","release"]:
                         data=json.dumps(dict(type="button",slot=1,button=k,action=a,source="remote_rf")).encode()
@@ -453,6 +477,7 @@ class Hub(BaseHTTPRequestHandler):
     elif route=="activity":
         state.update(activity=row["activity"],state=1 if reconnect else 2)
         started.set()
+    elif route=="now-playing":routes[route]=dict(row,updated_ts=int(time.time()))
     elif route=="poweroff":state.update(activity="-1",state=0)
     elif route=="bt-bd-remote":bt["bd_remote"]={"addr":"AA:BB:CC:DD:EE:FF"}
     elif route!="ir-send":return self.reply({},404)

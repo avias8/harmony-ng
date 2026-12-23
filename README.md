@@ -114,6 +114,29 @@ System, dark, light and signature themes; English, German, French, Dutch, Spanis
 
 ---
 
+## iPad App
+
+On an iPad, the iOS app fills the screen with what the running activity plays, so an iPad left on a stand works as a large Harmony screen.
+
+<div align="center">
+  <table>
+    <tr>
+      <td width="50%" valign="top" align="center"><b>Now playing</b><br><br><img src="docs/images/ipad_playing.png" alt="iPad: cover, title, progress and playback keys" width="100%"></td>
+      <td width="50%" valign="top" align="center"><b>Left alone</b><br><br><img src="docs/images/ipad_resting.png" alt="iPad at rest: cover and title on black, without the keys" width="100%"></td>
+    </tr>
+    <tr>
+      <td width="50%" valign="top" align="center"><b>Nothing reported</b><br><br><img src="docs/images/ipad_clock.png" alt="iPad: large clock with the running activity and its devices" width="100%"></td>
+      <td width="50%" valign="top" align="center"><b>Clock, left alone</b><br><br><img src="docs/images/ipad_clock_resting.png" alt="iPad at rest: a dim clock on black" width="100%"></td>
+    </tr>
+  </table>
+</div>
+
+At rest the screen goes darker with the room, the keys fade, and everything moves a little each minute to protect OLED panels. A touch brings the keys back. Titles come from the Hub, so they need a plugin that reports what plays, as the Apple TV plugin does. Covers are looked up online only after you allow it.
+
+Drawn by the app's own code with sample data. Posters: [Big Buck Bunny](https://peach.blender.org) and [Sintel](https://durian.blender.org), © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
+
+---
+
 ## Architecture Overview
 
 ```

@@ -97,6 +97,21 @@ pub struct Edited;
 
 impl EventEmitter<Submitted> for TextInput {}
 impl EventEmitter<Edited> for TextInput {}
+
+thread_local! {
+    static EDITED: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// When text in any field last changed. The software keyboard sends no touches or keys.
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn last_edited() -> Option<std::time::Instant> {
+    EDITED.get()
+}
+
+fn edited(cx: &mut Context<TextInput>) {
+    EDITED.set(Some(std::time::Instant::now()));
+    cx.emit(Edited);
+}
 impl EventEmitter<CompanionFilled> for TextInput {}
 
 impl TextInput {
@@ -483,7 +498,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range = None;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
     }
 
     fn replace_text_in_range(
@@ -511,7 +526,7 @@ impl EntityInputHandler for TextInput {
         self.marked_range.take();
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
         if submit {
             cx.emit(Submitted);
         }
@@ -552,7 +567,7 @@ impl EntityInputHandler for TextInput {
         self.selection_reversed = false;
         window.notify_text_input_changed(&self.focus_handle);
         cx.notify();
-        cx.emit(Edited);
+        edited(cx);
     }
 
     fn bounds_for_range(
@@ -819,7 +834,7 @@ impl Render for TextInput {
                             let _ = view.update(cx, |this, cx| {
                                 if this.content == initial {
                                     this.set_text(value, cx);
-                                    cx.emit(Edited);
+                                    edited(cx);
                                 }
                             });
                         }
@@ -832,15 +847,15 @@ impl Render for TextInput {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .w_full()
-            .px_3p5()
-            .py_3()
-            .rounded_lg()
-            .bg(theme::field())
+            .px_4()
+            .py_3p5()
+            .rounded(px(16.))
+            .bg(theme::card())
             .border_1()
             .border_color(if focused {
                 theme::accent()
             } else {
-                theme::outline()
+                theme::border()
             })
             .text_color(theme::text())
             .text_size(px(17.))
@@ -848,9 +863,6 @@ impl Render for TextInput {
             .when_some(self.leading_icon, |d, icon| {
                 d.items_center()
                     .gap_3()
-                    .rounded(px(16.))
-                    .bg(theme::card())
-                    .px_4()
                     .py_4()
                     .overflow_hidden()
                     .border_color(if focused {
