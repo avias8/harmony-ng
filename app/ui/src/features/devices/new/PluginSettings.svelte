@@ -3,7 +3,9 @@
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
   import { pluginPairing } from '../../../lib/services/plugins';
-  import type { InstalledPlugin } from '../../../lib/services/types';
+  import type { InstalledPlugin, PluginConfigField } from '../../../lib/services/types';
+  import PickListButton from '../PickListButton.svelte';
+  import { hasPickList } from '../pick-list';
   import PairingSheet from '../../settings/plugins/PairingSheet.svelte';
   import PluginConfigFields from '../PluginConfigFields.svelte';
   import { configFields, type ConfigValue } from '../plugin-config';
@@ -40,9 +42,11 @@
     fields={configFields(plugin)}
     {values}
     onchange={(key, value) => (values[key] = value)}
+    extra={pickList}
   />
 
-  {#if pairing}
+  <!-- A pick list runs the same search, and keeps the choice. -->
+  {#if pairing && !hasPickList(plugin, pairing)}
     <p class="text">
       {pairing.description || t('device_new.pairing_help', { name: pluginTypeName(plugin) })}
     </p>
@@ -53,6 +57,20 @@
     </div>
   {/if}
 </section>
+
+{#snippet pickList(field: PluginConfigField)}
+  {#if pairing}
+    <PickListButton
+      {http}
+      {plugin}
+      {pairing}
+      {field}
+      value={String(values[field.key] ?? '')}
+      port={values.port}
+      onpick={(value) => (values[field.key] = value)}
+    />
+  {/if}
+{/snippet}
 
 {#if pairing}
   <PairingSheet

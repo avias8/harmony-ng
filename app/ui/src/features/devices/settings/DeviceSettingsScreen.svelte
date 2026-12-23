@@ -295,6 +295,7 @@
 
       {#each form.plugins as pluginId (pluginId)}
         <PluginSettingsSection
+          {http}
           {pluginId}
           plugin={plugins.find((each) => each.id === pluginId)}
           config={form.pluginConfigs[pluginId] ?? {}}

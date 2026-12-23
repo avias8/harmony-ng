@@ -79,6 +79,8 @@ DEVICES = {"devices": [
      "controlPort": 7, "commands": [{"name": n, "keyCode": "x"} for n in ("DirectionUp", "Select", "Menu", "Stop", "Rewind")]},
     {"id": "4", "name": "Receiver", "type": "IR", "manufacturer": "Sony", "model": "STR",
      "controlPort": 7, "commands": [{"name": "InputMediaBox", "keyCode": "x"}, {"name": "VolumeUp", "keyCode": "x"}]},
+    {"id": "6", "name": "Consoles", "type": "plugin:finder", "plugin": "finder", "config": {"hosts": "10.0.0.1"},
+     "commands": [{"name": "Select", "keyCode": "PLUGIN:finder:Select"}]},
 ]}
 ACTIVITIES = {"activities": [
     {"id": "2", "name": "Watch Apple TV", "type": "Custom", "icon": "appletv.png", "order": 0,
@@ -89,6 +91,15 @@ ACTIVITIES = {"activities": [
     {"id": "5", "name": "Listen", "type": "Custom", "icon": "generic.png", "order": 1,
      "deviceIds": ["4"], "startSequence": [], "stopSequence": []},
 ]}
+
+
+# A device whose setting is filled from a pick list of what its plugin finds
+FINDER = {
+    "id": "finder", "version": "1.0.0", "entrypoint": "bin/drv",
+    "pairing": {"supported": True, "type": "listen", "requires_host": False, "timeout_s": 10},
+    "device_definition": {"display_name": "Finder", "config_fields": [
+        {"key": "hosts", "type": "string", "picker": {"source": "pairing", "button": "Find"}}]},
+}
 
 
 def bind(dev, cmd):
@@ -312,6 +323,36 @@ def main():
         saved = next(d for d in devs["devices"] if str(d["id"]) == str(pid))
         check(res.get("stage") == "done" and saved["config"].get("port") == 7621,
               "re-pair preserves existing port", str(saved["config"]))
+
+        # A pick list: the search's items reach the clients as short text, and nothing is saved.
+        install(hub, "finder", FINDER)
+        finder = PluginSocket("finder")
+        st, ids = hub.http_get("/api/pair-session/devices")
+        check("6" not in ids, "a device without an address is not listed yet", str(ids))
+        st, res = hub.http_post("/api/pair-session", {"action": "pair_device", "device_id": "6", "client": "app"})
+        check(st == 200, "a pick-list device without an address can search", str((st, res)))
+        dg = finder.recv()
+        check(dg.get("action") == "start_pair" and not dg.get("host"), "the search needs no host", str(dg))
+        found = [{"id": "10.0.0.2", "label": "Console", "detail": "10.0.0.2", "secret": "x"},
+                 {"id": "", "label": "no id"}, "text", {"id": "a, b"}, {"id": "10.0.0.3", "label": 5, "detail": "d" * 200}]
+        found += [{"id": "n%d" % i} for i in range(40)]
+        write_status("finder", {"ok": True, "action": "start_pair", "stage": "done", "message": "Found",
+                                "config": {"hosts": "10.0.0.2"}, "items": found})
+        res = wait_stage(hub, ("done", "error"))
+        items = res.get("items") or []
+        check(res.get("stage") == "done" and res.get("result") is None, "the search ends without saving", str(res)[:300])
+        check(len(items) == 32 and items[0] == {"id": "10.0.0.2", "label": "Console", "detail": "10.0.0.2"}
+              and items[1] == {"id": "10.0.0.3"}, "items: at most 32, ids and short text only", str(items[:3]))
+        st, res = hub.http_post("/api/plugins/pair", {"id": "finder", "action": "status"})
+        check(len(res.get("items") or []) == 32 and res["items"][1] == {"id": "10.0.0.3"},
+              "the plugin route gives the same items", str(res)[:300])
+        _, devs = hub.http_get("/api/devices")
+        six = next(d for d in devs["devices"] if str(d["id"]) == "6")
+        check(six["config"] == {"hosts": "10.0.0.1"}, "the saved setting is unchanged", str(six["config"]))
+        finder.close()
+        hub.http_post("/api/pair-session", {"action": "cancel", "device_id": "6", "client": "app"})
+        st, res = hub.http_get("/api/pair-session")
+        check("items" not in res, "a cancel drops the items", str(res)[:200])
 
         # Block the last existing map's backup even when the harness runs as root.
         # A late failure must precede the first write to the live configuration.

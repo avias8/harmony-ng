@@ -57,6 +57,7 @@ static struct {
     cJSON *config;       /* the device's config: host, port and what the pairing learned */
     cJSON *activities;   /* suggestions */
     cJSON *result;
+    cJSON *items;        /* what the plugin found, for a pick list */
     time_t updated;
     time_t touched;
     unsigned gen;        /* bumped by a cancel or a new session: a running job's result is dropped */
@@ -170,6 +171,7 @@ static cJSON *state_json_locked(void) {
     cJSON_AddStringToObject(o, "message", S.message);
     cJSON_AddStringToObject(o, "device_id", S.device_id);
     cJSON_AddStringToObject(o, "device_name", S.device_name);
+    if (S.items) cJSON_AddItemToObject(o, "items", cJSON_Duplicate(S.items, 1));
     cJSON_AddItemToObject(o, "activities", S.activities ? cJSON_Duplicate(S.activities, 1) : cJSON_CreateArray());
     if (S.result) cJSON_AddItemToObject(o, "result", cJSON_Duplicate(S.result, 1));
     else cJSON_AddNullToObject(o, "result");
@@ -256,6 +258,7 @@ static void reset_locked(void) {
     cJSON_Delete(S.config); S.config = NULL;
     cJSON_Delete(S.activities); S.activities = NULL;
     cJSON_Delete(S.result); S.result = NULL;
+    cJSON_Delete(S.items); S.items = NULL;
     cJSON_Delete(S.job_finish); S.job_finish = NULL;
     S.gen++;
 }
@@ -371,6 +374,31 @@ static int device_for_host(const char *plugin, const char *host, char *out, size
     }
     config_store_release(&snap);
     return ok;
+}
+
+/* Whether the plugin's device has a setting the user fills from a pick list of what the pairing
+ * finds (config_fields "picker": {"source": "pairing"}, docs/PLUGINS.md) */
+static int has_pick_list(const char *plugin) {
+    cJSON *def = plugin_mgr_get_device_definition(plugin);
+    int found = 0;
+    const cJSON *f = NULL;
+    cJSON_ArrayForEach(f, cJSON_GetObjectItemCaseSensitive(def, "config_fields")) {
+        const char *src = json_str(cJSON_GetObjectItemCaseSensitive(f, "picker"), "source");
+        found |= src && strcmp(src, "pairing") == 0;
+    }
+    cJSON_Delete(def);
+    return found;
+}
+
+/* Keeps a status's "items" for the session, unless it was cancelled meanwhile */
+static void take_items(const cJSON *status, unsigned gen) {
+    const cJSON *items = cJSON_GetObjectItemCaseSensitive(status, "items");
+    pthread_mutex_lock(&S.lock);
+    if (gen == S.gen && cJSON_IsArray(items)) {
+        cJSON_Delete(S.items);
+        S.items = cJSON_Duplicate(items, 1);
+    }
+    pthread_mutex_unlock(&S.lock);
 }
 
 /* ---- discovery ---- */
@@ -569,7 +597,10 @@ static int pair_target(const cJSON *dev, char plugin[64], const char **host) {
     if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(dev, "hideOnRemote")) ||
         !plugin_mgr_device_plugin_id(dev, plugin, 64) || !plugin_mgr_is_safe_id(plugin)) return 0;
     *host = json_str(cJSON_GetObjectItemCaseSensitive(dev, "config"), "host");
-    if (!*host || !**host || strlen(*host) >= sizeof(S.host)) return 0;
+    if (!*host) *host = "";
+    if (strlen(*host) >= sizeof(S.host)) return 0;
+    /* a pick-list device may have no one address: its plugin searches for what it lists */
+    if (!**host && !has_pick_list(plugin)) return 0;
     cJSON *pairing = plugin_mgr_get_manifest_item(plugin, "pairing");
     const cJSON *sup = cJSON_GetObjectItemCaseSensitive(pairing, "supported");
     int ok = cJSON_IsObject(pairing) && (!sup || cJSON_IsTrue(sup));
@@ -586,7 +617,10 @@ static cJSON *pairable_ids(void) {
         char id[32], plugin[64];
         const char *host;
         id_of(cJSON_GetObjectItemCaseSensitive(dev, "id"), id, sizeof(id));
-        if (id[0] && strlen(id) <= 4 && strspn(id, "0123456789") == strlen(id) && pair_target(dev, plugin, &host))
+        /* Without an address: not listed until the screens that read this list can show a pick
+         * list, or "done" would read as paired with nothing changed */
+        if (id[0] && strlen(id) <= 4 && strspn(id, "0123456789") == strlen(id) &&
+            pair_target(dev, plugin, &host) && host[0])
             cJSON_AddItemToArray(ids, cJSON_CreateString(id));
     }
     config_store_release(&snap);
@@ -652,6 +686,11 @@ static void enter_paired(const cJSON *learned, unsigned gen) {
     pthread_mutex_unlock(&S.lock);
 
     if (device_only) {
+        if (has_pick_list(plugin)) {
+            /* what the device controls is the user's choice from "items": nothing is saved here */
+            set_stage(gen, "done", "Search finished. Nothing was changed.");
+            return;
+        }
         job_finish(NULL, gen); /* keep name, commands and every activity as-is */
         return;
     }
@@ -709,6 +748,7 @@ static void job_start(unsigned gen) {
         return;
     }
     if (strcmp(stage, "done") == 0) {
+        take_items(res, gen);
         enter_paired(cJSON_GetObjectItemCaseSensitive(res, "config"), gen);
         cJSON_Delete(res);
         return;
@@ -735,6 +775,7 @@ static void job_start(unsigned gen) {
         cJSON *st = plugin_pair_step(plugin, "status", host, port, NULL);
         const char *sst = json_str(st, "stage");
         if (sst && strcmp(sst, "done") == 0) {
+            take_items(st, gen);
             enter_paired(cJSON_GetObjectItemCaseSensitive(st, "config"), gen);
             cJSON_Delete(st);
             return;
@@ -763,6 +804,7 @@ static void job_pin(const char *pin, unsigned gen) {
     int cur = gen == S.gen;
     pthread_mutex_unlock(&S.lock);
     if (cur && stage && strcmp(stage, "done") == 0) {
+        take_items(res, gen);
         enter_paired(cJSON_GetObjectItemCaseSensitive(res, "config"), gen);
     } else if (cur) {
         const char *m = json_str(res, "message");

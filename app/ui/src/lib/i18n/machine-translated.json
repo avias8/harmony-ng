@@ -2849,7 +2849,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "es": [
     "b25.typing",
@@ -5702,7 +5708,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "fr": [
     "b25.typing",
@@ -8556,7 +8568,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "it": [
     "b25.typing",
@@ -11409,7 +11427,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "nl": [
     "b25.typing",
@@ -14263,7 +14287,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "nb": [
     "b25.typing",
@@ -17213,7 +17243,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "nn": [
     "b25.typing",
@@ -20163,7 +20199,13 @@
     "fix_it.nothing_to_send",
     "fix_it.busy",
     "fix_it.not_running",
-    "fix_it.failed"
+    "fix_it.failed",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ],
   "he": [
     "terms.activity",
@@ -23266,6 +23308,12 @@
     "network.reverted_no_answer",
     "network.reverted_in_use",
     "network.reverted_interrupted",
-    "status.theme_signature_glass"
+    "status.theme_signature_glass",
+    "plugins.pick_find",
+    "plugins.pick_searching",
+    "plugins.pick_none",
+    "plugins.pick_saved_missing",
+    "plugins.pick_use",
+    "plugins.pick_again"
   ]
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import SwitchRow from '../../lib/components/SwitchRow.svelte';
   import TextField from '../../lib/components/TextField.svelte';
   import { t } from '../../lib/i18n/index.svelte';
@@ -13,9 +14,11 @@
     fields: readonly PluginConfigField[];
     values: Readonly<Record<string, ConfigValue>>;
     onchange: (key: string, value: ConfigValue) => void;
+    /** What goes under a field, such as its pick list's button. */
+    extra?: Snippet<[PluginConfigField]>;
   }
 
-  let { fields, values, onchange }: Props = $props();
+  let { fields, values, onchange, extra }: Props = $props();
 
   const text = (key: string) => {
     const value = values[key];
@@ -51,4 +54,5 @@
       autocomplete="off"
     />
   {/if}
+  {@render extra?.(field)}
 {/each}
