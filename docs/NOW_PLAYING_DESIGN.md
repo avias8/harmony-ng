@@ -512,6 +512,11 @@ page keeps `RF_MSG_HA_STATE`; both come from the same `device_state` entry, so t
 one update. `RF_MSG_UI_STATE` (`#1029`) draws the state of single commands on their buttons and
 never carries a device's `volume` or `muted`, so it does not meet either.
 
+The volume, sound mode and signal of a receiver on the volume keys are a separate feature (RF type
+`0x49`, `payload[9]` bit `0x04`, capability `device_state_audio`) that does not wait for this one.
+The remote never shows two volumes: when that receiver is not the media device its values go into
+the Docked Bar while the bar shows, and when it is, `0x3F` is used.
+
 ### Text on the remote
 
 The Hub sends the text as reported. Before it draws, `remote_rf_sync.c` folds what the font does
