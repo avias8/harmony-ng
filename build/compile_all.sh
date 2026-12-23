@@ -406,19 +406,20 @@ build_remote() {
     # The pairing apps remote_ui carries and installs (payload/source/remote_bundled_apps.h). Not
     # with 2017.05: apps need the Linux 6.18 system and its 64-bit time.
     local BUNDLED_FLAGS=""
-    local bundled_dir="$REPO_ROOT/build/tmp/bundled-apps"
+    # relative paths, so that the list of apps needs no quoting (/bin/sh has no arrays)
+    local bundled_dir="build/tmp/bundled-apps"
     rm -rf "$bundled_dir"
     if [ "$ARM_TC_VER" != "2017.05" ]; then
         echo "[-] Building the bundled remote apps (ARM)..."
         mkdir -p "$bundled_dir"
-        local bundled_args=() id src
+        local bundled_args="" id src
         for id in net-pair bt-pair; do
-            src="$REPO_ROOT/tools/remote_plugin_sdk/examples/$id"
-            "$ARM_CC" -static $NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source/remote -Itools/remote_plugin_sdk "$src/src/${id/-/_}.c" -o "$bundled_dir/$id"
-            bundled_args+=("$id=$src=$bundled_dir/$id")
+            src="tools/remote_plugin_sdk/examples/$id"
+            "$ARM_CC" -static $NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source/remote -Itools/remote_plugin_sdk "$src/src/$(echo "$id" | tr - _).c" -o "$bundled_dir/$id"
+            bundled_args="$bundled_args $id=$src=$bundled_dir/$id"
         done
-        python3 "$SCRIPT_DIR/gen_bundled_apps.py" "$bundled_dir/remote_bundled_apps_data.h" "${bundled_args[@]}"
-        BUNDLED_FLAGS="-DHNG_BUNDLED_APPS -Ibuild/tmp/bundled-apps"
+        python3 build/gen_bundled_apps.py "$bundled_dir/remote_bundled_apps_data.h" $bundled_args
+        BUNDLED_FLAGS="-DHNG_BUNDLED_APPS -I$bundled_dir"
     fi
     echo "[-] Building remote_ui (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm

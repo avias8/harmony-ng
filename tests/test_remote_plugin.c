@@ -587,10 +587,11 @@ int main(void) {
             "{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"net-pair\",\"name\":\"N\",\"version\":\"1.0.0\","
             "\"platform\":\"v4-time64\",\"libc\":\"static\",\"entrypoint\":\"bin/app\",\"draw\":\"canvas\","
             "\"entries\":[\"apps\"],\"keys\":[\"back\"],\"memory_kb\":1024,\"permissions\":[\"plugin.pair\"]}";
-        static const unsigned char exe1[] = "\177ELF one", exe2[] = "\177ELF two";
+        /* a program is at least an ELF header (52 bytes) */
+        static const unsigned char exe1[64] = "\177ELF one", exe2[64] = "\177ELF two";
         const rplugin_bundled_file_t v1[] = { { "manifest.json", (const unsigned char *)man1, sizeof(man1) - 1 },
-                                              { "bin/app", exe1, sizeof(exe1) - 1 } };
-        const rplugin_bundled_file_t v2[] = { v1[0], { "bin/app", exe2, sizeof(exe2) - 1 } };
+                                              { "bin/app", exe1, sizeof(exe1) } };
+        const rplugin_bundled_file_t v2[] = { v1[0], { "bin/app", exe2, sizeof(exe2) } };
         const rplugin_bundled_t one = { "net-pair", v1, 2 }, two = { "net-pair", v2, 2 };
         const char *app = RPLUGIN_APP_DIR "/net-pair/bin/app", *mark = RPLUGIN_APP_DIR "/.net-pair.bundled";
         s_running = false;

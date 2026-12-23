@@ -5,6 +5,7 @@
 #include "remote_power.h"
 #include "remote_rf.h"
 #include "remote_present.h"
+#include "remote_plugin_app.h"
 
 char g_timezone_str[64] = "UTC0";
 uint8_t g_remote_skin_id = 0;   /* render_load() sets it from --skin */
@@ -26,6 +27,11 @@ void trigger_manual_suspend_to_ram(void) {}
 void remote_hardware_cleanup(void) {}
 void init_gyro_interrupt(void) {}
 void remote_haptic_tap(void) {}
+/* the renderer runs no apps: pairing draws the built-in screens */
+bool remote_plugin_app_open_for(const char *permission, unsigned bt_profile, const char *args) {
+    (void)permission; (void)bt_profile; (void)args;
+    return false;
+}
 bool remote_held_key_info(uint16_t *code_out, uint64_t *held_ms_out, unsigned *ticks_out) {
     (void)code_out; (void)held_ms_out; (void)ticks_out;
     return false;
