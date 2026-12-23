@@ -37,14 +37,22 @@ struct HarmonyVision: App {
                     message: { Text(hub.problem ?? "") }
                 .environmentObject(hub)
         }
-        // Opens only when asked. Otherwise the system brings it back next to the main window at launch.
-        .restorationBehavior(.disabled)
+        .openedOnlyOnRequest()
         .defaultSize(width: 460, height: 640)
         .windowResizability(.contentSize)
         .defaultWindowPlacement { _, context in
             if let main = context.windows.first(where: { $0.id == "main" }) { WindowPlacement(.trailing(main)) }
             else { WindowPlacement(.none) }
         }
+    }
+}
+
+private extension Scene {
+    /// Stops the system from bringing a window of the last run back beside the main one at launch.
+    /// visionOS 2 has no way to ask for this.
+    func openedOnlyOnRequest() -> some Scene {
+        if #available(visionOS 26.0, *) { return restorationBehavior(.disabled) }
+        return self
     }
 }
 
