@@ -367,6 +367,7 @@ typedef enum {
     STR_APPS_NONE,
     STR_APP_FAILED,
     STR_CAT_APPS_DESC,
+    STR_MUTED,
     STR_COUNT
 } remote_str_id_t;
 

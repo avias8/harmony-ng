@@ -219,20 +219,18 @@ API void set_now_playing(int state, const char *dev_id, const char *title, const
     (void)app; (void)elapsed_s; (void)duration_s;
 #endif
 }
-/* The receiver on the volume keys; style and hud pick the placement being compared */
+/* The receiver on the volume keys */
 API void set_receiver(int shown, const char *dev, int percent, int muted, const char *level,
-                      const char *mode, const char *signal, int style, int hud) {
-#ifdef RCV_NO_VOLUME
+                      const char *mode, const char *signal) {
+#ifdef RF_RCV_NO_VOLUME
     memset(&g_receiver, 0, sizeof(g_receiver));
     g_receiver.shown = shown;
-    g_receiver.percent = percent < 0 ? RCV_NO_VOLUME : percent;
+    g_receiver.percent = percent < 0 ? RF_RCV_NO_VOLUME : percent;
     g_receiver.muted = muted;
     snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%s", dev);
     snprintf(g_receiver.level, sizeof(g_receiver.level), "%s", level);
     snprintf(g_receiver.mode, sizeof(g_receiver.mode), "%s", mode);
     snprintf(g_receiver.signal, sizeof(g_receiver.signal), "%s", signal);
-    g_receiver_style = style;
-    g_receiver_hud = hud;
     g_screen_dirty = true;
     if (g_screen_on) render_screen();
 #endif

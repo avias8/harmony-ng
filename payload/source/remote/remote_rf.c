@@ -807,11 +807,11 @@ void send_version_report_rf(void) {
     }
     /* payload[7]: the fork's tag and pairing bits, and upstream's bit for the navigation keys;
      * payload[8]: device layouts; payload[9]: now playing and device icons, which an upstream Hub
-     * reads as RF_CAP9_DEVICE_ICONS (rf_proto.h); payload[10]: the remote plugin (app) API,
+     * reads as RF_CAP9_DEVICE_ICONS (rf_proto.h), and the receiver on the volume keys; payload[10]: the remote plugin (app) API,
      * payload[11]: the theme package API (0 on the stock kernel). */
     payload[7] = RF_CAP_EXT_TAG | (uint8_t)((RF_CAP_EXT_PAIR_MASK | RF_CAP_NAV_KEYS) >> 16);
     payload[8] = RF_CAP_LAYOUT_TAG;
-    payload[9] = RF_CAP_NP_TAG | RF_CAP_NP_ICONS;
+    payload[9] = RF_CAP_NP_TAG | RF_CAP_NP_ICONS | RF_CAP9_RECEIVER;
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, 12);

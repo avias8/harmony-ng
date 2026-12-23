@@ -1405,7 +1405,6 @@ void render_frame(void) {
         else if (g_link_panel_open) render_link_panel();
     }
 
-    render_receiver_hud();
     if (!s_inline_notice && !g_is_ota_updating && g_notice_until_ms > get_monotonic_ms() && g_notice_msg[0]) {
         bool is_confirm = (g_confirm_pending_rf_code != 0 || g_confirm_pending_btn_idx >= 0 || g_confirm_pending_idx >= 0);
         char fitted_notice[256];

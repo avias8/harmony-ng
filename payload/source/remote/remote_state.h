@@ -266,20 +266,16 @@ extern remote_now_playing_t g_now_playing;
 typedef struct {
     bool shown;          /* the volume device reports something */
     bool muted;
-    uint8_t percent;     /* 0..100, RCV_NO_VOLUME when only the texts are known */
+    uint8_t percent;     /* 0..100, RF_RCV_NO_VOLUME when only the texts are known */
     char device_id[8];   /* the device the volume keys reach */
     char level[12];      /* the receiver's own scale ("45.5", "-34 dB"); empty: the percentage */
     char mode[24];       /* sound mode: "A.F.D. Multi", "Stereo" */
     char signal[24];     /* incoming format: "Dolby D+ 5.1" */
 } remote_receiver_t;
-#define RCV_NO_VOLUME 0xff
 extern remote_receiver_t g_receiver;
-/* TEMPORARY, for comparing placements: 0 one line, 1 two lines, 2 in the device row */
-extern int g_receiver_style;
-extern bool g_receiver_hud;
 int receiver_strip_h(void);
 void render_receiver_strip(void);
-void render_receiver_hud(void);
+bool receiver_strip_hit(int x, int y);
 bool receiver_row_is(const char *device_id);
 void receiver_level_text(char *out, size_t sz);
 int draw_receiver_level(int right, int cy, const font_aa_t *font);

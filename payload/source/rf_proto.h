@@ -267,6 +267,30 @@
 #define RF_MSG_DEVICE_CMD_ICONS    0x46
 #define RF_DEVICE_CMD_ICONS_MAX    7
 
+/* Hub -> Remote: what the device on the remote's volume keys reports (ACK'd, rf_receiver.c); only to
+ * remotes that report RF_CAP9_RECEIVER in VERSION_REPORT payload[9].
+ *   payload[0] = part (RF_RCV_PART_*), payload[1] = seq (groups the parts of one update)
+ *   LEVEL:  payload[2] = flags (RF_RCV_*), payload[3] = volume 0..100 or RF_RCV_NO_VOLUME,
+ *           payload[4..7] = device id as in RF_MSG_DEVICE_LIST_CHUNK (first 4 bytes, NUL-padded),
+ *           payload[8..18] = the volume on the device's own scale ("45.5", "-34 dB"; empty: none)
+ *   MODE:   payload[2..24] = sound mode ("A.F.D. Multi", "Stereo")
+ *   SIGNAL: payload[2..24] = incoming signal ("Dolby D+ 5.1")
+ * The remote shows an update once every part its flags announce is there. Without RF_RCV_SHOWN it
+ * shows nothing; with RF_RCV_SAME_TEXTS it keeps the mode and the signal it has. Texts are UTF-8. */
+#define RF_MSG_RECEIVER_INFO       0x49
+#define RF_RCV_PART_LEVEL          0
+#define RF_RCV_PART_MODE           1
+#define RF_RCV_PART_SIGNAL         2
+#define RF_RCV_SHOWN               0x01
+#define RF_RCV_MUTED               0x02
+#define RF_RCV_HAS_MODE            0x04
+#define RF_RCV_HAS_SIGNAL          0x08
+#define RF_RCV_SAME_TEXTS          0x10
+#define RF_RCV_NO_VOLUME           0xFF
+#define RF_RCV_ID_LEN              4
+#define RF_RCV_LEVEL_LEN           11
+#define RF_RCV_TEXT_LEN            23
+
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
  * not used here.
@@ -564,9 +588,13 @@ static inline uint32_t rf_report_caps(uint16_t raw, uint8_t extension, uint8_t l
 
 /* payload[9]: RF_CAP9_* from an upstream remote. The fork's remotes send RF_CAP_NP_TAG there, whose
  * lowest bit an upstream Hub reads as RF_CAP9_DEVICE_ICONS; the ones that do take device icons
- * add RF_CAP_NP_ICONS, so that an older fork remote is not sent any. */
+ * add RF_CAP_NP_ICONS, so that an older fork remote is not sent any. RF_CAP9_RECEIVER is the same
+ * bit with the tag and without it. */
 #define RF_CAP_NP_ICONS            0x02u
-static inline bool rf_report_now_playing(uint8_t b) { return (b & ~RF_CAP_NP_ICONS) == RF_CAP_NP_TAG; }
+#define RF_CAP9_RECEIVER           0x04u /* shows RF_MSG_RECEIVER_INFO (0x49) */
+static inline bool rf_report_now_playing(uint8_t b) {
+    return (b & ~(RF_CAP_NP_ICONS | RF_CAP9_RECEIVER)) == RF_CAP_NP_TAG;
+}
 
 /* VERSION_REPORT payload[6]: the shared C library in the remote's root file system (/lib,
  * build/build_rootfs6_remote.sh), as RF_LIBC_ID: uClibc-ng 1.0.N is N (1..254); 0 (RF_LIBC_NONE)
@@ -582,7 +610,8 @@ static inline bool rf_report_now_playing(uint8_t b) { return (b & ~RF_CAP_NP_ICO
  * #682/#351, #875 and #959). 0 from older remotes. */
 #define RF_CAP9_DEVICE_ICONS       0x01  /* stores RF_MSG_DEVICE_CMD_ICONS (0x46): device-page icons and flags */
 static inline uint8_t rf_report_caps9(uint8_t b) {
-    if (rf_report_now_playing(b)) return (b & RF_CAP_NP_ICONS) ? RF_CAP9_DEVICE_ICONS : 0;
+    if (rf_report_now_playing(b))
+        return (uint8_t)(((b & RF_CAP_NP_ICONS) ? RF_CAP9_DEVICE_ICONS : 0) | (b & RF_CAP9_RECEIVER));
     return b;
 }
 
@@ -665,7 +694,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_LAST) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;
@@ -677,7 +706,7 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_BUTTON_PRESS && t <= RF_MSG_SLEEP_REQ) ||
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_LAST) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_BLOB_END) || t == RF_MSG_PLUGIN_CTRL || t == RF_MSG_PLUGIN_DATA ||
-                   (t == RF_MSG_DEVICE_CMD_ICONS) ||
+                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
         return 0;

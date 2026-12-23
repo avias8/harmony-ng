@@ -452,6 +452,10 @@ export interface DeviceStateEntry {
   elapsedAt?: number | null;
   /** Total media duration in seconds, or null for live streams/radio. */
   duration?: number | null;
+  /** The device's own words (docs/API.md 13.4, capability `device_state_audio`): its volume scale, sound mode, incoming signal. */
+  volumeText?: string | null;
+  soundMode?: string | null;
+  signal?: string | null;
   /** Hub clock, seconds; null while the clock is not set. */
   since: number | null;
   age: number | null;
