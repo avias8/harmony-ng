@@ -48,6 +48,23 @@ python tests/check_apk.py target/suite-arm64-v8a-release/Harmony-NG-0.60.0-arm64
 
 The script downloads the pinned 4.0.3 archive, verifies its digest and inventories, builds the Rust library and signs the APK. Find the APK and checksum in `target/suite-<ABI>-release`. A different signing key changes the APK digest. Distribution signing is disabled for the 4.0.3 candidate. Desktop Setup uses its separately pinned 4.0.2 runtime.
 
+## Build Companion on Linux or macOS
+
+[`companion.sh`](companion.sh) builds the Companion APK alone, without Setup. It needs the same SDK and NDK, `cargo-ndk`, and `ANDROID_HOME`.
+
+```sh
+./companion.sh                            # ARM64, for phones, tablets and Quest
+./companion.sh --abi x86_64 --lab         # an emulator, with the simulated Hub
+./companion.sh --install SERIAL
+python3 -B tests/tour.py --serial emulator-5554 --dest captures
+```
+
+[`tour.py`](tests/tour.py) opens the Lab build at phone, unfolded phone and tablet sizes against [the simulated Hub](tests/hub.py) and keeps a capture of each main screen. It changes the display size while it runs, so use an emulator. GitHub runs it on pull requests that touch the app.
+
+## Tablets and unfolded phones
+
+From 820 × 600 dp in landscape, the overview and the remote stand side by side. A portrait tablet, from 600 × 1000 dp, has the remote below the overview. [`companion/tablet.rs`](companion/tablet.rs) holds that layout. Smaller windows and phones keep one page at a time.
+
 ## Repeat the offline UI tests
 
 With a dedicated authorized device, replace `SERIAL` in both commands. Use `-Abi x86_64` for the phone emulator and add `--touch` to the Python command for touch hotspot checks.

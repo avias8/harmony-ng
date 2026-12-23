@@ -1,11 +1,11 @@
-//! Now playing, over the whole screen of an iPad while an activity runs: the cover, title and
-//! position when a device reports them, a large clock when none does. For an iPad that stays on
+//! Now playing, over the whole screen of an iPad or an Android tablet while an activity runs: the cover, title and
+//! position when a device reports them, a large clock when none does. For one that stays on
 //! a wall or a table.
 //!
 //! It opens when an activity starts and comes back two minutes after the last touch. After a while
 //! without one it rests: the keys fade, the cover grows into their place and the backdrop sinks
 //! to black in a dark room, so it does not light up a home theatre. The first touch only wakes it.
-//! While it shows, the iPad stays awake without its status bar.
+//! While it shows, the tablet stays awake without its system bars.
 //!
 //! An OLED screen wears where it is lit, and evenly only if the light moves. So at rest everything
 //! wanders each minute, the cover and the text change places, the white is warm (blue wears first)
@@ -47,8 +47,10 @@ const WAKE: f32 = 0.35;
 const KEYS: (f32, f32) = (96., 172.);
 /// Room for all keys in one row.
 const ONE_ROW: f32 = 760.;
-/// The question's height with the space above it.
-const QUESTION: f32 = 122.;
+/// The question's height with the space above it, in one line and in two.
+const QUESTION: (f32, f32) = (122., 148.);
+/// Room for the question in one line.
+const ONE_LINE: f32 = 470.;
 /// Shorter items say no time they end at.
 const LONG: f64 = 600.;
 /// How often the cover and the text change places at rest, and how long that takes.
@@ -69,7 +71,11 @@ pub(super) struct NowPlayingScreen {
     /// The space inside the safe area.
     pub(super) size: (f32, f32),
     /// The sidebar's width in this window (`ipad.rs`), 0 without one.
+    #[cfg(not(target_os = "android"))]
     pub(super) sidebar: f32,
+    /// The window's shorter side with its system bars, so that hiding them changes nothing.
+    #[cfg(target_os = "android")]
+    pub(super) short_side: f32,
     open: bool,
     touched: Instant,
     /// How far it has come to rest, 0 to 1, and when that last moved.
@@ -81,9 +87,8 @@ pub(super) struct NowPlayingScreen {
     turning: bool,
     paused: Option<Instant>,
     /// UIKit's own sheet lies over the app (the Device library).
+    #[cfg(not(target_os = "android"))]
     pub(super) native_sheet: bool,
-    /// What the Hub last said plays.
-    reported: NowPlaying,
     allowed: Option<bool>,
     /// What was looked up, the newest last. `None`: there is no cover.
     covers: Vec<(Vec<Query>, Option<Arc<Art>>)>,
@@ -98,7 +103,10 @@ impl NowPlayingScreen {
     pub(super) fn new() -> Self {
         Self {
             size: (0., 0.),
+            #[cfg(not(target_os = "android"))]
             sidebar: 0.,
+            #[cfg(target_os = "android")]
+            short_side: 0.,
             open: false,
             touched: Instant::now(),
             rest: 0.,
@@ -107,8 +115,8 @@ impl NowPlayingScreen {
             turned_at: Instant::now(),
             turning: false,
             paused: None,
+            #[cfg(not(target_os = "android"))]
             native_sheet: false,
-            reported: NowPlaying::default(),
             allowed: artwork::allowed(),
             covers: Vec::new(),
             looking: None,
@@ -119,9 +127,12 @@ impl NowPlayingScreen {
     }
 
     /// An iPad's window with room for it; not a phone, even one that unfolds, nor a narrow window
-    /// beside another app.
+    /// beside another app. On Android a tablet's window, or that of a phone unfolded to its size.
     fn fits(&self) -> bool {
-        wall::is_ipad() && self.size.0.min(self.size.1) >= 560.
+        #[cfg(target_os = "android")]
+        { self.short_side >= 600. }
+        #[cfg(not(target_os = "android"))]
+        { wall::is_ipad() && self.size.0.min(self.size.1) >= 560. }
     }
 }
 
@@ -207,24 +218,6 @@ pub(super) fn clock(seconds: f64) -> String {
     }
 }
 
-/// Title, line under it and a quieter third, whichever way round an episode was reported.
-fn lines(n: &NowPlaying) -> (String, String, String) {
-    match n.episode() {
-        Some(e) => {
-            let number = format!("Season {}, Episode {}", e.season, e.number);
-            if e.name.is_empty() {
-                (e.series, number, String::new())
-            } else {
-                (e.series, e.name, number)
-            }
-        }
-        None => {
-            let album = if n.album == n.title { String::new() } else { n.album.clone() };
-            (n.title.clone(), n.artist.clone(), album)
-        }
-    }
-}
-
 /// A large title that still fits when it is long.
 fn title_size(width: f32, title: &str) -> f32 {
     let full = (width / 8.2).clamp(34., 88.);
@@ -268,7 +261,7 @@ impl HngApp {
         self.now.fits()
             && self.screen != Screen::Loading
             && (self.screen != Screen::Remote || self.running_activity().is_none())
-            && !self.now.native_sheet
+            && !self.under_other()
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.pending.is_none()
@@ -276,6 +269,15 @@ impl HngApp {
             && self.held.is_none()
             && self.now.touched.elapsed() >= LEFT_OPEN
             && last_edited().is_none_or(|at| at.elapsed() >= LEFT_OPEN)
+    }
+
+    /// Whether something that is not drawn here lies over the app: the Device library, or Android's
+    /// own fields for signing in.
+    fn under_other(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.equipment.is_some() || self.signing_in }
+        #[cfg(not(target_os = "android"))]
+        { self.now.native_sheet }
     }
 
     /// Whether an activity runs, as far as the Hub still says so. The other pages do not follow it,
@@ -286,8 +288,16 @@ impl HngApp {
             && self.running_activity().is_some()
     }
 
-    /// The remote's own small card of what plays (`ipad.rs`).
+    /// The remote's own small card of what plays (`ipad.rs`, or `playing.rs` on Android).
     pub(super) fn card_shown(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.playing_card_shown() }
+        #[cfg(not(target_os = "android"))]
+        { self.pad_card_shown() }
+    }
+
+    #[cfg(not(target_os = "android"))]
+    fn pad_card_shown(&self) -> bool {
         wall::is_ipad()
             && self.screen == Screen::Remote
             && !self.home_open
@@ -296,44 +306,15 @@ impl HngApp {
             && self.running_activity().is_some()
     }
 
-    fn now_playing_possible(&self) -> bool {
+    pub(super) fn now_playing_possible(&self) -> bool {
         self.now.fits()
             && self.screen == Screen::Remote
-            && !self.now.native_sheet
+            && !self.under_other()
             && self.sheet.is_none()
             && self.home.editor.is_none()
             && self.current.state == 2
             && self.pending.is_none()
             && self.running_activity().is_some()
-    }
-
-    /// What the running activity plays: what the Hub resolved, else a Home Assistant player's.
-    pub(super) fn media(&self) -> Option<NowPlaying> {
-        if self.now.reported.has_media() {
-            return Some(self.now.reported.clone());
-        }
-        let activity = self.running_activity()?;
-        activity.device_ids.iter().find_map(|id| self.now_players.get(id)).cloned()
-    }
-
-    pub(super) fn now_playing_reported(&mut self, n: NowPlaying, cx: &mut Context<Self>) {
-        self.now.reported = n;
-        self.find_cover(cx);
-    }
-
-    /// Asks the Hub once, when the event stream comes up: the stream only says what changes.
-    pub(super) fn read_now_playing(&mut self, cx: &mut Context<Self>) {
-        let Some(hub) = self.hub.clone() else { return };
-        self.tasks.push(cx.spawn(async move |this, cx| {
-            let asked = cx.background_spawn(async move { hub.now_playing() }).await;
-            // An older Hub has no answer, and the screen then shows the clock.
-            let n = asked.unwrap_or_default();
-            this.update(cx, |this, cx| {
-                this.now_playing_reported(n, cx);
-                cx.notify();
-            })
-            .ok();
-        }));
     }
 
     pub(super) fn now_playing_touched(&mut self) {
@@ -342,11 +323,12 @@ impl HngApp {
 
     pub(super) fn leave_now_playing(&mut self) {
         self.now.open = false;
-        self.now.reported = NowPlaying::default();
         // The task that would have finished it goes with the Hub.
         self.now.looking = None;
-        self.now.native_sheet = false;
-        self.now_players.clear();
+        #[cfg(not(target_os = "android"))]
+        {
+            self.now.native_sheet = false;
+        }
         wall::keep_awake(false);
         wall::whole_screen(false);
     }
@@ -369,6 +351,17 @@ impl HngApp {
         self.now.open = false;
         // At once: what shows next lays itself out below the status bar.
         wall::whole_screen(false);
+    }
+
+    /// Android's Back: out of the full screen, or only awake again from a clock over a page.
+    #[cfg(target_os = "android")]
+    pub(super) fn back_from_now_playing(&mut self) -> bool {
+        let shown = self.now_playing_shown();
+        if shown {
+            self.hide_now_playing();
+        }
+        self.now_playing_touched();
+        shown
     }
 
     fn close_now_playing(&mut self, home: bool, cx: &mut Context<Self>) {
@@ -402,7 +395,10 @@ impl HngApp {
         }
         if shown || self.card_shown() {
             self.find_cover(cx);
-            cx.notify();
+            // Android's card moves on more slowly, to save a phone's battery.
+            if shown || !cfg!(target_os = "android") {
+                cx.notify();
+            }
         }
         if shown {
             // It has the screen already.
@@ -418,7 +414,7 @@ impl HngApp {
         }
     }
 
-    fn find_cover(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn find_cover(&mut self, cx: &mut Context<Self>) {
         if self.now.allowed != Some(true) || !(self.now_playing_shown() || self.card_shown()) || self.now.looking.is_some() {
             return;
         }
@@ -491,7 +487,7 @@ impl HngApp {
     pub(super) fn now_summary(&self) -> Option<Summary> {
         let media = self.media()?;
         let art = self.cover(&media);
-        let (title, second, third) = lines(&media);
+        let (title, second, third) = media.lines();
         let detail = [second, third, media.app.clone()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -506,13 +502,6 @@ impl HngApp {
             accent: art.as_ref().map(|a| a.accent),
             art: art.map(|a| (a.cover.clone(), a.aspect.clamp(0.5, 1.9))),
         })
-    }
-
-    /// What plays, in one line for a phone's remote and overview.
-    pub(super) fn playing_line(&self) -> Option<SharedString> {
-        let media = self.media().filter(|m| m.state == Playback::Playing)?;
-        let (title, second, _) = lines(&media);
-        Some(if second.is_empty() { title } else { format!("{title} · {second}") }.into())
     }
 
     // ---- View -----------------------------------------------------------------------------------
@@ -736,16 +725,20 @@ impl HngApp {
         cx: &mut Context<Self>,
     ) -> Div {
         let wide = w > h;
-        let (title, second, third) = lines(media);
+        let (title, second, third) = media.lines();
         let asking = art.is_none()
             && self.now.allowed.is_none()
             && !artwork::queries(media).is_empty();
-        let question = if asking { QUESTION * (1. - grown) } else { 0. };
         let room = resting_room(w, h) * grown;
+        let question = |width: f32| {
+            let high = if width >= ONE_LINE { QUESTION.0 } else { QUESTION.1 };
+            if asking { high * (1. - grown) } else { 0. }
+        };
         // The largest box the cover may take, then the cover's own shape in it.
         let (box_w, box_h) = if wide {
             (w * (0.45 + 0.03 * grown), (h - 150. - keys - room).max(180.))
         } else {
+            let question = question(w * 0.9);
             (w * 0.78, portrait_cover(h, w * 0.9, &title, &second, keys + question + room))
         };
         let aspect = art.map_or(1., |a| a.aspect.clamp(0.5, 1.9));
@@ -861,7 +854,7 @@ impl HngApp {
             .when(asking, |d| {
                 d.child(
                     div()
-                        .h(px(question))
+                        .h(px(question(text_w)))
                         .overflow_hidden()
                         .opacity(1. - faded)
                         .child(self.ask_for_covers(wide, cx)),
@@ -1060,12 +1053,15 @@ impl HngApp {
             .flex()
             .items_center()
             .gap_3()
-            .child(
-                glass_button("now-home", "home", "Home")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.close_now_playing(true, cx)
-                    })),
-            )
+            // With both on one screen, the remote's button leads home too.
+            .when(!self.dual_pane(), |d| {
+                d.child(
+                    glass_button("now-home", "home", "Home")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.close_now_playing(true, cx)
+                        })),
+                )
+            })
             .child(glass_button("now-remote", "remote", "Remote").on_click(cx.listener(
                 |this, _: &ClickEvent, _, cx| this.close_now_playing(false, cx),
             )))
@@ -1160,12 +1156,12 @@ mod tests {
             artist: "Severance S2E4".into(),
             ..Default::default()
         };
-        let (title, second, third) = lines(&n);
+        let (title, second, third) = n.lines();
         assert_eq!((title.as_str(), second.as_str()), ("Severance", "Woe's Hollow"));
         assert_eq!(third, "Season 2, Episode 4");
         let plain = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1);
         assert!(plain > 480., "{plain}");
-        let asking = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1 + QUESTION);
+        let asking = portrait_cover(1150., 680., "Severance", "Woe's Hollow", KEYS.1 + QUESTION.0);
         assert!((300. ..plain).contains(&asking), "{asking}");
         let resting = portrait_cover(1150., 680., "Severance", "Woe's Hollow", 0.);
         assert!(resting > plain, "{resting}");

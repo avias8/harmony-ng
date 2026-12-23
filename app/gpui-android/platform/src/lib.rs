@@ -181,6 +181,45 @@ pub fn keep_awake(enabled: bool) {
     });
 }
 
+/// Hides the status and navigation bars while `on`. A swipe from the edge still shows them.
+pub fn whole_screen(on: bool) {
+    let _ = with_host(|env, host| {
+        env.call_method(host, "wholeScreen", "(Z)V", &[JValue::Bool(on.into())])?
+            .v()
+    });
+}
+
+/// The light the screen gives, 0 to 1.
+pub fn brightness() -> Option<f32> {
+    with_host(|env, host| env.call_method(host, "brightness", "()F", &[])?.f()).ok()
+}
+
+/// The time `seconds` from now, with 12 or 24 hours as the person set it.
+pub fn time_in(seconds: f64) -> Option<String> {
+    let ahead = JValue::Long((seconds * 1000.) as i64);
+    text("timeIn", "(J)Ljava/lang/String;", &[ahead])
+}
+
+/// Today's weekday, month and day in the person's language.
+pub fn date() -> Option<String> {
+    text("today", "()Ljava/lang/String;", &[])
+}
+
+fn text(name: &str, signature: &str, arguments: &[JValue]) -> Option<String> {
+    with_host(|env, host| {
+        let result = env.call_method(host, name, signature, arguments)?.l()?;
+        let string = jni::objects::JString::from(result);
+        let text: String = env.get_string(&string)?.into();
+        Ok(text)
+    })
+    .ok()
+}
+
+/// Whether the person turned Android's animations off.
+pub fn animations_off() -> bool {
+    with_host(|env, host| env.call_method(host, "animationsOff", "()Z", &[])?.z()).unwrap_or(false)
+}
+
 pub fn minimize() {
     let _ = with_host(|env, host| env.call_method(host, "minimizePanel", "()V", &[])?.v());
 }

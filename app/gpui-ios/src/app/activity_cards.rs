@@ -6,7 +6,7 @@ use crate::{
     hub::{Activity, activity_devices},
 };
 use gpui::{
-    Animation, AnimationExt as _, Div, AssetSource as _, ObjectFit, RenderImage, SharedString, div, img, prelude::*, px,
+    Animation, AnimationExt as _, Div, AssetSource as _, Hsla, ObjectFit, RenderImage, SharedString, div, img, prelude::*, px,
     rgb,
 };
 use std::{cell::RefCell, collections::HashMap, sync::Arc, time::Duration};
@@ -65,6 +65,15 @@ fn colour(scene: &str) -> u32 {
         "morning" => 0xe8a87a,
         _ => 0x7a62f0,
     }
+}
+
+/// The dark colour of a scene, for text to stand on beside or over its picture.
+pub(super) fn panel(scene: &str) -> Hsla {
+    let mix = |shift: u32| {
+        let part = |c: u32| ((c >> shift) & 0xff) as f32 / 255.;
+        part(0x07080d) * 0.84 + part(colour(scene)) * 0.16
+    };
+    gpui::Rgba { r: mix(16), g: mix(8), b: mix(0), a: 1. }.into()
 }
 
 /// Where the square of a scene lies in its card: left, top and side, of a card one wide. The same

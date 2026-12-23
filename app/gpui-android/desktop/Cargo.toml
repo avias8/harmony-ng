@@ -1,6 +1,6 @@
 [package]
 name = "hng-desktop"
-version = "0.61.0"
+version = "0.64.1"
 edition = "2021"
 license = "MIT"
 publish = false

@@ -53,7 +53,41 @@ mod imp {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+mod imp {
+    pub use hng_android_platform::{keep_awake, whole_screen};
+    use std::cell::Cell;
+    use std::time::{Duration, Instant};
+
+    pub fn is_ipad() -> bool {
+        false
+    }
+
+    /// The screen's brightness, 0 to 1, as the eye sees it. Android's is a share of the light.
+    /// Asked once a second, not for each frame.
+    pub fn brightness() -> f32 {
+        thread_local!(static LAST: Cell<Option<(Instant, f32)>> = const { Cell::new(None) });
+        if let Some((at, value)) = LAST.get()
+            && at.elapsed() < Duration::from_secs(1)
+        {
+            return value;
+        }
+        let value = hng_android_platform::brightness().map_or(1., |light| light.clamp(0., 1.).sqrt());
+        LAST.set(Some((Instant::now(), value)));
+        value
+    }
+
+    pub fn time_in(seconds: f64) -> String {
+        hng_android_platform::time_in(seconds).unwrap_or_default()
+    }
+
+    /// `Tuesday, December 22`, in the person's own order and language.
+    pub fn date() -> String {
+        hng_android_platform::date().unwrap_or_default()
+    }
+}
+
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod imp {
     use std::ffi::CStr;
 

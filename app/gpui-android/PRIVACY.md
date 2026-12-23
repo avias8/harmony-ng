@@ -22,6 +22,8 @@ READYWARE imports are read on this device. Only the chosen device and commands a
 
 Infrared searches can fetch the public device archive from GitHub. Plugin and firmware checks, downloads, pairing and third-party integrations may contact their respective services. These services can receive network addresses and the requests needed for the selected operation.
 
+On a tablet, Companion can show cover art for what plays. It asks first and stays off until you choose “Show covers”. While on, the titles, artists and series names that your Hub reports are sent to Apple’s iTunes Search or to TVmaze to find a picture. Turn it off again under “Cover art” on the Hub’s page.
+
 ## End access
 
 Sign out separately in each mode to remove its saved access and request revocation on the Hub. If the Hub is offline, check its access keys when it becomes reachable. Clearing the app’s storage alone cannot revoke Hub-side credentials.

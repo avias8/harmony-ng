@@ -47,3 +47,8 @@ pub use imp::tap;
 pub fn reduce_motion() -> bool {
     objc2_ui_kit::UIAccessibilityIsReduceMotionEnabled()
 }
+
+#[cfg(target_os = "android")]
+pub fn reduce_motion() -> bool {
+    hng_android_platform::animations_off()
+}

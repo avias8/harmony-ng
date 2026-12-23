@@ -1,0 +1,92 @@
+name: Android Companion
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - '.github/workflows/android-companion.yml'
+      - 'app/core/**'
+      - 'app/plugins/**'
+      - 'app/remotes/**'
+      - 'app/input-editor/**'
+      - 'app/desktop/src/**'
+      - 'app/gpui-android/**'
+      - 'app/gpui-ios/src/**'
+      - 'app/gpui-ios/assets/**'
+      - 'app/platform_actions.rs'
+      - 'app/macos-companion/Tests/fixture.py'
+  pull_request:
+    branches: [main]
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-companion-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    name: Build and tour on an emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IMAGE: system-images;android-35;default;x86_64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install Rust and cargo-ndk
+        run: |
+          rustup toolchain install 1.100.0 --profile minimal -t x86_64-linux-android -t aarch64-linux-android
+          rustup default 1.100.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/gpui-android
+          cache-on-failure: true
+      - run: command -v cargo-ndk || cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Install the Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.1" \
+            "ndk;29.0.13113456" platform-tools emulator "$IMAGE" > /dev/null
+      - name: Build the Lab APK
+        env:
+          ANDROID_NDK_HOME: ''
+        run: ./app/gpui-android/companion.sh --abi x86_64 --lab
+      - name: Start an emulator
+        env:
+          # avdmanager and the emulator otherwise look in different folders here.
+          ANDROID_AVD_HOME: ${{ github.workspace }}/avd
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n tour -k "$IMAGE" -d pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd tour -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -memory 4096 -no-metrics > emulator.log 2>&1 &
+          adb=$ANDROID_HOME/platform-tools/adb
+          timeout 300 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+          "$adb" shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0'
+          "$adb" install -r app/gpui-android/target/companion-x86_64-debug-lab/*-x86_64.apk
+      - name: Tour the app against the simulated Hub
+        run: python3 -B app/gpui-android/tests/tour.py --serial emulator-5554 --dest tour
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-companion-tour
+          path: |
+            tour/
+            emulator.log
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-companion-lab-apk
+          path: app/gpui-android/target/companion-x86_64-debug-lab/*-x86_64.apk

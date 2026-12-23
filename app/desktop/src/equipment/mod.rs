@@ -17,6 +17,7 @@ use hng_core::hub::{
 };
 pub use io::{supplement_memory, Catalog, Link, PAIR_PLUGIN, SWITCHING};
 pub use simulate::Switched;
+pub use view::page;
 use io::{Hands, Result};
 use serde_json::Value;
 

@@ -972,7 +972,7 @@ impl HngApp {
                 #[cfg(target_os = "android")]
                 let list = list.child(action(
                     6,
-                    "list",
+                    "devices",
                     "Device library",
                     "Add or manage infrared and network devices on this Hub",
                 ).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_library(cx))));
@@ -981,7 +981,7 @@ impl HngApp {
             .child(
                 action(
                     2,
-                    "list",
+                    if cfg!(target_os = "android") { "sliders" } else { "list" },
                     if cfg!(target_os = "android") { "Open Hub web page" } else { "Activities and devices" },
                     if cfg!(target_os = "android") { "More activity and device settings in your browser" } else { "Add and change them on its web page" },
                 )
@@ -991,7 +991,6 @@ impl HngApp {
                     }
                 })),
             );
-        #[cfg(not(target_os = "android"))]
         if let Some((detail, on)) = self.cover_art_setting() {
             actions = actions.child(action(7, "movie", "Cover art", detail).on_click(
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.allow_covers(!on, cx)),

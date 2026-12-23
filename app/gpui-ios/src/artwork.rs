@@ -11,7 +11,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{Hsla, ImageFrame, RenderImage, Rgba};
+#[cfg(not(target_os = "android"))]
+use gpui::ImageFrame;
+use gpui::{Hsla, RenderImage, Rgba};
 use image::imageops::{self, FilterType};
 use image::{ImageReader, Limits, RgbImage};
 use serde_json::Value;
@@ -257,8 +259,19 @@ fn render(picture: &RgbImage) -> anyhow::Result<Arc<RenderImage>> {
         .pixels()
         .flat_map(|p| [p[2], p[1], p[0], 255])
         .collect();
-    let frame = ImageFrame::from_bgra(picture.width(), picture.height(), bgra, Duration::ZERO)?;
-    Ok(Arc::new(RenderImage::from_frames([frame])))
+    #[cfg(not(target_os = "android"))]
+    let image = {
+        let frame = ImageFrame::from_bgra(picture.width(), picture.height(), bgra, Duration::ZERO)?;
+        RenderImage::from_frames([frame])
+    };
+    // Android's GPUI takes the `image` crate's frames, in the same order of colours.
+    #[cfg(target_os = "android")]
+    let image = {
+        let pixels = image::RgbaImage::from_raw(picture.width(), picture.height(), bgra);
+        let pixels = pixels.ok_or_else(|| anyhow::anyhow!("a picture without its pixels"))?;
+        RenderImage::new([image::Frame::new(pixels)])
+    };
+    Ok(Arc::new(image))
 }
 
 /// The cover's colours, blurred until no shape is left and dark enough for white text.

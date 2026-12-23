@@ -5,7 +5,7 @@
 use super::home_screen::Change;
 use super::{
     Context, HngApp,
-    activity_cards::{STARTING, STARTING_ROUND, light, small, square_in_card},
+    activity_cards::{STARTING, STARTING_ROUND, light, panel, small, square_in_card},
     haptics, theme, ui,
 };
 use crate::{
@@ -112,6 +112,8 @@ struct Room {
     w: f32,
     card_w: f32,
     card_h: f32,
+    /// A phone held sideways: the artwork stands beside the text.
+    wide: bool,
     /// The middle of the cards.
     y: f32,
     step: f32,
@@ -122,16 +124,20 @@ struct Room {
 
 impl Room {
     fn new(w: f32, top: f32, bottom: f32) -> Self {
+        let wide = bottom - top < 380. && w > (bottom - top) * 1.6;
         let tile = if w >= 700. { 60. } else { 50. };
         let tiles_y = bottom - tile / 2. - 14.;
         let free = tiles_y - tile / 2. - top;
-        let card_h = (free * 0.8).min(620.).min(w * 0.74 / 0.7);
-        let card_w = card_h * 0.7;
+        let (tall, shape) = if wide { (0.94, 2.05) } else { (0.8, 0.7) };
+        let card_h = (free * tall).min(620.).min(w * 0.74 / shape);
+        // Beside the scene both buttons need their room.
+        let card_w = (card_h * shape).max(if wide { (card_h + 256.).min(w * 0.8) } else { 0. });
         Room {
             w,
             card_w,
             card_h,
-            y: top + free / 2. + card_h * 0.05,
+            wide,
+            y: top + free / 2. + if wide { 0. } else { card_h * 0.05 },
             step: card_w + (w * 0.03).clamp(12., 40.),
             tile,
             tile_step: tile + 12.,
@@ -266,7 +272,8 @@ impl HngApp {
         if c.leaving.is_some() {
             return;
         }
-        let from = c.grabbed.take();
+        // A slow device can lift the finger before it has told of all its way there.
+        let from = c.grabbed.take().or((by.0 != 0.).then_some(c.at));
         if by.0.abs() < 8. && by.1.abs() < 8. {
             c.speed = 0.;
             if let Some(at) = at {
@@ -276,6 +283,8 @@ impl HngApp {
             if now - c.last_pull.1 > 0.1 {
                 c.speed = 0.;
             }
+            let at = from - by.0 / room.step;
+            c.at = if goes_round(count) { at } else { held(at, count.saturating_sub(1) as f32) };
             c.speed = c.speed.clamp(-14., 14.);
             c.target = settles(from, c.at, c.speed, count);
         }
@@ -335,6 +344,12 @@ impl HngApp {
         // The middle of the scene on the page of a starting activity (`transition_view`).
         let lowered = if crate::wall::is_ipad() { (h - safe_top - safe_bottom) * 0.2 } else { 32. };
         let starts_y = safe_top + 60. + lowered + STARTING / 2.;
+
+        // With the remote beside the Hub that page stands elsewhere, so the artwork fades instead.
+        #[cfg(target_os = "android")]
+        let beside = self.dual_pane();
+        #[cfg(not(target_os = "android"))]
+        let beside = false;
 
         let still = cx.reduce_motion();
         let c = &self.home.carousel;
@@ -405,10 +420,11 @@ impl HngApp {
             let pane = alpha * if picked { 1. - ease_out(gone * 1.2) } else { 1. - gone };
 
             // The chosen card's scene goes to where the page of a starting activity shows it.
-            let go = if picked { gone * gone * (3. - 2. * gone) } else { 0. };
+            let go = if picked && !beside { gone * gone * (3. - 2. * gone) } else { 0. };
             let to = |from: f32, there: f32| from + (there - from) * go;
             let there_y = starts_y - (y - ch / 2.);
-            let (left, top, side) = square_in_card(scenes[i]);
+            let (left, top, side) =
+                if room.wide { (0., 0., ch / cw) } else { square_in_card(scenes[i]) };
             let picture = |part: &str, alpha: f32| {
                 img(assets::scene(scenes[i], part))
                     .absolute()
@@ -428,7 +444,7 @@ impl HngApp {
             } else {
                 self.used_devices(a)
             };
-            let name = (cw * 0.1).clamp(20., 42.);
+            let name = (if room.wide { ch * 0.12 } else { cw * 0.1 }).clamp(20., 42.);
             let small = (cw * 0.05).clamp(14., 19.);
             let foot = 52.;
             cards = cards.child(
@@ -438,7 +454,29 @@ impl HngApp {
                     .top(px(y - ch / 2.))
                     .w(px(cw))
                     .h(px(ch))
-                    .child(picture("", pane).inset_0().size_full().rounded(px(ch * 0.088)))
+                    .child(if room.wide {
+                        // The scene at the left runs out into the colour the text stands on.
+                        let panel = panel(scenes[i]);
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(px(ch * 0.12))
+                            .bg(panel)
+                            .opacity(pane)
+                            .child(picture("-square", 1.).left_0().top_0().size(px(ch)).rounded(px(ch * 0.12)))
+                            .child(
+                                div().absolute().top_0().bottom_0().left(px(ch * 0.8)).w(px(ch * 0.2 + 1.)).bg(
+                                    gpui::linear_gradient(
+                                        90.,
+                                        gpui::linear_color_stop(panel.opacity(0.), 0.),
+                                        gpui::linear_color_stop(panel, 1.),
+                                    ),
+                                ),
+                            )
+                            .into_any_element()
+                    } else {
+                        picture("", pane).inset_0().size_full().rounded(px(ch * 0.088)).into_any_element()
+                    })
                     // It comes in where the card shows the same part, so only that part moves.
                     .when(go > 0., |d| {
                         d.child(
@@ -450,17 +488,30 @@ impl HngApp {
                         )
                     })
                     .child(
-                        img(assets::CARD_EDGE)
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Fill)
-                            .opacity(pane),
+                        // The picture of the edge is upright; stretched, its corners would show it.
+                        if room.wide {
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(ch * 0.12))
+                                .border_1()
+                                .border_color(white(0.14 + 0.3 * near))
+                                .opacity(pane)
+                                .into_any_element()
+                        } else {
+                            img(assets::CARD_EDGE)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Fill)
+                                .opacity(pane)
+                                .into_any_element()
+                        },
                     )
                     .child(
                         div()
                             .absolute()
-                            .left(px(20. * grow))
+                            .left(px(if room.wide { ch + 14. } else { 20. * grow }))
                             .right(px(20. * grow))
                             .bottom(px(20. * grow))
                             .opacity(pane)
@@ -502,10 +553,12 @@ impl HngApp {
                                     .gap_2()
                                     .child(
                                         div()
-                                            .children(control(
-                                                &a.name,
-                                                if on { Control::Selected } else { Control::Button },
-                                            ))
+                                            // Those at the sides are reached by their small tiles.
+                                            .children(picked.then(|| {
+                                                let kind =
+                                                    if on { Control::Selected } else { Control::Button };
+                                                control(&a.name, kind)
+                                            }).flatten())
                                             .flex_1()
                                             .h(px(foot * grow))
                                             .flex()
@@ -561,6 +614,7 @@ impl HngApp {
                 }
                 tiles = tiles.child(
                     div()
+                        .children(control(&format!("Show {}", self.activities[i].name), Control::Button))
                         .absolute()
                         .left(px(x - side / 2.))
                         .top(px(room.tiles_y - side / 2. + (1. - come) * 40.))
@@ -623,9 +677,26 @@ impl HngApp {
                     .top(px(safe_top))
                     .left(px((w - bar_w) / 2.))
                     .w(px(bar_w))
+                    // Beside a phone's camera, or its buttons when held sideways.
+                    .pl(insets.safe_area.left)
+                    .pr(insets.safe_area.right)
                     .opacity(chrome)
                     .child(self.top_bar(true, cx))
                     .children(self.banner())
+                    // Without the height for a row of their own they share the bar's.
+                    .when(h < 500. && w >= 640., |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .right(insets.safe_area.right + px(84.))
+                                .h(px(52.))
+                                .w(px(320.))
+                                .flex()
+                                .items_center()
+                                .child(self.home_segments(cx).flex_1()),
+                        )
+                    })
                     .when(h >= 500., |d| {
                         d.child(
                             div()

@@ -362,3 +362,24 @@ fn the_demo_tcl_profile_offers_its_direct_inputs() {
 fn public_tcl_profile_offers_its_direct_inputs() {
     finds_hdmi_commands(&tcl(false));
 }
+
+#[test]
+fn a_search_puts_names_that_begin_with_it_first() {
+    let items = ["Algo", "LG", "Bulgin", "LG Zenith", "Sony"].map(|title| archive::Item {
+        title: title.into(),
+        path: String::new(),
+        number: 1,
+    });
+    let names = |filter| {
+        view::matching(&items, filter)
+            .into_iter()
+            .map(|(i, item)| (i, item.title.as_str()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names("lg"),
+        [(1, "LG"), (3, "LG Zenith"), (0, "Algo"), (2, "Bulgin")]
+    );
+    assert_eq!(names("").len(), 5);
+    assert_eq!(names("").first(), Some(&(0, "Algo")));
+}

@@ -10,8 +10,12 @@ impl Panel {
     pub(super) fn input_view(&self, e: &Editor, cx: &mut Context<Self>) -> Div {
         let d = &e.draft;
         let compact = cfg!(target_os = "android") && !self.wide;
-        let mut header = self
-            .bar()
+        let mut header = if compact {
+            line().flex_none().gap_2().px_4().pt_3()
+        } else {
+            self.bar()
+        };
+        header = header
             .child(
                 self.icon_button("input-back", "DirectionLeft", "Back to remotes", cx, |s, cx| {
                     if let Screen::Input(e) = &mut s.screen {
@@ -28,7 +32,22 @@ impl Panel {
                 }),
             )
             .when(!compact, |v| v.child(title(d.remote.name.clone())))
-            .child(div().flex_1())
+            .when(compact, |v| {
+                v.child(
+                    col()
+                        .flex_1()
+                        .gap_0()
+                        .child(
+                            div()
+                                .children(android_node(&d.remote.name, AndroidRole::Heading))
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(d.remote.name.clone()),
+                        )
+                        .child(note(self.hub.clone()).truncate()),
+                )
+            })
+            .when(!compact, |v| v.child(div().flex_1()))
             .when(!compact, |v| {
                 v.child(tag(
                     if self.link.demo {
@@ -63,7 +82,7 @@ impl Panel {
             .size_full()
             .min_h_0()
             .gap_0()
-            .bg(theme::canvas())
+            .when(!cfg!(target_os = "android"), |d| d.bg(page()))
             .text_color(theme::text())
             .child(header)
             .child(self.input_body(e, cx))
@@ -77,10 +96,7 @@ impl Panel {
             .min_h_0()
             .px_4()
             .pt_4()
-            .gap_3()
-            .when(compact, |v| {
-                v.child(note(format!("{} · {}", d.remote.name, self.hub)).truncate())
-            });
+            .gap_3();
         if let Some(msg) = self.busy {
             root = root.child(note(msg))
         }
@@ -109,25 +125,14 @@ impl Panel {
             );
         }
         if compact {
-            let mut pages = row();
-            for (page, label) in [
+            const PAGES: [(Page, &str); 3] = [
                 (Page::Photo, "Photo"),
                 (Page::Keys, "Buttons"),
                 (Page::Assign, "Assign"),
-            ] {
-                pages = pages.child(self.button(
-                    label,
-                    label,
-                    if e.page == page {
-                        Style::Selected
-                    } else {
-                        Style::Plain
-                    },
-                    cx,
-                    move |s, cx| s.input_change(cx, |e| e.page = page),
-                ));
-            }
-            root = root.child(pages);
+            ];
+            root = root.child(self.segments(&PAGES, e.page, cx, |s, page, cx| {
+                s.input_change(cx, |e| e.page = page)
+            }));
         }
         // Each key's centre and size on a photo, or on the drawing if the plugin has no layout.
         type Spot = (&'static str, f32, f32, f32, f32);

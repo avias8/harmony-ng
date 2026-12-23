@@ -1,27 +1,44 @@
 package io.github.avias8.harmonyng.android;
 
+import android.animation.ValueAnimator;
 import android.app.NativeActivity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.net.Uri;
 import java.io.File;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.DateFormat;
 import android.view.View;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.Arrays;
+import java.util.Date;
+import java.util.Locale;
 
 /** One Android window hosts the GPUI Companion and Setup views. */
 public final class HarmonyActivity extends NativeActivity {
@@ -35,6 +52,66 @@ public final class HarmonyActivity extends NativeActivity {
     private native void navigateBack();
     native void controlAction(long revision, int index, int action);
     private ControlLayer controls;
+
+    /**
+     * The Companion's sizes are in units of the display's density, which the person's text size
+     * doesn't change. Larger text enlarges everything instead, as far as the screen stays at
+     * least 320 units wide.
+     */
+    @Override protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Configuration now = base.getResources().getConfiguration();
+        float room = now.smallestScreenWidthDp / 320f;
+        float scale = Math.min(Math.min(now.fontScale, 1.6f), room);
+        if (scale <= 1.01f || !base.getPackageName().contains(".companion")) return;
+        Configuration larger = new Configuration();
+        larger.densityDpi = Math.round(now.densityDpi * scale);
+        larger.fontScale = 1f;
+        applyOverrideConfiguration(larger);
+    }
+
+    /** "Remove animations" in the accessibility settings. */
+    public boolean animationsOff() {
+        return !ValueAnimator.areAnimatorsEnabled();
+    }
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        drawBehindBars();
+    }
+
+    // GPUI fills the window and reads its safe area from where NativeActivity's own
+    // view sits in it. Keep that view clear of the bars, the cutout and the keyboard.
+    @SuppressWarnings("deprecation")
+    private void drawBehindBars() {
+        View decor = getWindow().getDecorView();
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+        } else {
+            decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+        View panel = ((ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
+        decor.setOnApplyWindowInsetsListener((view, insets) -> {
+            int left, top, right, bottom;
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets safe = insets.getInsets(WindowInsets.Type.systemBars()
+                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                left = safe.left; top = safe.top; right = safe.right; bottom = safe.bottom;
+            } else {
+                left = insets.getSystemWindowInsetLeft(); top = insets.getSystemWindowInsetTop();
+                right = insets.getSystemWindowInsetRight(); bottom = insets.getSystemWindowInsetBottom();
+            }
+            ViewGroup.MarginLayoutParams place = (ViewGroup.MarginLayoutParams) panel.getLayoutParams();
+            if (place.leftMargin != left || place.topMargin != top
+                    || place.rightMargin != right || place.bottomMargin != bottom) {
+                place.setMargins(left, top, right, bottom);
+                panel.setLayoutParams(place);
+            }
+            return insets;
+        });
+    }
+
     boolean hasEditor() { return editor != null || document != 0; }
 
     public void controls(long revision, String json) {
@@ -88,12 +165,57 @@ public final class HarmonyActivity extends NativeActivity {
         });
     }
 
+    private volatile boolean awake;
+    private volatile boolean whole;
+
     public void keepAwake(boolean enabled) {
+        if (enabled == awake) return;
+        awake = enabled;
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;
             if (enabled) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         });
+    }
+
+    /** Hides the system bars. Asked for on every frame, so only a change does anything. */
+    @SuppressWarnings("deprecation")
+    public void wholeScreen(boolean on) {
+        if (on == whole) return;
+        whole = on;
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            View decor = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController bars = decor.getWindowInsetsController();
+                if (bars == null) return;
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (on) bars.hide(WindowInsets.Type.systemBars());
+                else bars.show(WindowInsets.Type.systemBars());
+            } else {
+                int hidden = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+                int now = decor.getSystemUiVisibility();
+                decor.setSystemUiVisibility(on ? now | hidden : now & ~hidden);
+            }
+        });
+    }
+
+    /** The light the screen gives, 0 to 1. */
+    public float brightness() {
+        return Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 255) / 255f;
+    }
+
+    /** The time this many milliseconds from now, with 12 or 24 hours as the person set it. */
+    public String timeIn(long ahead) {
+        return DateFormat.getTimeFormat(this).format(new Date(System.currentTimeMillis() + ahead));
+    }
+
+    /** "Tuesday, December 22", in the person's own order and language. */
+    public String today() {
+        Locale locale = getResources().getConfiguration().getLocales().get(0);
+        String pattern = DateFormat.getBestDateTimePattern(locale, "EEEEMMMMd");
+        return new SimpleDateFormat(pattern, locale).format(new Date());
     }
 
     public void minimizePanel() {
@@ -297,10 +419,15 @@ public final class HarmonyActivity extends NativeActivity {
         }
     }
 
+    private int dp(float value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
     private void edit(long request, String mode, String label, byte[] data) {
         boolean secret = "password".equals(mode);
-        EditText field = new EditText(this);
-        field.setHint(label);
+        AlertDialog.Builder builder = new AlertDialog.Builder(this, R.style.Harmony_Editor);
+        android.content.Context themed = builder.getContext();
+        EditText field = new EditText(themed);
         field.setSingleLine(true);
         field.setSaveEnabled(false);
         field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
@@ -310,12 +437,32 @@ public final class HarmonyActivity extends NativeActivity {
             EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setText(new String(data, StandardCharsets.UTF_8));
         field.setSelection(field.length());
-        int margin = (int) (20 * getResources().getDisplayMetrics().density);
-        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
-        box.setPadding(margin, 0, margin, 0);
-        box.addView(field);
-        AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle(label)
+        field.setTextSize(17);
+        field.setBackgroundResource(R.drawable.editor_field);
+        field.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView title = new TextView(themed);
+        title.setText(label);
+        title.setTextColor(getColor(R.color.text));
+        title.setTextSize(20);
+        title.setTypeface(android.graphics.Typeface.create("sans-serif-medium", 0));
+        title.setAccessibilityHeading(true);
+        title.setLabelFor(View.generateViewId());
+        field.setId(title.getLabelFor());
+        LinearLayout heading = new LinearLayout(themed);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        if (secret) heading.addView(reveal(field), new LinearLayout.LayoutParams(-2, dp(48)));
+
+        LinearLayout box = new LinearLayout(themed);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(12), dp(24), dp(4));
+        box.addView(heading, new LinearLayout.LayoutParams(-1, dp(48)));
+        LinearLayout.LayoutParams under = new LinearLayout.LayoutParams(-1, -2);
+        under.topMargin = dp(8);
+        box.addView(field, under);
+
+        AlertDialog dialog = builder
             .setView(box)
             .setPositiveButton("Done", (d, which) -> {
                 byte[] value = field.getText().toString().getBytes(StandardCharsets.UTF_8);
@@ -334,10 +481,39 @@ public final class HarmonyActivity extends NativeActivity {
             return true;
         });
         if (secret) dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+            | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.getWindow().setGravity(Gravity.BOTTOM);
         field.requestFocus();
         dialog.show();
+        // A sheet across a phone. On a wide screen it stays a readable width.
+        int width = getWindow().getDecorView().getWidth();
+        dialog.getWindow().setLayout(width > dp(640) ? dp(560) : -1, -2);
+        for (int which : new int[]{AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE}) {
+            Button button = dialog.getButton(which);
+            button.setAllCaps(false);
+            button.setTextSize(16);
+            button.setMinHeight(dp(48));
+        }
         editor = dialog;
+    }
+
+    private Button reveal(EditText field) {
+        Button show = new Button(field.getContext(), null, android.R.attr.borderlessButtonStyle);
+        show.setAllCaps(false);
+        show.setText("Show");
+        show.setTextColor(getColor(R.color.accent));
+        show.setContentDescription("Show password");
+        show.setOnClickListener(view -> {
+            boolean hidden = field.getTransformationMethod() != null;
+            int at = field.getSelectionEnd();
+            field.setTransformationMethod(hidden ? null
+                : android.text.method.PasswordTransformationMethod.getInstance());
+            field.setSelection(Math.max(at, 0));
+            show.setText(hidden ? "Hide" : "Show");
+            show.setContentDescription(hidden ? "Hide password" : "Show password");
+        });
+        return show;
     }
 
     @Override protected void onDestroy() {

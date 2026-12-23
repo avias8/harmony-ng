@@ -1,6 +1,6 @@
 [package]
 name = "hng-companion"
-version = "0.61.0"
+version = "0.64.1"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -24,8 +24,12 @@ hng-desktop.workspace = true
 hng-core.workspace = true
 anyhow = "1"
 async-channel = "2"
+# Decodes and softens cover art; the version GPUI uses.
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 libc = "0.2"
 log = "0.4"
+# With ring: ureq's own choice, aws-lc, is a larger C build.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
