@@ -13,6 +13,9 @@
 #define ACTIVITY_TARGET_FILE TEST_DIR "/activity_target"
 #define ACTIVITY_NOW_FILE TEST_DIR "/current_activity"
 #define BT_FAKE_WITH_REMOTE
+#define INPUT_PLUGINS_DIR TEST_DIR "/plugins"
+#define SLOT_MAP_FMT TEST_DIR "/remote_slot%d_map.json"
+#define ACTIVITIES_FILE TEST_DIR "/activities.json"
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
@@ -305,6 +308,67 @@ int main(void) {
     unlink(CLASSIC_INPUT_PATH);
     bt_remote_invalidate_map();
     reset_requests();
+
+    /* A key nobody mapped does what its plugin gives it in the running activity (6.2d), also with
+     * no map saved. One bound to nothing stays silent. */
+    {
+        mkdir(INPUT_PLUGINS_DIR, 0755);
+        mkdir(INPUT_PLUGINS_DIR "/ps3-bd-remote", 0755);
+        static const char *const files[][2] = {
+            { ACTIVITIES_FILE, "{\"activities\":[{\"id\":\"4\",\"deviceIds\":[\"70\"]}]}" },
+            { CLASSIC_OWNER_PATH, "ps3-bd-remote" },
+            { ACTIVITY_NOW_FILE, "4" },
+            { INPUT_PLUGINS_DIR "/ps3-bd-remote/manifest.json",
+              "{\"remote_definition\":{\"buttons\":{\"32\":\"play\",\"38\":\"stop\"},"
+              "\"default_bindings\":{\"play\":[\"Play\"],\"stop\":[\"Mute\"]}}}" } };
+        for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
+            FILE *df = fopen(files[i][0], "w");
+            if (!df) return 2;
+            fputs(files[i][1], df);
+            fclose(df);
+        }
+        unlink(ACTIVITY_TARGET_FILE);
+        rename(MAP_FILE, MAP_FILE ".saved");
+        dispatch_bd_button_event("play", 1);
+        dispatch_bd_button_event("play", 2);
+        unlink(ACTIVITY_NOW_FILE);
+        dispatch_bd_button_event("play", 0);
+        wait_requests(4);
+        const char *dp = find_body("/api/ir-send", 0), *dh = find_body("/api/ir-send", 1), *dr = find_body("/api/ir-send", 2);
+        CHECK(dp && strstr(dp, "\"deviceId\":\"70\"") && strstr(dp, "\"command\":\"Play\"") && strstr(dp, "\"press\""),
+              "an unmapped key sends the plugin's default to the activity's device: %s", dp ? dp : "(none)");
+        CHECK(dh && strstr(dh, "\"hold\"") && dr && strstr(dr, "\"release\"") && strstr(dr, "\"70\""),
+              "held and released on the same device, also when the activity ends");
+        const char *de = find_body("/api/button-press", 0);
+        CHECK(de && strstr(de, "\"command\":\"Play\""), "its button event names the command");
+
+        rename(MAP_FILE ".saved", MAP_FILE);
+        FILE *df = fopen(ACTIVITY_NOW_FILE, "w");
+        if (!df) return 2;
+        fputs("4", df);
+        fclose(df);
+        cJSON *four = cJSON_AddObjectToObject(cJSON_GetObjectItemCaseSensitive(get_cached_map(), "activities"), "4");
+        cJSON_AddItemToObject(four, "classic:play", cJSON_CreateObject());
+        cJSON_AddItemToObject(four, "stop", cJSON_CreateNull());
+        reset_requests();
+        static const char *const off[] = { "play", "stop" };
+        for (int i = 0; i < 2; i++) {
+            dispatch_bd_button_event(off[i], 1);
+            dispatch_bd_button_event(off[i], 0);
+        }
+        usleep(300 * 1000);
+        CHECK(!find_body("/api/ir-send", 0), "a key bound to nothing sends nothing, whatever its default is");
+        cJSON_DeleteItemFromObjectCaseSensitive(four, "stop");
+        dispatch_button_event(&s_inputs[0], "stop", 1);
+        dispatch_button_event(&s_inputs[0], "stop", 0);
+        usleep(300 * 1000);
+        CHECK(!find_body("/api/ir-send", 0), "the BLE remote has no plugin, so no defaults");
+        unlink(ACTIVITY_NOW_FILE);
+        unlink(CLASSIC_OWNER_PATH);
+        unlink(ACTIVITIES_FILE);
+        bt_remote_invalidate_map();
+        reset_requests();
+    }
 
     /* two connected hosts; the device's is the target: sent from here, by the code */
     static const uint8_t box[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x01 }, tv[6] = { 0x00, 0x11, 0x22, 0x33, 0x44, 0x02 };

@@ -34,6 +34,7 @@
 #ifndef RF_API_PORT
 #define RF_API_PORT 8092 /* hub_rf's API, on the loopback only (rf_api.c) */
 #endif
+#include "bt_input_defaults.h"
 #define RF_LAYER_NAME_MAX 24 /* with its NUL, as hub_rf's (rf_keymap.c) */
 
 static cJSON *g_cached_map_json = NULL;
@@ -873,14 +874,15 @@ static cJSON *map_btn_item(cJSON *obj, const char *btn) {
     return NULL;
 }
 
-static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
+/* What the map has for btn, whatever it is: {} or null there is a key someone turned off */
+static cJSON *bt_find_btn_item(const char *btn, const char *ctx) {
     cJSON *map = get_cached_map();
     if (!map) return NULL;
     const char *lkey = ctx ? strchr(ctx, '\n') : NULL;
     if (lkey) {
         cJSON *layer = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), lkey + 1);
         cJSON *lb = cJSON_IsObject(layer) ? map_btn_item(layer, btn) : NULL;
-        if (lb) return cJSON_IsObject(lb) ? lb : NULL; /* {} or null there: the key does nothing in the layer */
+        if (lb) return lb; /* {} or null there: the key does nothing in the layer */
     }
     char act_id[32];
     bt_ctx_activity(ctx, act_id, sizeof(act_id));
@@ -896,7 +898,12 @@ static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
         if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
         if (def_obj && cJSON_IsObject(def_obj)) btn_obj = map_btn_item(def_obj, btn);
     }
-    return (btn_obj && cJSON_IsObject(btn_obj)) ? btn_obj : NULL;
+    return btn_obj;
+}
+
+static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
+    cJSON *btn_obj = bt_find_btn_item(btn, ctx);
+    return cJSON_IsObject(btn_obj) ? btn_obj : NULL;
 }
 
 static bool bt_layer_name_ok(const char *name) {
@@ -1479,6 +1486,17 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         }
     }
     cJSON *btn_obj = map ? bt_resolve_btn_obj(btn, ctx) : NULL;
+    if (!btn_obj && bd && !bt_find_btn_item(btn, ctx)) {
+        /* nobody mapped it: what its plugin gives it in the running activity */
+        char act_id[32];
+        bt_ctx_activity(ctx, act_id, sizeof(act_id));
+        cJSON *def = input_default_binding(btn, act_id, bt_classic_input_ps3_code);
+        if (def) {
+            bt_button_event(btn, 1, def);
+            bd_press_device(def, id_str(def, "deviceId"), id_str(def, "command"));
+            return;
+        }
+    }
     if (!btn_obj) {
         bt_button_event(btn, 1, NULL);
         if (!map) {

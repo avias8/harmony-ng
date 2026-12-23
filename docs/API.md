@@ -3413,6 +3413,32 @@ has no command for (`404`), sends nothing. With an input plugin that does not de
 `"code_space": "ps3-bd"`, `classic:*` does nothing: its keys use the shared `<button>` entries.
 The BLE remote is not affected.
 
+No binding is needed for an activity that has the console: see 6.2d.
+
+### 6.2d Default keys of a remote input plugin
+
+A key of a Classic HID remote that the remote map does not bind does what its plugin suggests, in the
+device the running activity uses, so the remote works before anyone maps it. The first of these that
+gives a command is sent, with press, hold and release:
+
+1. **Passed through.** The input plugin declares `"code_space": "ps3-bd"` and a device of the activity
+   has a command whose code is the key's own (`PS3:<code>`, as the `ps3` plugin's devices do).
+2. **As on a Harmony remote.** The plugin's `remote_definition.default_bindings` list command names for
+   the key, the best first. When a slot's map (7.6, slots 1 to 6 in order) binds a key of one of those
+   names to a command of a device of the activity, in the activity or in its `-1` or `default` entry,
+   that command.
+3. **The activity's main device.** The first of the names that device has a command for. The main
+   device is the one with arrow keys that is not a TV or a receiver (type, or two or more input
+   commands), then the one with a command for more of the plugin's keys, then the first in the
+   activity. A key it has no command for sends nothing: a digit never goes to the TV behind a player.
+   A key whose first name is `Volume...` or `Mute` goes to the activity's receiver or soundbar
+   instead, else its TV, else its player.
+
+With no activity running these keys do nothing. Home Assistant devices never get a default key. The
+defaults are not saved in the map, and `GET /api/remote-mapping` does not list them. Any binding of
+the key wins, `classic:*` too, and `"classic:<button>": {}` keeps a key silent. Its button event
+(10.13) names the command it sent. A BLE remote has no plugin, and no defaults.
+
 ### 6.3 Connect Host
 #### `POST /api/bt-connect`
 Connects to a paired Bluetooth host MAC address. Without `bdaddr`: the default host (the host

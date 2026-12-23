@@ -11,6 +11,10 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_ps3_pin"
+# what a remote input plugin's keys do before anyone maps them
+build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
+    -o "$BUILD_DIR/test_bt_input_defaults" "$SCRIPT_DIR/test_bt_input_defaults.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
+    && "$BUILD_DIR/test_bt_input_defaults" "$SCRIPT_DIR/fixtures/ps3-bd-remote/manifest.json"
 # Classic HID remote as a Hub input (bt_classic_input.c) loaded from a remote_definition manifest
 build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_classic_input" "$SCRIPT_DIR/test_bt_classic_input.c" \

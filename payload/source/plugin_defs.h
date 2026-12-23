@@ -20,6 +20,8 @@
 /* The id of the plugin whose decoder CLASSIC_INPUT_PATH holds */
 #define CLASSIC_OWNER_PATH HARMONY_PLUGINS_RUN_DIR "/classic-input.owner"
 #define INPUT_MAX_KEYS 64
+#define INPUT_MAX_DEFAULTS 8      /* command names per button in default_bindings */
+#define INPUT_DEFAULT_NAME_MAX 48 /* bytes each */
 typedef struct {
     uint8_t id, length, key_offset, state_offset, down, no_key;
     uint8_t limited_inquiry; /* 1 = LIAC (0x9E8B00), 0 = GIAC (0x9E8B33) */
@@ -157,6 +159,20 @@ static inline int remote_input_parse(const cJSON *m, remote_input_t *p) {
             strspn(name, "abcdefghijklmnopqrstuvwxyz0123456789_-") != len) return 0;
         p->keys[n].code = code;
         memcpy(p->keys[n++].name, name, len + 1);
+    }
+    /* What each button sends while nobody mapped it: names of commands, the best first
+     * (hub_btstack/bt_input_defaults.h) */
+    const cJSON *defaults = cJSON_GetObjectItemCaseSensitive(d, "default_bindings");
+    if (defaults && !cJSON_IsObject(defaults)) return 0;
+    cJSON_ArrayForEach(k, defaults) {
+        const cJSON *c;
+        int known = 0, names = cJSON_IsArray(k) ? cJSON_GetArraySize(k) : 0;
+        for (int i = 0; i < n; i++) if (k->string && strcmp(p->keys[i].name, k->string) == 0) known = 1;
+        if (!known || names < 1 || names > INPUT_MAX_DEFAULTS) return 0;
+        cJSON_ArrayForEach(c, k) {
+            const char *name = cJSON_GetStringValue(c);
+            if (!name || !name[0] || strlen(name) > INPUT_DEFAULT_NAME_MAX) return 0;
+        }
     }
     return n > 0;
 }
