@@ -749,6 +749,25 @@ int main(void) {
         while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
     }
 
+    /* RF_MSG_NOW_PLAYING: the number pad shows what plays too, so a new title and a new time redraw it */
+    {
+        uint8_t title[25] = {RF_NP_PART_TITLE << 4 | RF_NP_PLAYING, 3, 0, 'S', 'e', 'v', 'e', 'r', 'a', 'n', 'c', 'e'};
+        uint8_t when[25] = {RF_NP_PART_TIME << 4 | RF_NP_PLAYING, 3, RF_NP_TIME_ONLY, 60};
+        ui_view_t view = g_current_view;
+        bool on = g_screen_on;
+        g_current_view = VIEW_NUMPAD;
+        g_screen_on = true;
+        g_screen_dirty = false;
+        hub(RF_MSG_NOW_PLAYING, RF_FLAG_ACK_REQ, title, 25);
+        CHECK(!strcmp(g_now_playing.title, "Severance") && g_screen_dirty, "a new title did not redraw the number pad");
+        g_screen_dirty = false;
+        hub(RF_MSG_NOW_PLAYING, RF_FLAG_ACK_REQ, when, 25);
+        CHECK(g_now_playing.elapsed_s == 60 && g_screen_dirty, "a new time did not redraw the number pad");
+        g_current_view = view;
+        g_screen_on = on;
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+    }
+
     g_running = false;
     if (s_failures) {
         printf("[-] test_remote_rf_decoders: %d failure(s)\n", s_failures);

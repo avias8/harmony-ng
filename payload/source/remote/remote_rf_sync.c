@@ -182,6 +182,11 @@ static uint32_t np_get_u32_le(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+/* The views that show what plays: the activity card, its buttons and its number pad */
+static bool np_view_visible(void) {
+    return g_screen_on && (g_current_view == VIEW_DEVICES || g_current_view == VIEW_ACTIVITIES || g_current_view == VIEW_NUMPAD);
+}
+
 static void handle_now_playing_frame(const rf_frame_t *f) {
     static remote_now_playing_t s_np_stage;
     static uint8_t s_np_got = 0;
@@ -210,7 +215,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
             g_now_playing.elapsed_s = np_get_u32_le(&f->payload[3]);
             g_now_playing.duration_s = np_get_u32_le(&f->payload[7]);
             g_now_playing.updated_ms = get_monotonic_ms();
-            if ((g_current_view == VIEW_DEVICES || g_current_view == VIEW_ACTIVITIES) && g_screen_on) g_screen_dirty = true;
+            if (np_view_visible()) g_screen_dirty = true;
         }
         return;
     } else {
@@ -238,7 +243,7 @@ static void handle_now_playing_frame(const rf_frame_t *f) {
     if ((s_np_got & s_np_stage.flags) == s_np_stage.flags) {
         s_np_stage.updated_ms = get_monotonic_ms();
         g_now_playing = s_np_stage;
-        if ((g_current_view == VIEW_DEVICES || g_current_view == VIEW_ACTIVITIES) && g_screen_on) g_screen_dirty = true;
+        if (np_view_visible()) g_screen_dirty = true;
     }
 }
 

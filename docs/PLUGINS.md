@@ -522,6 +522,8 @@ A plugin that finds its device itself (it hears the device's own radio packets, 
 { "ok": true, "action": "start_pair", "stage": "done", "message": "Switch 2 found", "config": { "switch_mac": "98:E2:55:99:1F:97", "controller_mac": "11:22:33:44:55:66" } }
 ```
 
+A status may also carry `"qr"`, a text of at most 180 bytes that the web app shows as a QR code under the message, for a pairing that another app scans (a Matter setup code, a link). Put the code to type in `message` too: a Harmony-NG without this field shows only the message. The Hub passes the text on as it is.
+
 #### Pick lists (`"picker"`)
 A setting that names several things the plugin can find (consoles, speakers, bulbs) may declare a picker on its field. The user then ticks what the device controls instead of typing it:
 
