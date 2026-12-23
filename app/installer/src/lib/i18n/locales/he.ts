@@ -250,6 +250,7 @@ const he: InstallerCatalog = {
       saved: 'נשמר ונבדק: {path}',
       remote_system: 'השלט כבר מריץ את מערכת Linux 6.18',
       remote_saving: 'גיבוי של /data, /opt/luadraws ו-/etc של השלט',
+      skipped_none: 'דילוג: אין במחשב הזה גיבוי לחזור אליו',
     },
     kernel6: {
       kept: 'ה-Hub שומר על מערכת Linux 6.18 שלו',

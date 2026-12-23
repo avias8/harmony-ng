@@ -2414,6 +2414,7 @@
     "script.backup.saved",
     "script.backup.remote_system",
     "script.backup.remote_saving",
+    "script.backup.skipped_none",
     "script.kernel6.kept",
     "script.kernel6.moved",
     "script.kernel6.switching",
