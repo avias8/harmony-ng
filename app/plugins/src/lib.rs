@@ -84,6 +84,9 @@ pub struct Manifest {
     /// Hub check of the recorded release URL for a fork pin. Older Hubs omit it.
     #[serde(default)]
     pub fork_source: Option<bool>,
+    /// The same for the signed official catalog.
+    #[serde(default)]
+    pub official_source: Option<bool>,
     #[serde(default)]
     pub kind: Kind,
     #[serde(default)]
@@ -224,6 +227,8 @@ pub enum Source {
     Hub,
     /// A compatible v4 entry from the fork's preview catalog.
     Fork,
+    /// The official catalog, its signature checked by the Hub.
+    Official,
 }
 
 /// A plugin that can be installed.
@@ -297,6 +302,10 @@ fn policy(id: &str) -> Option<&'static Pin> {
 
 impl Pin {
     fn select_archive(&self, hub: &OnHub, offer: &mut Offer) -> Option<String> {
+        if offer.source == Source::Official {
+            // The Hub chose the archive for its own platform and said whether it can run it.
+            return None;
+        }
         if hub.platform.as_deref() == Some("v4-time64") {
             // A v4 preview is never a substitute for a reviewed time64 asset.
             let Some(archive) = self.time64.as_ref().filter(|_| *offer == self.offer) else {
@@ -381,13 +390,23 @@ pub enum State {
 const APPLE_TV_ORIGINAL: &str = "https://github.com/iranl/harmony-ng-plugins/tree/main/apple-tv";
 const APPLE_TV_FORK: &str = "https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv";
 
+/// Where the original project publishes it now, from its signed catalog.
+const APPLE_TV_OFFICIAL: &str =
+    "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv";
+const APPLE_TV_PAGES: [&str; 3] = [APPLE_TV_ORIGINAL, APPLE_TV_FORK, APPLE_TV_OFFICIAL];
+
 fn apple_tv_transition(id: &str, a: &str, b: &str) -> bool {
-    id == "apple-tv"
-        && matches!(
-            (a, b),
-            (APPLE_TV_ORIGINAL, APPLE_TV_FORK) | (APPLE_TV_FORK, APPLE_TV_ORIGINAL)
-        )
+    id == "apple-tv" && APPLE_TV_PAGES.contains(&a) && APPLE_TV_PAGES.contains(&b)
 }
+
+/// The repositories whose plugins the official catalog now carries: the original project's
+/// former and present one, and the fork's.
+const OFFICIAL_LINEAGE: [&str; 4] = [
+    "github.com/harmony-ng/harmony-ng-plugins",
+    "github.com/iranl/harmony-ng-plugins",
+    "github.com/avias8/harmony-ng-plugins",
+    "github.com/avias8/harmony-matter",
+];
 
 /// Whether an installed plugin and an offer of the same id are one plugin: their homepages'
 /// repositories (`github.com/owner/repo`, whatever the path after it), else their authors.
@@ -413,7 +432,17 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     }
     let manifest = installed.manifest.as_ref();
     if matches!(installed.id.as_str(), "apple-tv" | matter::MATTER_ID) {
-        if let Some(known) = manifest.and_then(|m| m.fork_source) {
+        let official = manifest.and_then(|m| m.official_source) == Some(true);
+        let fork = manifest.and_then(|m| m.fork_source);
+        // Both are releases of this one plugin: the Hub lets either replace the other, never
+        // with an older version.
+        if installed.id == offer.id
+            && ((official && matches!(offer.source, Source::BuiltIn | Source::Official))
+                || (fork == Some(true) && offer.source == Source::Official))
+        {
+            return true;
+        }
+        if let Some(known) = fork {
             // A failed Hub source check is final. A successful check must
             // still agree with the package identity used by the pairing UI.
             if !known || installed.id != offer.id || offer.source != Source::BuiltIn {
@@ -435,10 +464,11 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
             let root = url.trim_end_matches('/').trim_end_matches(".git");
             let root = root.strip_prefix("https://").unwrap_or(root);
             let root = root.strip_prefix("www.").unwrap_or(root);
-            return (matches!(b, APPLE_TV_ORIGINAL | APPLE_TV_FORK) && (a == b || root == repo(b)))
+            return (APPLE_TV_PAGES.contains(&b) && (a == b || root == repo(b)))
                 || apple_tv_transition(&installed.id, a, b);
         }
-        return repo(a) == repo(b);
+        return repo(a) == repo(b)
+            || (offer.source == Source::Official && OFFICIAL_LINEAGE.contains(&repo(a).as_str()));
     }
     // The private Companion plugin shares the public id. An author alone is
     // insufficient to identify which pairing format is already on the Hub.
@@ -454,9 +484,12 @@ pub fn same_source(installed: &Installed, offer: &Offer) -> bool {
     true
 }
 
-/// Published clients use the reviewed archives even if the Hub advertises a preview.
+/// Published clients use the reviewed archives even if the Hub advertises a preview. The signed
+/// official catalog is no preview.
 pub fn release_library(mut market: Vec<Offer>, hub: &OnHub) -> Vec<Entry> {
-    market.retain(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID));
+    market.retain(|o| {
+        o.source == Source::Official || !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID)
+    });
     library(built_in(), market, hub)
 }
 
@@ -653,20 +686,37 @@ fn fork_update(pin: &Offer, candidate: &Offer) -> bool {
     })
 }
 
-/// Built-in entries keep their position. Only a newer compatible fork release can
-/// replace their download. Include other marketplace and locally installed plugins next.
+/// The signed official catalog takes over a built-in pin once it is as new. The name, text and
+/// pairing flow stay the pin's.
+fn official_update(pin: &Offer, candidate: &Offer) -> bool {
+    candidate.source == Source::Official
+        && candidate.id == pin.id
+        && candidate.kind == pin.kind
+        && candidate.compatible
+        && compare_versions(&candidate.version, &pin.version) != Ordering::Less
+}
+
+/// Built-in entries keep their position. Only a newer compatible fork release or the official
+/// catalog's can replace their download. Include other marketplace and locally installed plugins next.
 pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<Entry> {
     let mut entries: Vec<Entry> = Vec::new();
     let mut pins = built_in;
     for pin in &mut pins {
-        if on_hub.platform.as_deref() == Some("v4-time64") {
-            continue;
-        }
-        if let Some(newer) = market
+        // A v4 preview of the fork is no build for a time64 Hub.
+        let time64 = on_hub.platform.as_deref() == Some("v4-time64");
+        let fork = market
             .iter()
-            .filter(|o| fork_update(pin, o))
-            .max_by(|a, b| compare_versions(&a.version, &b.version))
-        {
+            .filter(|o| !time64 && fork_update(pin, o))
+            .max_by(|a, b| compare_versions(&a.version, &b.version));
+        let base = fork.map_or(&pin.version, |o| &o.version).clone();
+        let official = market
+            .iter()
+            .filter(|o| official_update(pin, o))
+            .find(|o| compare_versions(&o.version, &base) != Ordering::Less);
+        if official.is_some() {
+            pin.source = Source::Official;
+        }
+        if let Some(newer) = official.or(fork) {
             pin.version.clone_from(&newer.version);
             pin.homepage.clone_from(&newer.homepage);
             pin.download_url.clone_from(&newer.download_url);
@@ -679,7 +729,18 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
         .into_iter()
         .filter(|o| !matches!(o.id.as_str(), "apple-tv" | matter::MATTER_ID))
         .filter(|o| o.id != PS3_BD_REMOTE_ID || !on_hub.bundled.contains(&o.id));
-    for mut offer in pins.into_iter().chain(community) {
+    // Several catalogs can carry a plugin. The first one listed offers it, unless the official
+    // one has a newer release or the only one this Hub takes.
+    let mut offers: Vec<Offer> = pins;
+    let built_in = offers.len();
+    for offer in community {
+        match offers.iter().position(|o| o.id == offer.id) {
+            None => offers.push(offer),
+            Some(i) if i >= built_in && supersedes(&offer, &offers[i]) => offers[i] = offer,
+            Some(_) => {}
+        }
+    }
+    for mut offer in offers {
         if let Some(reason) = policy(&offer.id).and_then(|p| p.select_archive(on_hub, &mut offer)) {
             offer.compatible = false;
             offer.incompatible_reason = Some(reason);
@@ -710,6 +771,13 @@ pub fn library(built_in: Vec<Offer>, market: Vec<Offer>, on_hub: &OnHub) -> Vec<
     entries
 }
 
+fn supersedes(offer: &Offer, listed: &Offer) -> bool {
+    offer.source == Source::Official
+        && offer.compatible
+        && (!listed.compatible
+            || compare_versions(&offer.version, &listed.version) == Ordering::Greater)
+}
+
 /// The built-in offers the Hub does not have yet: what an app offers unasked (the phone app's
 /// "Add Matter support"). Offers the Hub cannot run are left out.
 pub fn missing(entries: &[Entry]) -> Vec<&Entry> {
@@ -719,7 +787,7 @@ pub fn missing(entries: &[Entry]) -> Vec<&Entry> {
         .filter(|e| {
             e.offer
                 .as_ref()
-                .is_some_and(|o| o.source == Source::BuiltIn && o.compatible)
+                .is_some_and(|o| o.compatible && policy(&o.id).is_some())
         })
         .collect()
 }
@@ -1110,6 +1178,103 @@ pub(crate) mod tests {
                 Some("https://example.invalid/other".into());
             assert!(!same_source(&plugin, &pin));
         }
+    }
+
+    #[test]
+    fn the_official_catalog_takes_over_the_pins_and_the_fork_catalog() {
+        use serde_json::{json, Value};
+        let row = |id: &str, version: &str| {
+            json!({"id":id,"name":"From upstream","version":version,"verified":true,"compatible":true,
+                "repository":api::OFFICIAL_CATALOG,"sha256":"d".repeat(64),
+                "homepage":format!("https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/{id}"),
+                "download_url":format!("https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/{id}-v{version}/{id}.tar.gz")})
+        };
+        let find = |rows: &[Value], hub: &Value, id: &str| {
+            let body = json!({ "marketplace": rows }).to_string();
+            let market = api::read_marketplace(200, body.as_bytes()).unwrap();
+            let hub: OnHub = serde_json::from_value(hub.clone()).unwrap();
+            let entry = release_library(market, &hub)
+                .into_iter()
+                .find(|e| e.id() == id)
+                .unwrap();
+            // The install check runs the offer through the library once more.
+            let again = release_library(entry.offer.clone().into_iter().collect(), &hub);
+            assert!(again.contains(&entry));
+            entry
+        };
+        let on_hub = |id: &str, version: &str, manifest: Value| json!({"id":id,"name":id,"version":version,"manifest":manifest});
+        let fork_page = "https://github.com/avias8/harmony-matter";
+
+        // Official firmware reports neither its platform nor IPv6. The fork's own is v4-time64.
+        for hub in [
+            json!({"plugins":[]}),
+            json!({"platform":"v4-time64","ipv6_available":true,"plugins":[]}),
+        ] {
+            let entry = find(&[row(matter::MATTER_ID, "0.4.0")], &hub, matter::MATTER_ID);
+            assert!(entry.can_install());
+            let offer = entry.offer.unwrap();
+            assert_eq!((offer.source, &*offer.version), (Source::Official, "0.4.0"));
+            assert_eq!(offer.pairing, Some(Pairing::Matter));
+            assert!(offer.download_url.contains("/Harmony-NG/"));
+        }
+
+        // The fork's release moves over, from its Hub's own check of the source.
+        let hub = |manifest: Value, version: &str| {
+            json!({"platform":"v4-time64","ipv6_available":true,
+                "plugins":[on_hub(matter::MATTER_ID, version, manifest)]})
+        };
+        let official = [row(matter::MATTER_ID, "0.4.0")];
+        let known = json!({"homepage":fork_page,"fork_source":true,"official_source":false});
+        assert!(find(&official, &hub(known.clone(), "0.3.1"), matter::MATTER_ID).can_install());
+        assert_eq!(
+            find(&official, &hub(known, "0.5.0"), matter::MATTER_ID).state(),
+            State::Current
+        );
+        let unknown = json!({"homepage":fork_page,"fork_source":false,"official_source":false});
+        assert!(!find(&official, &hub(unknown, "0.3.1"), matter::MATTER_ID).can_install());
+        // Once there, the older pin is no "other source", also with no catalog to read.
+        let moved = json!({"homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+            "fork_source":false,"official_source":true});
+        for rows in [&official[..], &[]] {
+            let entry = find(rows, &hub(moved.clone(), "0.4.0"), matter::MATTER_ID);
+            assert_eq!(entry.state(), State::Current);
+        }
+
+        // An older, unsigned or incompatible entry, or one of another catalog, changes nothing.
+        let empty = json!({"platform":"v4","ipv6_available":true,"plugins":[]});
+        for (key, value) in [
+            ("version", json!("0.3.0")),
+            ("verified", json!(false)),
+            ("compatible", json!(false)),
+            (
+                "repository",
+                json!("https://example.invalid/repository.json"),
+            ),
+        ] {
+            let mut other = row(matter::MATTER_ID, "0.4.0");
+            other[key] = value;
+            let entry = find(&[other], &empty, matter::MATTER_ID);
+            assert_eq!(entry.offer.unwrap().version, "0.3.1", "{key}");
+        }
+        let private = json!({"platform":"v4","plugins":[on_hub("apple-tv", "0.2.0",
+            json!({"homepage":"https://github.com/avias8/apple-tv-companion"}))]});
+        assert!(!find(&[row("apple-tv", "1.1.3")], &private, "apple-tv").can_install());
+
+        // Any other plugin: the newer official release, or the one this Hub takes.
+        let mut fork = row("denon-avr", "1.1.0");
+        fork["repository"] = json!(api::PREVIEW_CATALOG);
+        let page = "https://github.com/avias8/harmony-ng-plugins/tree/main/denon-avr";
+        fork["homepage"] = json!(page);
+        let pick = |version: &str, fork: &Value, hub: &Value| {
+            find(&[fork.clone(), row("denon-avr", version)], hub, "denon-avr")
+        };
+        let source = |e: &Entry| e.offer.as_ref().unwrap().source;
+        assert_eq!(source(&pick("1.2.0", &fork, &empty)), Source::Official);
+        assert_ne!(source(&pick("1.1.0", &fork, &empty)), Source::Official);
+        let had = json!({"platform":"v4","plugins":[on_hub("denon-avr", "1.0.0", json!({"homepage":page}))]});
+        assert!(pick("1.2.0", &fork, &had).can_install());
+        fork["compatible"] = json!(false);
+        assert_eq!(source(&pick("1.0.0", &fork, &empty)), Source::Official);
     }
 
     #[test]

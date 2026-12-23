@@ -2,6 +2,8 @@
 # device save over the API, IR alternative of a plugin command
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ble_adv_payload" "$SCRIPT_DIR/test_ble_adv_payload.c" && "$BUILD_DIR/test_ble_adv_payload"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_plugin_config" "$SCRIPT_DIR/test_plugin_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_config"
+# the official plugin catalog's keys verify that catalog only, never firmware
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" -DOTA_EXTRA_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_catalog_pubkey.txt")" -DOTA_EXTRA_PLUGIN_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_plugin_catalog_pubkey.txt")" -o "$BUILD_DIR/test_plugin_catalog_keys" "$SCRIPT_DIR/test_plugin_catalog_keys.c" "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_catalog_keys"
 # plugin sockets in a short folder of this checkout (a socket path has 108 bytes); a 3 s
 # SIGTERM grace keeps the test short
 PLUGIN_TEST_RUN="/tmp/hhp-$(printf '%s' "$BUILD_DIR" | sha1sum | cut -c1-8)-t"

@@ -494,6 +494,128 @@ static void test_output_plugin(void) {
     cJSON_Delete(m);
     printf("[+] Output plugin: data only, on without a process, stop/start/disable, refusals.\n");
 }
+/* What the Hub says to an entry of a catalog: 1 installable, 0 refused */
+static int offered(const char *id, const char *version, const char *repo, const char *url) {
+    char err[256] = {0};
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "id", id);
+    cJSON_AddStringToObject(e, "version", version);
+    cJSON_AddStringToObject(e, "repository", repo);
+    cJSON_AddStringToObject(e, "download_url", url);
+    int ok = plugin_mgr_offer_ok(e, err, sizeof(err)) == 0;
+    cJSON_Delete(e);
+    return ok;
+}
+
+static void put_installed(const char *id, const char *version, const char *repo, const char *url) {
+    char path[256], text[1024];
+    snprintf(path, sizeof(path), "mkdir -p " ROOT "/plugins/%s", id);
+    sh(path);
+    snprintf(path, sizeof(path), ROOT "/plugins/%s/manifest.json", id);
+    snprintf(text, sizeof(text), "{\"id\":\"%s\",\"version\":\"%s\",\"platform\":\"%s\"}", id, version,
+             HARMONY_OTA_PLATFORM);
+    write_file(path, text, 0);
+    snprintf(path, sizeof(path), ROOT "/plugins/%s/.source.json", id);
+    snprintf(text, sizeof(text), "{\"url\":\"%s\",\"repository\":\"%s\"}", url, repo);
+    write_file(path, text, 0);
+}
+
+/* The fork's plugins move to the signed official catalog without an uninstall */
+static void test_move_to_official(void) {
+#define APPLE_FORK(v) "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v" v "/apple-tv-plugin.tar.gz"
+#define OFFICIAL "http://127.0.0.1:9988/plugin.tar.gz"
+#define THIRD "http://127.0.0.1:9977/third.json"
+    char err[256] = {0}, sha[65], text[1200];
+    write_file(ROOT "/config/repositories.json",
+               "[\"" HARMONY_FORK_REPO_URL "\", \"" HARMONY_DEFAULT_REPO_URL "\", \"" THIRD "\"]\n", 0);
+
+    /* a reserved id: the fork's releases and the official catalog, nothing else */
+    assert(offered("apple-tv", "1.2.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(!offered("apple-tv", "1.2.0", THIRD, OFFICIAL));
+    assert(!offered("apple-tv", "1.2.0", "", OFFICIAL));
+    assert(!offered("apple-tv", "1.2.0", HARMONY_FORK_REPO_URL, OFFICIAL));
+    put_installed("apple-tv", "1.2.0", HARMONY_FORK_REPO_URL, APPLE_FORK("1.2.0"));
+    assert(offered("apple-tv", "1.2.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(offered("apple-tv", "1.3.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(!offered("apple-tv", "1.1.3", HARMONY_DEFAULT_REPO_URL, OFFICIAL)); /* older than the fork's */
+    put_installed("apple-tv", "1.2.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL);
+    assert(offered("apple-tv", "1.3.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(offered("apple-tv", "1.3.0", HARMONY_FORK_REPO_URL, APPLE_FORK("1.3.0")));
+    assert(!offered("apple-tv", "1.1.0", HARMONY_FORK_REPO_URL, APPLE_FORK("1.1.0")));
+    put_installed("apple-tv", "1.0.0", THIRD, OFFICIAL); /* somebody else's plugin of that id */
+    assert(!offered("apple-tv", "1.3.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    sh("rm -rf " ROOT "/plugins/apple-tv");
+
+    /* any other plugin of the fork catalog: to the official one, not back and not elsewhere */
+    put_installed("sony-bravia", "1.1.0", HARMONY_FORK_REPO_URL, OFFICIAL);
+    assert(offered("sony-bravia", "1.1.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(!offered("sony-bravia", "1.0.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL));
+    assert(!offered("sony-bravia", "1.2.0", THIRD, OFFICIAL));
+    put_installed("sony-bravia", "1.1.0", HARMONY_DEFAULT_REPO_URL, OFFICIAL);
+    assert(!offered("sony-bravia", "1.2.0", HARMONY_FORK_REPO_URL, OFFICIAL));
+    sh("rm -rf " ROOT "/plugins/sony-bravia");
+
+    /* shown once: the entry this Hub takes, else the newer one, else the official one */
+    static const struct { const char *fork, *official; int fork_ok, official_ok, fork_shown; } once[] = {
+        { "1.2.0", "1.1.3", 1, 1, 1 }, { "1.1.0", "1.1.0", 1, 1, 0 }, { "1.0.0", "1.1.0", 1, 1, 0 },
+        { "1.2.0", "1.1.0", 0, 1, 0 }, { "1.0.0", "1.1.0", 1, 0, 1 },
+    };
+    for (size_t i = 0; i < 2 * sizeof(once) / sizeof(once[0]); i++) {
+        const char *row = "{\"id\":\"%s\",\"version\":\"%s\",\"repository\":\"%s\",\"compatible\":%s}";
+        char f[400], o[400];
+        int n = (int)(i / 2), swap = (int)(i % 2);
+        snprintf(f, sizeof(f), row, "both", once[n].fork, HARMONY_FORK_REPO_URL, once[n].fork_ok ? "true" : "false");
+        snprintf(o, sizeof(o), row, "both", once[n].official, HARMONY_DEFAULT_REPO_URL,
+                 once[n].official_ok ? "true" : "false");
+        snprintf(text, sizeof(text), "[%s,%s,{\"id\":\"both\",\"version\":\"9\",\"repository\":\"" THIRD "\"},"
+                 "{\"id\":\"one\",\"version\":\"1\",\"repository\":\"" HARMONY_FORK_REPO_URL "\"}]",
+                 swap ? o : f, swap ? f : o);
+        cJSON *cat = cJSON_Parse(text);
+        plugin_mgr_show_once(cat);
+        assert(cJSON_GetArraySize(cat) == 3); /* a community feed's own entry is left alone */
+        assert(!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cat->child, "repository")),
+                       once[n].fork_shown ? HARMONY_FORK_REPO_URL : HARMONY_DEFAULT_REPO_URL));
+        cJSON_Delete(cat);
+    }
+
+    /* a real update: the fork catalog no longer lists the reserved plugin, the official one does */
+    sh("rm -rf /tmp/test_offi_srv && mkdir -p /tmp/test_offi_srv");
+    make_src("apple-tv", "1.3.0", "exec sleep 309");
+    pack("/tmp/test_offi_srv/plugin.tar.gz");
+    file_sha("/tmp/test_offi_srv/plugin.tar.gz", sha);
+    put_installed("apple-tv", "1.4.0", HARMONY_FORK_REPO_URL, APPLE_FORK("1.4.0"));
+    snprintf(text, sizeof(text), "[{\"id\":\"apple-tv\",\"version\":\"1.3.0\",\"verified\":true,"
+             "\"repository\":\"" HARMONY_DEFAULT_REPO_URL "\",\"download_url\":\"" OFFICIAL "\",\"sha256\":\"%s\"}]", sha);
+    write_file(RUN "/marketplace_cache.json", text, 0);
+    sh("python3 -m http.server 9988 --directory /tmp/test_offi_srv >/dev/null 2>&1 & echo $! > /tmp/test_http_pid");
+    int up = wait_port(9988);
+    int older = plugin_mgr_pull("apple-tv", err, sizeof(err));
+    int kept = manifest_has("apple-tv", "1.4.0") && strstr(err, "newer");
+    put_installed("apple-tv", "1.2.0", HARMONY_FORK_REPO_URL, APPLE_FORK("1.2.0"));
+    int moved = plugin_mgr_pull("apple-tv", err, sizeof(err));
+    int again = plugin_mgr_pull("apple-tv", err, sizeof(err)); /* now from its new repository */
+    sh("kill -9 $(cat /tmp/test_http_pid 2>/dev/null) 2>/dev/null; rm -f /tmp/test_http_pid; rm -rf /tmp/test_offi_srv");
+    if (moved || again) fprintf(stderr, "move: %d %d %s\n", moved, again, err);
+    assert(up && older != 0 && kept && moved == 0 && again == 0 && manifest_has("apple-tv", "1.3.0"));
+    size_t len = 0;
+    char *src = read_file_text_alloc(ROOT "/plugins/apple-tv/.source.json", 4096, &len);
+    assert(src && strstr(src, HARMONY_DEFAULT_REPO_URL) && !strstr(src, "avias8"));
+    free(src);
+    cJSON *list = plugin_mgr_get_installed_json(), *p, *seen = NULL;
+    cJSON_ArrayForEach(p, list)
+        if (!strcmp(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(p, "id")), "apple-tv"))
+            seen = cJSON_GetObjectItemCaseSensitive(p, "manifest");
+    assert(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(seen, "official_source")) &&
+           cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(seen, "fork_source")));
+    cJSON_Delete(list);
+    assert(plugin_mgr_uninstall("apple-tv") == 0);
+    write_file(ROOT "/config/repositories.json", "[]\n", 0);
+    unlink(RUN "/marketplace_cache.json");
+#undef APPLE_FORK
+#undef OFFICIAL
+#undef THIRD
+    printf("[+] Fork plugins move to the signed official catalog, never to an older version or another feed.\n");
+}
 
 #ifdef PLUGIN_UPDATE_TESTS
 #include "plugin_update_cases.h"
@@ -604,16 +726,20 @@ int main(void) {
             assert(cJSON_GetArraySize(only) == matter[i].listed);
             cJSON_Delete(only);
         }
-        char list[2400];
+        char list[2800];
         snprintf(list, sizeof(list), "[%s,%s,%s,{\"id\":\"apple-tv\",\"repository\":\"" HARMONY_DEFAULT_REPO_URL
-                 "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"}]", apple, apple64, apple64_wrong);
+                 "\"},{\"id\":\"harmony-matter\"},{\"id\":\"community\"},"
+                 /* the official catalog's entries count only once its signature was checked */
+                 "{\"id\":\"harmony-matter\",\"verified\":true,\"repository\":\"" HARMONY_DEFAULT_REPO_URL "\"},"
+                 "{\"id\":\"harmony-matter\",\"verified\":true,\"repository\":\"http://127.0.0.1:9977/third.json\"}]", apple, apple64, apple64_wrong);
         write_file(RUN "/marketplace_cache.json", list, 0);
         cJSON *cat = plugin_mgr_get_marketplace_catalog(0);
-        assert(cJSON_GetArraySize(cat) == 3);
+        assert(cJSON_GetArraySize(cat) == 4);
         cJSON_Delete(cat);
         unlink(RUN "/marketplace_cache.json");
         sh("rm -rf " ROOT "/plugins/apple-tv");
     }
+    test_move_to_official();
 
     /* 1. Unreadable and corrupt archives */
     assert(plugin_mgr_install_archive("/tmp/non_existent_archive.tar.gz", NULL, err, sizeof(err)) == -1 && err[0]);
