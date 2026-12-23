@@ -67,7 +67,7 @@ embed-resource = "3"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "0.61", features = ["Win32_NetworkManagement_WiFi", "Win32_Storage_FileSystem", "Win32_System_WindowsProgramming", "Win32_UI_WindowsAndMessaging"] }
 
 # App Translocation (src/macos.rs): the Security framework takes and gives CFURLs.
 [target.'cfg(target_os = "macos")'.dependencies]

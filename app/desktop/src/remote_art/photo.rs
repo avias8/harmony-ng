@@ -80,7 +80,8 @@ pub fn remote_image(
         .shadow(if heard > 0. {
             glow(accent, 0.50 * heard, 26., 1.)
         } else {
-            glow(rgb(0x060b12), 0.55, 18., -2.)
+            let depth = if theme::is_light() { 0.22 } else { 0.55 };
+            glow(rgb(0x060b12), depth, 18., -2.)
         })
         .child(img(photo.image.clone()).size_full());
 
