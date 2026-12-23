@@ -313,13 +313,26 @@ static void test_remote_input(void) {
     cJSON_ReplaceItemInObject(def, "transport", cJSON_CreateString(CLASSIC_HID_TRANSPORT));
     cJSON_AddStringToObject(buttons, "54", "other");
     assert(!remote_input_parse(m, &profile));
-    cJSON_DeleteItemFromObject(buttons, "54");
+    cJSON_DeleteItemFromArray(buttons, cJSON_GetArraySize(buttons) - 1);
     cJSON_AddStringToObject(buttons, "ff", "collides");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(buttons, "ff");
     cJSON_AddStringToObject(buttons, "fe", "not a key");
     assert(!remote_input_parse(m, &profile));
     cJSON_DeleteItemFromObject(buttons, "fe");
+    assert(remote_input_parse(m, &profile));
+    /* the default layout: 1 to 8 command names for a button the remote has */
+    cJSON *layout = cJSON_DetachItemFromObject(def, "default_bindings");
+    assert(layout && remote_input_parse(m, &profile));
+    static const char *const bad_layouts[] = { "[]", "{\"nope\":[\"Play\"]}", "{\"play\":[]}", "{\"play\":\"Play\"}",
+        "{\"play\":[\"\"]}", "{\"play\":[7]}", "{\"play\":[\"1\",\"2\",\"3\",\"4\",\"5\",\"6\",\"7\",\"8\",\"9\"]}",
+        "{\"play\":[\"0123456789012345678901234567890123456789012345678\"]}" };
+    for (size_t i = 0; i < sizeof(bad_layouts) / sizeof(bad_layouts[0]); i++) {
+        cJSON_AddItemToObject(def, "default_bindings", cJSON_Parse(bad_layouts[i]));
+        assert(!remote_input_parse(m, &profile));
+        cJSON_DeleteItemFromObject(def, "default_bindings");
+    }
+    cJSON_AddItemToObject(def, "default_bindings", layout);
     assert(remote_input_parse(m, &profile));
     cJSON_SetNumberValue(cJSON_GetObjectItem(r, "length"), 65);
     assert(!remote_input_parse(m, &profile));
