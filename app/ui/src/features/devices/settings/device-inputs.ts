@@ -6,13 +6,20 @@ import { isRecord } from '../../../lib/util/guards';
 /**
  * A device's inputs as its settings page edits them (docs/API.md 3.2, legacy `device_inputs.js`):
  * rows of a name and the command that selects it, checked as the Hub checks them before a save,
- * which the Hub checks again and refuses with `400` naming the entry.
+ * which the Hub checks again and refuses with `400` naming the entry. A device with input switching
+ * (4.6a) can have entries without a command.
  */
 export const INPUTS_MAX = 32;
 export const INPUT_NAME_MAX_BYTES = 63;
 
+/** An input as edited: '' for no command. */
+export interface InputRow {
+  name: string;
+  command: string;
+}
+
 /** The device's list as the Hub sends it; [] when it has none. */
-export function readInputs(device: Device): DeviceInput[] {
+export function readInputs(device: Pick<Device, 'inputs'>): InputRow[] {
   return (Array.isArray(device.inputs) ? device.inputs : []).filter(isRecord).map((entry) => ({
     name: typeof entry.name === 'string' ? entry.name : '',
     command: typeof entry.command === 'string' ? entry.command : '',
@@ -20,10 +27,10 @@ export function readInputs(device: Device): DeviceInput[] {
 }
 
 /** What a save sends: names trimmed, rows with neither a name nor a command left out. */
-export function filledInputs(rows: readonly DeviceInput[]): DeviceInput[] {
+export function filledInputs(rows: readonly InputRow[]): DeviceInput[] {
   return rows
-    .map(({ name, command }) => ({ name: name.trim(), command }))
-    .filter(({ name, command }) => name !== '' || command !== '');
+    .map(({ name, command }) => ({ name: name.trim(), ...(command !== '' && { command }) }))
+    .filter(({ name, command }) => name !== '' || command !== undefined);
 }
 
 /** The commands an input can name: the device's own, each name once. */
@@ -32,7 +39,7 @@ export function inputCommands(device: Device): string[] {
 }
 
 /** Names as the Hub compares them: A to Z without case, other letters as they are. */
-const fold = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+export const fold = (name: string) => name.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 // eslint-disable-next-line no-control-regex -- the Hub refuses these in a name
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -52,12 +59,14 @@ export interface InputProblems {
 
 /**
  * The Hub's rules (docs/API.md 3.2), row by row: a name of 1 to 63 bytes without control
- * characters, used once (A to Z without case), and a command of the device. An empty row is left
- * out of the save, and so out of the checks.
+ * characters, used once (A to Z without case), and a command of the device, which a device with
+ * input switching (`switching`) can do without. An empty row is left out of the save, and so out of
+ * the checks.
  */
 export function inputProblems(
-  rows: readonly DeviceInput[],
+  rows: readonly InputRow[],
   commands: readonly string[],
+  switching = false,
 ): InputProblems {
   const problems: InputProblems = { rows: {} };
   const filled = rows.filter(({ name, command }) => name.trim() !== '' || command !== '');
@@ -74,8 +83,9 @@ export function inputProblems(
     else if (CONTROL.test(name)) row.name = t('device_inputs.name_control');
     else if (seen.has(fold(name))) row.name = t('device_inputs.name_taken');
     seen.add(fold(name));
-    if (command === '') row.command = t('device_inputs.command_required');
-    else if (!known.has(fold(command))) row.command = t('device_inputs.command_missing');
+    if (command === '') {
+      if (!switching) row.command = t('device_inputs.command_required');
+    } else if (!known.has(fold(command))) row.command = t('device_inputs.command_missing');
     if (row.name || row.command) problems.rows[index] = row;
   });
   return problems;
@@ -93,7 +103,7 @@ export function hasInputProblems(problems: InputProblems): boolean {
  */
 export function hubInputError(
   message: string,
-  rows: readonly DeviceInput[],
+  rows: readonly InputRow[],
 ): { row?: number; text: string } | null {
   const entry = /^inputs\[(\d+)\]/.exec(message);
   if (entry) {

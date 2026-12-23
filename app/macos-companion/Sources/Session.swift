@@ -1,30 +1,9 @@
 import AppleHubKit
+import DeviceLibrary
 #if HNG_INPUT
 import HNGInput
 #endif
 import SwiftUI
-
-func activityIcon(_ name: String) -> String {
-  for (key, symbol) in [
-    ("game", "gamecontroller.fill"), ("music", "music.note"), ("movie", "film"),
-    ("apple", "appletv.fill"), ("radio", "radio.fill"), ("listen", "headphones"),
-    ("sport", "soccerball"), ("blu-ray", "opticaldisc"),
-  ] {
-    if name.lowercased().contains(key) { return symbol }
-  }
-  return "tv.fill"
-}
-
-func deviceIcon(_ name: String) -> String {
-  let text = name.lowercased()
-  if ["audio", "receiver", "sound", "speaker"].contains(where: text.contains) {
-    return "hifispeaker.2.fill"
-  }
-  if text.contains("apple") { return "appletv.fill" }
-  if text.contains("tv") || text.contains("television") { return "tv.fill" }
-  if text.contains("bluetooth") { return "dot.radiowaves.left.and.right" }
-  return "cpu"
-}
 
 enum Page: Hashable {
   case live
@@ -57,18 +36,23 @@ enum Action {
   var hub: HubStatus?
   var api: HubClient?
   var address = ""
-  private let keychain = HubKeychain(service: "org.harmony-ng.MacCompanion.access")
+  private let keychain: HubKeychain
   // Old sessions are raw bearer strings with no verified unit. Never replay them.
-  private let legacy = HubKeychain(service: "org.harmony-ng.MacCompanion.session")
+  private let legacy: HubKeychain
+  @ObservationIgnored private let store: UserDefaults
   @ObservationIgnored private var grant: HubAccess?
   private var usesSavedGrant: Bool { grant != nil }
   var login = false
-  var recent = UserDefaults.standard.stringArray(forKey: "recent") ?? []
+  var recent: [String]
+  /// What the remembered Hubs called themselves, by address.
+  private(set) var names: [String: String]
   var activities = [Activity]()
   var devices = [Device]()
   var current: ActivityState? {
     didSet {
       if oldValue?.id != current?.id || current?.state != 2 { sleepUntil = nil }
+      // Its questions are void once the Hub leaves that activity.
+      if let help, help.id != current?.id { self.help = nil }
       if current?.transitioning != true { progress = "" }
     }
   }
@@ -87,6 +71,17 @@ enum Action {
   var online = false
   var busy = false
   var message: String?
+  /// Set while `message` says that something worked. It then goes away by itself.
+  private(set) var success: String?
+  var succeeded: Bool { message != nil && message == success }
+  func confirm(_ text: String) {
+    message = text
+    success = text
+    Task { [weak self] in
+      try? await Task.sleep(for: .seconds(4))
+      if let self, self.message == text { self.message = nil }
+    }
+  }
   @ObservationIgnored private var accessGeneration = 0
   @ObservationIgnored private(set) var logoutTask: Task<Void, Never>?
   var feedback = ""
@@ -99,6 +94,39 @@ enum Action {
   var lastButton = [Int: String]()
   var selection: Page? = .live
   var draft: Draft?
+  var help: ActivityHelp?
+  /// The device library is open. Nothing else may write meanwhile.
+  var library = false
+  #if HNG_INPUT
+    var shelf: Shelf?
+  #endif
+  /// Sheets that a page opened for itself. See `occupies`.
+  var pageSheets = Set<UUID>()
+  /// A sheet is open. Nothing may replace the page under it or open another one.
+  var occupied: Bool {
+    #if HNG_INPUT
+      if shelf != nil { return true }
+    #endif
+    return draft != nil || library || help != nil || removing != nil || !pageSheets.isEmpty
+  }
+  var canOpenLibrary: Bool { admin && online && !busy && api != nil && !occupied }
+  func openLibrary() {
+    guard canOpenLibrary else { return }
+    busy = true
+    library = true
+  }
+  /// What Edit in the menu bar would open.
+  var editable: Draft? {
+    guard admin, online, !busy, !occupied else { return nil }
+    switch selection {
+    case .device(let id): return devices.first { $0.id == id }.map(Draft.device)
+    case .activity(let id): return activities.first { $0.id == id && $0.settings != nil }.map(Draft.activity)
+    case .live: return active.flatMap { $0.settings == nil ? nil : .activity($0) }
+    default: return nil
+    }
+  }
+  /// The device someone asked to remove, until they confirm.
+  var removing: Device?
   var search = ""
   @ObservationIgnored var liveTask: Task<Void, Never>?
   var active: Activity? { activities.first { $0.id == current?.id } }
@@ -108,11 +136,29 @@ enum Action {
   let fixturePort: Int
   init(
     ephemeral: Bool = ProcessInfo.processInfo.arguments.contains("-fixture"),
-    fixturePort: Int = 18189
+    fixturePort: Int = ProcessInfo.processInfo.environment["HNG_FIXTURE_PORT"].flatMap(Int.init) ?? 18189,
+    store: UserDefaults = .standard,
+    service: String = "org.harmony-ng.MacCompanion"
   ) {
     self.fixturePort = fixturePort
     self.ephemeral = ephemeral
-    if ephemeral { recent = [] }
+    self.store = store
+    keychain = HubKeychain(service: service + ".access")
+    legacy = HubKeychain(service: service + ".session")
+    recent = ephemeral ? [] : store.stringArray(forKey: "recent") ?? []
+    names = ephemeral ? [:] : store.dictionary(forKey: "hubNames") as? [String: String] ?? [:]
+  }
+  private func saveRecent() {
+    names = names.filter { recent.contains($0.key) }
+    guard !ephemeral else { return }
+    store.set(recent, forKey: "recent")
+    store.set(names, forKey: "hubNames")
+  }
+  func label(for origin: String) -> String {
+    let host = URL(string: origin)?.host() ?? origin
+    guard let name = names[origin], !name.isEmpty else { return host }
+    let shared = recent.contains { $0 != origin && names[$0] == name }
+    return shared ? "\(name) (\(host))" : name
   }
   func forget(_ origin: String) {
     if !ephemeral && ((try? keychain.removeLocal(origin)) == nil || (try? legacy.remove(origin)) == nil) {
@@ -121,7 +167,47 @@ enum Action {
     }
     recent.removeAll { $0 == origin }
     if address == origin { address = "" }
-    if !ephemeral { UserDefaults.standard.set(recent, forKey: "recent") }
+    saveRecent()
+  }
+  /// Leave this Hub for another remembered one, using its saved sign-in.
+  func change(to origin: String) async {
+    guard !busy, draft == nil, hub == nil || address != origin else { return }
+    leave()
+    login = false
+    await connect(origin)
+  }
+  var canReconnect: Bool { hub == nil && !login && !didManualLeave && !busy }
+  var reconnectAddress: String? {
+    if ephemeral { return "127.0.0.1:\(fixturePort)" }
+    return recent.contains(address) ? address : recent.first
+  }
+  /// Connect when the app starts, and again if the Hub could not be reached. This runs as long as
+  /// the app does. Once connected, `follow` looks after outages.
+  func keepConnected(
+    when wanted: () -> Bool, formInUse: () -> Bool,
+    delays: [Duration] = [5, 10, 20, 40, 60].map { .seconds($0) }, every: Duration = .seconds(1)
+  ) async {
+    let clock = ContinuousClock()
+    var failures = 0
+    var next = clock.now
+    while !Task.isCancelled {
+      if hub != nil {
+        failures = 0
+        next = clock.now
+      } else if wanted(), canReconnect, clock.now >= next, failures == 0 || !formInUse(),
+        let host = reconnectAddress
+      {
+        let typed = address
+        await connect(host)
+        if hub == nil {
+          // Keep what someone began to enter before they left the form.
+          if !login { address = typed }
+          next = clock.now + delays[min(failures, delays.count - 1)]
+          failures += 1
+        }
+      }
+      try? await Task.sleep(for: every, tolerance: every / 4)
+    }
   }
   func connect(_ host: String, user: String = "", password: String = "", remember: Bool = false)
     async
@@ -175,7 +261,8 @@ enum Action {
           }
         }
         recent = Array(([origin] + recent.filter { $0 != origin }).prefix(10))
-        UserDefaults.standard.set(recent, forKey: "recent")
+        names[origin] = hub?.name
+        saveRecent()
       }
       login = false
       selection = .live
@@ -187,7 +274,7 @@ enum Action {
         else { try? keychain.removeLocal(address) }
         message = HubError.unauthorized.localizedDescription
       }
-      if login { message = "Sign-in failed. Check your Hub credentials." }
+      if login { message = "Sign-in failed. Check your username and password." }
       login = true
     } catch { message = HubError.message(for: error) }
   }
@@ -221,6 +308,13 @@ enum Action {
     hub = nil
     online = false
     current = nil
+    removing = nil
+    help = nil
+    library = false
+    pageSheets = []
+    #if HNG_INPUT
+      shelf = nil
+    #endif
     activities = []
     devices = []
     remotes = []
@@ -283,14 +377,37 @@ enum Action {
     mappedSlot = slot
     online = true
   }
-  func refresh() async {
-    guard let api, !busy else { return }
+  @discardableResult func refresh() async -> Bool {
+    guard let api, !busy else { return false }
     busy = true
     defer { busy = false }
     do {
       try await reload(api)
-      message = nil
-    } catch { if api === self.api { failure(error) } }
+      // Good news stays for its few seconds.
+      if !succeeded { message = nil }
+      return true
+    } catch {
+      if api === self.api { failure(error) }
+      return false
+    }
+  }
+  /// Which copy of a draft is open. A new one starts the editor again.
+  private(set) var draftCopy = 0
+  /// Swaps the draft for what the Hub has now. If the Hub can’t be read, the draft stays.
+  func reloadDraft() async {
+    guard let old = draft, old.id != "a", await refresh(), draft?.id == old.id else { return }
+    let fresh: Draft? = switch old {
+    case .activity(let a): activities.first { $0.id == a?.id && $0.settings != nil }.map(Draft.activity)
+    case .device(let d): devices.first { $0.id == d.id }.map(Draft.device)
+    }
+    draft = fresh
+    if fresh != nil {
+      draftCopy += 1
+    } else {
+      // Its page is gone too.
+      selection = .live
+      message = "It’s no longer on the Hub, so there’s nothing to edit."
+    }
   }
   func closeDraft() {
     draft = nil
@@ -340,11 +457,11 @@ enum Action {
         try await api.powerOff()
       case .key(let k):
         try await api.send(mapped: k)
-        feedback = k.name
+        feedback = "Sent \(words(k.name))"
         return
       case .direct(let id, let entry):
         try await api.send(deviceID: id, entry: entry)
-        feedback = entry.name
+        feedback = "Sent \(entry.displayName)"
         return
       #if HNG_INPUT
       case .radio, .removeRadio, .removePS3:
@@ -371,7 +488,7 @@ enum Action {
         bluetooth = try await api.bluetooth()
         return
       }
-      selection = .live
+      if !occupied { selection = .live }
       feedback = ""
       try await readActivity(api)
     } catch { if api === self.api { failure(error) } }
@@ -388,7 +505,7 @@ enum Action {
     draft = nil
     do {
       try await reload(api)
-      message = "Saved to Hub."
+      confirm("Saved to Hub.")
     } catch {
       guard api === self.api else { return }
       failure(error)
@@ -403,7 +520,7 @@ enum Action {
       try await api.saveCommandClass(deviceID: deviceID, command: command, commandClass: commandClass)
       if api === self.api {
         try await reload(api)
-        feedback = "Hold behavior updated for \(command.name)."
+        feedback = "Updated \(command.displayName)"
       }
     } catch {
       if api === self.api { failure(error) }

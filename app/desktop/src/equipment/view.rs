@@ -529,7 +529,7 @@ impl Panel {
                         ))
                     }
                     if let Some(key) = io::id(d).ok().filter(|_| crate::inputs::listed(d)) {
-                        let inputs = crate::inputs::names(d).len();
+                        let inputs = crate::inputs::names(d, crate::inputs::Shape::Listed).len();
                         if inputs > 0 {
                             tags = tags.child(tag(plural(inputs, "input"), true));
                         }

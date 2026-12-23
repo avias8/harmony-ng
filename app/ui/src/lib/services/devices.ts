@@ -71,7 +71,7 @@ export interface DeviceChanges extends NetConnectionSave {
   /** A combined device's HTTP and TCP connections (3.10); another's are its own fields. */
   http?: NetConnectionSave;
   tcp?: NetConnectionSave;
-  /** `null` turns it off and drops the device's input targets from the activities. */
+  /** `null` turns it off: `inputs` can then only have entries with a command (4.6a). */
   inputSwitching?: InputSwitching | null;
 }
 

@@ -133,29 +133,31 @@ public struct MatterGuide: View {
     }
   }
 
+  private var hint: String {
+    var hint = "Enter the 11-digit code from Harmony-NG Setup › Matter."
+    if #available(macOS 14.6, *) { hint += " Paste the text that starts with MT: to get a QR code." }
+    return hint + " It stays on this Mac."
+  }
+  private func show() {
+    guard !text.isEmpty else { return }
+    code = HomeCode.decode(text)
+    invalid = code == nil
+    text = ""
+  }
   public var body: some View {
-    VStack(alignment: .leading, spacing: 16) {
-      HStack {
-        Label("Pair a home", systemImage: "house.fill").interfaceFont(.title2, .bold)
-        Spacer()
-        Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(busy)
-      }
+    VStack(alignment: .leading, spacing: 0) {
+      LibraryHeader(title: "Pair a Home", info: "Apple Home and Google Home", symbol: "house.fill")
+        .padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 14)
       ScrollView {
         VStack(alignment: .leading, spacing: 15) {
           Picker("Home app", selection: $home) {
             Text("Apple Home").tag(0)
             Text("Google Home").tag(1)
           }.pickerStyle(.segmented).labelsHidden().accessibilityLabel("Home app")
-          ForEach(steps.indices, id: \.self) { i in
-            HStack(alignment: .top, spacing: 10) {
-              Text(String(i + 1)).interfaceFont(.callout, .bold).foregroundStyle(.white)
-                .frame(width: 22 * scale.text, height: 22 * scale.text).background(Color.accentColor, in: Circle())
-              Text(steps[i]).fixedSize(horizontal: false, vertical: true)
-            }
-          }
           VStack(alignment: .leading, spacing: 10) {
-            Text("First home").interfaceFont(.headline)
-            Text("Use the code from Harmony-NG Setup › Matter. To view it here, enter the 11 digits or paste the MT: text on macOS 14.6 or later. The code stays on this Mac.")
+            Text("Your pairing code").interfaceFont(.headline)
+            Text(hint)
+              .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let code {
               HStack(spacing: 18) {
                 if let image = code.image {
@@ -165,38 +167,49 @@ public struct MatterGuide: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                   Text(code.manual).interfaceFont(.title2).monospacedDigit().privacySensitive()
-                  Button("Hide and clear") { self.code = nil }
+                  Button("Hide and Clear") { self.code = nil }
                 }
               }
             } else {
               HStack {
-                SecureField("MT:… or manual code", text: $text).textFieldStyle(.roundedBorder)
-                Button("Show code") {
-                  code = HomeCode.decode(text)
-                  invalid = code == nil
-                  text = ""
-                }.disabled(text.isEmpty)
+                SecureField("Setup code", text: $text).textFieldStyle(.roundedBorder)
+                  .onSubmit(show)
+                Button("Show Code", action: show).disabled(text.isEmpty)
               }
               if invalid { Text("Check the code or enter all 11 digits.").foregroundStyle(.orange) }
             }
-          }.padding(14).background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-          Text("Already paired?").interfaceFont(.headline)
-          Text("Use pairing mode in your existing home app to add another home. Restarting won’t reopen the initial code for a paired bridge.")
-          Divider()
-          Text("An unpaired bridge accepts its first home for 15 minutes after startup.")
-          if let notice { Text(notice).foregroundStyle(.secondary) }
-          if busy { ProgressView().controlSize(.small) }
-          else if let bridge {
-            HStack {
-              Label(bridge.running ? "Bridge running" : "Bridge stopped", systemImage: "dot.radiowaves.left.and.right")
-              Spacer()
-              Button("Restart bridge…") { confirm = true }
+          }.padding(14).modifier(RowCard())
+          ForEach(steps.indices, id: \.self) { i in
+            HStack(alignment: .top, spacing: 10) {
+              Text(String(i + 1)).interfaceFont(.callout, .medium).monospacedDigit().foregroundStyle(.secondary)
+                .frame(width: 22 * scale.text, height: 22 * scale.text).background(.primary.opacity(0.07), in: Circle())
+              Text(steps[i]).fixedSize(horizontal: false, vertical: true)
             }
-          } else { Button("Check bridge") { Task { await check() } } }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(2)
+          }
+          DisclosureGroup("Trouble pairing?") {
+            VStack(alignment: .leading, spacing: 12) {
+              Text("To add another home, use pairing mode in the home app that already has it. Restarting doesn’t bring the first code back.")
+              Text("The first home must join within 15 minutes after the bridge starts. Restart it to try again.")
+              if let notice { Text(notice).foregroundStyle(.secondary) }
+              if busy { ProgressView().controlSize(.small) }
+              else if let bridge {
+                HStack {
+                  Label(bridge.running ? "Bridge running" : "Bridge stopped", systemImage: "dot.radiowaves.left.and.right")
+                  Spacer()
+                  Button("Restart Bridge…") { confirm = true }
+                }
+              } else { Button("Check Bridge") { Task { await check() } } }
+            }.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(.top, 8)
+          }.interfaceFont(.body)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 20)
       }
+      Divider()
+      HStack {
+        Spacer()
+        Button("Done", action: close).keyboardShortcut(.cancelAction).disabled(busy)
+      }.padding(16)
     }
-    .padding(22).interfaceSheet(width: 560, height: 590)
+    .interfaceSheet(width: 560, height: 590)
     .interactiveDismissDisabled(busy)
     .task { await check() }
     .onDisappear { code = nil; text = "" }

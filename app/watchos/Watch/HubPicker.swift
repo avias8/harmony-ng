@@ -18,10 +18,14 @@ struct HubPicker: View {
                             Task { await model.connect(origin) }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                HStack {
+                                HStack(spacing: 8) {
+                                    Image(systemName: "dot.radiowaves.left.and.right")
+                                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.sky)
+                                        .frame(width: 26, height: 26)
+                                        .background(Color.sky.opacity(0.16), in: Circle())
+                                        .accessibilityHidden(true)
                                     Text(model.access.name(for: origin) ?? "Harmony Hub").font(.headline)
                                     Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(Color.sky)
                                 }
                                 Text(verbatim: origin).font(.caption2).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -157,8 +161,8 @@ private struct AddHub: View {
                         if let endpoint { Task { await model.connect(endpoint) } }
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(Color.sky)
-                    .foregroundStyle(.black)
+                    .tint(endpoint == nil ? Color.white.opacity(0.12) : .sky)
+                    .foregroundStyle(endpoint == nil ? Color.white : .black)
                 }
                 .font(.footnote.weight(.semibold))
                 .buttonBorderShape(.capsule)
@@ -347,7 +351,9 @@ struct HubSettings: View {
             }
             if model.hub?.isAdmin == true {
                 NavigationLink {
-                    PluginStatusView { try await model.readPlugins() }.id(model.origin)
+                    PluginStatusView { try await model.readPlugins() }
+                        .id(model.origin)
+                        .watchTitle("Plugins")
                 } label: {
                     Label("Plugin status", systemImage: "puzzlepiece.extension")
                 }

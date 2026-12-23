@@ -210,7 +210,8 @@ impl Companion {
             Stage::Review => {
                 let tracked = a.members.iter().filter_map(|k| hub.device(k)).filter(|d| {
                     inputs::target(&a.raw, &d.id).is_some()
-                        && inputs::profile(&d.raw)
+                        && inputs::profile(&d.raw, editor::input_shape(hub))
+                            .as_ref()
                             .and_then(Method::read)
                             .is_some_and(Method::tracks)
                 });
@@ -368,7 +369,7 @@ mod tests {
                 let play = play.unwrap().id.clone();
                 let before = raw(app, &play);
                 let tv = hub.device("1").unwrap();
-                let message = editor::input_warning(&before, tv).unwrap();
+                let message = editor::input_warning(&before, tv, editor::input_shape(hub)).unwrap();
                 assert!(message.contains("InputHDMI2"), "{message}");
                 assert_eq!(on_screen(app, "1"), "HDMI 1");
                 app.switch(Some(play.clone()), w, cx);
@@ -405,8 +406,9 @@ mod tests {
         win.update(&mut cx, |app, w, cx| {
             let hub = app.hub.as_ref().unwrap();
             let tv = hub.device("1").unwrap();
-            assert!(inputs::names(&tv.raw).contains(&"Console"));
-            let message = editor::input_warning(&raw(app, &play), tv).unwrap();
+            assert!(inputs::names(&tv.raw, editor::input_shape(hub)).contains(&"Console"));
+            let message =
+                editor::input_warning(&raw(app, &play), tv, editor::input_shape(hub)).unwrap();
             assert!(message.contains("HDMI 2"));
             assert_eq!(on_screen(app, "1"), "", "new settings need a sync");
             // Help can't fix it until the Hub knows the current input.

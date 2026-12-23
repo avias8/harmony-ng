@@ -474,7 +474,7 @@ impl Link {
                 match call.path {
                     "/api/status" => {
                         return Ok(
-                            json!({"hub_name":"Simulated Hub","hub_id":"demo","role":"admin","capabilities":[crate::inputs::CAPABILITY]}),
+                            json!({"hub_name":"Simulated Hub","hub_id":"demo","role":"admin","capabilities":room.capabilities()}),
                         )
                     }
                     "/api/activities" => {

@@ -30,14 +30,19 @@
   let { device, kinds, form = $bindable(), refusal = null }: Props = $props();
 
   const commands = $derived(inputCommands(device));
-  const problems = $derived(inputProblems(form.inputs, commands));
+  /** The Hub walks to an input without a command (docs/API.md 4.6a). */
+  const switching = $derived(Boolean(device.inputSwitching));
+  const problems = $derived(inputProblems(form.inputs, commands, switching));
   const trashPaths = phosphorPaths(trashIcon);
 
   /** The commands a row offers: the device's, and the one it names when the device lacks it. */
   function commandOptions(command: string) {
     const names = command && !commands.includes(command) ? [command, ...commands] : commands;
     return [
-      { value: '', label: t('device_inputs.command_choose') },
+      {
+        value: '',
+        label: t(switching ? 'device_inputs.command_switching' : 'device_inputs.command_choose'),
+      },
       ...names.map((name) => ({ value: name, label: name })),
     ];
   }

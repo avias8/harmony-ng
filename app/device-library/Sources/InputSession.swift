@@ -103,7 +103,7 @@ struct InputPage: Decodable {
       }
       page = result
       problem = nil
-    } catch { problem = error.localizedDescription }
+    } catch { problem = explain(error, reaching: "the Hub") }
   }
 
   func change(_ action: String = "", id: String = "", index: Int = 0, context: String? = nil) async
@@ -123,7 +123,7 @@ struct InputPage: Decodable {
       scope = nextScope
       ops = next
       problem = nil
-    } catch { problem = error.localizedDescription }
+    } catch { problem = explain(error, reaching: "the Hub") }
   }
 
   func save() async {
@@ -164,7 +164,7 @@ struct InputPage: Decodable {
       blocked = true
       problem =
         sent
-        ? "Save unconfirmed. Reopen to check the Hub before retrying." : error.localizedDescription
+        ? "Save unconfirmed. Reopen to check the Hub before retrying." : explain(error, reaching: "the Hub")
     }
   }
 }

@@ -35,8 +35,9 @@ jobs:
   simulator:
     if: github.repository == 'avias8/harmony-ng' && !github.event.deleted
     name: Apple Watch ${{ matrix.size }} mm
-    runs-on: macos-26
-    timeout-minutes: 30
+    # Intel, because the Apple silicon pool is often full.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -51,8 +52,27 @@ jobs:
           WATCH_SIZE: ${{ matrix.size }}
           WATCH_DERIVED_DATA: ${{ runner.temp }}/WatchDerivedData
         run: |
+          export DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
           xcodebuild -version
           python3 -B Tests/ci.py
+
+      - name: Export the screens the tests visited
+        if: always()
+        continue-on-error: true
+        run: |
+          export DEVELOPER_DIR=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          for bundle in "$RUNNER_TEMP"/watch-tests/*.xcresult; do
+            xcrun xcresulttool export attachments --path "$bundle" --output-path "$RUNNER_TEMP/watch-screens"
+          done
+
+      - name: Save screens
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: watchOS-screens-${{ matrix.size }}mm-${{ github.run_number }}.${{ github.run_attempt }}
+          path: ${{ runner.temp }}/watch-screens
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Save test diagnostics on failure
         if: failure()

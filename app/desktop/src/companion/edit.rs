@@ -131,13 +131,14 @@ impl Draft {
     }
     /// The device owns its list of inputs, and another app can change it
     /// while this draft is open.
-    pub fn check_inputs(&self, inventory: &Value) -> Check<()> {
+    pub fn check_inputs(&self, status: &Value, inventory: &Value) -> Check<()> {
         let rows = inventory.as_array().ok_or(INVALID)?;
+        let shape = inputs::Shape::of(status, rows);
         for (device, name) in self.new_inputs() {
             let known = rows
                 .iter()
                 .find(|row| id(&row["id"]).as_deref() == Some(device))
-                .is_some_and(|row| inputs::names(row).contains(&name));
+                .is_some_and(|row| inputs::names(row, shape).contains(&name));
             if !known {
                 return Err("The inputs of a device changed on the Hub. Discard the draft and refresh before choosing an input.");
             }
@@ -429,10 +430,16 @@ mod tests {
     fn a_new_input_has_to_exist_on_the_device() {
         let row = |inputs: Value| json!([{"id":"1","name":"TV","inputSwitching":{"mode":"direct","inputs":inputs}}]);
         let mut draft = watch(json!({"2":"Old name"}));
-        assert!(draft.check_inputs(&row(json!(["HDMI1"]))).is_ok());
+        assert!(draft
+            .check_inputs(&json!({}), &row(json!(["HDMI1"])))
+            .is_ok());
         draft.set_input("1", Some("HDMI1")).unwrap();
-        assert!(draft.check_inputs(&row(json!(["HDMI1"]))).is_ok());
-        assert!(draft.check_inputs(&row(json!(["HDMI2"]))).is_err());
-        assert!(draft.check_inputs(&json!([])).is_err());
+        assert!(draft
+            .check_inputs(&json!({}), &row(json!(["HDMI1"])))
+            .is_ok());
+        assert!(draft
+            .check_inputs(&json!({}), &row(json!(["HDMI2"])))
+            .is_err());
+        assert!(draft.check_inputs(&json!({}), &json!([])).is_err());
     }
 }

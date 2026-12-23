@@ -14,6 +14,7 @@ struct Equipment: Identifiable {
   let name: String
   let brand: String
   let model: String
+  let kind: String
   let infrared: Bool
   let codes: [String: String]
 
@@ -35,7 +36,7 @@ struct Equipment: Identifiable {
       }
     }
     codes = values
-    let kind = (row["type"] as? String ?? "").lowercased()
+    kind = (row["type"] as? String ?? "").lowercased()
     infrared =
       row["controlPort"] != nil && row["plugin"] == nil && row["transports"] == nil
       && !["combined", "bt", "bthid", "mqtt", "tcp", "http", "plugin"].contains(kind)
