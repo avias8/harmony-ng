@@ -52,8 +52,10 @@ def main():
         hub.process_request = counted
         Thread(target=hub.serve_forever, daemon=True).start()
         for name, args in PAGES.items():
+            # End the last page first, so its polling is not counted for this one.
+            subprocess.run(["xcrun", "simctl", "terminate", udid, APP_ID], capture_output=True, timeout=60)
             visits.clear()
-            simctl("launch", "--terminate-running-process", udid, APP_ID, "-fixture", *args)
+            simctl("launch", udid, APP_ID, "-fixture", *args)
             time.sleep(12)
             simctl("io", udid, "screenshot", str(folder / f"{name}.png"))
             # Every page but the picker loads from the Hub, so silence means it shows an error.

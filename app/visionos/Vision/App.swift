@@ -23,6 +23,11 @@ struct HarmonyVision: App {
         }
         .defaultSize(width: 1160, height: 760)
         .windowResizability(.contentMinSize)
+        .defaultWindowPlacement { _, context in
+            // Reopened from the compact remote, it must not land on top of it.
+            if let remote = context.windows.first(where: { $0.id == "remote" }) { WindowPlacement(.leading(remote)) }
+            else { WindowPlacement(.none) }
+        }
 
         // A small remote to leave beside the couch while other apps stay open.
         // The fixed value brings an open remote forward instead of adding a second one.
