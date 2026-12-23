@@ -40,6 +40,8 @@ struct Handsets: View {
                 ForEach(hub.bluetoothMap.matterLabels(activityID: hub.running?.id,
                     devices: hub.devices, ps3Only: bt.scopedMapping), id: \.self) { Text($0) }
                 Button("Review button assignments") { review = true }
+                    // The system's own fill disappears on a glass panel.
+                    .background(.white.opacity(0.16), in: .capsule)
                     .sheet(isPresented: $review) { AssignmentReview() }
                 Text(bt.mappingAdvice).font(.footnote).foregroundStyle(.secondary)
             } else if hub.pairing || bt.pairing {

@@ -41,14 +41,28 @@ def main():
     udid = headset()
     simctl("bootstatus", udid, "-b", timeout=480)
     simctl("install", udid, app)
+    blank = []
     with server(18289, False) as hub:
+        visits, answer = [], hub.process_request
+
+        def counted(request, address):
+            visits.append(address)
+            answer(request, address)
+
+        hub.process_request = counted
         Thread(target=hub.serve_forever, daemon=True).start()
         for name, args in PAGES.items():
+            visits.clear()
             simctl("launch", "--terminate-running-process", udid, APP_ID, "-fixture", *args)
             time.sleep(12)
             simctl("io", udid, "screenshot", str(folder / f"{name}.png"))
+            # Every page but the picker loads from the Hub, so silence means it shows an error.
+            if name != "picker" and not visits:
+                blank.append(name)
             print("Saved", name, flush=True)
         hub.shutdown()
+    if blank:
+        raise SystemExit("These pages never reached the Hub: " + ", ".join(blank))
 
 
 if __name__ == "__main__":

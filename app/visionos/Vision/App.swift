@@ -323,7 +323,8 @@ private struct ActivityGrid: View {
                             if active && !hub.offline { Circle().fill(Color.connected).frame(width: 8, height: 8) }
                             Text(starting ? "Starting…" : active ? activeText : devices(activity))
                         }
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(active || starting ? .primary : .secondary)
                     }
                     .padding(20)
                     .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)
