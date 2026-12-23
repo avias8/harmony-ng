@@ -25,6 +25,7 @@ static const char *const k_type_names[HUB_EV_COUNT] = {
     "pair_session",
     "now_playing",
     "device_command",
+    "ir_learned",
 };
 
 typedef struct {

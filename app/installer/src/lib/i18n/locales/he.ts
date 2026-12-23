@@ -94,6 +94,8 @@ const he: InstallerCatalog = {
     uncut_remote:
       'מערכת Linux 6.18 נכתבת כעת: השאר את השלט מחובר בכבל USB. שלב זה אינו נקטע לעולם.',
     stopping_uncut: 'עוצר מיד לאחר כתיבת מערכת Linux 6.18: השאר את המכשיר מחובר עד אז.',
+    slow_link:
+      'חיבור ה-USB איטי ({rate} KB/s): גיבוי עלול להימשך שעה. חבר את הכבל ליציאה של המחשב עצמו, לא למפצל, לתחנת עגינה או למסך, או נסה כבל נתונים אחר.',
   },
   prompt: {
     submit: 'המשך',
@@ -137,6 +139,8 @@ const he: InstallerCatalog = {
     unpaired_hint:
       'בשלט, פתח את הגדרות > מערכת > התאמה וקישור RF > התחל צימוד ל-Hub, ולאחר מכן לחץ על התאמה באפליקציית האינטרנט של ה-Hub (הגדרות > שלטים) תוך 30 שניות.',
     finish: 'סיים',
+    no_rollback: 'הגיבוי דולג: בלעדיו אין דרך לחזור לקושחה של Logitech ב-Hub הזה.',
+    no_rollback_remote: 'גיבוי דולג: בלעדיו אין דרך לחזור לקושחה המקורית של השלט הזה.',
   },
   remote: {
     open: 'התקן שלט',
@@ -159,6 +163,7 @@ const he: InstallerCatalog = {
     guide: 'מדריך מרחוק',
     start: 'התקן בשלט הזה',
     stopped: 'התקנת השלט הופסקה.',
+    plug_direct: 'ליציאה של המחשב עצמו: מפצל, תחנת עגינה או מסך עלולים להאט מאוד את הגיבוי',
   },
   failed: {
     title: 'ההתקנה נעצרה',
@@ -168,6 +173,33 @@ const he: InstallerCatalog = {
     unsupported_version:
       'מתקין זה חדש יותר מהאפליקציה הזו. השתמש באפליקציה מאותה מהדורה של Harmony-NG.',
     no_result: 'המתקין נעצר מבלי לומר כיצד הסתיימה ההתקנה.',
+  },
+  backup: {
+    skip: 'דלג על הגיבוי',
+    skip_hint_hub:
+      'רק ל-Hub שאת הקושחה המקורית שלו כבר שמרת. המתקין שואל לפני שהוא ממשיך בלי גיבוי.',
+    skip_hint_remote:
+      'המתקין כבר משתמש בגיבוי מלא של מערכת השלט אם הוא מוצא אחד במחשב הזה. בלי גיבוי, הוא שואל לפני שהוא ממשיך.',
+  },
+  diagnose: {
+    help: 'משהו לא עובד?',
+    hint: 'בדוק את הדרך אל ה-Hub ואל השלט, בלי להתקין דבר',
+    open: 'אבחון',
+    title: 'אבחון',
+    intro: 'בודק את המחשב הזה ואת ה-Hub והשלט שהוא מגיע אליהם. שום דבר לא מותקן או משתנה בהם.',
+    computer: 'המחשב הזה',
+    hub: 'Hub',
+    remote: 'שלט',
+    status_ok: 'תקין',
+    status_warn: 'כדאי לבדוק',
+    status_fail: 'בעיה',
+    running: 'בודק... בחיבור איטי זה עלול להימשך דקה.',
+    again: 'בדוק שוב',
+    export: 'ייצא דוח',
+    file: 'harmony-ng-diagnostics.log',
+    saved: 'הדוח נשמר ב-{path}',
+    report_hint:
+      'הדוח מכיל את התוצאות האלה ואת יומן ניפוי הבאגים, עם היומן של ההתקנה האחרונה. אין בו סיסמה, אבל יש בו שמות של ה-Hubs שלך וכתובות הרשת שלהם: קרא אותו לפני שאתה מצרף אותו לדיווח ציבורי.',
   },
   hub: {
     address: 'כתובת Hub להרצה הבאה: {address}',
@@ -204,6 +236,42 @@ const he: InstallerCatalog = {
     unknown: 'משהו השתבש: {detail}',
   },
   script: {
+    check: {
+      system: '{system}',
+      ssh_client: '{version}',
+      no_ssh_client: 'לקוח OpenSSH לא נמצא ({missing})',
+      ssh_key: 'מפתח SSH {name}',
+      no_ssh_key: 'אין במחשב הזה מפתח SSH של Harmony-NG: ההתקנה הראשונה יוצרת אחד',
+      hub_no_usb: 'אין Hub ב-USB',
+      hub_usb: 'Hub ב-USB',
+      hub_usb_ng: 'Hub ב-USB, עם Harmony-NG',
+      hubs: 'ברשת: {names}',
+      no_hubs: 'שום Hub לא ענה ברשת',
+      remote_no_usb: 'אין שלט ב-USB',
+      remote_hid: 'שלט ב-USB, קושחה מקורית {version}',
+      remote_driver: 'שלט ב-USB, אבל אין במחשב הזה מנהל התקן לרשת ה-USB שלו',
+      remote_usb: 'שלט ב-USB, ברשת ה-USB שלו',
+      remote_address: 'למתאם רשת ה-USB יש רק את הכתובת {ip}, שאינה מגיעה אל השלט',
+      address: 'מתאם רשת USB ב-{ip}',
+      ssh_silent: '{ip} לא עונה ב-SSH (הקושחה המקורית עדיין לא נפתחה, או שהמכשיר מופעל מחדש)',
+      ssh_key_changed: 'מפתח המארח של SSH ב-{ip} השתנה מאז שהמחשב הזה ראה אותו לאחרונה',
+      ssh_timeout:
+        'הכניסה ב-SSH ב-{ip} לא נענתה בזמן: ייתכן שהמכשיר עסוק או מופעל מחדש. בדוק שוב בעוד דקה',
+      ssh_refused: 'root לא מצליח להיכנס ב-SSH ב-{ip} עם המפתח של המחשב הזה',
+      ssh: 'root נכנס ב-SSH ב-{ip}',
+      kernel_version: 'Harmony-NG {version}, Linux {kernel}',
+      kernel: 'Linux {kernel}',
+      space: '{free} MB פנויים ב-{folder}',
+      no_api: 'השירותים של Harmony-NG לא עונים ב-Hub',
+      channel_update: 'ערוץ העדכונים {channel}: גרסה {version} זמינה',
+      channel: 'ערוץ העדכונים {channel}: מעודכן',
+      plugins_stale: 'תוספים שנבנו לפלטפורמה אחרת, ולכן לא מופעלים: {names}',
+      plugins: 'תוספים שמתאימים למערכת הזו: {count}',
+      no_speed: 'בדיקת המהירות לא נענתה',
+      speed_slow:
+        'חיבור USB איטי: {up} KB/s למעלה, {down} KB/s למטה. חבר את הכבל ליציאה של המחשב עצמו (לא למפצל, לתחנת עגינה או למסך), או נסה כבל נתונים אחר',
+      speed: 'חיבור: {up} KB/s למעלה, {down} KB/s למטה',
+    },
     detect: {
       looking: 'מחפש את ה-Hub',
       ssh_system: 'ה-Hub ב-{ip} עונה על SSH (מערכת לינוקס 6.18)',

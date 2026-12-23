@@ -150,8 +150,7 @@ int main(void) {
     const char *slot = "/data/harmony/remote_slot1_version.json";
     write_file(slot, "{\"caps_schema\":1,\"caps\":98304}");
     rf_state_load_version_file(1);
-    CHECK(g_remote_versions[0].caps == (RF_CAP_DEVICE_LAYOUT | RF_CAP_BT_PAIRING),
-          "schema 1 layout does not imply extended labels");
+    CHECK(g_remote_versions[0].caps == 0, "schema 1: neither labels nor the pairing bit's new meaning");
     write_file(slot, "{\"caps\":65535}");
     rf_state_load_version_file(1);
     CHECK(g_remote_versions[0].caps == 0xffff, "untagged upstream bits do not imply pairing");

@@ -120,10 +120,10 @@ int main(void) {
     }
     g_language = REMOTE_LANG_EN;
 
-    /* System page: Clock is in the group above Restart and Reset (after Hub pairing, Bluetooth pairing and Debug log) */
+    /* System page: Clock is above Learn IR and the Restart and Reset group (after Hub pairing, Bluetooth pairing and Debug log) */
     g_current_view = VIEW_SETTINGS;
     g_settings_subview = SETTINGS_VIEW_SYSTEM;
-    assert(get_settings_sub_count() == SETTINGS_SYSTEM_COUNT && SETTINGS_SYSTEM_COUNT == 6);
+    assert(get_settings_sub_count() == SETTINGS_SYSTEM_COUNT && SETTINGS_SYSTEM_COUNT == 7);
     g_clock_format = CLOCK_FORMAT_24H;
     expect_drawn("Clock");
     expect_drawn("24h");

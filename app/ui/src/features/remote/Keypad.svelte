@@ -452,8 +452,11 @@
       '. down .' minmax(0, 1fr)
       / minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr);
     align-self: center;
-    /* The ring takes what the height leaves: a phone shows the whole keypad without scrolling. */
-    width: min(100%, 280px, max(184px, 31svh));
+    /*
+     * The ring takes what the height leaves: a phone shows the whole keypad without scrolling.
+     * --dpad-less: the height something above the keypad takes (ActivityStates).
+     */
+    width: min(100%, 280px, max(184px, 31svh - var(--dpad-less, 0px)));
     min-width: min(100%, 184px);
     aspect-ratio: 1;
     overflow: hidden;
@@ -586,5 +589,32 @@
     .overline {
       overflow-wrap: break-word;
     }
+  }
+
+  :global([data-theme='signature-glass']) .dpad {
+    background: var(--glass-pad);
+  }
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled) {
+    position: relative;
+    isolation: isolate;
+  }
+
+  /* Fade the gradient over the raised key. Pointer capture can clear :active during a hold. */
+  :global([data-theme='signature-glass']) .ok > :global(.remote-key:enabled)::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: var(--glass-ok);
+    opacity: var(--ok-highlight, 0);
+    transition: opacity var(--dur-short) var(--ease-standard);
+  }
+
+  :global([data-theme='signature-glass'])
+    .ok
+    > :global(.remote-key:enabled:not(.pressed):not(:active)) {
+    --ok-highlight: 1;
+    color: var(--on-primary);
   }
 </style>

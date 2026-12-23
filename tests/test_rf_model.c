@@ -183,36 +183,43 @@ int main(void) {
     CHECK(rf_slot_apply_unit_id(1, p) == 1, "skin without a unit id is stored");
     CHECK_STR(rf_slot_model_id(1), "elite", "Elite from the skin");
 
-    /* All 16 upstream bits survive, including 0x8000 (long labels). No
-     * untagged packet may turn long-press or ACK into a pairing feature.
-     * Upstream's navigation key bit (0x10) counts with and without the tag. */
+    /* An upstream report keeps every bit and grants none of the fork's; payload[24] grants them
+     * without touching upstream's; an older fork remote (payload[7] 0xA0 to 0xB3) gets neither the
+     * fork's features, whose message types moved, nor upstream's for its old pairing bits. */
     for (unsigned int bits = 0; bits < 8; ++bits) {
-        unsigned int raw = (bits << 13) | RF_CAP_TIME64_KERNEL;
-        CHECK(rf_report_caps(raw, 0, 0, 0) == raw, "plain upstream report");
+        uint8_t p[25] = {0};
+        p[5] = (uint8_t)((bits << 5) | (RF_CAP_TIME64_KERNEL >> 8));
+        unsigned int raw = (unsigned int)p[5] << 8;
         for (unsigned int ext = 0; ext <= 255; ++ext) {
-            unsigned int legacy = rf_report_caps(raw, ext, 0, 0);
-            unsigned int both = rf_report_caps(raw, ext, RF_CAP_LAYOUT_TAG, 0);
-            unsigned int nav = (ext << 16) & RF_CAP_NAV_KEYS;
-            if ((ext & 0xec) == RF_CAP_EXT_TAG) {
-                unsigned int pairs = ((ext & 3) << 16) | nav;
-                CHECK(both == (raw | pairs | RF_CAP_DEVICE_LAYOUT), "independent flags");
-                CHECK(legacy == rf_caps_from_schema1(raw | pairs), "first tagged profile");
-                CHECK(!(legacy & RF_CAP_BUTTON_LABELS), "old fork never receives label frames");
-                CHECK(!(rf_report_caps(raw, ext, 0xff, 0) &
-                        (RF_CAP_DEVICE_LAYOUT | RF_CAP_BUTTON_LABELS)), "unknown layout marker");
-            } else {
-                CHECK(legacy == (raw | nav) && both == (raw | nav), "unrecognized reports grant no fork extension");
+            p[7] = (uint8_t)ext;
+            for (unsigned int fork = 0; fork <= 15; ++fork) {
+                p[8] = 0; p[9] = 0; p[24] = (uint8_t)(RF_CAP_FORK_TAG | fork);
+                CHECK(rf_report_caps(p) == (raw | ext << 16 | fork << 24), "the fork's byte adds its bits only");
+                p[24] = (uint8_t)(0x50 | fork);
+                if ((ext & 0xEC) != 0xA0) CHECK(rf_report_caps(p) == (raw | ext << 16), "another byte grants nothing");
             }
-        }
-        if (raw & RF_CAP_BUTTON_LABELS) {
-            unsigned int known = RF_CAP_DEVICE_LAYOUT | RF_CAP_TIME64_KERNEL |
-                ((raw & RF_CAP_LONG_PRESS) ? RF_CAP_BT_PAIRING : 0) |
-                ((raw & RF_CAP_KEY_ACK) ? RF_CAP_NET_PAIR : 0);
-            CHECK(rf_report_caps(raw, 0, 0, known) == known, "retain matching known legacy profile");
-            CHECK(rf_report_caps(raw ^ RF_CAP_KEY_ACK, 0, 0, known) == (raw ^ RF_CAP_KEY_ACK),
-                  "do not reuse a different profile");
+            p[24] = 0;
+            if ((ext & 0xEC) != 0xA0) {
+                CHECK(rf_report_caps(p) == (raw | ext << 16), "upstream report");
+                p[9] = 0xB3;
+                CHECK(rf_report_caps9(p) == 0xB3, "upstream's payload[9] as it is");
+                continue;
+            }
+            unsigned int nav = (ext << 16) & RF_CAP_NAV_KEYS;
+            CHECK(rf_report_caps(p) == ((raw & ~(unsigned int)RF_CAP_BUTTON_LABELS) | nav), "old fork remote without the layout byte: no labels");
+            p[8] = 0xD1;
+            CHECK(rf_report_caps(p) == (raw | nav), "old fork remote: upstream's features only");
+            p[9] = 0xB1;
+            CHECK(rf_report_caps9(p) == 0, "old fork remote without device icons");
+            p[9] = 0xB3;
+            CHECK(rf_report_caps9(p) == RF_CAP9_DEVICE_ICONS, "old fork remote with device icons");
         }
     }
+    CHECK(rf_caps_from_file(0x5fffff, 0) == 0x5fffff && rf_caps_from_file(0x1000000, 0) == 0, "upstream's version file");
+    CHECK(rf_caps_from_file(0x3ffff, 1) == 0x7fff, "schema 1: no labels, no pairing bits");
+    CHECK(rf_caps_from_file(0x1fffff, 2) == (0xffffu | RF_CAP_NAV_KEYS), "schema 2: the bits that moved are dropped");
+    CHECK(rf_caps_from_file(RF_CAP_FORK_MASK | 0x5fffff, 3) == (RF_CAP_FORK_MASK | 0x5fffff), "schema 3: as saved");
+    CHECK(rf_caps_from_file(0xffff, 4) == 0 && rf_caps_from_file(0xffff, -1) == 0, "unknown schema: nothing");
     /* Exact keyboard name, before and after the first stock HID packet. */
     reset();
     g_paired_remotes[0].active = true;
