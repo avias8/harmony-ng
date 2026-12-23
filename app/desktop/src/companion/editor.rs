@@ -3,10 +3,12 @@
 use super::*;
 use crate::{
     edit::{self, Draft, Kind, DELAYS, OPTIONS, START, STOP},
+    icons::device_icon,
     model::{number, text},
     ui::{
-        button, caption, card, control, fill, icon_button, line, small, stack, step_text, warning,
-        Style,
+        button, caption, card, command_words, control, icon_button, icon_label_button, icon_tile,
+        input_words, line, notice, page_bar, segment, segments, small, stack, step_row, switch,
+        warning, Style,
     },
 };
 use hng_desktop::inputs;
@@ -103,6 +105,21 @@ impl Editor {
         }
         Ok(draft)
     }
+    /// Whether leaving would lose something.
+    pub(super) fn changed(&self, cx: &App) -> bool {
+        if self.unconfirmed {
+            return false;
+        }
+        if self.draft.original.is_some() {
+            return !self.unchanged(cx);
+        }
+        !self.name.read(cx).text().trim().is_empty()
+            || ["deviceIds", START, STOP].iter().any(|k| {
+                self.draft.value[k]
+                    .as_array()
+                    .is_some_and(|v| !v.is_empty())
+            })
+    }
     fn unchanged(&self, cx: &App) -> bool {
         self.prepared(cx)
             .is_ok_and(|d| d.original.as_ref() == Some(&d.value))
@@ -150,6 +167,7 @@ impl Companion {
                 let editor = Editor::new(draft, hub.unit.clone(), cx);
                 window.focus(&editor.name.read(cx).focus_handle(cx), cx);
                 self.editor = Some(editor);
+                self.leaving = false;
                 self.sidebar = false;
                 self.problem = None;
                 self.feedback = None;
@@ -171,7 +189,7 @@ impl Companion {
             cx.notify();
         }
     }
-    fn save(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save(&mut self, cx: &mut Context<Self>) {
         if self.pending.is_some()
             || !self.online
             || !self.hub.as_ref().is_some_and(|h| h.admin && !h.state.busy)
@@ -262,38 +280,20 @@ impl Companion {
         } else {
             "Edit device"
         };
-        let header = line()
-            .flex_none()
-            .px_4()
-            .py_3()
-            .bg(theme::nav())
-            .gap_2()
-            .child(
-                div()
-                    .flex_1()
-                    .truncate()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(px(17.))
-                    .child(heading),
-            )
-            .child(button(
-                "discard",
-                if editor.unconfirmed {
-                    "Close"
-                } else {
-                    "Cancel"
-                },
-                Style::Normal,
-                self.pending.is_none(),
-                cx,
-                |this, w, cx| {
-                    this.editor = None;
-                    this.problem = None;
-                    w.focus(&this.pad, cx);
-                    cx.notify();
-                },
-            ))
-            .child(button(
+        let back = icon_button(
+            "discard",
+            "close",
+            if editor.unconfirmed {
+                "Close"
+            } else {
+                "Cancel"
+            },
+            self.pending.is_none(),
+            cx,
+            |this, w, cx| this.leave(w, cx),
+        );
+        let header =
+            page_bar(back, heading, text(&editor.draft.value, "name").to_owned()).child(button(
                 "save",
                 self.pending.unwrap_or("Save"),
                 Style::Accent,
@@ -307,25 +307,27 @@ impl Companion {
             ));
         let mut left = stack()
             .gap_4()
-            .when(!narrow, |v| v.w(px(337.)).flex_none())
+            .when(!narrow, |v| v.w(px(348.)).flex_none())
             .when(narrow, |v| v.w_full());
         left = left.child(
             card()
-                .child(caption("NAME"))
+                .child(caption("Name"))
                 .child(editor.name.clone())
                 .when(activity, |v| {
-                    v.child(caption("DISPLAY ORDER  ·  1–99"))
+                    v.child(caption("Place in the list, 1 to 99"))
                         .child(editor.order.clone())
                 }),
         );
         if activity {
             let mut members = card()
-                .child(caption("INCLUDED DEVICES"))
-                .child(small("Choose the devices this activity uses."));
+                .gap(px(6.))
+                .child(caption("Devices"))
+                .child(small("Choose what this activity uses.").pb(px(4.)));
             for (i, d) in hub.devices.iter().enumerate() {
                 let key = d.id.clone();
                 members = members.child(toggle_row(
                     format!("member-select{i}"),
+                    Some(device_icon(text(&d.raw, "type"))),
                     &d.name,
                     editor.draft.includes(&key),
                     cx,
@@ -349,15 +351,22 @@ impl Companion {
             }
             left = left.child(members);
         } else {
-            let mut options = card().child(caption("BEHAVIOR"));
+            let mut options = card().gap(px(6.)).child(caption("Behavior").pb(px(4.)));
             for (k, label) in OPTIONS {
                 let selected = editor.draft.value[k] == true;
-                options = options.child(toggle_row(k, label, selected, cx, move |this, _, cx| {
-                    this.change(cx, |e, _| {
-                        e.draft.value[k] = json!(!selected);
-                        Ok(())
-                    });
-                }));
+                options = options.child(toggle_row(
+                    k,
+                    None,
+                    label,
+                    selected,
+                    cx,
+                    move |this, _, cx| {
+                        this.change(cx, |e, _| {
+                            e.draft.value[k] = json!(!selected);
+                            Ok(())
+                        });
+                    },
+                ));
             }
             left = left.child(options);
         }
@@ -369,10 +378,10 @@ impl Companion {
         let layout = div()
             .flex()
             .w_full()
-            .max_w(px(1050.))
+            .max_w(px(1120.))
             .items_start()
-            .gap_4()
-            .p_4()
+            .gap(px(18.))
+            .p(px(if narrow { 16. } else { 24. }))
             .when(narrow, |v| v.flex_col())
             .child(left)
             .child(
@@ -385,26 +394,24 @@ impl Companion {
         stack()
             .size_full()
             .child(header)
-            .when_some(self.problem.as_ref(), |v, p| v.child(warning(p)))
+            .children(self.leaving_card(cx))
+            .when_some(self.problem.as_ref(), |v, p| v.child(notice(p)))
             .when(editor.unconfirmed, |v| {
-                v.child(warning(&Error::SaveUnconfirmed.message()))
+                v.child(notice(&Error::SaveUnconfirmed.message()))
             })
             .when(
                 self.need_sync && !editor.unconfirmed && self.problem.is_none(),
                 |v| {
-                    v.child(warning(
+                    v.child(notice(
                         "The Hub changed. Saving will check for conflicting edits.",
                     ))
                 },
             )
-            .child(
-                div()
-                    .id("edit-scroll")
-                    .overflow_y_scroll()
-                    .flex_1()
-                    .min_h_0()
-                    .child(line().justify_center().child(layout)),
-            )
+            .child(scroll::area(
+                "edit-scroll",
+                div().flex_1().min_h_0(),
+                line().justify_center().child(layout),
+            ))
             .into_any_element()
     }
     /// Which input this activity needs on one included device.
@@ -416,21 +423,24 @@ impl Companion {
         editor: &Editor,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let names = inputs::names(&d.raw);
+        let names = inputs::names(&d.raw, input_shape(hub));
         let chosen = editor.draft.input(&d.id);
         if !hub.input_switching || (names.is_empty() && chosen.is_none()) {
             return None;
         }
         let open = editor.input.as_ref() == Some(&d.id);
         let key = d.id.clone();
-        let label = format!("Input · {}", chosen.unwrap_or("Leave unchanged"));
+        let label = format!(
+            "Input · {}",
+            chosen.map_or("Leave unchanged".into(), input_words)
+        );
         let head = line()
             .px_2()
             .py_2()
             .gap_2()
             .rounded(px(9.))
             .bg(theme::nav())
-            .hover(|s| s.bg(theme::key()))
+            .hover(|s| s.bg(theme::key_raised()))
             .child(div().flex_1().truncate().child(
                 small(label.clone()).when(chosen.is_some(), |v| v.text_color(theme::live())),
             ))
@@ -463,7 +473,7 @@ impl Companion {
                 let value = option.map(str::to_owned);
                 options = options.child(button(
                     format!("input-{i}-{n}"),
-                    option.unwrap_or("Leave unchanged").to_owned(),
+                    option.map_or("Leave unchanged".into(), input_words),
                     if option == chosen {
                         Style::Selected
                     } else {
@@ -482,7 +492,8 @@ impl Companion {
             }
             out = out.child(options);
         }
-        out = out.children(input_warning(&editor.draft.value, d).map(|m| warning(&m)));
+        out = out
+            .children(input_warning(&editor.draft.value, d, input_shape(hub)).map(|m| warning(&m)));
         Some(out)
     }
     /// Leave the device editor for its input settings. They save on their own,
@@ -496,7 +507,7 @@ impl Companion {
         self.open_inputs(device, cx)
     }
     fn device_view(&self, editor: &Editor, cx: &mut Context<Self>) -> Div {
-        let mut delays = card().child(caption("DELAYS IN MILLISECONDS"));
+        let mut delays = card().child(caption("Delays in milliseconds"));
         for (field, (_, label, _, max)) in editor.delays.iter().zip(DELAYS) {
             delays = delays.child(
                 line()
@@ -522,7 +533,7 @@ impl Companion {
             let mut header = line()
                 .justify_between()
                 .items_center()
-                .child(caption("IR EMITTERS"));
+                .child(caption("Infrared emitters"));
             if outputs >= 7 {
                 header = header.child(
                     line()
@@ -571,6 +582,7 @@ impl Companion {
                         .items_center()
                         .child(div().flex_1().child(toggle_row(
                             format!("ir{bit}"),
+                            None,
                             &label,
                             mask & bit != 0,
                             cx,
@@ -597,7 +609,8 @@ impl Companion {
         }
         if let Some(original) = editor.draft.original.as_ref().filter(|d| inputs::listed(d)) {
             let key = text(original, "id").to_owned();
-            let names = inputs::names(original);
+            let shape = self.hub.as_ref().map(input_shape);
+            let names = inputs::names(original, shape.unwrap_or_default());
             let clean = editor.unchanged(cx);
             let free = self.online
                 && self.pending.is_none()
@@ -613,7 +626,7 @@ impl Companion {
             };
             section = section.child(
                 card()
-                    .child(caption("INPUT SWITCHING"))
+                    .child(caption("Input switching"))
                     .child(small(about))
                     .child(line().child(button(
                         "input-switching",
@@ -633,16 +646,12 @@ impl Companion {
     }
 
     fn sequence_view(&self, hub: &Hub, editor: &Editor, cx: &mut Context<Self>) -> Div {
-        let mut tabs = line().gap_2();
-        for (s, label) in [(START, "Start"), (STOP, "Stop")] {
-            tabs = tabs.child(button(
+        let mut tabs = segments();
+        for (s, label) in [(START, "When it starts"), (STOP, "When it stops")] {
+            tabs = tabs.child(segment(
                 s,
                 label,
-                if editor.seq == s {
-                    Style::Selected
-                } else {
-                    Style::Normal
-                },
+                editor.seq == s,
                 editor.timing.is_none(),
                 cx,
                 move |this, _, cx| {
@@ -657,13 +666,18 @@ impl Companion {
         let seq = editor.seq;
         let steps = editor.draft.steps(seq);
         let mut section = card()
-            .child(caption("ACTIVITY SEQUENCES"))
-            .child(tabs)
-            .child(small(
-            "Steps run in order when the activity starts or stops. Editing here sends no commands.",
-        ));
+            .gap(px(6.))
+            .child(
+                line()
+                    .flex_wrap()
+                    .gap_2()
+                    .justify_between()
+                    .child(caption("Steps"))
+                    .child(tabs),
+            )
+            .child(small("They run in this order. Editing here sends nothing.").pb(px(4.)));
         if steps.is_empty() {
-            section = section.child(small("No steps yet."));
+            section = section.child(small("No steps yet. Add one below."));
         }
         for (i, row) in steps.iter().enumerate() {
             let mut buttons = line().gap_1();
@@ -718,15 +732,12 @@ impl Companion {
                     .when(compact, |v| v.flex_col())
                     .when(!compact, |v| v.items_center())
                     .gap_2()
-                    .p_2()
-                    .rounded(px(11.))
-                    .bg(theme::nav())
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .when(!compact, |v| v.flex_1())
-                            .child(format!("{}. {}", i + 1, step_text(row, hub))),
-                    )
+                    .pl(px(12.))
+                    .pr(px(6.))
+                    .py(px(6.))
+                    .rounded(px(12.))
+                    .bg(theme::key())
+                    .child(step_row(steps, i, hub).when(!compact, |v| v.flex_1()))
                     .child(buttons),
             );
             if editor.timing == Some(i) {
@@ -779,24 +790,28 @@ impl Companion {
         }
         let mut body = stack().gap_4().child(section);
         if editor.timing.is_none() {
-            let mut add = card().child(caption("ADD A STEP")).child(
-                line()
-                    .gap_2()
-                    .child(div().flex_1().child(editor.delay.clone()))
-                    .child(button(
-                        "add-wait",
-                        "Add delay (ms)",
-                        Style::Normal,
-                        true,
-                        cx,
-                        |this, _, cx| {
-                            this.change(cx, |e, cx| {
-                                let ms = integer(&e.delay, cx)?;
-                                e.draft.add(e.seq, json!({"type":"Delay","delay":ms}))
-                            })
-                        },
-                    )),
-            );
+            let mut add = card().child(caption("Add a step"));
+            let wait = line()
+                .gap_2()
+                .pt_3()
+                .border_t_1()
+                .border_color(theme::divider())
+                .child(small("Or a wait, in milliseconds").flex_1())
+                .child(div().w(px(104.)).child(editor.delay.clone()))
+                .child(icon_label_button(
+                    "add-wait",
+                    Some("clock"),
+                    "Add wait",
+                    Style::Normal,
+                    true,
+                    cx,
+                    |this, _, cx| {
+                        this.change(cx, |e, cx| {
+                            let ms = integer(&e.delay, cx)?;
+                            e.draft.add(e.seq, json!({"type":"Delay","delay":ms}))
+                        })
+                    },
+                ));
             let mut devices = line().flex_wrap().gap_2();
             for (i, d) in hub
                 .devices
@@ -826,30 +841,43 @@ impl Companion {
                 ));
             }
             add = add
-                .child(small("Choose an included device to add a command."))
+                .child(small(
+                    if editor.draft.value["deviceIds"]
+                        .as_array()
+                        .is_some_and(|d| !d.is_empty())
+                    {
+                        "A command of one of its devices"
+                    } else {
+                        "Choose the devices first. Their commands can be steps."
+                    },
+                ))
                 .child(devices);
             if let Some(d) = editor.device.as_ref().and_then(|k| hub.device(k)) {
                 let query = editor.search.read(cx).text().trim().to_lowercase();
-                let mut commands = stack().gap_1();
+                let mut commands = stack().gap(px(1.));
                 for (i, c) in d.commands.iter().enumerate() {
                     let sub = c.subtitle();
+                    let words = command_words(&c.name);
                     let label = if sub.is_empty() {
-                        c.name.clone()
+                        words
                     } else {
-                        format!("{} · {sub}", c.name)
+                        format!("{words} · {sub}")
                     };
-                    if !label.to_lowercase().contains(&query) {
+                    if !format!("{} {label}", c.name)
+                        .to_lowercase()
+                        .contains(&query)
+                    {
                         continue;
                     }
                     let mut step = c.body();
                     step["type"] = json!("Command");
                     let row = line()
-                        .rounded(px(10.))
-                        .bg(theme::key())
-                        .px_3()
-                        .py_2()
+                        .rounded(px(9.))
+                        .flex_none()
+                        .px(px(10.))
+                        .h(px(36.))
                         .gap_2()
-                        .hover(|s| s.bg(theme::key_raised()))
+                        .hover(|s| s.bg(theme::key()))
                         .child(div().flex_1().truncate().child(label.clone()))
                         .child(icons::glyph("plus", icons::BLUE, 15.));
                     commands = commands.child(control(
@@ -867,64 +895,57 @@ impl Companion {
                         },
                     ));
                 }
-                add = add.child(editor.search.clone()).child(
-                    div()
-                        .id("add-scroll")
-                        .max_h(px(240.))
-                        .overflow_y_scroll()
-                        .child(commands),
-                );
+                add = add.child(editor.search.clone()).child(scroll::area(
+                    "add-scroll",
+                    div().max_h(px(240.)),
+                    commands,
+                ));
             }
-            body = body.child(add);
+            body = body.child(add.child(wait));
         }
         body
     }
 }
 
+/// Where this Hub keeps the names of a device's inputs.
+pub fn input_shape(hub: &Hub) -> inputs::Shape {
+    let devices = hub.devices.iter().map(|d| &d.raw);
+    inputs::Shape::pick(hub.input_list, &hub.version, devices)
+}
 /// A chosen input that can't work as saved, or start steps that repeat it.
-pub fn input_warning(activity: &serde_json::Value, d: &model::Device) -> Option<String> {
+pub fn input_warning(
+    activity: &serde_json::Value,
+    d: &model::Device,
+    shape: inputs::Shape,
+) -> Option<String> {
     let target = inputs::target(activity, &d.id)?;
-    if !inputs::names(&d.raw).contains(&target) {
+    if !inputs::names(&d.raw, shape).contains(&target) {
         return Some(format!("“{target}” isn’t one of the inputs set up for {}. Choose another input, or add it in Input switching.", d.name));
     }
-    inputs::conflict_text(&inputs::conflicts(activity, &d.id, inputs::profile(&d.raw)))
+    let profile = inputs::profile(&d.raw, shape);
+    inputs::conflict_text(&inputs::conflicts(activity, &d.id, profile.as_ref()))
 }
 
 fn toggle_row(
     id: impl Into<SharedString>,
+    icon: Option<&'static str>,
     label: &str,
     selected: bool,
     cx: &mut Context<Companion>,
     action: impl Fn(&mut Companion, &mut Window, &mut Context<Companion>) + 'static,
 ) -> AnyElement {
     let layout = line()
-        .px_2()
-        .py_2()
-        .gap_2()
+        .px(px(10.))
+        .mx(px(-10.))
+        .min_h(px(42.))
+        .py(px(6.))
+        .gap_3()
         .flex_none()
-        .rounded(px(10.))
-        .bg(if selected {
-            theme::running()
-        } else {
-            theme::key()
-        })
-        .hover(|s| s.bg(theme::key_raised()))
-        .child(
-            line()
-                .justify_center()
-                .size(px(22.))
-                .rounded(px(6.))
-                .bg(if selected {
-                    theme::primary()
-                } else {
-                    theme::nav()
-                })
-                .when(selected, |v| {
-                    v.child(icons::glyph("check", icons::DARK, 15.))
-                }),
-        )
-        .child(div().min_w_0().child(label.to_owned()))
-        .child(fill());
+        .rounded(px(11.))
+        .hover(|s| s.bg(theme::key()))
+        .children(icon.map(|name| icon_tile(name, 30.)))
+        .child(div().flex_1().min_w_0().child(label.to_owned()))
+        .child(switch(selected));
     control(
         layout,
         id,

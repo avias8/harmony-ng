@@ -143,6 +143,7 @@ import XCTest
         capture("Navigation")
         app.buttons["key-Select"].tap()
         XCUIDevice.shared.rotateDigitalCrown(delta: 0.4)
+        capture("Volume")
         try await Task.sleep(for: .milliseconds(750))
         let first = try await events()
         XCTAssertEqual(first.first, ["player", "Select"])
@@ -330,7 +331,9 @@ import XCTest
         let start = app.buttons["Start Watch TV"]
         capture("Activities")
         start.tap()
+        capture("Starting")
         XCTAssertTrue(app.buttons["key-Select"].waitForExistence(timeout: 8))
+        capture("Watch TV")
         app.buttons["key-Select"].tap()
         app.swipeLeft()
         XCTAssertTrue(app.buttons["key-ChannelUp"].waitForExistence(timeout: 4))
@@ -347,6 +350,7 @@ import XCTest
         let devices = app.buttons["Devices"]
         if !devices.isHittable { app.swipeUp() }
         XCTAssertTrue(devices.waitForExistence(timeout: 4))
+        capture("Shortcuts")
         devices.tap()
         let sound = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Soundbar'")).firstMatch
         XCTAssertTrue(sound.waitForExistence(timeout: 4))
@@ -370,6 +374,7 @@ import XCTest
         timer.tap()
         let duration = app.buttons["30 min"]
         XCTAssertTrue(duration.waitForExistence(timeout: 4))
+        capture("Durations")
         duration.tap()
         let cancel = app.buttons["Cancel timer"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 4))

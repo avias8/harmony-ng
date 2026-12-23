@@ -244,6 +244,15 @@ impl Form {
             .map(Selection::heading)
             .unwrap_or_default()
     }
+    /// Takes the keys to the first field left to fill in.
+    pub fn focus<V: 'static>(&self, window: &mut Window, cx: &mut Context<V>) {
+        let field = if self.user.read(cx).text().trim().is_empty() {
+            &self.user
+        } else {
+            &self.secret
+        };
+        window.focus(&field.read(cx).focus_handle(cx), cx)
+    }
     pub fn next_field<V: 'static>(&self, window: &mut Window, cx: &mut Context<V>) {
         // Enter from an edit box can only advance focus. Only activating an
         // explicit sign-in action may transmit a typed or pasted password.
@@ -496,17 +505,17 @@ pub fn action<V: 'static>(
         .tab_stop(true)
         .cursor_pointer()
         .flex_none()
-        .rounded_lg()
-        .px_3()
+        .rounded(px(10.))
+        .px(px(14.))
         .py_2()
         .text_size(px(13.))
         .font_weight(FontWeight::MEDIUM)
-        .bg(theme::key_raised())
+        .bg(theme::key())
         .text_color(theme::text())
         .border_1()
-        .border_color(theme::divider())
-        .focus(|s| s.border_color(theme::primary()))
-        .hover(|s| s.bg(theme::primary_container()))
+        .border_color(theme::border_subtle())
+        .focus_visible(|s| s.border_color(theme::primary()))
+        .hover(|s| s.bg(theme::key_raised()))
         .on_click(cx.listener(move |this, _, _, cx| run(this, cx)))
         .child(text)
 }

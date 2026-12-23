@@ -199,106 +199,105 @@ struct AppleTVSetup: View {
   let hubName: String
   @State private var setup: TelevisionSetup
   @State private var confirming = false
-  @Environment(\.interfaceScale) private var scale
   @MainActor init(hubName: String, exchange: @escaping TelevisionSetup.Exchange) {
     self.hubName = hubName
     _setup = State(initialValue: TelevisionSetup(exchange: exchange))
   }
   var body: some View {
     @Bindable var setup = setup
-    VStack(alignment: .leading, spacing: 18) {
-      HStack(spacing: 14) {
-        Image(systemName: "appletv.fill").font(.system(size: 32 * scale.text)).foregroundStyle(.cyan)
-          .frame(width: 60 * scale.text, height: 60 * scale.text).background(.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 16))
-        VStack(alignment: .leading, spacing: 4) {
-          Text("Apple TV").interfaceFont(.title, .bold)
-          Label(hubName, systemImage: "house").foregroundStyle(.secondary)
-        }
-        Spacer()
-        if setup.busy { ProgressView().controlSize(.small) }
-      }
-      Divider()
-      ScrollView {
-        VStack(alignment: .leading, spacing: 14) {
-          switch setup.stage {
-          case .loading: Text("Checking your devices…")
-          case .address:
-            if !setup.saved.isEmpty {
-              Text("Already paired").interfaceFont(.headline)
+    VStack(spacing: 0) {
+      PluginSheetHeader(symbol: "appletv", title: "Set Up Apple TV", subtitle: hubName, busy: setup.busy)
+      Form {
+        if let error = setup.error { Section { PluginNote(text: error) } }
+        switch setup.stage {
+        case .loading: Section { Text("Checking your devices…").foregroundStyle(.secondary) }
+        case .address:
+          if !setup.saved.isEmpty {
+            Section("Already paired") {
               ForEach(setup.saved, id: \.self) { saved in
                 Button { setup.use(saved) } label: {
                   HStack {
                     Label(saved.name, systemImage: "appletv")
                     Spacer()
                     Text(saved.address).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.forward")
-                  }.padding(8).contentShape(Rectangle())
-                }
+                    Image(systemName: "chevron.forward").foregroundStyle(.tertiary).accessibilityHidden(true)
+                  }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
               }
             }
-            Text("Pair over Wi-Fi").interfaceFont(.headline)
-            Text("Wake your Apple TV and enter its network address from Settings → Network.")
-            Grid(alignment: .leading, verticalSpacing: 10) {
-              GridRow { Text("Address"); TextField("IP address or host name", text: $setup.host) }
-              GridRow { Text("Port"); TextField("Automatic", text: $setup.port) }
-            }.textFieldStyle(.roundedBorder)
-          case .code:
-            Text("Enter the four digits shown on Apple TV").interfaceFont(.headline)
-            SecureField("Pairing code", text: $setup.pin)
-              .interfaceFont(.title).monospacedDigit().textFieldStyle(.roundedBorder).frame(width: 170 * scale.text)
+          }
+          Section {
+            TextField("Address", text: $setup.host, prompt: Text("Such as 192.168.1.50"))
+            TextField("Port", text: $setup.port, prompt: Text("Automatic"))
+          } header: {
+            Text("Pair over Wi-Fi")
+          } footer: {
+            PluginFooter("Wake your Apple TV. Its address is in Settings → Network.")
+          }
+        case .code:
+          Section {
+            SecureField("Code", text: $setup.pin, prompt: Text("Four digits")).monospacedDigit()
               .accessibilityLabel("Four-digit Apple TV pairing code")
-            Text(setup.host).foregroundStyle(.secondary)
-          case .review:
-            Text("Choose how Apple TV appears").interfaceFont(.headline)
-            Text(setup.host).foregroundStyle(.secondary)
+          } header: {
+            Text("Enter the code shown on Apple TV")
+          } footer: {
+            PluginFooter(setup.host)
+          }
+        case .review:
+          Section {
             ForEach(setup.options.indices, id: \.self) { i in
               let option = setup.options[i]
               Button { setup.choice = option } label: {
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
                   Image(systemName: setup.choice == option ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(setup.choice == option ? Color.accentColor : .secondary)
-                  VStack(alignment: .leading, spacing: 4) {
-                    Text(option.title).fontWeight(.semibold)
-                    Text(option.detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                  VStack(alignment: .leading, spacing: 3) {
+                    Text(option.title).fontWeight(.medium)
+                    Text(option.detail).interfaceFont(.callout).foregroundStyle(.secondary)
+                      .fixedSize(horizontal: false, vertical: true)
                   }
                   Spacer()
-                }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
+                }.padding(.vertical, 2).contentShape(Rectangle())
               }.buttonStyle(.plain).accessibilityAddTraits(setup.choice == option ? .isSelected : [])
             }
-            if setup.choice?.kind == "new" {
-              TextField("Device name", text: $setup.name).textFieldStyle(.roundedBorder)
-            }
-          case .done:
-            Label("Apple TV verified on \(hubName)", systemImage: "checkmark.circle.fill")
-              .interfaceFont(.headline).foregroundStyle(.green)
-            Text("Open Devices to control it or add it to an activity.")
-          case .interrupted: EmptyView()
+          } header: {
+            Text("Choose how Apple TV appears")
+          } footer: {
+            PluginFooter(setup.host)
           }
-          if let error = setup.error {
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+          if setup.choice?.kind == "new" {
+            Section { TextField("Name", text: $setup.name, prompt: Text("Required")) }
           }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
-      }
+        case .done:
+          Section {
+            PluginNote(
+              text: "Apple TV is ready on \(hubName). Open Devices to control it or add it to an activity.",
+              symbol: "checkmark.circle.fill", tint: .green)
+          }
+        case .interrupted: EmptyView()
+        }
+      }.formStyle(.grouped).scrollContentBackground(.hidden)
+      Divider()
       HStack {
-        Button(setup.stage == .done ? "Done" : "Close") { dismiss() }.keyboardShortcut(.cancelAction)
         Spacer()
+        Button(setup.stage == .done ? "Done" : "Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
         Group {
           switch setup.stage {
           case .address:
-            Button("Request code") { Task { await setup.pair() } }
+            Button("Request Code") { Task { await setup.pair() } }
               .disabled(setup.host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           case .code:
             Button("Pair") { Task { await setup.pair() } }.disabled(!setup.validCode)
           case .review:
-            Button("Review changes") { confirming = true }
+            Button("Review Changes") { confirming = true }
               .disabled(setup.choice?.kind == "new" && setup.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           case .interrupted:
-            Button("Refresh devices") { Task { await setup.load() } }
+            Button("Refresh Devices") { Task { await setup.load() } }
           default: EmptyView()
           }
         }.keyboardShortcut(.defaultAction)
-      }
-    }.padding(24).interfaceSheet(width: 530, height: 475).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
+      }.padding(16)
+    }.interfaceSheet(width: 500, height: 420).disabled(setup.busy).interactiveDismissDisabled(setup.busy)
       .task { await setup.load() }
       .alert(setup.choice?.title ?? "Save Apple TV", isPresented: $confirming) {
         Button("Cancel", role: .cancel) {}

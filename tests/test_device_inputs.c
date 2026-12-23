@@ -259,6 +259,57 @@ int main(void) {
         cJSON_Delete(root);
     }
 
+    printf("[-] a profile stored by 4.1.9 or older, with its input names inside\n");
+    {
+        static const struct { const char *msg, *device, *profile, *inputs; int kept; } old[] = {
+            {"a cycle profile: the names become the list, in order",
+             "\"inputSwitching\":{\"mode\":\"cycle\",\"inputs\":[\"TV\",\"HDMI 1\"],\"next\":\"InputTv\",\"stepDelayMs\":300}",
+             "{\"mode\":\"cycle\",\"next\":\"InputTv\",\"stepDelayMs\":300}", "[{\"name\":\"TV\"},{\"name\":\"HDMI 1\"}]", 0},
+            {"a wrapping menu: a command of the same name is kept, an entry outside the menu is not",
+             "\"inputSwitching\":{\"mode\":\"current\",\"inputs\":[\"TV\",\"HDMI 1\"],\"open\":\"InputTv\",\"next\":\"InputTv\"},"
+             "\"inputs\":[{\"name\":\"hdmi 1\",\"command\":\"InputHdmi1\"},{\"name\":\"Radio\",\"command\":\"InputTv\"}]",
+             "{\"mode\":\"current\",\"open\":\"InputTv\",\"next\":\"InputTv\"}",
+             "[{\"name\":\"TV\"},{\"name\":\"HDMI 1\",\"command\":\"InputHdmi1\"}]", 0},
+            {"a fixed menu: the other entries follow it",
+             "\"inputSwitching\":{\"mode\":\"fixed\",\"inputs\":[\"TV\",\"HDMI 1\"],\"open\":\"InputTv\",\"next\":\"InputTv\"},"
+             "\"inputs\":[{\"name\":\"Radio\",\"command\":\"InputTv\"}]",
+             "{\"mode\":\"fixed\",\"open\":\"InputTv\",\"next\":\"InputTv\"}",
+             "[{\"name\":\"TV\"},{\"name\":\"HDMI 1\"},{\"name\":\"Radio\",\"command\":\"InputTv\"}]", 0},
+            {"direct: each command becomes an entry, without a profile; a deleted command goes",
+             "\"inputSwitching\":{\"mode\":\"direct\",\"inputs\":[\"InputHdmi1\",\"Gone\"],\"stepDelayMs\":250},"
+             "\"inputs\":[{\"name\":\"TV\",\"command\":\"InputTv\"}]",
+             NULL, "[{\"name\":\"InputHdmi1\",\"command\":\"InputHdmi1\"},{\"name\":\"TV\",\"command\":\"InputTv\"}]", 0},
+            {"a profile that is not valid otherwise is dropped, the list stays",
+             "\"inputSwitching\":{\"mode\":\"cycle\",\"inputs\":[\"TV\",\"HDMI 1\"]},"
+             "\"inputs\":[{\"name\":\"TV\",\"command\":\"InputTv\"}]",
+             NULL, "[{\"name\":\"TV\",\"command\":\"InputTv\"}]", 1},
+        };
+        for (size_t i = 0; i < sizeof(old) / sizeof(old[0]); i++) {
+            for (int import = 0; import <= 1; import++) {
+                char json[1024], msg[200];
+                snprintf(json, sizeof(json), "{\"commandPorts\":1,\"devices\":[{\"id\":\"3\",\"name\":\"TV\",\"type\":\"IR\",\"commands\":["
+                         "{\"id\":\"c1\",\"name\":\"InputHdmi1\",\"keyCode\":\"x\"},{\"id\":\"c3\",\"name\":\"InputTv\",\"keyCode\":\"x\"}],%s}]}",
+                         old[i].device);
+                cJSON *root = cJSON_Parse(json);
+                int changed = !old[i].kept;
+                if (import) sanitize_devices_json_for_import(root);
+                else changed = sanitize_logged(root);
+                int ok = (changed || old[i].kept) && (!import || config_devices_check_inputs(root, err, sizeof(err)) == 0);
+                cJSON *d = cJSON_GetArrayItem(cJSON_GetObjectItemCaseSensitive(root, "devices"), 0);
+                cJSON *want_p = old[i].profile ? cJSON_Parse(old[i].profile) : NULL, *want_i = cJSON_Parse(old[i].inputs);
+                const cJSON *got_p = cJSON_GetObjectItemCaseSensitive(d, "inputSwitching");
+                ok = ok && (want_p ? cJSON_Compare(got_p, want_p, 1) : !got_p) &&
+                     cJSON_Compare(cJSON_GetObjectItemCaseSensitive(d, "inputs"), want_i, 1);
+                snprintf(msg, sizeof(msg), "%s (%s)", old[i].msg, import ? "import" : "load");
+                CHECK(ok, msg);
+                if (!import) CHECK(sanitize_logged(root) == 0, "and a second load changes nothing");
+                cJSON_Delete(want_p);
+                cJSON_Delete(want_i);
+                cJSON_Delete(root);
+            }
+        }
+    }
+
     printf("[-] an import keeps the list as sent, then it is checked whole\n");
     {
         const char *file = "{\"devices\":[{\"id\":\"3\",\"name\":\"TV\",\"type\":\"IR\",\"commands\":["

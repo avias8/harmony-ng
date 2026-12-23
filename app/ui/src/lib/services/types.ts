@@ -840,12 +840,13 @@ export interface DeviceCommand {
  * the ones of its transport (infrared, Bluetooth, MQTT, HTTP/TCP, plugin or combined).
  */
 /**
- * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it.
+ * One of a device's inputs (docs/API.md 3.2): its name, and the device's command that selects it. An
+ * entry without a command is reached through the device's `inputSwitching` (4.6a).
  * A `HomeAssistant` device's come from its input select (12.2), each with that select command.
  */
 export interface DeviceInput {
   name: string;
-  command: string;
+  command?: string;
 }
 
 export interface Device {
@@ -993,17 +994,18 @@ export interface Activity {
   [key: string]: unknown;
 }
 
-/** A device's input switching profile (docs/API.md 4.6a). */
+/**
+ * How the Hub walks to an input that has no command of its own (docs/API.md 4.6a). The device's
+ * `inputs` are the menu, in order.
+ */
 export interface InputSwitching {
-  mode: 'direct' | 'fixed' | 'current' | 'cycle';
-  /** In menu order; for `direct`, the commands that select an input. */
-  inputs: string[];
+  mode: 'fixed' | 'current' | 'cycle';
   open?: string;
   next?: string;
   previous?: string;
   confirm?: string;
   menuDelayMs?: number;
-  stepDelayMs: number;
+  stepDelayMs?: number;
 }
 
 /** docs/API.md 4.1. `currentId` is `"-1"` when no activity runs. */

@@ -15,11 +15,11 @@ extension Color {
 }
 
 extension View {
-    func watchTitle(_ title: String) -> some View {
+    func watchTitle(_ title: String, accent: Color = .ocean) -> some View {
         navigationTitle(title)
             .toolbarForegroundStyle(.white, for: .navigationBar)
             .containerBackground(for: .navigation) {
-                LinearGradient(colors: [.ocean.opacity(0.32), .black, .black],
+                LinearGradient(colors: [accent.opacity(accent == .ocean ? 0.32 : 0.24), .black, .black],
                                startPoint: .top, endPoint: .bottom)
             }
     }

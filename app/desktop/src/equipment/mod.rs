@@ -154,7 +154,13 @@ impl Panel {
     }
     #[cfg(target_os = "android")]
     pub fn android_back(&mut self, cx: &mut Context<Self>) {
-        if self.busy.is_some() { return; }
+        self.back(cx)
+    }
+    /// One step back: from the first screen, out of the panel.
+    pub fn back(&mut self, cx: &mut Context<Self>) {
+        if self.busy.is_some() {
+            return;
+        }
         match &mut self.screen {
             Screen::Overview => cx.emit(Event::Close),
             Screen::Input(e) if e.discard => { e.discard = false; cx.notify(); }
@@ -437,8 +443,9 @@ impl Panel {
 }
 impl Render for Panel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.height = window.viewport_size().height.into();
-        self.wide = window.viewport_size().width >= gpui::px(780.);
+        let room = crate::window_frame::content_size(window);
+        self.height = room.height.into();
+        self.wide = room.width >= gpui::px(780.);
         self.view(cx)
     }
 }

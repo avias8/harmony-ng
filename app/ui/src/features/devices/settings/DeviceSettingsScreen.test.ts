@@ -891,12 +891,12 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
           deviceId: '2001',
           inputSwitching: {
             mode: 'current',
-            inputs: ['TV', 'HDMI 1', 'HDMI 2'],
             stepDelayMs: 250,
             next: 'Input HDMI 1',
             open: 'PowerOn',
             menuDelayMs: 600,
           },
+          inputs: [{ name: 'TV' }, { name: 'HDMI 1' }, { name: 'HDMI 2' }],
         }),
       );
       expect(devices[0]?.inputSwitching?.mode).toBe('current');
@@ -910,12 +910,32 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       expect(await section.findByText('HDMI 1', { selector: '[role=status]' })).toBeInTheDocument();
     });
 
+    it('follows the inputs saved with the page, and keeps what was typed here', async () => {
+      const { devices } = withPosition();
+      const section = within(await screen.findByRole('region', { name: 'Input switching' }));
+      await userEvent.selectOptions(
+        section.getByLabelText('How the device selects an input'),
+        'cycle',
+      );
+      const inputs = within(screen.getByRole('region', { name: 'Inputs' }));
+      await userEvent.click(inputs.getByRole('button', { name: 'Add input' }));
+      await userEvent.type(inputs.getByRole('textbox', { name: 'Input name' }), 'HDMI 1');
+      await userEvent.selectOptions(
+        inputs.getByRole('combobox', { name: 'Command' }),
+        'Input HDMI 1',
+      );
+      await userEvent.click(save());
+      await waitFor(() => expect(devices[0]?.inputs).toHaveLength(1));
+      await waitFor(() => expect(section.getByLabelText('Inputs')).toHaveValue('HDMI 1'));
+      expect(section.getByLabelText('How the device selects an input')).toHaveValue('cycle');
+    });
+
     it('refuses a profile the Hub would not take', async () => {
       const { http } = withPosition();
       const section = within(await screen.findByRole('region', { name: 'Input switching' }));
       await userEvent.selectOptions(
         section.getByLabelText('How the device selects an input'),
-        'direct',
+        'cycle',
       );
       await userEvent.click(section.getByRole('button', { name: 'Save input settings' }));
       expect(section.getByRole('status')).toHaveTextContent(/Check the command choices/);

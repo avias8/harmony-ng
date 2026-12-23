@@ -16,9 +16,13 @@ pub mod equipment;
 pub mod inputs;
 #[path = "companion/icons.rs"]
 pub mod icons;
+pub mod motion;
 pub mod remote_art;
+pub mod scroll;
 pub mod text_field;
 pub mod theme;
+pub mod ui_font;
+pub mod window_frame;
 
 // An inactive wizard window may not receive another frame after an async
 // image load. Decode the small embedded assets once, before their first paint.

@@ -25,4 +25,36 @@ import Testing
   #expect(rows.contains { $0["id"] as? String == "ps3-bd-remote" && $0["input"] as? Bool == true })
   #expect(rows.contains { $0["id"] as? String == "apple-tv" && $0["input"] as? Bool == false })
 }
+
+/// The plan a row offers, sent as it is and checked against the Hub's own list.
+@MainActor @Test func stopAndStartAreConfirmedByTheHub() async throws {
+  typealias JSON = [String: Any]
+  let hub = try await PluginFixture()
+  func catalog(_ check: JSON? = nil) async throws -> JSON {
+    var request: JSON = [
+      "hub": try JSONSerialization.jsonObject(with: await hub.api.equipmentPlugins("plugins")), "market": JSON(),
+    ]
+    if let check { request["check"] = check }
+    let reply = try renderInput(JSONSerialization.data(withJSONObject: ["catalog": request]))
+    var result = try #require(try JSONSerialization.jsonObject(with: reply) as? JSON)
+    result["request"] = request
+    return result
+  }
+  for (title, id, state) in [
+    ("Stop", "roku-ecp", "Stopped"), ("Start", "roku-ecp", "Running"), ("Restart", "android-tv", "Running"),
+    ("Turn off", "ps3-bd-remote", "Disabled"),
+  ] {
+    let before = try await catalog()
+    let row = try #require((before["rows"] as? [JSON])?.first { $0["id"] as? String == id })
+    let plan = try #require((row["controls"] as? [JSON])?.first { $0["title"] as? String == title })
+    var check: JSON = ["id": id, "phase": "readback", "before": before["request"]!, "plan": plan, "receipt": ["ok": true]]
+    #expect(try await catalog(check)["rows"] == nil, "Not confirmed before it was sent")
+    let receipt = try await hub.api.writeEquipmentPlugin(
+      try #require(plan["route"] as? String), unit: "12345678901234-123456",
+      payload: Data(try #require(plan["body"] as? String).utf8))
+    check["receipt"] = try JSONSerialization.jsonObject(with: receipt)
+    let after = try #require((try await catalog(check)["rows"] as? [JSON])?.first { $0["id"] as? String == id })
+    #expect((after["state"] as? String)?.hasSuffix(state) == true)
+  }
+}
 #endif

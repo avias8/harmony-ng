@@ -64,13 +64,19 @@ int input_profile_valid(const cJSON *p) {
     return 1;
 }
 
+/* A name a device's input list can hold (input_entry_check): it may have '<' and '>' */
+static int input_name_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    return n > 0 && n <= DEVICE_INPUT_NAME_MAX && utf8_text_ok(s) && s[0] != ' ' && s[n - 1] != ' ';
+}
+
 int input_targets_valid(const cJSON *targets) {
     if (!cJSON_IsObject(targets)) return 0;
     int count = 0;
     const cJSON *item;
     cJSON_ArrayForEach(item, targets) {
         if (++count > MAX_INPUT_TARGETS || !input_text(item->string) || strlen(item->string) >= 32 ||
-            !input_text(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
+            !input_name_ok(cJSON_GetStringValue(item)) || cJSON_GetObjectItemCaseSensitive(targets, item->string) != item)
             return 0;
     }
     return 1;
@@ -400,8 +406,7 @@ static const char *input_entry_check(const cJSON *e, const cJSON *dev, const cJS
                                      const char **name_out, const char **cmd_out, char *msg, size_t msg_sz) {
     if (!cJSON_IsObject(e)) return "must be an object with name and command";
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
-    size_t nl = name ? strlen(name) : 0;
-    if (nl == 0 || nl > DEVICE_INPUT_NAME_MAX || !utf8_text_ok(name) || name[0] == ' ' || name[nl - 1] == ' ')
+    if (!input_name_ok(name))
         return "name must be 1 to 63 bytes of UTF-8 text without control characters, and not start or end with a space";
     const cJSON *o = NULL;
     cJSON_ArrayForEach(o, prev) {
@@ -532,6 +537,73 @@ static cJSON *device_inputs_clean(const cJSON *src, const cJSON *dev, const char
         cJSON_Delete(out);
         return NULL;
     }
+    return out;
+}
+
+/* The entry of list called name, compared as input_entry_check() compares names, or NULL */
+static const cJSON *input_entry_named(const cJSON *list, const char *name) {
+    const cJSON *e = NULL;
+    cJSON_ArrayForEach(e, list) {
+        const char *n = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+        if (n && strcasecmp(n, name) == 0) return e;
+    }
+    return NULL;
+}
+
+/* Firmware up to 4.1.9 kept the input names inside inputSwitching ("inputs": ["TV", ...]) and had
+ * a mode "direct", whose names are the commands that select an input. The list that takes their
+ * place (4.6a), a new array for device_inputs_clean() to check, and in *profile the profile without
+ * the names (NULL for direct). NULL when stored is not such a profile.
+ *
+ * The names come first, in menu order, each with the command an entry of the device's own list
+ * (src) gives the same name. The other entries of src follow, except in a menu that wraps
+ * (current, cycle): there the length of the list decides the number of presses. */
+static cJSON *input_profile_upgrade(const cJSON *stored, const cJSON *src, const char *dev_id, cJSON **profile) {
+    *profile = NULL;
+    const cJSON *names = cJSON_GetObjectItemCaseSensitive(stored, "inputs");
+    const char *mode = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(stored, "mode"));
+    if (!mode || !cJSON_IsArray(names)) return NULL;
+    int direct = strcmp(mode, "direct") == 0;
+    cJSON *menu = NULL;
+    if (!direct) {
+        menu = cJSON_Duplicate(stored, 1);
+        cJSON_DeleteItemFromObjectCaseSensitive(menu, "inputs");
+        if (!input_profile_valid(menu)) {
+            cJSON_Delete(menu);
+            return NULL;
+        }
+    }
+    cJSON *out = cJSON_CreateArray();
+    if (!out) {
+        cJSON_Delete(menu);
+        return NULL;
+    }
+    if (!cJSON_IsArray(src)) src = NULL;
+    const cJSON *e = NULL;
+    cJSON_ArrayForEach(e, names) {
+        const char *name = cJSON_GetStringValue(e);
+        if (!name) continue;
+        const char *cmd = direct ? name
+                                 : cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(input_entry_named(src, name), "command"));
+        cJSON *entry = input_entry(name, cmd);
+        if (entry) cJSON_AddItemToArray(out, entry);
+    }
+    int wraps = !direct && strcmp(mode, "fixed") != 0;
+    int i = 0;
+    cJSON_ArrayForEach(e, src) {
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(e, "name"));
+        if (!name || !input_entry_named(out, name)) {
+            if (wraps) {
+                char where[96];
+                input_entry_where(e, i, where, sizeof(where));
+                fprintf(stderr, "[!] Config: device %s: %s: not in the input menu, left out\n", dev_id, where);
+            } else {
+                cJSON_AddItemToArray(out, cJSON_Duplicate(e, 1));
+            }
+        }
+        i++;
+    }
+    *profile = menu;
     return out;
 }
 
@@ -1466,7 +1538,11 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
          * cannot have (the device state then runs it as assumed and logs why); "assumed" is the
          * default and not written. A stateProbe is kept in its checked form. */
         const cJSON *profile = cJSON_GetObjectItemCaseSensitive(src_d, "inputSwitching");
-        if (input_profile_valid(profile))
+        cJSON *menu = NULL;
+        cJSON *upgraded = input_profile_upgrade(profile, cJSON_GetObjectItemCaseSensitive(src_d, "inputs"), id_str, &menu);
+        if (menu)
+            cJSON_AddItemToObject(cdev, "inputSwitching", menu);
+        else if (input_profile_valid(profile))
             cJSON_AddItemToObject(cdev, "inputSwitching", cJSON_Duplicate(profile, 1));
         const cJSON *jss = cJSON_GetObjectItemCaseSensitive(src_d, "stateSource");
         if (cJSON_IsString(jss) && jss->valuestring && jss->valuestring[0]) {
@@ -1828,9 +1904,16 @@ static int sanitize_devices_json_impl(cJSON *root, int for_import) {
         /* Inputs (3.2, design 5), checked against the commands as stored: an entry that cannot be
          * stored (a hand-edited file, a deleted command) is left out with one log line, never the
          * whole file. Written only when there is one, so a device without inputs is unchanged. An
-         * import keeps the list as sent: config_devices_check_inputs() refuses it whole (9.2). */
+         * import keeps the list as sent: config_devices_check_inputs() refuses it whole (9.2). A list
+         * taken from an older profile is cleaned in an import too: that firmware allowed a deleted
+         * command, which must not refuse the backup. */
         const cJSON *jin = cJSON_GetObjectItemCaseSensitive(src_d, "inputs");
-        if (jin && for_import) {
+        if (upgraded) {
+            changed = 1;
+            cJSON *ins = device_inputs_clean(upgraded, cdev, id_str, &changed);
+            if (ins) cJSON_AddItemToObject(cdev, "inputs", ins);
+            cJSON_Delete(upgraded);
+        } else if (jin && for_import) {
             cJSON_AddItemToObject(cdev, "inputs", cJSON_Duplicate(jin, 1));
         } else if (jin) {
             cJSON *ins = device_inputs_clean(jin, cdev, id_str, &changed);

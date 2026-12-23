@@ -93,6 +93,10 @@ struct HandsetLayout: Equatable {
     columns = across(Self.card(photo))
   }
 }
+extension Remote {
+  /// "Harmony Elite" for "HARMONY_ELITE", or the name someone gave it.
+  var title: String { name == model ? model.replacingOccurrences(of: "_", with: " ").capitalized : name }
+}
 struct Handsets: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
@@ -118,17 +122,20 @@ struct Handsets: View {
           if s.admin {
             LazyVGrid(
               columns: Array(
-                repeating: GridItem(.fixed(layout.card), spacing: HandsetLayout.spacing),
+                repeating: GridItem(
+                  .flexible(minimum: layout.card, maximum: layout.card * 2.4), spacing: HandsetLayout.spacing),
                 count: layout.columns),
+              alignment: .leading,
               spacing: HandsetLayout.spacing
             ) {
               ForEach(s.remotes) { r in
                 card(
                   r.id, r.model,
-                  r.name == r.model
-                    ? r.model.replacingOccurrences(of: "_", with: " ").capitalized : r.name,
-                  "Slot \(r.id) • \(r.linkSummary)"
-                    + (r.battery.map { "   •   \($0)% battery" } ?? ""), layout)
+                  r.title,
+                  [
+                    s.remotes.filter { $0.model == r.model }.count > 1 ? "Slot \(r.id)" : "", r.linkSummary == "Link unknown" ? "" : r.linkSummary,
+                    r.battery.map { "\($0)% battery" } ?? "",
+                  ].filter { !$0.isEmpty }.joined(separator: " · "), layout)
               }
               if let bt = s.bluetooth {
                 if bt.paired {
@@ -174,7 +181,7 @@ struct Handsets: View {
             }
             return try await item.hub.mapperRequest(route, slot: item.id, payload: body)
           }, close: { target = nil }
-        ).interfaceSheet(width: 840, height: 665)
+        ).interfaceSheet(width: 840, height: 665).occupies(s)
       }
     #endif
     .alert("Pair a PS3 remote with this Hub?", isPresented: $confirm) {
@@ -186,50 +193,54 @@ struct Handsets: View {
     s.remotes.count + (s.bluetooth.map { $0.paired || $0.hasHandset } == true ? 1 : 0)
   }
   private var heading: some View {
-    VStack(alignment: .leading, spacing: HandsetLayout.spacing) {
+    VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 14) {
-        Text("Handsets").interfaceFont(.largeTitle, .bold)
+        Text("Handsets").interfaceFont(.largeTitle, .bold).accessibilityAddTraits(.isHeader)
         Spacer()
         if s.admin {
           #if HNG_INPUT
             if let api = s.api {
-              Button("Add Harmony remote…") {
+              Button("Add Harmony Remote…") {
                 intent = PairingIntent(title: "Pair a Harmony remote?", action: .radio, hub: api)
-              }.disabled(!s.canControl || s.bluetooth?.pairing == true)
+              }.controlSize(.large).disabled(!s.canControl || s.bluetooth?.pairing == true)
             }
           #endif
         }
       }
       if s.admin {
-        Label(
-          s.listening
-            ? "Press a physical button to highlight it here." : "Waiting for live button events…",
-          systemImage: "wave.3.right"
-        ).foregroundStyle(.secondary)
-        if let problem = s.rfProblem { Text("RF • " + problem) }
-        if let problem = s.btProblem { Text("Bluetooth • " + problem) }
+        Text(s.listening ? "Press a button on a remote to see it here." : "Waiting for live button events…")
+          .foregroundStyle(.secondary)
+        if let problem = s.rfProblem { trouble("Harmony remotes: " + problem) }
+        if let problem = s.btProblem { trouble("Bluetooth: " + problem) }
       } else {
-        Text("Sign in as an administrator to manage handsets.")
+        Text("Sign in as an administrator to manage handsets.").foregroundStyle(.secondary)
       }
     }
   }
+  private func trouble(_ text: String) -> some View {
+    Trouble(text)
+  }
   @ViewBuilder private var pairing: some View {
     if let bt = s.bluetooth, !bt.paired {
-      HStack(spacing: 18) {
-        product("ps3-bd").resizable().scaledToFit().frame(height: 92 * scale.text)
-        VStack(alignment: .leading, spacing: 6) {
-          Text("PS3 Blu-ray remote").interfaceFont(.headline)
+      HStack(spacing: 14) {
+        product("ps3-bd").resizable().scaledToFit().frame(width: 26 * scale.text, height: 42 * scale.text)
+          .padding(.vertical, 5).padding(.horizontal, 8)
+          // The remote is black, so it needs a light ground in the dark too.
+          .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("PS3 Blu-ray remote")
           Text(
             bt.enabled
               ? "Hold START and ENTER until the light blinks. Keep holding while pairing."
-              : "Enable Bluetooth on the Hub first."
-          ).foregroundStyle(.secondary)
+              : "Turn on Bluetooth on the Hub first."
+          ).interfaceFont(.callout).foregroundStyle(.secondary)
         }
         Spacer()
+        if bt.pairing { ProgressView().controlSize(.small) }
         Button(bt.pairing ? "Searching…" : "Pair…") { confirm = true }.disabled(
           !bt.enabled || bt.pairing || !s.canControl)
-      }.padding().background(
-        .quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 16))
+      }.padding(.horizontal, 14).padding(.vertical, 10).card()
     }
   }
   private func card(
@@ -252,10 +263,10 @@ struct Handsets: View {
         let dot = 13 * layout.photo / HandsetLayout.heights.lowerBound
         product(asset).resizable().interpolation(.high).frame(
           width: p.width * zoom, height: layout.photo
-        ).overlay(alignment: .topLeading) {
+        ).shadow(color: .black.opacity(0.22), radius: 7, y: 4).accessibilityHidden(true).overlay(alignment: .topLeading) {
           if let xy = p.position(key) {
-            Circle().fill(ice.opacity(0.45)).stroke(ice, lineWidth: 2).frame(width: dot, height: dot)
-              .shadow(color: ice, radius: dot / 2.6).position(x: xy[0] * zoom, y: xy[1] * zoom)
+            Circle().fill(Color.accentColor.opacity(0.45)).stroke(Color.accentColor, lineWidth: 2)
+              .frame(width: dot, height: dot).shadow(color: .accentColor, radius: dot / 2.6).position(x: xy[0] * zoom, y: xy[1] * zoom)
           }
         }
       } else {
@@ -263,13 +274,19 @@ struct Handsets: View {
           .frame(height: layout.photo)
       }
       Text(
-        names[last.lowercased()].map { $0 + " • " + last.uppercased() }
-          ?? (last.isEmpty ? "Waiting for a press" : last)
-      ).font(.system(size: layout.text, weight: .medium)).foregroundStyle(ice).lineLimit(1)
+        last.isEmpty
+          ? "No button pressed yet" : (key.isEmpty ? "Last pressed: " : "") + (names[last.lowercased()] ?? words(last))
+      ).font(.system(size: layout.text, weight: key.isEmpty ? .regular : .medium))
+        .foregroundStyle(key.isEmpty ? Color.secondary : .accentColor).lineLimit(1)
         .minimumScaleFactor(0.7)
       #if HNG_INPUT
         HStack {
+          if Photo.all[asset] != nil, let api = s.api, slot > 0 || model == "ps3-bd" {
+            Button("Map Buttons…") { target = MappingTarget(id: slot, hub: api) }
+              .disabled(!s.canControl)
+          }
           if let api = s.api, slot > 0 || model == "ps3-bd" {
+            Menu {
             Button("Unpair…", role: .destructive) {
               if let r = s.remotes.first(where: { $0.id == slot && $0.removable }) {
                 intent = PairingIntent(title: "Unpair \(title)?", action: .removeRadio(r), hub: api)
@@ -279,16 +296,13 @@ struct Handsets: View {
             }.disabled(
               !s.canControl
                 || (slot > 0 && !s.remotes.contains(where: { $0.id == slot && $0.removable })))
-          }
-          if Photo.all[asset] != nil, let api = s.api, slot > 0 || model == "ps3-bd" {
-            Button("Map buttons") { target = MappingTarget(id: slot, hub: api) }
-              .buttonStyle(.borderedProminent).disabled(!s.canControl)
+            } label: {
+              Label("More for \(title)", systemImage: "ellipsis").labelStyle(.iconOnly).frame(height: 16 * scale.text)
+            }.menuStyle(.button).buttonStyle(.bordered).menuIndicator(.hidden).fixedSize()
           }
         }
       #endif
-    }.padding(18).frame(maxWidth: .infinity).background(
-      ink.gradient, in: RoundedRectangle(cornerRadius: 20)
-    ).environment(\.colorScheme, .dark)
+    }.padding(18).frame(maxWidth: .infinity).card(20)
   }
 }
 

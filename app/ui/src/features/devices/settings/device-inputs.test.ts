@@ -43,6 +43,7 @@ describe('device inputs', () => {
   });
 
   it('sends the names trimmed, and leaves out the rows with nothing in them', () => {
+    expect(filledInputs([row('Menu', '')])).toEqual([{ name: 'Menu' }]);
     expect(filledInputs([row(' TV ', 'InputTv'), row('  ', ''), row('', 'InputTv')])).toEqual([
       row('TV', 'InputTv'),
       row('', 'InputTv'),
@@ -81,6 +82,13 @@ describe('device inputs', () => {
     // Other letters keep their case: É and é are two names.
     expect(inputProblems([row('É'), row('é', 'InputTv')], commands).rows).toEqual({});
     expect(hasInputProblems(inputProblems([row('HDMI 1')], commands))).toBe(false);
+  });
+
+  it('takes an input without a command on a device with input switching', () => {
+    const rows = [row('TV', ''), row('Radio', 'InputRadio')];
+    expect(inputProblems(rows, commands, true).rows).toEqual({
+      1: { command: 'The device has no command of that name.' },
+    });
   });
 
   it('allows at most 32 inputs', () => {

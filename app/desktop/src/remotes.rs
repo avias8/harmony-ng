@@ -1115,7 +1115,7 @@ fn ps3_card(looking: bool, busy: bool, height: f32, cx: &mut Context<Setup>) -> 
             .children(android_node(text::PS3_PAIR, if busy { AndroidRole::Disabled } else { AndroidRole::Button }))
             .px(px(22.0))
             .py(px(9.0))
-            .rounded_full()
+            .rounded(px(theme::RADIUS_BUTTON))
             .font_weight(FontWeight::MEDIUM)
             .child(text::PS3_PAIR);
         action.child(if busy {

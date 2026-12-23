@@ -42,6 +42,8 @@ final class Session: ObservableObject {
     @Published private(set) var pairing = false
     @Published var problem: String?
     @Published var offline = false
+    /// The compact remote takes over alerts and offers the way back while this is false.
+    @Published var mainWindowOpen = false
     private let vault: AccessVault
     @Published private(set) var remembered = false
     @Published private(set) var feedback: String?
@@ -53,6 +55,9 @@ final class Session: ObservableObject {
     private let transport: URLSession
     private var sending: Task<Void, Never>?
     private var revision = 0
+    private var waiting = 0
+    private var line = 0 // Presses given up on no longer count against new ones.
+    private var attended = false
     private var lastKey: (id: String, command: String, time: ContinuousClock.Instant)?
 
     init(defaults: UserDefaults = .standard, transport: URLSession = URLSession(configuration: .ephemeral),
@@ -220,9 +225,7 @@ final class Session: ObservableObject {
         feedbackTimer?.cancel()
         feedback = nil
         client = nil
-        sending?.cancel()
-        sending = nil
-        lastKey = nil
+        dropKeys()
         status = nil
         device = nil
         current = nil
@@ -263,10 +266,35 @@ final class Session: ObservableObject {
 
     private func markOffline() {
         revision += 1
+        dropKeys()
+        offline = true
+    }
+
+    /// A request already sent can hang until it times out. New presses don't wait for it.
+    private func dropKeys() {
         sending?.cancel()
         sending = nil
         lastKey = nil
-        offline = true
+        waiting = 0
+        line += 1
+    }
+
+    /// Follow the Hub for as long as any window is open, with one connection shared by all of them.
+    func attend() async {
+        while !Task.isCancelled {
+            if !attended, status != nil {
+                attended = true
+                // A quiet socket never notices the Hub was left, so polling ends both.
+                await withTaskGroup(of: Void.self) { group in
+                    group.addTask { await self.listen() }
+                    group.addTask { await self.monitor() }
+                    await group.next()
+                    group.cancelAll()
+                }
+                attended = false
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     func monitor() async {
@@ -290,11 +318,10 @@ final class Session: ObservableObject {
                     guard stamp == revision else { continue }
                     if error as? HubError == .unauthorized { fail(error, on: client); return }
                     if error as? HubError == .http(403) {
+                        // Say it once, and keep asking in case access returns.
+                        if current != nil { fail(error, on: client) }
                         current = nil
-                        fail(error, on: client)
-                        return
-                    }
-                    markOffline()
+                    } else { markOffline() }
                 }
             }
             try? await Task.sleep(for: .milliseconds(current?.transitioning == true ? 550 : 2500))
@@ -319,13 +346,17 @@ final class Session: ObservableObject {
     }
 
     func send(_ id: String, _ command: String, mapped: Command? = nil, entry: DeviceCommand? = nil) {
-        guard let client, !offline, !needsLogin else { return }
+        // A held key must stop with the finger, so never build a backlog.
+        guard let client, !offline, !needsLogin, waiting < 3 else { return }
+        waiting += 1
+        let line = line
         let previous = sending
         let stamp = revision
         let selection = device?.id
         let state = current
         let deadline = ContinuousClock.now.advanced(by: .seconds(1))
         sending = Task {
+            defer { if line == self.line { waiting -= 1 } }
             await previous?.value
             // Leave room for the Hub's duplicate filter on double taps.
             if let lastKey, lastKey.id == id, lastKey.command == command {

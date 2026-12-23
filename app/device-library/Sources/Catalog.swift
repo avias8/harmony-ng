@@ -5,6 +5,59 @@ struct LibraryError: LocalizedError {
   init(_ message: String) { errorDescription = message }
 }
 
+/// A network failure in words. The system’s own text can be a bare error code.
+func explain(_ error: Error, reaching place: String? = nil) -> String {
+  switch URLError.Code(rawValue: (error as NSError).code) {
+  case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost,
+    .dnsLookupFailed, .dataNotAllowed:
+    guard (error as NSError).domain == NSURLErrorDomain else { return error.localizedDescription }
+  default: return error.localizedDescription  // Such as a certificate problem.
+  }
+  return place.map { "Can’t reach \($0). Check that this device is on the same network, then try again." }
+    ?? "Couldn’t connect. Check your network, then try again."
+}
+/// The Mac capitalizes the words of a button; phones don’t.
+func word(_ mac: String, _ phone: String) -> String {
+  #if os(macOS)
+    return mac
+  #else
+    return phone
+  #endif
+}
+/// Hub command names in words: "InputHDMI1" reads "Input HDMI 1". For display only.
+public func words(_ name: String) -> String {
+  guard !name.contains(where: { $0 == " " || $0 == "_" }) else {
+    return name.replacingOccurrences(of: "_", with: " ")
+  }
+  let letters = Array(name)
+  var out = ""
+  for (i, c) in letters.enumerated() {
+    if i > 0 {
+      let before = letters[i - 1]
+      let next = i + 1 < letters.count ? letters[i + 1] : nil
+      let word = c.isUppercase && (before.isLowercase || (before.isUppercase && next?.isLowercase == true))
+      let number = c.isNumber && before.isLetter
+      if word || number { out.append(" ") }
+    }
+    out.append(c)
+  }
+  return out.hasPrefix("Direction ") ? String(out.dropFirst(10)) : out
+}
+/// What a device looks like, judged by its name and type.
+public func deviceSymbol(_ text: String) -> String {
+  let text = text.lowercased()
+  func has(_ words: String...) -> Bool { words.contains(where: text.contains) }
+  if has("audio", "receiver", "sound", "speaker", "amplifier") { return "hifispeaker.fill" }
+  if has("projector") { return "videoprojector.fill" }
+  if has("game", "console", "xbox", "playstation", "nintendo") { return "gamecontroller.fill" }
+  if has("light", "lamp") { return "lightbulb.fill" }
+  if has("apple tv") { return "appletv.fill" }
+  if has("disc", "blu-ray", "dvd") { return "opticaldisc.fill" }
+  if has("media", "stream", "cable", "roku") { return "play.rectangle.fill" }
+  if has("tv", "television") { return "tv.fill" }
+  return "av.remote.fill"
+}
+
 extension String {
   var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
   var validLabel: Bool {

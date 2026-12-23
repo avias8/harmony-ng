@@ -29,13 +29,6 @@ fn inner() -> Div {
 }
 
 const ICON: f32 = if cfg!(target_os = "android") { 48. } else { 32. };
-struct Tip(&'static str);
-impl Render for Tip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        card().p_2().text_color(theme::text()).child(self.0)
-    }
-}
-
 impl Panel {
     fn switch_button(
         &self,
@@ -67,8 +60,7 @@ impl Panel {
         } else {
             AndroidRole::Disabled
         };
-        line()
-            .id(ElementId::Name(key.into()))
+        crate::scroll::Control::new(ElementId::Name(key.into()), line())
             .role(Role::Button)
             .aria_label(spoken.clone())
             .children(android_node(&spoken, role))
@@ -80,16 +72,15 @@ impl Panel {
             .border_1()
             .border_color(theme::key())
             .when(idle, |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
-                    .focus(|s| s.border_color(rgb(LIGHT)))
+                    .focus_visible(|s| s.border_color(theme::text()))
                     .hover(|s| s.border_color(theme::primary()))
                     .on_click(cx.listener(move |s, _, _, cx| s.switching_edit(cx, &edit)))
             })
             .when(!idle, |v| v.opacity(0.5))
-            .tooltip(move |_, cx| cx.new(|_| Tip(label)).into())
-            .child(glyph(art, LIGHT, 15.))
+            .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
+            .child(glyph(art, MUTED, 15.))
             .into_any_element()
     }
     fn toggle_picker(&mut self, picker: Picker, cx: &mut Context<Self>) {
@@ -127,8 +118,7 @@ impl Panel {
         } else {
             (theme::nav(), theme::nav())
         };
-        line()
-            .id(ElementId::Name(format!("method-{key}").into()))
+        crate::scroll::Control::new(ElementId::Name(format!("method-{key}").into()), line())
             .role(Role::RadioButton)
             .aria_label(spoken.clone())
             .aria_description(help)
@@ -143,10 +133,9 @@ impl Panel {
             .border_1()
             .border_color(border)
             .when(active, |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
-                    .focus(|s| s.border_color(rgb(LIGHT)))
+                    .focus_visible(|s| s.border_color(theme::text()))
                     .hover(|s| s.border_color(theme::primary()))
                     .on_click(cx.listener(move |s, _, _, cx| {
                         s.switching_edit(cx, |e, cx| {
@@ -262,7 +251,10 @@ impl Panel {
             .flex_1()
             .min_w_0()
             .truncate()
-            .child(format!("{}. {}", i + 1, entry.name));
+            .child(match &entry.command {
+                Some(c) if *c != entry.name => format!("{}. {}  ·  {c}", i + 1, entry.name),
+                _ => format!("{}. {}", i + 1, entry.name),
+            });
         let mut actions = row();
         if edit {
             for (by, art, label, show) in [
@@ -291,7 +283,7 @@ impl Panel {
                     actions = actions.child(div().flex_none().size(px(ICON)))
                 }
             }
-            if !direct {
+            if !direct || e.form.listed() {
                 let name = entry.name.clone();
                 actions = actions.child(self.entry_button(
                     format!("rename{key}"),
@@ -388,13 +380,17 @@ impl Panel {
             |s, cx| s.toggle_picker(Picker::Direct, cx),
         )));
         if open {
-            let used: Vec<_> = entries.iter().map(|x| x.name.clone()).collect();
+            let used: Vec<_> = entries.iter().filter_map(|x| x.command.clone()).collect();
             out = out.child(self.command_list(
                 e,
                 move |c| used.iter().any(|u| u == c),
                 cx,
                 |e, name| {
-                    let found = e.form.entries().iter().find(|x| x.name == name);
+                    let found = e
+                        .form
+                        .entries()
+                        .iter()
+                        .find(|x| x.command.as_deref() == Some(name));
                     match found.map(|x| x.key) {
                         Some(key) => {
                             e.form.remove(key);
@@ -560,7 +556,7 @@ impl Panel {
             ));
         }
         let mut chips = row();
-        for name in inputs::names(&saved.device) {
+        for name in inputs::names(&saved.device, saved.shape) {
             let value = name.to_owned();
             let style = if saved.estimate == Estimate::At(value.clone()) {
                 Style::Selected
@@ -778,7 +774,7 @@ impl Panel {
             }
             out = out.child(commands);
         }
-        out.child(self.timing_card(e, method, edit))
+        out.when(form.uses_step(), |v| v.child(self.timing_card(e, method, edit)))
             .child(self.activities_card(e, edit, cx))
             .when(!dropped.is_empty(), |v| {
                 v.child(alert(

@@ -1,6 +1,6 @@
 //! Small embedded line icons. Decode once per glyph and colour, never per frame.
 use gpui::{img, prelude::*, px, ImageFormat, RenderImage};
-use crate::bundled_image;
+use crate::{bundled_image, theme};
 use std::{
     cell::RefCell,
     collections::HashMap,
@@ -14,19 +14,46 @@ pub const DARK: u32 = 0x05273c;
 pub const GREEN: u32 = 0x49d9ab;
 pub const RED: u32 = 0xff97ab;
 
+/// The named colours above follow the theme. Any other colour is drawn as given.
+fn themed(color: u32) -> u32 {
+    if !theme::is_light() {
+        return color;
+    }
+    theme::hex(match color {
+        LIGHT => theme::text(),
+        MUTED => theme::text_variant(),
+        BLUE => theme::primary(),
+        DARK => theme::on_primary(),
+        GREEN => theme::live(),
+        RED => theme::error(),
+        other => return other,
+    })
+}
+
+/// The accent that goes with [`activity_icon`] and [`device_icon`].
+pub fn icon_tone(icon: &str) -> theme::Tone {
+    match icon {
+        "tv" => theme::Tone::Sky,
+        "movie" => theme::Tone::Violet,
+        "games" => theme::Tone::Green,
+        "music" | "audio" => theme::Tone::Coral,
+        _ => theme::Tone::Slate,
+    }
+}
+
 pub fn activity_icon(title: &str) -> &'static str {
     let title = title.to_lowercase();
-    if ["music", "listen", "spotify", "radio", "audio"]
+    if ["music", "listen", "spotify", "radio", "audio", "vinyl", "karaoke", "podcast"]
         .iter()
         .any(|s| title.contains(s))
     {
         "music"
-    } else if ["game", "playstation", "xbox", "switch", "console"]
+    } else if ["game", "playstation", "ps4", "ps5", "xbox", "nintendo", "switch", "console"]
         .iter()
         .any(|s| title.contains(s))
     {
         "games"
-    } else if ["movie", "film", "cinema", "netflix", "theater"]
+    } else if ["movie", "film", "cinema", "netflix", "theater", "theatre", "blu-ray", "dvd"]
         .iter()
         .any(|s| title.contains(s))
     {
@@ -74,6 +101,7 @@ fn shape(name: &str) -> &'static str {
         "DirectionLeft"=>"M15 5L8 12L15 19","DirectionRight"=>"M9 5L16 12L9 19",
         "VolumeUp"|"ChannelUp"|"plus"=>"M5 12H19M12 5V19",
         "VolumeDown"|"ChannelDown"|"minus"=>"M5 12H19",
+        "Maximize"=>"M5 5H19V19H5Z","Restore"=>"M4 8H16V20H4ZM8 8V4H20V16H16",
         "Play"=>"M6 4L20 12L6 20Z","Pause"=>"M8 5V19M16 5V19",
         "PlayPause"=>"M4 5L13 12L4 19ZM16 6V18M20 6V18",
         "Stop"=>"M5 5H19V19H5Z","SkipForward"=>"M4 5L16 12L4 19ZM20 5V19",
@@ -82,6 +110,16 @@ fn shape(name: &str) -> &'static str {
         "Rewind"=>"M21 5L12 12L21 19ZM12 5L3 12L12 19Z",
         "Info"=>"M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M12 11V17M12 7V7.1",
         "Guide"=>"M4 4H20V20H4ZM8 4V20M4 9H20M4 14H20",
+        "plugin"=>"M9 3V7M15 3V7M6 7H18V11Q18 17 12 17Q6 17 6 11ZM12 17V21",
+        "matter"=>"M12 3V10M12 10L18 13.5M12 10L6 13.5M3.5 9.5A9 9 0 0 0 9 20.5M20.5 9.5A9 9 0 0 1 15 20.5M7.5 4.2A9 9 0 0 1 16.5 4.2",
+        "sun"=>"M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6.4 6.4M17.6 17.6L19 19M19 5L17.6 6.4M6.4 17.6L5 19",
+        "moon"=>"M20.5 14.5A9 9 0 1 1 9.5 3.5A7 7 0 0 0 20.5 14.5Z",
+        "screen"=>"M4 4H20Q22 4 22 6V15Q22 17 20 17H4Q2 17 2 15V6Q2 4 4 4ZM12 17V21M8 21H16",
+        "search"=>"M17.5 10.5A7 7 0 1 1 3.5 10.5A7 7 0 1 1 17.5 10.5M15.5 15.5L21 21",
+        "help"=>"M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M9.2 9.2Q9.6 6.8 12 6.8Q14.8 6.8 14.8 9.3Q14.8 11 12.9 11.9Q12 12.4 12 13.6M12 17V17.1",
+        "alert"=>"M12 3L22 20H2ZM12 10V14M12 17V17.1",
+        "More"=>"M5 12H5.1M12 12H12.1M19 12H19.1",
+        "send"=>"M4 12H19M13 6L19 12L13 18",
         "clock"=>"M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 7V12L16 14",
         _=>"M12 11V13",
     }
@@ -89,9 +127,10 @@ fn shape(name: &str) -> &'static str {
 type Cache = HashMap<(&'static str, u32), Arc<RenderImage>>;
 thread_local! {static CACHE:RefCell<Cache>=RefCell::new(HashMap::new());}
 pub fn glyph(name: &'static str, color: u32, size: f32) -> impl IntoElement {
+    let color = themed(color);
     let handle=CACHE.with(|c|c.borrow_mut().entry((name,color)).or_insert_with(||{
         let fill=if matches!(name,"Play"|"Stop"|"Rewind"|"FastForward"|"SkipBack"|"SkipForward"){format!("#{color:06x}")}else{"none".into()};
-        let weight=if name=="Pause"{3.5}else{1.85};
+        let weight=if name=="Pause"{3.5}else if name=="More"{3.2}else{1.85};
         let svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 24 24"><path d="{}" fill="{fill}" stroke="#{color:06x}" stroke-width="{weight}" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,shape(name));
         bundled_image(ImageFormat::Svg,svg.as_bytes())
     }).clone());

@@ -53,7 +53,7 @@ use it to decide whether an install or update fits.
     "version": "2.2.0",
     "commit": "abc1234",
     "api_version": 2,
-    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
+    "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "input_switching_list", "device_power", "activity_help_fix", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions"],
     "ir_outputs": 3,
     "legacy_enabled": false,
     "mdns_enabled": true,
@@ -139,6 +139,8 @@ use it to decide whether an install or update fits.
     and the Bluetooth link of the device state 13.2 taken from `hub_btstack`'s link events),
     `device_inputs` (a device's `inputs`, checked on every save, import and load: 3.1, 3.2; a
     reported `input` must be one of them, another one is dropped: 13.4),
+    `input_switching_list` (`inputSwitching` holds no input names, they are the device's `inputs`:
+    4.6a; a Hub with `input_switching` and without this flag takes the older form described there),
     `device_power` (`POST /api/device-power` 4.4b and the `device_power` action 10.6d),
     `activity_help_fix` (Help's list of single fixes and one fix, 4.11: `GET /api/activity/help`,
     `POST /api/activity/help/fix`, the `activity_help_list` and `activity_help_fix` actions 10.6b),
@@ -907,11 +909,18 @@ Returns running version, commit hash, build date, architecture, and whether an u
   kernel from a PC removes both marks; when its write fails after the erase it sets
   `/tmp/harmony_kernel_incomplete`. A failed download, signature check or lack of room for
   the system image stops the update before anything is installed (`failed`, version unchanged).
+  **Same system image**: when the flash already holds the release's kernel and root file system
+  (their sizes and SHA-256 in the signed manifest, compared with the `kernel`, `kernel2` and `root`
+  partitions), neither is downloaded, staged or written, and the update ends with the services
+  restart instead of a reboot.
   **Room**: every room check keeps four erase blocks of the flash free beyond its estimate (256 KB
   on the Hub): JFFS2 needs them for its garbage collection, and a write into them fails although
   `df` still shows free space. Before measuring, the update removes the web UI files no page loads
   (bundles left by earlier installs). When the update still does not fit and removing the icon
   archive (`/cache/icons.tar.gz`, about 2 MB) makes it fit, that archive goes, and the log says so.
+  With enough free RAM a copy waits there and goes back to flash after a failed update, or once the
+  old programs have stopped at the end of a good one. It cannot go back beside a new root file
+  system that fills its place until the restart: then the copy is lost, and the log says so.
   It is decided once, with the system image and the package both counted: a system image that fits
   only without the archive waits in RAM until the package's room check, and is copied to flash
   only after it.
@@ -2352,7 +2361,7 @@ For a device whose input is picked from its `inputs` list (3.2), either by an en
 `input_switching` in the Hub capabilities.
 `POST /api/device-save` stores the device's `inputs` (3.2) and optional `inputSwitching` menu
 profile, and `POST /api/activity-save` stores `inputTargets`, mapping participating device IDs to
-entry names in `inputs`. No web UI edits them yet.
+entry names in `inputs`. The web UI (`app/ui`) and the desktop and Companion apps edit them.
 Remove any start steps that also switch that input. The Hub runs the selection after the
 foreground start steps and before the Switched marker. Allow time for the TV
 to wake in the power settings or, for an explicit PowerOn step, in the start sequence.
@@ -2385,6 +2394,17 @@ other edits to preserve it. Send `null` to disable it (entries without a `comman
 removed or given a `command`). On a normal `POST /api/activity-save`, include e.g.
 `"inputTargets": {"tv":"HDMI 2","receiver":"Game"}`. Up to eight targets are supported.
 Omitting the map preserves targets for retained devices. An empty object clears them.
+
+**Older firmware.** Up to 4.1.9 the names were inside the profile, `"inputSwitching": {"mode":
+"cycle", "inputs": ["TV", "HDMI 1"], "next": "Source"}`, and a mode `direct` listed the commands
+that select an input (`{"mode": "direct", "inputs": ["InputHdmi1"]}`). `inputTargets` named those,
+and did not look at the device's `inputs`. A Hub with the capability `input_switching_list` refuses
+that form in a save (`400`), a Hub without it refuses a profile without `inputs`: a client for both
+checks the capability. A stored devices file and an imported backup are converted when they are
+read. The names become `inputs`, in the same order, each keeping the `command` of an entry of the
+same name. A `direct` command becomes an entry with that name and `command`, without a profile. Other
+entries the device had follow, except with `current` and `cycle`, where the length of the list
+decides the number of presses: there they are left out with one log line.
 
 For `current` and `cycle`, if the device has a state source (section 13) that reports its current
 `input`, the Hub starts the walk from that reported input. Otherwise it uses its RAM estimate,
@@ -5219,7 +5239,7 @@ above 65535 bytes uses the 64-bit length form of RFC 6455).
   "type": "snapshot",
   "msgId": 8,
   "hub": {"hub_name": "Living Room Hub", "hub_id": "20140101120000-000001", "version": "2.2.0",
-          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_state_media"],
+          "api_version": 2, "capabilities": ["events", "snapshot", "ws_auth", "ws_keepalive", "ir_raw", "ir_capture", "mdns", "legacy", "mqtt_v2", "rf_wake", "update_state", "sleep_timer", "device_state", "device_state_reports", "input_switching", "plugin_reply", "plugin_state", "bt_ack", "device_inputs", "input_switching_list", "device_power", "activity_keys", "favorites", "ha_bridge", "sleep_timer_actions", "device_state_media"],
           "legacy_enabled": false, "mdns_enabled": true, "boot_time": 1762352379, "ir_capture": false,
           "updating": false, "update_state": "idle", "auth_enabled": false, "uptime_sec": 34821},
   "activity_state": {"type": "activity_state", "activity": "-1", "state": 0, "stateName": "idle", "busy": false, "sending": false, "queued": null, "seq": 3, "ts": 1762387100},

@@ -4,13 +4,14 @@ mod map_view;
 #[path = "switching_view.rs"]
 mod switching_view;
 use super::switching::Exit;
+use crate::scroll::Control;
 use crate::platform_actions::{control as android_node, Control as AndroidRole};
 use crate::{
-    icons::{device_icon, glyph, BLUE, LIGHT},
+    icons::{device_icon, glyph, icon_tone, MUTED},
     remote_art, theme,
 };
 use gpui::{
-    div, linear_color_stop, linear_gradient, px, rgb, AnyElement, Div, ElementId, FontWeight, Role,
+    div, linear_color_stop, linear_gradient, px, AnyElement, Div, ElementId, FontWeight, Role,
     SharedString,
 };
 fn line() -> Div {
@@ -53,31 +54,61 @@ fn tag(s: impl Into<SharedString>, ready: bool) -> Div {
     div()
         .children(android_node(&s, AndroidRole::Text))
         .flex_none()
-        .rounded(px(7.))
-        .px_2()
-        .py_1()
-        .text_size(px(11.))
+        .rounded_full()
+        .px(px(9.))
+        .py(px(3.))
+        .text_size(px(12.))
+        .line_height(px(17.))
         .font_weight(FontWeight::MEDIUM)
         .bg(if ready {
-            theme::running()
+            theme::live_container()
         } else {
-            theme::primary_container()
+            theme::key()
         })
         .text_color(if ready {
             theme::live()
         } else {
-            theme::on_primary_container()
+            theme::text_variant()
         })
         .child(s)
 }
 fn icon(name: &'static str) -> Div {
+    let tint = theme::tone(icon_tone(name));
     line()
         .flex_none()
         .justify_center()
         .size(px(42.))
         .rounded(px(12.))
-        .bg(theme::key())
-        .child(glyph(name, BLUE, 23.))
+        .bg(theme::alpha(tint, 0.14))
+        .child(glyph(name, theme::hex(tint), 22.))
+}
+/// The backdrop of the card that leads a screen.
+fn lead() -> gpui::Background {
+    let tint = theme::tone(theme::Tone::Sky);
+    linear_gradient(
+        122.,
+        linear_color_stop(theme::mix(theme::card(), tint, 0.2), 0.),
+        linear_color_stop(theme::mix(theme::card(), tint, 0.03), 1.),
+    )
+}
+/// The words of a button that shows only an icon.
+struct Tip(SharedString);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .font_family(crate::ui_font::family(cx))
+            .max_w(px(330.))
+            .rounded(px(8.))
+            .px(px(10.))
+            .py(px(6.))
+            .shadow_lg()
+            .bg(theme::key_raised())
+            .border_1()
+            .border_color(theme::border_subtle())
+            .text_color(theme::text())
+            .text_size(px(12.))
+            .child(self.0.clone())
+    }
 }
 #[derive(Clone, Copy)]
 enum Style {
@@ -113,6 +144,19 @@ impl Panel {
             Some(subject) => format!("{label} {subject}").into(),
             None => label.clone(),
         };
+        self.pressable(key, accessible, style, cx, act)
+            .child(label)
+            .into_any_element()
+    }
+    /// A button around whatever the caller puts in it.
+    fn pressable(
+        &self,
+        key: impl Into<SharedString>,
+        accessible: SharedString,
+        style: Style,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Control {
         let role = match (self.busy.is_some(), style) {
             (true, _) => AndroidRole::Disabled,
             (_, Style::Selected) => AndroidRole::Selected,
@@ -122,10 +166,15 @@ impl Panel {
             Style::Main => (theme::primary(), theme::on_primary()),
             Style::Selected => (theme::primary_container(), theme::on_primary_container()),
             Style::Delete => (theme::power_container(), theme::error()),
-            Style::Plain => (theme::key_raised(), theme::text()),
+            Style::Plain => (theme::key(), theme::text()),
         };
-        line()
-            .id(ElementId::Name(key.into()))
+        let hover = match style {
+            Style::Main => theme::primary_hover(),
+            Style::Selected => theme::mix(bg, theme::primary(), 0.16),
+            Style::Delete => theme::mix(bg, theme::error(), 0.16),
+            Style::Plain => theme::key_raised(),
+        };
+        Control::new(ElementId::Name(key.into()), line())
             .role(Role::Button)
             .aria_label(accessible.clone())
             .children(android_node(&accessible, role))
@@ -142,11 +191,11 @@ impl Panel {
             .border_1()
             .border_color(bg)
             .when(self.busy.is_none(), |v| {
-                v.focusable()
-                    .tab_stop(true)
+                v.tab()
                     .cursor_pointer()
-                    .focus(|s| s.border_color(rgb(LIGHT)))
-                    .hover(|s| s.border_color(theme::primary()).opacity(0.87))
+                    .focus_visible(|s| s.border_color(theme::text()))
+                    .active(|s| s.opacity(0.72))
+                    .hover(|s| s.bg(hover).border_color(hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.busy.is_none() {
                             act(this, cx)
@@ -154,7 +203,55 @@ impl Panel {
                     }))
             })
             .when(self.busy.is_some(), |v| v.opacity(0.5))
-            .child(label)
+    }
+    /// The bar at the top of every screen here. A narrow one wraps instead.
+    fn bar(&self) -> Div {
+        if self.wide {
+            line()
+                .h(px(64.))
+                .px(px(14.))
+                .flex_none()
+                .bg(theme::bar())
+                .border_b_1()
+                .border_color(theme::divider())
+        } else {
+            row().px_4().pt_4()
+        }
+    }
+    fn icon_button(
+        &self,
+        key: &'static str,
+        art: &'static str,
+        label: &'static str,
+        cx: &mut Context<Self>,
+        act: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let idle = self.busy.is_none();
+        let role = if idle {
+            AndroidRole::Button
+        } else {
+            AndroidRole::Disabled
+        };
+        Control::new(ElementId::Name(key.into()), line())
+            .role(Role::Button)
+            .aria_label(label)
+            .children(android_node(label, role))
+            .flex_none()
+            .justify_center()
+            .size(px(if cfg!(target_os = "android") { 48. } else { 36. }))
+            .rounded(px(10.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(idle, |v| {
+                v.tab()
+                    .cursor_pointer()
+                    .focus_visible(|s| s.border_color(theme::primary()))
+                    .hover(|s| s.bg(theme::key_raised()))
+                    .on_click(cx.listener(move |this, _, _, cx| act(this, cx)))
+            })
+            .when(!idle, |v| v.opacity(0.5))
+            .tooltip(move |_, cx| cx.new(|_| Tip(label.into())).into())
+            .child(glyph(art, MUTED, 17.))
             .into_any_element()
     }
     fn overview(&self, cx: &mut Context<Self>) -> Div {
@@ -166,16 +263,12 @@ impl Panel {
             .p_5()
             .rounded(px(19.))
             .border_1()
-            .border_color(rgb(0x285371))
-            .bg(linear_gradient(
-                122.,
-                linear_color_stop(rgb(0x153957), 0.),
-                linear_color_stop(rgb(0x102035), 1.),
-            ));
+            .border_color(theme::alpha(theme::tone(theme::Tone::Sky), 0.22))
+            .bg(lead());
         if devices {
-            let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin.").text_color(rgb(0xc0d6ea)));
-            intro = intro.child(
-                row()
+            let mut intro=col().flex_1().gap_2().child(title("Add a device")).child(note("Search for a TV, receiver or player by brand and model. Infrared works without a plugin."));
+            #[cfg_attr(target_os = "windows", allow(unused_mut))]
+            let mut ways = row()
                     .child(self.button(
                         "add-ir",
                         "Find infrared device",
@@ -187,11 +280,10 @@ impl Panel {
                         self.button("network", "Network plugins", Style::Plain, cx, |s, cx| {
                             s.go(Screen::Plugins, cx)
                         }),
-                    ),
-            );
+                    );
             #[cfg(target_os = "macos")]
             if !self.link.demo {
-                intro = intro.child(self.button(
+                ways = ways.child(self.button(
                     "apple-library",
                     "Device Library · READYWARE JSON",
                     Style::Plain,
@@ -201,7 +293,7 @@ impl Panel {
             }
             #[cfg(any(target_os = "linux", target_os = "android"))]
             {
-                intro = intro.child(self.button(
+                ways = ways.child(self.button(
                     "readyware",
                     "Import READYWARE JSON",
                     Style::Plain,
@@ -209,17 +301,18 @@ impl Panel {
                     |s, cx| s.import_readyware(cx),
                 ));
             }
+            intro = intro.child(ways.pt_2());
             hero = hero.child(intro).when(self.wide, |v| {
                 v.child(
                     line()
                         .gap_2()
                         .child(icon("audio"))
-                        .child(glyph("tv", BLUE, 84.))
+                        .child(icon("tv").size(px(64.)).rounded(px(18.)))
                         .child(icon("games")),
                 )
             });
         } else {
-            let intro=col().flex_1().child(title("Pair a remote")).child(note("Harmony handsets pair directly. Other inputs, like the PS3 Blu-ray remote, use a remote plugin.").text_color(rgb(0xc0d6ea)))
+            let intro=col().flex_1().child(title("Pair a remote")).child(note("Harmony handsets pair directly. Other inputs, like the PS3 Blu-ray remote, use a remote plugin."))
         .child(row().child(self.button("rf","Pair Harmony",Style::Main,cx,|s,cx|s.confirm(Action::Pair(false),cx)))
         .child(self.button("input","Remote plugins",Style::Plain,cx,|s,cx|s.go(Screen::Plugins,cx))));
             hero = hero.child(intro).when(self.wide, |v| {
@@ -336,7 +429,7 @@ impl Panel {
                         ))
                     }
                     if let Some(key) = io::id(d).ok().filter(|_| crate::inputs::listed(d)) {
-                        let inputs = crate::inputs::names(d).len();
+                        let inputs = crate::inputs::names(d, crate::inputs::Shape::Listed).len();
                         if inputs > 0 {
                             tags = tags.child(tag(format!("{inputs} inputs"), true));
                         }
@@ -460,13 +553,12 @@ impl Panel {
                     } else {
                         remote_art::remote_image(rmt.display_model(), 116., |_| false, 0., false)
                     };
-                    body = body.child(
-                        card().child(
-                            line()
-                                .child(div().w(px(60.)).flex().justify_center().child(art))
-                                .child(text.child(actions)),
-                        ),
-                    );
+                    let picture = div().w(px(60.)).flex().justify_center().child(art);
+                    body = body.child(card().child(if self.wide {
+                        line().child(picture).child(text).child(actions)
+                    } else {
+                        line().child(picture).child(text.child(actions))
+                    }));
                 }
                 if hands.list.list().is_empty() {
                     body = body.child(note("No paired remotes reported."))
@@ -886,7 +978,11 @@ impl Panel {
                 "Harmony IR Archive   ·   Infrared only   ·   No plugin required",
             ))
             .child(self.query.clone());
-        let mut options = row();
+        let mut options = if self.wide {
+            div().grid().grid_cols(3).gap(px(8.))
+        } else {
+            col().gap_2()
+        };
         let mut n = 0;
         for (i, item) in items
             .iter()
@@ -898,25 +994,34 @@ impl Panel {
                 break;
             }
             let item = item.clone();
-            let label = if brand.is_some() {
-                item.title.clone()
-            } else {
-                format!("{}   ·   {}", item.title, item.number)
+            let label = item.title.clone();
+            // How many models a brand has. A model's own number says nothing to a person.
+            let count = brand.is_none().then_some(item.number);
+            let accessible = match count {
+                Some(1) => format!("{label}, 1 model"),
+                Some(n) => format!("{label}, {n} models"),
+                None => label.clone(),
             };
             let b = brand.cloned();
-            options = options.child(self.button(
-                format!("result{i}"),
-                label,
-                Style::Plain,
-                cx,
-                move |s, cx| {
-                    if let Some(brand) = b.clone() {
-                        s.select(brand, item.clone(), cx)
-                    } else {
-                        s.browse(Some(item.clone()), cx)
-                    }
-                },
-            ));
+            options = options.child(
+                self.pressable(
+                    format!("result{i}"),
+                    accessible.into(),
+                    Style::Plain,
+                    cx,
+                    move |s, cx| {
+                        if let Some(brand) = b.clone() {
+                            s.select(brand, item.clone(), cx)
+                        } else {
+                            s.browse(Some(item.clone()), cx)
+                        }
+                    },
+                )
+                .justify_between()
+                .min_h(px(48.))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(count.map(|n| note(n.to_string()))),
+            );
         }
         if n == 0 {
             out = out.child(note("No matches. Try a shorter brand or model number."))
@@ -932,7 +1037,8 @@ impl Panel {
         let count = selected.iter().filter(|v| **v).count();
         let mut head = row()
             .child(title(format!("{} {}", p.brand, p.model)))
-            .child(tag("Infrared", true));
+            .child(tag("Infrared", true))
+            .when(self.wide, |v| v.child(div().flex_1()));
         if count > 0 {
             head = head.child(self.button("add", "Add to Hub", Style::Main, cx, |s, cx| {
                 s.install_ir(cx)
@@ -1028,9 +1134,15 @@ impl Panel {
         )
     }
     pub(super) fn view(&self, cx: &mut Context<Self>) -> Div {
-        let mut top = row().flex_none();
+        let overview = matches!(self.screen, Screen::Overview);
+        let mut areas = line()
+            .flex_none()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded(px(12.))
+            .bg(theme::key());
         for (a, label) in [(Area::Devices, "Devices"), (Area::Remotes, "Remotes")] {
-            top = top.child(self.button(
+            areas = areas.child(self.button(
                 label,
                 label,
                 if self.area == a {
@@ -1042,6 +1154,28 @@ impl Panel {
                 move |s, cx| s.leave(Exit::Area(a), cx),
             ))
         }
+        let mut top = self.bar();
+        if !overview {
+            top = top.child(self.icon_button(
+                "back",
+                "DirectionLeft",
+                "Back",
+                cx,
+                |s, cx| match &s.screen {
+                    Screen::Models(..) => s.browse(None, cx),
+                    Screen::Review(..) => {
+                        if let Some((b, rows)) = s.model_list.take() {
+                            s.go(Screen::Models(b, rows), cx)
+                        } else {
+                            s.go(Screen::Overview, cx)
+                        }
+                    }
+                    Screen::Switching(_) => s.leave(Exit::Back, cx),
+                    _ => s.go(Screen::Overview, cx),
+                },
+            ))
+        }
+        top = top.child(areas);
         if self.link.demo {
             let label = if self.wide {
                 "Preview · Simulated Hub"
@@ -1053,29 +1187,11 @@ impl Panel {
             top = top.child(note(self.hub.clone()).truncate())
         }
         top = top.child(div().flex_1());
-        if matches!(self.screen, Screen::Overview) {
-            top = top.child(
-                self.button("refresh", "Refresh", Style::Plain, cx, |s, cx| {
-                    s.notice = None;
-                    s.reload(cx)
-                }),
-            )
-        } else {
-            top =
-                top.child(
-                    self.button("back", "Back", Style::Plain, cx, |s, cx| match &s.screen {
-                        Screen::Models(..) => s.browse(None, cx),
-                        Screen::Review(..) => {
-                            if let Some((b, rows)) = s.model_list.take() {
-                                s.go(Screen::Models(b, rows), cx)
-                            } else {
-                                s.go(Screen::Overview, cx)
-                            }
-                        }
-                        Screen::Switching(_) => s.leave(Exit::Back, cx),
-                        _ => s.go(Screen::Overview, cx),
-                    }),
-                )
+        if overview {
+            top = top.child(self.icon_button("refresh", "refresh", "Refresh", cx, |s, cx| {
+                s.notice = None;
+                s.reload(cx)
+            }))
         }
         top = top.child(self.button("done", "Done", Style::Plain, cx, |s, cx| {
             s.leave(Exit::Close, cx)
@@ -1099,35 +1215,42 @@ impl Panel {
             Screen::Confirm(action) => ("confirm-action", self.confirmation(action, cx)),
         };
         let mut frame = col()
-            .size_full()
+            .flex_1()
             .min_h_0()
-            .bg(theme::canvas())
-            .text_color(theme::text())
-            .p_4()
-            .gap_3()
-            .child(top)
+            .gap_0()
             .when(!self.wide && !self.link.demo, |v| {
-                v.child(note(self.hub.clone()).truncate())
+                v.child(note(self.hub.clone()).truncate().px_4().pt_4())
             });
-        if let Some(msg) = self.busy {
-            frame = frame.child(note(msg).text_color(theme::primary()))
-        } else if let Some(msg) = &self.problem {
-            frame = frame.child(note(msg.clone()).text_color(theme::error()))
-        } else if let Some(msg) = &self.notice {
-            frame = frame.child(note(msg.clone()).text_color(theme::live()))
-        }
-        frame.child(
-            div()
-                .id(id)
-                .min_h_0()
-                .flex_1()
-                .overflow_y_scroll()
-                .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
+        let word = match (self.busy, &self.problem, &self.notice) {
+            (Some(msg), ..) => Some(note(msg).text_color(theme::primary())),
+            (_, Some(msg), _) => Some(note(msg.clone()).text_color(theme::error())),
+            (_, _, Some(msg)) => Some(note(msg.clone()).text_color(theme::live())),
+            _ => None,
+        };
+        // The gutter scrolls along, so that the bar stays beside the cards.
+        frame = frame.children(word.map(|word| div().flex_none().px_4().pt_4().child(word)));
+        let frame = frame.child(
+            crate::scroll::area(
+                id,
+                div().min_h_0().flex_1(),
+                div()
+                    .px_4()
+                    .pt_4()
+                    .child(content.mx_auto().max_w(px(1024.)).w_full().pb_6()),
+            ),
         )
         .children(match &self.screen {
-            Screen::Switching(e) => self.switching_bar(e, cx),
+            Screen::Switching(e) => self.switching_bar(e, cx).map(|bar| div().flex_none().px_4().pt_3().pb_4().child(bar)),
             _ => None,
-        })
+        });
+        col()
+            .size_full()
+            .min_h_0()
+            .gap_0()
+            .bg(theme::canvas())
+            .text_color(theme::text())
+            .child(top)
+            .child(frame)
     }
 }
 fn can_map(remote: &Remote) -> bool {
