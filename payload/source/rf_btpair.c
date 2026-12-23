@@ -18,7 +18,7 @@
 #define BTP_STATUS_MAX    32768
 #define BTP_WINDOW_S      180   /* hub_btstack's pairing window (bt_cmd.c pair_host_on) */
 #define BTP_MAX_HOSTS     16
-#define BDR_SEARCH_S      10    /* hub_btstack bt_bdr.c: the inquiry for a BD Remote */
+#define BDR_SEARCH_S      10    /* hub_btstack bt_classic_input.c: the inquiry for a BD Remote */
 #define BDR_GRACE_S       3     /* the status right after the request may predate it */
 
 typedef struct {

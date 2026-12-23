@@ -157,7 +157,9 @@ impl Source {
             ));
         }
         let profile = Profile::parse(&row["manifest"]).ok_or(BAD)?;
-        if profile.id != "ps3-bd-remote" || profile.transport != "bluetooth-bd-v1" {
+        // The plugin's transport was called bluetooth-bd-v1 in older plugin versions.
+        let known = ["classic-hid-input-v1", "bluetooth-bd-v1"];
+        if profile.id != "ps3-bd-remote" || !known.contains(&profile.transport.as_str()) {
             return Err(BAD);
         }
         // Every button needs a place on the shared drawing, which any plugin can fall back to.

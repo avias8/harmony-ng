@@ -1,7 +1,7 @@
 //! Each remote's drawing: its body, its screen, its keys, in its own units.
 //! Every shape is a rounded rectangle, so any app draws it with what it has. The keys carry
 //! the names the Hub reports for them (`payload/source/rf_keymap.c` for RF remotes,
-//! `hub_btstack/bt_remote.c` for the Bluetooth LE remote, `bt_bdr.c` for the PS3 remote).
+//! `hub_btstack/bt_remote.c` for the Bluetooth LE remote, `bt_classic_input.c` for the PS3 remote).
 //!
 //! These are drawings of each kind of remote's shape and layout made for Harmony-NG, not
 //! pictures of the products.
@@ -1274,7 +1274,7 @@ mod tests {
 
     #[test]
     fn the_drawings_carry_the_hubs_key_names() {
-        // the names the Hub reports (rf_keymap.c, bt_remote.c, bt_bdr.c)
+        // the names the Hub reports (rf_keymap.c, bt_remote.c, bt_classic_input.c)
         for k in [
             "DirectionUp",
             "Select",
