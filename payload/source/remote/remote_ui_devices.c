@@ -312,8 +312,6 @@ void execute_active_dev_cmd(int filtered_idx) {
     execute_confirmable_btn(RF_CTYPE_SCREEN_BTN, filtered_idx);
 }
 
-#define NP_COMPACT_H 46
-
 void np_format_time(char *out, size_t sz, uint32_t s) {
     if (s >= 3600) snprintf(out, sz, "%u:%02u:%02u", s / 3600, (s % 3600) / 60, s % 60);
     else snprintf(out, sz, "%u:%02u", s / 60, s % 60);
@@ -343,18 +341,38 @@ void np_build_subtitle(char *out, size_t sz, bool include_app) {
 }
 
 bool np_active(void) {
-    return ui_render_view() == VIEW_DEVICES &&
+    ui_view_t view = ui_render_view();
+    return (view == VIEW_DEVICES || view == VIEW_NUMPAD) &&
            g_now_playing.state != RF_NP_STOPPED &&
            g_now_playing.title[0] != '\0';
 }
 
-/* Reserve height below the button grid ONLY when explicit screen buttons exist.
- * In Hero mode (no screen buttons), draw_activity_card() renders the Media Card
- * above the rapid-access device rows. */
+static const font_aa_t *rcv_small_font(void) {
+    return g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+}
+
+/* The dock below the keys, on the activity's buttons and on its number pad: what plays with the
+ * receiver's level, or the receiver alone. Two lines are the same height for both, so no key moves
+ * when the film starts. */
+static int dock_h(void) {
+    int h = 2 * rcv_small_font()->height + 10;
+    return (h < 40 ? 40 : h) + 6;
+}
+
+static int dock_top(void) {
+    return ui_render_view() == VIEW_NUMPAD ? ui_content_bottom() - dock_room() : activity_screen_bottom() + 4;
+}
+
+/* In Hero mode (no screen buttons) draw_activity_card() has the media card instead */
 int now_playing_bar_h(void) {
     if (!np_active()) return 0;
-    if (get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) return 0;
-    return NP_COMPACT_H;
+    if (ui_render_view() == VIEW_DEVICES && get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) return 0;
+    return dock_h();
+}
+
+int dock_room(void) {
+    int h = now_playing_bar_h();
+    return h ? h : receiver_strip_h();
 }
 
 void np_draw_glyph(int cx, int cy, int sz, uint8_t state, uint16_t glyph_col) {
@@ -412,104 +430,9 @@ void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
     }
 }
 
-bool now_playing_bar_hit(int x, int y) {
-    int h = now_playing_bar_h();
-    int top = activity_screen_bottom() + 4;
-    return h > 0 && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
-}
-
-/* Compact docked Now Playing strip below the button grid (when screen buttons exist). */
-void render_now_playing_bar(void) {
-    int bh = now_playing_bar_h();
-    if (bh <= 0) return;
-
-    bool is_light = (g_theme.pal.bg > 0x7FFF);
-    uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
-                      (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
-    uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 5);
-    uint16_t glyph_col = is_light ? RGB_CARD : 0x0000;
-    if (g_now_playing.state == RF_NP_PLAYING && !is_light) glyph_col = RGB_BLACK;
-
-    int x = 8;
-    int w = FB_WIDTH - 16;
-    int h = bh - 6;
-    int y = activity_screen_bottom() + 4;
-
-    fb_clip_reset();
-    ui_glass(x, y, w, h, GLASS_MEDIA, accent, false, ui_pressed(x, y, w, h));
-
-    const font_aa_t *f_small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-    uint32_t el = np_live_elapsed();
-    uint32_t dur = g_now_playing.duration_s;
-
-    int bsz = 20;
-    int bx = x + 8;
-    int by = y + (h - (dur > 0 ? 5 : 0) - bsz) / 2;
-    if (by < y + 4) by = y + 4;
-    fb_round(bx, by, bsz, bsz, 10, fb_mix(accent, RGB_WHITE, 5), accent);
-    np_draw_glyph(bx + bsz / 2, by + bsz / 2, 12, g_now_playing.state, glyph_col);
-
-    int tx = bx + bsz + 8;
-    int right_edge = x + w - 8;
-    int time_w = 0;
-    char te[16] = "";
-    if (dur > 0) {
-        np_format_time(te, sizeof(te), el);
-        time_w = fb_text_width_aa(te, f_small) + 6;
-    }
-
-    int line_h = f_small->height > 0 ? f_small->height : 12;
-    int usable_h = h - (dur > 0 ? 6 : 3);
-    int gap_y = (usable_h > 2 * line_h + 4) ? 2 : 0;
-    int t_y = y + (usable_h - (2 * line_h + gap_y)) / 2;
-    if (t_y < y + 2) t_y = y + 2;
-
-    char fit_t[64];
-    fb_fit_text_aa(fit_t, sizeof(fit_t), g_now_playing.title, f_small, right_edge - tx - time_w);
-    fb_draw_text_aa(tx, t_y, fit_t, RGB_WHITE, f_small);
-    if (time_w > 0) {
-        int tw_actual = fb_text_width_aa(te, f_small);
-        fb_draw_text_aa(right_edge - tw_actual, t_y, te, RGB_TEXT_MUTED, f_small);
-    }
-
-    int rcv_w = g_receiver.shown ? receiver_level_width(f_small) : 0;
-    if (rcv_w) draw_receiver_level(right_edge, t_y + line_h + gap_y + line_h / 2, f_small);
-
-    char sub[128];
-    np_build_subtitle(sub, sizeof(sub), true);
-    /* Beside the level the programme matters more than the app it plays in */
-    if (rcv_w && g_now_playing.artist[0] && fb_text_width_aa(sub, f_small) > right_edge - tx - rcv_w - 8)
-        np_build_subtitle(sub, sizeof(sub), false);
-    if (sub[0]) {
-        char fit_s[64];
-        int room = right_edge - tx - (rcv_w ? rcv_w + 8 : 0);
-        /* Preserve a complete source name when the combined caption overflows. */
-        const char *app = g_now_playing.app;
-        if (app[0] && !rcv_w && fb_text_width_aa(sub, f_small) > room &&
-            fb_text_width_aa(app, f_small) <= room) {
-            int remaining = room - fb_text_width_aa(app, f_small) - fb_text_width_aa(" \xC2\xB7 ", f_small);
-            char artist[64] = {0};
-            if (remaining > fb_text_width_aa("...", f_small) + 10)
-                fb_fit_text_aa(artist, sizeof(artist), g_now_playing.artist, f_small, remaining);
-            if (artist[0]) snprintf(sub, sizeof(sub), "%s \xC2\xB7 %s", artist, app);
-            else snprintf(sub, sizeof(sub), "%s", app);
-        }
-        fb_fit_text_aa(fit_s, sizeof(fit_s), sub, f_small, room);
-        fb_draw_text_aa(tx, t_y + line_h + gap_y, fit_s, RGB_TEXT_MUTED, f_small);
-    }
-
-    if (dur > 0) {
-        np_draw_progress(x + 14, y + h - 5, w - 28, 2, el, dur, accent, track_col);
-    }
-}
-
 /* ---- the receiver on the volume keys ---- */
 
 #define RCV_ICON_W 17
-
-static const font_aa_t *rcv_small_font(void) {
-    return g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
-}
 
 void receiver_level_text(char *out, size_t sz) {
     if (g_receiver.muted) snprintf(out, sz, "%s", tr(STR_MUTED));
@@ -645,7 +568,7 @@ void receiver_track(void) {
 int receiver_strip_h(void) {
     ui_view_t view = ui_render_view();
     if ((view != VIEW_DEVICES && view != VIEW_NUMPAD) || !remote_activity_running()) return 0;
-    if (view == VIEW_DEVICES && now_playing_bar_h()) return 0;
+    if (np_active()) return 0; /* the media card or the dock has the values */
     const receiver_room_t *room = receiver_room(g_active_activity_id);
     if (!g_receiver.shown && !room) return 0;
     if (view == VIEW_DEVICES && get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) {
@@ -654,55 +577,127 @@ int receiver_strip_h(void) {
         for (int i = 0; act && i < act->dev_count && i < HERO_DEVICE_ROWS; i++)
             if (act->devs[i] < g_rf_device_count && !strcmp(g_rf_devices[act->devs[i]].id, dev)) return 0;
     }
-    const font_aa_t *f = rcv_small_font();
     bool two = (g_receiver.shown && receiver_two_lines()) || (room && room->two_lines);
-    int h = two ? 2 * f->height + 8 : f->height + 13;
-    if (two && h < g_font_title.height + 10) h = g_font_title.height + 10;
-    return h + 6;
+    return two ? dock_h() : rcv_small_font()->height + 13 + 6;
 }
 
-static int receiver_strip_top(void) {
-    return ui_render_view() == VIEW_NUMPAD ? ui_content_bottom() - receiver_strip_h() : activity_screen_bottom() + 4;
-}
-
-static void draw_receiver_panel(int y, int h) {
-    int x = 8, w = FB_WIDTH - 16;
+/* How loud, in the device's own words, over a thin meter; at the other end the sound mode over
+ * the input and the signal. The same block closes the media card, docks below the keys and opens
+ * the receiver's page, so the values always sit in the same corners. */
+void draw_receiver_sound(int x, int y, int w, int h) {
     const font_aa_t *f = rcv_small_font();
-    bool two = receiver_two_lines();
-    ui_glass(x, y, w, h, GLASS_MEDIA, g_receiver.muted ? RGB_RED : RGB_TEAL, false, false);
-    const font_aa_t *lf = two ? &g_font_title : f;
+    bool two = receiver_two_lines() && h >= 2 * f->height + 2;
+    bool meter = g_receiver.percent != RF_RCV_NO_VOLUME && h >= f->height + 12;
+    const font_aa_t *lf = f;
+    if (two && g_font_title.height + (meter ? 5 : 0) <= h) lf = &g_font_title;
+    else if (two && g_theme.font_title_base && g_theme.font_title_base->height + (meter ? 5 : 0) <= h) lf = g_theme.font_title_base;
     int lw = receiver_level_width(lf);
-    if (lw) draw_receiver_level(x + 10 + lw, y + h / 2, lf);
-    int left = x + 10 + (lw ? lw + 10 : 0), right = x + w - 10;
+    int block = lf->height + (meter ? 5 : 0), top = y + (h - block) / 2;
+    if (lw) draw_receiver_level(x + lw, top + lf->height / 2, lf);
+    if (lw && meter) {
+        uint16_t track = fb_mix(RGB_CARD, RGB_TEXT_MUTED, 9);
+        int my = top + lf->height + 2, fill = g_receiver.muted ? 0 : lw * g_receiver.percent / 100;
+        fb_round(x, my, lw, 3, 1, track, track);
+        if (fill > 2) fb_round(x, my, fill, 3, 1, RGB_TEAL, RGB_TEAL);
+    }
+    int right = x + w, room = w - (lw ? lw + 10 : 0);
     char fit[96];
     if (two) {
         int ty = y + (h - 2 * f->height) / 2;
-        fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, right - left);
+        fb_fit_text_aa(fit, sizeof(fit), g_receiver.mode, f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty, fit, RGB_WHITE, f);
-        receiver_source_text(fit, sizeof(fit), f, right - left);
+        receiver_source_text(fit, sizeof(fit), f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), ty + f->height, fit, RGB_TEXT_MUTED, f);
     } else {
-        receiver_detail_text(fit, sizeof(fit), f, right - left);
+        receiver_detail_text(fit, sizeof(fit), f, room);
         fb_draw_text_aa(right - fb_text_width_aa(fit, f), y + (h - f->height) / 2, fit, RGB_TEXT_MUTED, f);
     }
+}
+
+static void draw_receiver_panel(int y, int h) {
+    ui_glass(8, y, FB_WIDTH - 16, h, GLASS_MEDIA, RGB_TEAL, false, false);
+    draw_receiver_sound(19, y + 1, FB_WIDTH - 38, h - 3);
+}
+
+/* What plays and how it sounds, in one dock below the keys: the title and the programme, then the
+ * level over the sound mode. The progress runs along the lower rim. */
+void render_now_playing_bar(void) {
+    int bh = now_playing_bar_h();
+    if (bh <= 0) return;
+
+    bool is_light = (g_theme.pal.bg > 0x7FFF);
+    uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
+                      (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
+    uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 5);
+    uint16_t glyph_col = is_light ? RGB_CARD : RGB_BLACK;
+    int x = 8, w = FB_WIDTH - 16, h = bh - 6, y = dock_top();
+
+    fb_clip_reset();
+    ui_glass(x, y, w, h, GLASS_MEDIA, RGB_TEAL, false, ui_pressed(x, y, w, h));
+
+    const font_aa_t *f = rcv_small_font();
+    uint32_t dur = g_now_playing.duration_s;
+    int inner = h - (dur > 0 ? 6 : 2), ty = y + 1 + (inner - 2 * f->height) / 2;
+    int left = x + 10, right = x + w - 11;
+
+    /* The level over the sound mode, behind a hairline */
+    int lw = g_receiver.shown ? receiver_level_width(f) : 0;
+    if (lw) {
+        char mode[32] = "";
+        int cell = lw, most = w * 2 / 5;
+        if (g_receiver.mode[0]) {
+            fb_fit_text_aa(mode, sizeof(mode), g_receiver.mode, f, most);
+            int mw = fb_text_width_aa(mode, f);
+            if (mw > cell) cell = mw;
+        }
+        int ly = mode[0] ? ty : y + 1 + (inner - f->height) / 2;
+        draw_receiver_level(right, ly + f->height / 2, f);
+        if (mode[0]) fb_draw_text_aa(right - fb_text_width_aa(mode, f), ty + f->height, mode, RGB_TEXT_MUTED, f);
+        right -= cell + 8;
+        fb_fill_rect(right, ty + 3, 1, 2 * f->height - 6, fb_mix(RGB_CARD_BORDER, RGB_TEXT_MUTED, 8));
+        right -= 8;
+    }
+
+    int bsz = 18, cy = y + 1 + inner / 2;
+    fb_round(left, cy - bsz / 2, bsz, bsz, bsz / 2, fb_mix(accent, RGB_WHITE, 5), accent);
+    np_draw_glyph(left + bsz / 2, cy, 12, g_now_playing.state, glyph_col);
+    left += bsz + 8;
+
+    char sub[128], fit[64];
+    np_build_subtitle(sub, sizeof(sub), true);
+    /* The programme matters more than the app it plays in */
+    if (g_now_playing.artist[0] && fb_text_width_aa(sub, f) > right - left) np_build_subtitle(sub, sizeof(sub), false);
+    int title_y = sub[0] ? ty : y + 1 + (inner - f->height) / 2;
+    fb_fit_text_aa(fit, sizeof(fit), g_now_playing.title, f, right - left);
+    fb_draw_text_aa(left, title_y, fit, RGB_WHITE, f);
+    if (sub[0]) {
+        fb_fit_text_aa(fit, sizeof(fit), sub, f, right - left);
+        fb_draw_text_aa(left, ty + f->height, fit, RGB_TEXT_MUTED, f);
+    }
+    if (dur > 0) np_draw_progress(x + 12, y + h - 5, w - 24, 2, np_live_elapsed(), dur, accent, track_col);
+}
+
+bool now_playing_bar_hit(int x, int y) {
+    int h = now_playing_bar_h(), top = dock_top();
+    return h > 0 && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
 void render_receiver_strip(void) {
     int h = receiver_strip_h();
     if (!h || !g_receiver.shown) return;
     fb_clip_reset();
-    draw_receiver_panel(receiver_strip_top(), h - 6);
+    draw_receiver_panel(dock_top(), h - 6);
 }
 
 bool receiver_strip_hit(int x, int y) {
-    int h = receiver_strip_h(), top = receiver_strip_top();
+    int h = receiver_strip_h(), top = dock_top();
     return h > 0 && g_receiver.shown && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
 /* The receiver's own page opens with its state, above the commands that change it */
 static int receiver_page_h(void) {
     if (g_browse_dev < 0 || g_browse_dev >= g_rf_device_count || !receiver_row_is(g_rf_devices[g_browse_dev].id)) return 0;
-    return 2 * rcv_small_font()->height + 8 + 6;
+    return dock_h();
 }
 
 /* A single icon line and two centred words keep the transport keys aligned

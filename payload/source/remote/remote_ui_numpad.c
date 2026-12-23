@@ -16,7 +16,7 @@
 #define NUMPAD_Y     70  /* below the heading */
 #define NUMPAD_GAP   6
 #define NUMPAD_CELL_W ((FB_WIDTH - 2 * NUMPAD_X - (NUMPAD_COLS - 1) * NUMPAD_GAP) / NUMPAD_COLS)
-#define NUMPAD_CELL_H ((ui_content_bottom() - receiver_strip_h() - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
+#define NUMPAD_CELL_H ((ui_content_bottom() - dock_room() - NUMPAD_Y - 6 - (NUMPAD_ROWS - 1) * NUMPAD_GAP) / NUMPAD_ROWS)
 
 /* In the stock layout: 1 to 9, then "-", 0 and Enter. The codes are those of the Companion's
  * number keys (rf_keymap.c map_button_code(): Number1..Number9, NumberPlus, Number0,
@@ -33,7 +33,7 @@ static const char *const k_labels[NUMPAD_KEYS] = {
 
 /* The telephone keypad's rows: lower above the receiver's strip */
 static int phone_row_h(void) {
-    int h = (ui_content_bottom() - receiver_strip_h() - UI_CONTENT_Y) / NUMPAD_ROWS;
+    int h = (ui_content_bottom() - dock_room() - UI_CONTENT_Y) / NUMPAD_ROWS;
     return h < 63 ? h : 63;
 }
 
@@ -105,6 +105,7 @@ void render_numpad_screen(void) {
             fb_fill_rect(x + 79, y, 1, h, RGB_DIVIDER);
         }
         render_receiver_strip();
+        render_now_playing_bar();
         return;
     }
     ui_label(14, UI_CONTENT_Y, 212, 28, tr(STR_NUMPAD), &g_font_title, RGB_TEAL, false);
@@ -135,4 +136,5 @@ void render_numpad_screen(void) {
         fb_draw_text_aa(x + (NUMPAD_CELL_W - w) / 2, y + (NUMPAD_CELL_H - font->height) / 2, fit, confirming ? RGB_YELLOW : RGB_WHITE, font);
     }
     render_receiver_strip();
+    render_now_playing_bar();
 }

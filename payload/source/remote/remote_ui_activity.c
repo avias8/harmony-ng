@@ -62,162 +62,129 @@ static void np_draw_mini_status(int x, int cy, uint16_t col, uint8_t state) {
     }
 }
 
+/* The receiver's values close the media card while something plays; its row is then a row like the
+ * others. The carousel's card has no page of its own, and keeps to what plays. */
+static bool card_has_sound(void) {
+    return g_receiver.shown && ui_render_view() == VIEW_DEVICES;
+}
+
+/* What plays, and how it sounds: the source, the title and the programme, the time, and on a
+ * darker foot the receiver's level, sound mode and signal. */
 static void draw_now_playing_card(const rf_activity_t *act, int x, int card_y, int card_bot, int np_dev_idx) {
     bool is_light = (g_theme.pal.bg > 0x7FFF);
     uint16_t accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
                       (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
     uint16_t track_col = is_light ? fb_mix(RGB_BG, RGB_TEXT_MUTED, 8) : fb_mix(RGB_BG, RGB_WHITE, 6);
-    uint16_t pill_bg = is_light ? fb_mix(RGB_CARD, accent, 5) : fb_mix(RGB_BG, accent, 7);
-    uint16_t pill_fg = is_light ? fb_mix(accent, RGB_WHITE, 10) : fb_mix(accent, RGB_WHITE, 12);
-    if (g_now_playing.state == RF_NP_LOADING) pill_fg = RGB_TEXT_MUTED;
+    const font_aa_t *f = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
 
-    /* Reserve the inset inside the media area. The device rows keep their
-     * original origins, including the four-device and carousel layouts. */
-    int cx = x + 6;
-    int cw = FB_WIDTH - 12;
+    int cx = x + 6, cw = FB_WIDTH - 12;
     card_y += 4;
     int ch = card_bot - card_y - 2;
-    bool compact = ch < 124;
-    ui_glass(cx, card_y, cw, ch, GLASS_MEDIA, accent, false, false);
+    /* The glass keeps the theme's colour when paused: only the marks turn amber */
+    ui_glass(cx, card_y, cw, ch, GLASS_MEDIA, RGB_TEAL, false, false);
+    int ix = cx + 12, iw = cw - 24;
+    int bottom = card_y + ch - 2;
 
-    int pad_x = 10;
-    int pad_y = compact ? 5 : 8;
-    int ix = cx + pad_x;
-    int iw = cw - 2 * pad_x;
+    if (card_has_sound()) {
+        /* Two lines when the card has the height, else one */
+        int fh = 2 * f->height + 9;
+        if (ch - fh < 86) fh = f->height + 8;
+        int fy = bottom - fh;
+        uint16_t foot = is_light ? fb_mix(RGB_CARD, RGB_BG, 26) : fb_mix(RGB_CARD, RGB_BLACK, 13);
+        fb_round(cx + 1, bottom - 22, cw - 2, 22, 11, foot, foot);
+        fb_fill_rect(cx + 1, fy, cw - 2, fh - 11, foot);
+        fb_fill_rect(cx + 1, fy, cw - 2, 1, fb_mix(RGB_CARD_BORDER, accent, 6));
+        draw_receiver_sound(ix, fy + 1, iw, fh - 2);
+        bottom = fy;
+    }
+    int room = bottom - card_y;
+    bool compact = room < 100;
+    int pad = compact ? 6 : 9;
 
-    const font_aa_t *f_meta = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    /* The source, and at the right whether it plays: three bars, or the word when it doesn't */
+    int row_y = card_y + pad, row_h = f->height > 16 ? f->height : 16;
+    const char *word = g_now_playing.state == RF_NP_PAUSED ? "Paused" :
+                       g_now_playing.state == RF_NP_LOADING ? "Loading" : "";
+    int word_w = word[0] ? fb_text_width_aa(word, f) + 5 : 0;
+    int mark_x = ix + iw - 8 - word_w;
+    np_draw_mini_status(mark_x, row_y + row_h / 2, accent, g_now_playing.state);
+    if (word[0]) fb_draw_text_aa(mark_x + 13, row_y + (row_h - f->height) / 2, word, accent, f);
 
-    /* Row 1: Right-aligned status pill with symmetric horizontal padding */
-    const char *st_lbl = (g_now_playing.state == RF_NP_PLAYING) ? "Playing" :
-                         (g_now_playing.state == RF_NP_PAUSED)  ? "Paused"  : "Loading";
-    int st_tw = fb_text_width_aa(st_lbl, f_meta);
-    int pill_h = compact ? 18 : 22;
-    int pill_w = 20 + st_tw + 8;
-    int pill_x = ix + iw - pill_w;
-    int row1_y = card_y + pad_y;
-    int row1_h = pill_h;
-
-    uint16_t pill_edge = fb_mix(pill_bg, accent, is_light ? 7 : 12);
-    fb_round(pill_x, row1_y, pill_w, pill_h, pill_h / 2, pill_edge, pill_edge);
-    fb_round(pill_x + 1, row1_y + 1, pill_w - 2, pill_h - 2, pill_h / 2 - 1, pill_bg, pill_bg);
-    np_draw_mini_status(pill_x + 8, row1_y + pill_h / 2, pill_fg, g_now_playing.state);
-    fb_draw_text_aa(pill_x + 20, row1_y + (pill_h - f_meta->height) / 2, st_lbl, pill_fg, f_meta);
-
-    /* Row 1: Left-aligned device/source icon + label */
-    char src_icon[128] = {0};
-    bool has_src_icon = false;
+    char icon[128] = {0};
+    bool has_icon = false;
     if (np_dev_idx >= 0 && np_dev_idx < g_rf_device_count) {
         const rf_device_t *nd = &g_rf_devices[np_dev_idx];
-        has_src_icon = resolve_device_icon(nd->icon_id, nd->icon, nd->name, nd->id, src_icon, sizeof(src_icon)) &&
-                       blit_png_file(ix, row1_y, row1_h, row1_h, src_icon);
+        has_icon = resolve_device_icon(nd->icon_id, nd->icon, nd->name, nd->id, icon, sizeof(icon)) &&
+                   blit_png_file(ix, row_y, row_h, row_h, icon);
     }
-    if (!has_src_icon && act) {
-        resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, src_icon, sizeof(src_icon));
-        if (src_icon[0]) has_src_icon = fb_activity_icon(ix, row1_y, row1_h, src_icon, true);
+    if (!has_icon && act) {
+        resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, icon, sizeof(icon));
+        if (icon[0]) has_icon = fb_activity_icon(ix, row_y, row_h, icon, true);
     }
-    const char *app_name = g_now_playing.app[0] ? g_now_playing.app : "";
-    bool app_only = (app_name[0] && g_now_playing.title[0] && strcasecmp(g_now_playing.title, app_name) == 0);
-    const char *src_name = (!app_only && app_name[0]) ? app_name :
-                           (np_dev_idx >= 0 ? g_rf_devices[np_dev_idx].name :
-                            (app_name[0] ? app_name : (act ? act->name : "")));
-    int sx = ix + (has_src_icon ? row1_h + 5 : 0);
-    int src_max_w = pill_x - 6 - sx;
-    if (src_max_w > 12 && src_name[0]) {
-        char fit_src[48];
-        const font_aa_t *source = g_font_main.height <= row1_h &&
-            fb_text_width_aa(src_name, &g_font_main) <= src_max_w ? &g_font_main : f_meta;
-        fb_fit_text_aa(fit_src, sizeof(fit_src), src_name, source, src_max_w);
-        fb_draw_text_aa(sx, row1_y + (row1_h - source->height) / 2, fit_src, RGB_WHITE, source);
+    const char *app = g_now_playing.app;
+    bool app_only = app[0] && strcasecmp(g_now_playing.title, app) == 0;
+    const char *src = !app_only && app[0] ? app : np_dev_idx >= 0 ? g_rf_devices[np_dev_idx].name :
+                      app[0] ? app : act ? act->name : "";
+    int sx = ix + (has_icon ? row_h + 6 : 0);
+    char fit[96];
+    if (mark_x - 8 - sx > 12 && src[0]) {
+        fb_fit_text_aa(fit, sizeof(fit), src, f, mark_x - 8 - sx);
+        fb_draw_text_aa(sx, row_y + (row_h - f->height) / 2, fit, RGB_TEXT_MUTED, f);
     }
 
-    /* Bottom scrubber / live row geometry */
-    uint32_t el = np_live_elapsed();
-    uint32_t dur = g_now_playing.duration_s;
-    bool show_bot = (dur > 0) || (g_now_playing.state == RF_NP_LOADING) || (el > 0) || !app_only;
-    int bot_block_h = (dur > 0) ? (4 + 5 + f_meta->height) : (show_bot ? f_meta->height : 0);
-    int bot_y = card_y + ch - pad_y - bot_block_h;
-
-    /* Middle: Title (1-2 wrapped lines) + deduplicated subtitle, vertically centered */
-    int mid_y = row1_y + row1_h + (compact ? 4 : 6);
-    int mid_h = bot_y - (compact ? 4 : 6) - mid_y;
-    if (mid_h < f_meta->height) mid_h = f_meta->height;
-
-    char sub[96] = {0};
-    np_build_subtitle(sub, sizeof(sub), !g_now_playing.app[0]);
-    if (src_name[0] && sub[0] && strcasecmp(sub, src_name) == 0) sub[0] = '\0';
-    int sub_gap = compact ? 1 : 3;
-    if (mid_h < 2 * f_meta->height + sub_gap + 1) sub[0] = 0;
-    int sub_h = sub[0] ? (f_meta->height + sub_gap) : 0;
-
-    const font_aa_t *cands[] = {
-        ui_display_font(),
-        &g_font_title,
-        g_theme.font_title_base ? g_theme.font_title_base : &g_font_title,
-        &g_font_main,
-        f_meta
-    };
-    const font_aa_t *f_title = f_meta;
-    char l1[96] = "", l2[96] = "";
-    int lines = 0;
-    for (int i = 0; i < (int)(sizeof(cands) / sizeof(cands[0])); i++) {
-        int ln = fb_split_text(l1, l2, sizeof(l1), g_now_playing.title, cands[i], iw, false);
-        int need_h = ln * (cands[i]->height + 1) + sub_h;
-        if (ln > 0 && need_h <= mid_h) {
-            f_title = cands[i];
-            lines = ln;
-            break;
-        }
-    }
-    if (lines == 0) {
-        f_title = (g_theme.font_title_base && g_theme.font_title_base->height + sub_h <= mid_h)
-                  ? g_theme.font_title_base : f_meta;
-        lines = fb_split_text(l1, l2, sizeof(l1), g_now_playing.title, f_title, iw, true);
-        if (lines > 1 && lines * (f_title->height + 1) + sub_h > mid_h) {
-            fb_fit_text_aa(l1, sizeof(l1), g_now_playing.title, f_title, iw);
-            lines = 1;
-        }
-        if (lines < 1) lines = 1;
-    }
-
-    int title_h = lines * (f_title->height + 1);
-    int content_h = title_h + sub_h;
-    int ty = mid_y + (mid_h > content_h ? (mid_h - content_h) / 2 : 0);
-
-    for (int i = 0; i < lines; i++) {
-        const char *ln = i ? l2 : l1;
-        char fit_ln[96];
-        fb_fit_text_aa(fit_ln, sizeof(fit_ln), ln, f_title, iw);
-        fb_draw_text_aa(ix, ty + i * (f_title->height + 1), fit_ln, RGB_WHITE, f_title);
-    }
-    if (sub[0]) {
-        char fit_sub[96];
-        fb_fit_text_aa(fit_sub, sizeof(fit_sub), sub, f_meta, iw);
-        fb_draw_text_aa(ix, ty + title_h + sub_gap, fit_sub, RGB_TEXT_MUTED, f_meta);
-    }
-
-    /* Bottom scrubber + timestamps (or Live / elapsed / Buffering...) */
+    /* The time in one line: where it is, the track, how long it is */
+    uint32_t el = np_live_elapsed(), dur = g_now_playing.duration_s;
+    bool has_time = dur > 0 || el > 0 || !app_only || g_now_playing.state == RF_NP_LOADING;
+    int time_y = bottom - pad + (compact ? 2 : 1) - f->height;
     if (dur > 0) {
-        np_draw_progress(ix, bot_y, iw, 4, el, dur, accent, track_col);
         char te[16], td[16];
         np_format_time(te, sizeof(te), el);
         np_format_time(td, sizeof(td), dur);
-        int ly = bot_y + 9;
-        fb_draw_text_aa(ix, ly, te, RGB_TEXT_MUTED, f_meta);
-        int dw = fb_text_width_aa(td, f_meta);
-        fb_draw_text_aa(ix + iw - dw, ly, td, RGB_TEXT_MUTED, f_meta);
-    } else if (show_bot) {
-        if (g_now_playing.state == RF_NP_LOADING) {
-            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
-            fb_draw_text_aa(ix + 10, bot_y, "Buffering...", RGB_TEXT_MUTED, f_meta);
-        } else if (el > 0) {
-            char te[16];
-            np_format_time(te, sizeof(te), el);
-            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
-            fb_draw_text_aa(ix + 10, bot_y, te, RGB_TEXT_MUTED, f_meta);
-        } else {
-            fb_round(ix, bot_y + (f_meta->height - 5) / 2, 5, 5, 2, accent, accent);
-            fb_draw_text_aa(ix + 10, bot_y, "Live", RGB_TEXT_MUTED, f_meta);
+        int ew = fb_text_width_aa(te, f), dw = fb_text_width_aa(td, f);
+        fb_draw_text_aa(ix, time_y, te, RGB_WHITE, f);
+        fb_draw_text_aa(ix + iw - dw, time_y, td, RGB_TEXT_MUTED, f);
+        np_draw_progress(ix + ew + 8, time_y + f->height / 2 - 1, iw - ew - dw - 16, 4, el, dur, accent, track_col);
+    } else if (has_time) {
+        char te[16] = "";
+        if (el > 0 && g_now_playing.state != RF_NP_LOADING) np_format_time(te, sizeof(te), el);
+        const char *t = g_now_playing.state == RF_NP_LOADING ? "Buffering..." : te[0] ? te : "Live";
+        fb_round(ix, time_y + (f->height - 5) / 2, 5, 5, 2, accent, accent);
+        fb_draw_text_aa(ix + 11, time_y, t, RGB_TEXT_MUTED, f);
+    }
+
+    /* The title in the largest face that fits, up to two lines, over the programme */
+    int mid_y = row_y + row_h + (compact ? 1 : 3);
+    int mid_h = (has_time ? time_y : bottom - pad) - (compact ? 1 : 4) - mid_y;
+    char sub[96] = {0};
+    np_build_subtitle(sub, sizeof(sub), !app[0]);
+    if (sub[0] && strcasecmp(sub, src) == 0) sub[0] = '\0';
+    if (mid_h < 2 * f->height + 1) sub[0] = '\0';
+    int sub_h = sub[0] ? f->height + 1 : 0;
+    const font_aa_t *faces[] = { ui_display_font(), &g_font_title,
+                                 g_theme.font_title_base ? g_theme.font_title_base : &g_font_title, &g_font_main, f };
+    const font_aa_t *face = f;
+    char line[2][96] = { "", "" };
+    int lines = 0;
+    for (size_t i = 0; i < sizeof(faces) / sizeof(faces[0]) && !lines; i++) {
+        int n = fb_split_text(line[0], line[1], sizeof(line[0]), g_now_playing.title, faces[i], iw, false);
+        if (n > 0 && n * (faces[i]->height + 1) + sub_h <= mid_h) {
+            face = faces[i];
+            lines = n;
         }
+    }
+    if (!lines) { /* one line, cut */
+        if (g_theme.font_title_base && g_theme.font_title_base->height + sub_h <= mid_h) face = g_theme.font_title_base;
+        snprintf(line[0], sizeof(line[0]), "%s", g_now_playing.title);
+        lines = 1;
+    }
+    int ty = mid_y + (mid_h - lines * (face->height + 1) - sub_h) / 2;
+    for (int i = 0; i < lines; i++, ty += face->height + 1) {
+        fb_fit_text_aa(fit, sizeof(fit), line[i], face, iw);
+        fb_draw_text_aa(ix, ty, fit, RGB_WHITE, face);
+    }
+    if (sub[0]) {
+        fb_fit_text_aa(fit, sizeof(fit), sub, f, iw);
+        fb_draw_text_aa(ix, ty, fit, RGB_TEXT_MUTED, f);
     }
 }
 
@@ -330,6 +297,9 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
         if (size < 22) size = 22;
         int y = UI_CONTENT_Y + (space - size - 4 - labels) / 2;
 
+        /* A soft light behind the running activity's mark */
+        if (running && !g_theme.footer_navigation && ui_render_view() == VIEW_DEVICES && RGB_BG <= 0x7FFF)
+            fb_light(x + FB_WIDTH/2, y + size/2, 100, 62, RGB_TEAL, 5);
         char icon[128] = {0};
         resolve_activity_icon_for_id(act->id, act->icon_id, act->icon, act->name, icon, sizeof(icon));
         if (!ui_activity_mark(x + FB_WIDTH/2, y, size, icon)) {
@@ -357,7 +327,6 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
 
     if (act->dev_count > 0) {
         int row_h = device_row_height(act);
-        bool is_light = (g_theme.pal.bg > 0x7FFF);
         uint16_t np_accent = (g_now_playing.state == RF_NP_PLAYING) ? RGB_TEAL :
                              (g_now_playing.state == RF_NP_PAUSED)  ? RGB_YELLOW : RGB_TEXT_MUTED;
         /* Keep the equipment rows at a common size whenever one step
@@ -383,11 +352,6 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
             bool is_np_row = np_mode && ((int)act->devs[i] == np_dev_idx);
             if (running && ui_pressed(x, ry, FB_WIDTH, row_h)) {
                 ui_row(x + 8, ry, FB_WIDTH - 16, row_h, false, true, false);
-            } else if (is_np_row) {
-                uint16_t row_bg = is_light ? fb_mix(RGB_CARD, np_accent, 5) : fb_mix(RGB_BG, np_accent, 6);
-                fb_round_wash(x + 5, ry + 1, FB_WIDTH - 10, row_h - 2, 8,
-                              fb_mix(row_bg, np_accent, 2), row_bg);
-                fb_round(x + 5, ry + 6, 3, row_h - 12, 1, np_accent, np_accent);
             }
             char dpath[128] = {0};
             bool has_icon = resolve_device_icon(d->icon_id, d->icon, d->name, d->id, dpath, sizeof(dpath)) &&
@@ -396,7 +360,7 @@ void draw_activity_card(const rf_activity_t *act, int x, int bottom, const char 
             int right_pad = running ? (is_np_row ? 38 : 22) : 16;
             int inset = running && !g_theme.footer_navigation &&
                         fb_text_width_aa(d->name, device) <= x + FB_WIDTH - right_pad - tx - 3 ? 3 : 0;
-            if (running && receiver_row_is(d->id)) {
+            if (running && !(np_mode && card_has_sound()) && receiver_row_is(d->id)) {
                 /* The receiver's row says what the receiver does: level at the right, mode and signal below */
                 const font_aa_t *sf = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
                 const font_aa_t *nf = device;

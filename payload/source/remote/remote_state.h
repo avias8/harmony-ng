@@ -283,6 +283,7 @@ bool receiver_row_is(const char *device_id);
 void receiver_level_text(char *out, size_t sz);
 int draw_receiver_level(int right, int cy, const font_aa_t *font);
 int receiver_level_width(const font_aa_t *font);
+void draw_receiver_sound(int x, int y, int w, int h);
 void receiver_detail_text(char *out, size_t sz, const font_aa_t *font, int max_w);
 bool np_active(void);
 uint32_t np_live_elapsed(void);
@@ -293,6 +294,7 @@ void np_draw_eq(int x, int cy, uint16_t col, uint8_t state);
 void np_draw_progress(int x, int y, int w, int h, uint32_t el, uint32_t dur,
                       uint16_t accent, uint16_t track);
 int now_playing_bar_h(void);
+int dock_room(void);   /* the height the dock takes: the media bar or the receiver's strip */
 void render_now_playing_bar(void);
 
 extern int g_selected_device_cmd;
