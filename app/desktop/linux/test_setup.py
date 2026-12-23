@@ -51,14 +51,20 @@ def walkthrough(binary, output, case=None):
                         ["tesseract", path, "stdout", "--psm", "11"], text=True, timeout=12,
                         stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"})
                     found = words(page)
+                    # A whole-page pass can miss the 12px amber preview pill in the top bar, and cut a
+                    # word on the bright button of the bottom bar: read those strips again, enlarged.
+                    strips = []
                     if "simulatedhub" not in found:
-                        # The 12px amber preview pill in the top bar can be missed on dense
-                        # full-page OCR passes; upscale the header strip before checking it.
-                        header = subprocess.check_output(
-                            ["convert", path, "-crop", "904x80+0+0", "+repage", "-resize", "200%", "png:-"],
+                        strips.append(("904x80+0+0", []))
+                    if not all(words(text) in found for text in needles):
+                        strips += [("904x84+0+676", []),
+                                   ("904x84+0+676", ["-colorspace", "gray", "-threshold", "64%", "-negate"])]
+                    for area, look in strips:
+                        strip = subprocess.check_output(
+                            ["convert", path, "-crop", area, "+repage", "-resize", "200%", *look, "png:-"],
                             timeout=10)
                         found += words(subprocess.check_output(
-                            ["tesseract", "-", "stdout", "--psm", "11"], input=header, timeout=12,
+                            ["tesseract", "-", "stdout", "--psm", "11"], input=strip, timeout=12,
                             stderr=subprocess.DEVNULL, env={**os.environ, "OMP_THREAD_LIMIT": "1"}).decode())
                     if "simulatedhub" in found and all(words(text) in found for text in needles):
                         return found

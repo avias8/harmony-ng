@@ -184,22 +184,24 @@ int main(void) {
     CHECK_STR(rf_slot_model_id(1), "elite", "Elite from the skin");
 
     /* All 16 upstream bits survive, including 0x8000 (long labels). No
-     * untagged packet may turn long-press or ACK into a pairing feature. */
+     * untagged packet may turn long-press or ACK into a pairing feature.
+     * Upstream's navigation key bit (0x10) counts with and without the tag. */
     for (unsigned int bits = 0; bits < 8; ++bits) {
         unsigned int raw = (bits << 13) | RF_CAP_TIME64_KERNEL;
         CHECK(rf_report_caps(raw, 0, 0, 0) == raw, "plain upstream report");
         for (unsigned int ext = 0; ext <= 255; ++ext) {
             unsigned int legacy = rf_report_caps(raw, ext, 0, 0);
             unsigned int both = rf_report_caps(raw, ext, RF_CAP_LAYOUT_TAG, 0);
-            if ((ext & 0xfc) == RF_CAP_EXT_TAG) {
-                unsigned int pairs = (ext & 3) << 16;
+            unsigned int nav = (ext << 16) & RF_CAP_NAV_KEYS;
+            if ((ext & 0xec) == RF_CAP_EXT_TAG) {
+                unsigned int pairs = ((ext & 3) << 16) | nav;
                 CHECK(both == (raw | pairs | RF_CAP_DEVICE_LAYOUT), "independent flags");
                 CHECK(legacy == rf_caps_from_schema1(raw | pairs), "first tagged profile");
                 CHECK(!(legacy & RF_CAP_BUTTON_LABELS), "old fork never receives label frames");
                 CHECK(!(rf_report_caps(raw, ext, 0xff, 0) &
                         (RF_CAP_DEVICE_LAYOUT | RF_CAP_BUTTON_LABELS)), "unknown layout marker");
             } else {
-                CHECK(legacy == raw && both == raw, "unrecognized reports grant no extension");
+                CHECK(legacy == (raw | nav) && both == (raw | nav), "unrecognized reports grant no fork extension");
             }
         }
         if (raw & RF_CAP_BUTTON_LABELS) {
