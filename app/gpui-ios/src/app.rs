@@ -44,11 +44,15 @@ mod android_equipment;
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
+mod activity_cards;
+mod carousel;
 mod navigation;
 #[cfg(not(target_os = "android"))]
 mod ipad;
 #[cfg(not(target_os = "android"))]
 mod now_playing_screen;
+#[cfg(not(target_os = "android"))]
+mod phone_now;
 mod plugin_screen;
 mod remotes_screen;
 mod sign_in_screen;
@@ -204,6 +208,9 @@ pub struct HngApp {
     last_sent: Option<SharedString>,
     /// When it went, as the line gives way to what plays a little later.
     sent_at: Instant,
+    /// The free height above a phone's keys, as last drawn (`phone_now.rs`).
+    #[cfg(not(target_os = "android"))]
+    phone_room: f32,
     sheet: Option<Sheet>,
     /// How far the open sheet is pulled down, and where the finger on it or the edge started.
     sheet_pull: f32,
@@ -246,6 +253,9 @@ pub struct HngApp {
     snack_timer: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// The overview's widest on an iPad.
+const HOME_WIDTH: f32 = 1080.;
 
 impl HngApp {
     /// Keep the regular phone layout in portrait. On a short landscape panel,
@@ -415,6 +425,8 @@ impl HngApp {
             held: None,
             last_sent: None,
             sent_at: Instant::now(),
+            #[cfg(not(target_os = "android"))]
+            phone_room: 0.,
             sheet: None,
             sheet_pull: 0.,
             page_scroll: Default::default(),
@@ -453,6 +465,9 @@ impl HngApp {
                     cx.set_reduce_motion(crate::haptics::reduce_motion());
                     if this.last_sent.is_some() && this.sent_at.elapsed() >= Duration::from_secs(5) {
                         this.last_sent = None;
+                        cx.notify();
+                    }
+                    if this.phone_card_moves() {
                         cx.notify();
                     }
                     this.now_playing_tick(cx)
@@ -1928,7 +1943,7 @@ impl HngApp {
         } else if self.running_activity().is_some() {
             self.running_view(width, cx)
         } else {
-            self.off_view(cx)
+            self.off_view()
         }
     }
 
@@ -1939,7 +1954,7 @@ impl HngApp {
             .collect();
         let id = a.id.clone();
         row(("activity", i), i > 0)
-            .child(ui::activity_tile(ui::activity_icon(a), 44.))
+            .child(activity_cards::small(self.scene_of(&a.id).unwrap_or("living"), 52.))
             .child(row_text(
                 a.name.clone(),
                 if devices.is_empty() {
@@ -1954,35 +1969,10 @@ impl HngApp {
             )
     }
 
-    /// 7.1: nothing running.
-    fn off_view(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let mut list = card();
-        for (i, a) in self.activities.clone().iter().enumerate() {
-            list = list.child(self.activity_card(a, i, cx));
-        }
-        div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(ui::screen_title("Everything’s off"))
-                    .when(!self.activities.is_empty(), |d| {
-                        d.child(ui::subtitle("What do you want to do?"))
-                    }),
-            )
-            .when(!self.activities.is_empty(), |d| d.child(list))
-            .when(self.activities.is_empty(), |d| {
-                d.child(ui::empty(
-                    "tv",
-                    "No activities yet",
-                    "Make your first one on the Hub's web page.",
-                ))
-            })
-            .into_any_element()
+    /// 7.1: nothing running. The carousel takes the place of this page (`carousel.rs`) unless
+    /// there is nothing to pick.
+    fn off_view(&self) -> AnyElement {
+        ui::empty("tv", "Everything’s off", "Pick an activity to start.").into_any_element()
     }
 
     /// 7.2: starting or stopping, with the steps as the Hub runs them.
@@ -1999,11 +1989,12 @@ impl HngApp {
                 .and_then(|id| self.activity_name(id))
                 .unwrap_or_else(|| "Switching".into())
         };
-        let icon = target
+        let starting = target
             .as_deref()
             .filter(|_| !stopping)
-            .and_then(|id| self.activities.iter().find(|a| a.id == id))
-            .map(ui::activity_icon);
+            .and_then(|id| self.activities.iter().find(|a| a.id == id));
+        let scene = starting.and_then(|a| self.scene_of(&a.id));
+        let icon = starting.map(ui::activity_icon);
         let (tint, accent) = icon.map_or((0x3a1a26, 0xfda4af), theme::activity_colours);
         let total = self.steps.iter().map(|s| s.total).max().unwrap_or(0);
         let done = self.steps.iter().map(|s| s.step).max().unwrap_or(0);
@@ -2079,7 +2070,10 @@ impl HngApp {
             .gap_5()
             .pt_8()
             .when(lowered > 0., |d| d.w_full().max_w(px(520.)).mx_auto().pt(px(lowered)))
-            .child(ui::pulse(icon.unwrap_or("power"), 96., tint, accent))
+            .child(match scene {
+                Some(scene) => activity_cards::starting(scene),
+                None => ui::pulse("power", 96., tint, accent),
+            })
             .child(
                 div()
                     .w_full()
@@ -2097,7 +2091,12 @@ impl HngApp {
                             .font_weight(FontWeight::BOLD)
                             .child(name),
                     )
-                    .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" })),
+                    .child(ui::subtitle(if stopping { "Turning off…" } else { "Starting…" }))
+                    .with_animation(
+                        "starting-name",
+                        Animation::new(Duration::from_millis(420)).with_easing(ease_out_quint()),
+                        |el, t| el.relative().top(px(14. * (1. - t))).opacity(t),
+                    ),
             )
             // Without steps from the Hub there is nothing to measure, and the rings say enough.
             .when(total > 0, |d| d.child(
@@ -2557,6 +2556,10 @@ impl HngApp {
                                 return d.child(div().flex_1().flex().items_center().child(
                                     self.now_card(width - 32., room, cx)));
                             }
+                            #[cfg(not(target_os = "android"))]
+                            if self.phone_remote() {
+                                return d.child(self.phone_room(cx));
+                            }
                             d.child(self.sent_room())
                         })
                         .child(transport)
@@ -2682,6 +2685,11 @@ impl HngApp {
             && !(self.tab == Tab::Activity && self.switching())
             && !self.wide_panel()
             && !self.roomy()
+    }
+
+    /// A phone's remote, or an app window as small as one; an upright iPad has its own.
+    fn phone_remote(&self) -> bool {
+        self.modes_in_bar() && !crate::wall::is_ipad()
     }
 
     fn mode_icons(&self, cx: &mut Context<Self>) -> Option<Div> {
@@ -3326,6 +3334,26 @@ impl HngApp {
                 }
             }
         }
+        // A phone's activity without any still has the keys that menus and guides need.
+        if !any && self.phone_remote() {
+            let keys = [Key::Guide, Key::Info, Key::Menu]
+                .into_iter()
+                .filter(|k| self.keymap.binding(*k).is_some())
+                .collect::<Vec<_>>();
+            if keys.len() > 1 {
+                let n = keys.len() as f32;
+                let tile = ((width - 32. - 8. * (n - 1.)) / n).floor();
+                for key in keys {
+                    row = row.with_key(
+                        self.sheet_key(key, tile, strip_h)
+                            .text_size(px(size::SUBTITLE))
+                            .child(key.label()),
+                        cx,
+                    );
+                }
+                any = true;
+            }
+        }
         any.then(|| row.into_any_element())
     }
 
@@ -3808,7 +3836,7 @@ impl HngApp {
             })
             .when(on_home, |d| {
                 d.child(div().flex_1()).child(
-                    ui::round_button("settings", "more", theme::key(), theme::text())
+                    ui::round_button("settings", "more", gpui::white().opacity(0.12), theme::text())
                         .size(px(44.))
                         .when(self.hubs.update_ready().is_some(), |d| {
                             d.border_1().border_color(theme::accent())
@@ -3927,7 +3955,10 @@ impl Render for HngApp {
             let remote_page = self.screen == Screen::Remote && usable >= 720.;
             // Settings read better in one column at any size.
             let one = !self.wide_panel() || sidebar > 0. && self.screen != Screen::Remote;
-            if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
+            let home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
+            if cfg!(target_os = "ios") && one && home && crate::wall::is_ipad() {
+                usable.min(HOME_WIDTH)
+            } else if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
         };
 
         #[cfg(not(target_os = "android"))]
@@ -3944,9 +3975,8 @@ impl Render for HngApp {
         };
         #[cfg(target_os = "android")]
         let now = false;
-        // With nothing on, an iPad has room for the overview in place of a list of activities.
-        if crate::wall::is_ipad()
-            && self.screen == Screen::Remote
+        // With nothing on there is nothing for a remote to work, so an activity is picked.
+        if self.screen == Screen::Remote
             && self.tab == Tab::Activity
             && self.loaded
             && self.pending.is_none()
@@ -3957,6 +3987,10 @@ impl Render for HngApp {
         }
         let home = self.screen == Screen::Remote && self.home_open && !now;
         let remote = self.screen == Screen::Remote && !home && !now;
+        let carousel = home && self.carousel_shown();
+        if !carousel {
+            self.home.carousel.put_away();
+        }
         // The remote takes the keyboard whenever no text field is being typed in.
         if (remote || now) && self.mode != Mode::Keyboard && !self.focus.is_focused(window) {
             window.focus(&self.focus, cx);
@@ -3984,6 +4018,7 @@ impl Render for HngApp {
         if self.page_scroll.0 != page_id {
             self.page_scroll = (page_id.clone(), ScrollHandle::new());
         }
+        let steady = remote && self.tab == Tab::Activity && self.switching();
         let page_scroll = self.page_scroll.1.clone();
         let body = match self.screen {
             Screen::Loading => div()
@@ -4001,6 +4036,7 @@ impl Render for HngApp {
                 self.sign_in_view(f32::from(window.viewport_size().height - top - bottom), cx)
             }
             Screen::Remote if now => div().into_any_element(),
+            Screen::Remote if carousel => div().into_any_element(),
             Screen::Remote if home => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
@@ -4113,7 +4149,7 @@ impl Render for HngApp {
             top_bar
         };
         #[cfg(not(target_os = "android"))]
-        let side = (sidebar > 0. && !now).then(|| {
+        let side = (sidebar > 0. && !now && !carousel).then(|| {
             self.sidebar(top, safe_bottom, cx)
                 .absolute()
                 .top_0()
@@ -4136,17 +4172,25 @@ impl Render for HngApp {
         } else {
             0.
         };
+        // The remote's page with nothing on offers the same cards, and shows one starting.
+        let choosing = remote
+            && self.tab == Tab::Activity
+            && self.loaded
+            && (self.switching() || self.running_activity().is_none());
         // The page takes a little of the running activity's colour.
         #[cfg(not(target_os = "android"))]
         let first = matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading);
-        let glow = ((!first || sidebar > 0.) && !now).then(|| self.page_glow());
+        let glow = ((!first || sidebar > 0.) && !now).then(|| {
+            if home || choosing { self.home_light() } else { self.page_glow() }
+        });
         #[cfg(target_os = "android")]
-        let (side, glow) = (None::<Div>, None::<Div>);
+        let (side, glow) = (None::<Div>, (home || choosing).then(|| self.home_light()));
 
         #[cfg(not(target_os = "android"))]
         let now_playing = now.then(|| self.now_playing_view(window, cx));
         #[cfg(target_os = "android")]
         let now_playing = None::<Div>;
+        let carousel = carousel.then(|| self.carousel_view(window, &insets, cx));
 
         div()
             .track_focus(&self.focus)
@@ -4188,8 +4232,8 @@ impl Render for HngApp {
             })
             .children(glow)
             .children(side)
-            .child(top_bar)
-            .children(self.banner())
+            // The carousel has its own. Two with the same ids would take each other's taps.
+            .when(carousel.is_none(), |d| d.child(top_bar).children(self.banner()))
             .child(
                 div().id(scroll_id).flex_1().overflow_y_scroll().track_scroll(&page_scroll).child(
                     // At least the screen's height, so the remote can sit at its bottom.
@@ -4210,7 +4254,10 @@ impl Render for HngApp {
                         .with_animation(
                             page_id,
                             Animation::new(Duration::from_millis(280)).with_easing(ease_out_quint()),
-                            |el, t| el.relative().top(px(10. * (1. - t))).opacity(t),
+                            move |el, t| {
+                                // The carousel left the artwork standing where this page has it.
+                                if steady { el } else { el.relative().top(px(10. * (1. - t))).opacity(t) }
+                            },
                         ),
                 ),
             )
@@ -4221,6 +4268,7 @@ impl Render for HngApp {
             .when(sheet.is_some(), |d| d.children(crate::platform_actions::modal_start()))
             .children(sheet)
             .children(now_playing)
+            .children(carousel)
             .children(snack)
     }
 }

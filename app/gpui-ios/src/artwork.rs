@@ -278,6 +278,23 @@ fn backdrop(small: &RgbImage) -> anyhow::Result<Arc<RenderImage>> {
     render(&wide)
 }
 
+/// The light of a scene (assets/scenes): its colours without its shapes, for behind the cards.
+pub fn scene_light(picture: &[u8]) -> Option<Arc<RenderImage>> {
+    let picture = image::load_from_memory(picture).ok()?.to_rgb8();
+    let small = imageops::resize(&picture, 24, 32, FilterType::Triangle);
+    let soft = imageops::blur(&small, 4.4);
+    let mut wide = imageops::resize(&soft, 240, 320, FilterType::CatmullRom);
+    for (x, y, p) in wide.enumerate_pixels_mut() {
+        let [r, g, b] = p.0.map(f32::from);
+        let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        p.0 = [r, g, b].map(|c| {
+            let c = (luma + (c - luma) * 1.75).max(0.) * 0.8;
+            (c + grain(x, y)).clamp(0., 255.) as u8
+        });
+    }
+    render(&wide).ok()
+}
+
 /// A backdrop without a cover: two soft lights of the activity's colour on the canvas.
 pub fn glow(tint: u32) -> Option<Arc<RenderImage>> {
     let channel = |colour: u32, shift: u32| ((colour >> shift) & 0xff) as f32;

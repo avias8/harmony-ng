@@ -23,19 +23,10 @@ pub(super) struct Home {
     editing_activities: bool,
     pub(super) editor: Option<Editor>,
     pub remotes_from_home: bool,
+    pub(super) carousel: super::carousel::Carousel,
 }
 
 pub(super) use crate::theme::activity_colours;
-
-/// The overview's panel, a little brighter than the activity's tile.
-fn hero_tint(icon: &str) -> u32 {
-    match icon {
-        "game" => 0x2b5a4c,
-        "movie" => 0x4b3d74,
-        "music" => 0x6a3f47,
-        _ => 0x175672,
-    }
-}
 
 impl Home {
     /// Closes the name editor; false while it saves.
@@ -46,6 +37,10 @@ impl Home {
         }
         self.editor = None;
         true
+    }
+
+    pub(super) fn devices_shown(&self) -> bool {
+        self.devices
     }
 
     pub(super) fn scroll_id(&self) -> &'static str {
@@ -75,7 +70,7 @@ impl Editor {
 }
 
 #[derive(Clone, PartialEq)]
-enum Change {
+pub(super) enum Change {
     Activity { id: String, order: Option<u8> },
     Device { id: String, hidden: bool },
 }
@@ -175,6 +170,20 @@ impl HngApp {
         self.home_open = true;
         self.peek_update(cx);
         cx.notify();
+    }
+
+    /// The card picked in the carousel: starts it, unless it is on already, and shows its remote.
+    pub(super) fn activity_chosen(&mut self, id: &str, cx: &mut Context<Self>) {
+        let on = self.running_activity().is_some_and(|r| r.id == id);
+        if !on && self.pending.is_none() {
+            self.start_activity(id.to_owned(), cx);
+        }
+        self.close_home(cx);
+    }
+
+    pub(super) fn edit_from_card(&mut self, name: &str, change: Change, cx: &mut Context<Self>) {
+        self.home.editing_activities = false;
+        self.begin_edit(name, change, cx);
     }
 
     fn close_home(&mut self, cx: &mut Context<Self>) {
@@ -408,8 +417,32 @@ impl HngApp {
             );
         }
         let title = if cfg!(target_os = "android") { "Open Hub in browser" } else { "Open full setup" };
+        if !devices {
+            // Quiet, under the cards.
+            return div().flex().justify_center().child(
+                div()
+                    .id("full-setup")
+                    .children(android_node(title, AndroidRole::Button))
+                    .h(px(48.))
+                    .px_4()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_size(px(size::BODY))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(gpui::white().opacity(0.66))
+                    .active(|s| s.opacity(0.6))
+                    .child(ui::icon("sliders", 18., gpui::white().opacity(0.66)))
+                    .child(title)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if let Some(hub) = &this.hub {
+                            crate::platform_actions::open(cx, &hub.origin);
+                        }
+                    })),
+            );
+        }
         list.child(
-            link(2, "sliders", title, "Create activities and edit their steps", !devices).on_click(
+            link(2, "sliders", title, "Create activities and edit their steps", false).on_click(
                 cx.listener(|this, _: &ClickEvent, _, cx| {
                     if let Some(hub) = &this.hub {
                         crate::platform_actions::open(cx, &hub.origin);
@@ -419,26 +452,24 @@ impl HngApp {
         )
     }
 
-    pub(super) fn home_view(&self, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(editor) = &self.home.editor {
-            return self.editor_view(editor, cx).into_any_element();
-        }
-        let devices = self.home.devices;
-        let editable = self.login.as_ref().is_none_or(|l| l.role == "admin");
-        // Six large cards fit in three rows. Larger collections share one Edit
-        // action, keeping each smaller tile a single, unambiguous tap target.
-        let compact = !devices && self.activities.len() > if self.roomy() { 9 } else { 6 };
-        let editing = editable && self.home.editing_activities;
-        let mut body = div()
-            .flex()
-            .flex_col()
-            .gap_4()
-            .when(compact, |d| d.gap_2p5());
-        let mut sections = ui::segments();
+    pub(super) fn can_edit(&self) -> bool {
+        self.login.as_ref().is_none_or(|l| l.role == "admin")
+    }
+
+    /// Activities, Devices or Remotes.
+    pub(super) fn home_segments(&self, cx: &mut Context<Self>) -> Div {
+        let glass = gpui::white();
+        let mut sections = ui::segments()
+            .rounded_full()
+            .bg(glass.opacity(0.08))
+            .border_color(glass.opacity(0.14));
         for (i, title) in ["Activities", "Devices", "Remotes"].into_iter().enumerate() {
-            let selected = i == usize::from(devices);
+            let selected = i == usize::from(self.home.devices);
             sections = sections.child(
                 ui::segment(("section", i), title, selected)
+                    .rounded_full()
+                    .text_color(glass.opacity(if selected { 1. } else { 0.66 }))
+                    .when(selected, |d| d.bg(glass.opacity(0.2)))
                     .child(title)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         haptics::tap();
@@ -453,13 +484,27 @@ impl HngApp {
                     })),
             );
         }
+        sections
+    }
+
+    pub(super) fn home_view(&self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(editor) = &self.home.editor {
+            return self.editor_view(editor, cx).into_any_element();
+        }
+        let devices = self.home.devices;
+        let editable = self.can_edit();
+        let editing = editable && self.home.editing_activities;
+        let mut body = div().flex().flex_col().gap_3();
+        let large = crate::wall::is_ipad();
+        let mut sections = self.home_segments(cx);
 
         if editable && if devices { !self.devices.is_empty() } else { !self.activities.is_empty() } {
             sections = div()
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(sections.flex_1())
+                .child(sections.flex_1().when(large, |d| d.max_w(px(460.))))
+                .when(large, |d| d.child(div().flex_1()))
                 .child(
                     div()
                         .id("edit-activities")
@@ -503,145 +548,7 @@ impl HngApp {
                 })
                 .into_any_element();
         }
-        let running = self.running_activity();
-        let target = self.target.as_ref().or(self.pending.as_ref());
-        let (caption, title) = match target {
-            Some(id) if id == "-1" => ("Power", "Turning off…".to_owned()),
-            Some(id) => (
-                "Starting",
-                self.activity_name(id).unwrap_or_else(|| "Activity…".into()),
-            ),
-            None => match running {
-                Some(a) => ("On now", a.name.clone()),
-                None => ("Standby", "Everything’s off".into()),
-            },
-        };
-        #[cfg(not(target_os = "android"))]
-        let caption = match self.playing_line().filter(|_| running.is_some() && target.is_none()) {
-            Some(playing) => format!("{caption} · {playing}").into(),
-            None => gpui::SharedString::from(caption),
-        };
-        // Nothing for a remote to work.
-        let idle = running.is_none()
-            && target.is_none()
-            && (crate::wall::is_ipad() || (self.activities.is_empty() && self.devices.is_empty()));
-        let mut controls = div().flex().items_center().gap_2().when(idle, |d| d.hidden()).child(
-            div()
-                .id("remote")
-                .children(android_node("Remote", AndroidRole::Button))
-                .flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .h(px(44.))
-                .rounded_full()
-                .bg(theme::on_accent_container())
-                .text_color(theme::on_accent())
-                .text_size(px(size::BODY))
-                .font_weight(FontWeight::MEDIUM)
-                .child(ui::icon("remote", 20., theme::on_accent()))
-                .child(if running.is_some() {
-                    "Remote"
-                } else {
-                    "Open remote"
-                })
-                .active(|d| d.opacity(0.75))
-                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_home(cx))),
-        );
-        if running.is_some() && target.is_none() {
-            controls = controls
-                .child(
-                    ui::round_button("fix", "fix", theme::key(), theme::text())
-                        .size(px(44.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.close_home(cx);
-                            this.start_help(cx);
-                        })),
-                )
-                .child(
-                    ui::round_button("off", "power", theme::power(), theme::on_power())
-                        .size(px(44.))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.power_off(cx))),
-                );
-        }
-        // Beside the sidebar the overview has one column, with more tiles to a row.
         let roomy = self.roomy();
-        let wide = self.wide_panel() && !roomy;
-        // The panel takes the colour of what is on.
-        let tint = target
-            .and_then(|id| self.activities.iter().find(|a| &a.id == id))
-            .or(running.filter(|_| target.is_none()))
-            .map_or(0x1b2a40, |a| hero_tint(ui::activity_icon(a)));
-        let header = if wide {
-            ui::hub_panel(tint)
-                .flex_col()
-                .px_3()
-                .py_4()
-                .gap_2()
-                .child(ui::hub_art(if self.short_panel() { 80. } else { 112. }))
-                .child(ui::subtitle(caption))
-                .child(div().max_w_full().truncate().text_size(px(size::SHEET_TITLE))
-                    .font_weight(FontWeight::SEMIBOLD).child(title))
-                .child(controls.w_full().mt_1())
-        } else {
-                ui::hub_panel(tint)
-                    .px_4()
-                    .flex_row_reverse()
-                    .when(compact, |d| d.py_3())
-                    .child(ui::hub_art_in_card(if compact { 76. } else { 88. }))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .when(!compact || target.is_some(), |d| {
-                                d.child(
-                                    div()
-                                        .flex()
-                                        .items_center()
-                                        .gap_2()
-                                        .text_color(theme::on_accent_container())
-                                        .text_size(px(size::SUBTITLE))
-                                        .when(running.is_some() && target.is_none(), |d| {
-                                            d.child(ui::dot(theme::live()))
-                                        })
-                                        .when(target.is_some(), |d| {
-                                            d.child(ui::dot(theme::warning()))
-                                        })
-                                        .child(div().min_w_0().truncate().child(caption)),
-                                )
-                            })
-                            .child(
-                                div()
-                                    // A long name gets two smaller lines instead of an end cut off.
-                                    .map(|d| {
-                                        if title.chars().count() > 18 && !compact && !roomy {
-                                            d.text_size(px(18.))
-                                                .line_height(px(22.))
-                                                .line_clamp(2)
-                                                .text_ellipsis()
-                                                .overflow_hidden()
-                                        } else {
-                                            d.text_size(px(22.)).truncate()
-                                        }
-                                    })
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(title),
-                            )
-                            .child(controls.mt_2().when(roomy, |d| d.max_w(px(360.)))),
-                    )
-        };
-        let mut side = None;
-        if wide {
-            side = Some(body.w(gpui::relative(0.44)).max_w(px(360.)).flex_none().child(header));
-            body = div().flex().flex_col().gap_3().flex_1().min_w_0();
-        } else {
-            body = body.child(header);
-        }
         body = body.child(sections);
         // Preserve the complete inventory for existing activity bindings.
         let visible: Vec<_> = self
@@ -649,254 +556,46 @@ impl HngApp {
             .iter()
             .filter(|d| !d.hide_in_devices_tab)
             .collect();
-        let count = if devices {
-            visible.len()
-        } else {
-            self.activities.len()
-        };
-        let mut list = if devices && roomy {
-            div().grid().grid_cols(2).gap_3()
-        } else if devices {
-            card()
-        } else {
-            // Extra activities flow into new rows in the page's vertical scroller.
-            div()
-                .grid()
-                .grid_cols(if roomy { 3 } else { 2 })
-                .gap_3()
-                .when(compact, |d| d.gap_2p5())
-        };
-        for i in 0..count {
-            let (title, detail, icon, on, change) = if devices {
-                let d = visible[i];
-                let detail = if d.hide_on_remote {
-                    "Hidden on remote".into()
-                } else {
-                    crate::profiles::detail(d)
-                };
-                (
-                    d.name.clone(),
-                    detail,
-                    device_icon(d),
-                    false,
-                    Change::Device {
-                        id: d.id.clone(),
-                        hidden: d.hide_on_remote,
-                    },
-                )
-            } else {
-                let a = &self.activities[i];
-                let on = running.is_some_and(|r| r.id == a.id);
-                let n = a.device_ids.len();
-                let detail = if on {
-                    "On now".into()
-                } else if target == Some(&a.id) {
-                    "Starting…".into()
-                } else if cfg!(target_os = "android") && n == 0 {
-                    // Older configurations can have command sequences with
-                    // devices but no deviceIds list.
-                    "Start activity".into()
-                } else if n == 1 {
-                    "1 device".into()
-                } else {
-                    format!("{n} devices")
-                };
-                (
-                    a.name.clone(),
-                    detail,
-                    ui::activity_icon(a),
-                    on,
-                    Change::Activity {
-                        id: a.id.clone(),
-                        order: a.order.map(|o| o as u8),
-                    },
-                )
-            };
-            let name = title.clone();
-            let item = if devices {
-                row(("item", i), i > 0 && !roomy)
-                    .when(roomy, |d| {
-                        d.min_w_0()
-                            .rounded(px(20.))
-                            .bg(theme::card())
-                            .border_1()
-                            .border_color(theme::border())
-                    })
-                    .children(android_node(&title, AndroidRole::Button))
-                    .child(ui::icon_tile(icon, on))
-                    .child(row_text(title, detail))
-                    .child(if editing {
-                        ui::icon("sliders", 20., theme::accent())
-                    } else {
-                        ui::icon("chevron-right", 18., theme::outline())
-                    })
-            } else {
-                let (tint, accent) = activity_colours(icon);
-                let accent = gpui::Hsla::from(gpui::rgb(accent));
-                div()
-                    .id(("item", i))
-                    .children(android_node(&title, if on { AndroidRole::Selected } else { AndroidRole::Button }))
-                    .flex()
-                    .flex_col()
-                    .min_w_0()
-                    .gap_3()
-                    .p_3()
-                    .rounded(px(21.))
-                    .border_1()
-                    .border_color(if on {
-                        accent
-                    } else {
-                        gpui::rgba(0xffffff0c).into()
-                    })
-                    .bg(gpui::linear_gradient(
-                        150.,
-                        gpui::linear_color_stop(gpui::rgb(tint), 0.),
-                        gpui::linear_color_stop(theme::card(), 1.),
-                    ))
-                    .active(|s| s.opacity(0.7))
-                    // The last of an odd number has the row to itself.
-                    .when(!roomy && count % 2 == 1 && i + 1 == count, |d| d.col_span(2))
-                    .map(|tile| {
-                        if compact {
-                            tile.relative()
-                                .p_1()
-                                .h(px(90.))
-                                .gap_1p5()
-                                .rounded(px(17.))
-                                .items_center()
-                                .justify_center()
-                                .overflow_hidden()
-                                .child(ui::icon(icon, 26., accent))
-                                .child(
-                                    div()
-                                        .w_full()
-                                        .flex()
-                                        .flex_col()
-                                        .h(px(34.))
-                                        .justify_center()
-                                        .child(
-                                            div()
-                                                .text_center()
-                                                .line_height(px(17.))
-                                                .text_size(px(size::BODY))
-                                                .line_clamp(2)
-                                                .overflow_hidden()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(title),
-                                        ),
-                                )
-                                .when(editing, |d| {
-                                    d.child(div().absolute().right_2().top_2().child(ui::icon(
-                                        "sliders",
-                                        16.,
-                                        theme::text(),
-                                    )))
-                                })
-                                .when(on && !editing, |d| {
-                                    d.child(
-                                        div()
-                                            .absolute()
-                                            .right_3()
-                                            .top_3()
-                                            .child(ui::dot(theme::live())),
-                                    )
-                                })
-                        } else if !roomy && count % 2 == 1 && i + 1 == count {
-                            tile.flex_row()
-                                .items_center()
-                                .px_4()
-                                .py_4()
-                                .child(ui::icon(icon, 32., accent))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_0p5()
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(title),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(px(size::SUBTITLE))
-                                                .text_color(if on { accent } else { theme::muted() })
-                                                .child(detail),
-                                        ),
-                                )
-                                .when(editing, |d| {
-                                    d.child(ui::icon("sliders", 20., theme::text()))
-                                })
-                                .when(on && !editing, |d| d.child(ui::dot(theme::live())))
+        let count = if devices { visible.len() } else { self.activities.len() };
+        let list = {
+            let mut list = if roomy { div().grid().grid_cols(2).gap_3() } else { card() };
+            for (i, d) in visible.into_iter().enumerate() {
+                let name = d.name.clone();
+                let id = d.id.clone();
+                let hidden = d.hide_on_remote;
+                let detail =
+                    if hidden { "Hidden on remote".into() } else { crate::profiles::detail(d) };
+                list = list.child(
+                    row(("item", i), i > 0 && !roomy)
+                        .when(roomy, |d| {
+                            d.min_w_0()
+                                .rounded(px(20.))
+                                .bg(theme::card())
+                                .border_1()
+                                .border_color(theme::border())
+                        })
+                        .children(android_node(&name, AndroidRole::Button))
+                        .child(ui::icon_tile(device_icon(d), false))
+                        .child(row_text(name.clone(), detail))
+                        .child(if editing {
+                            ui::icon("sliders", 20., theme::accent())
                         } else {
-                            tile.child(
-                                div()
-                                    .h(px(40.))
-                                    .flex()
-                                    .items_center()
-                                    .px_1()
-                                    .justify_between()
-                                    .child(ui::icon(icon, 32., accent))
-                                    .when(editing, |d| {
-                                        d.child(ui::icon("sliders", 20., theme::text()))
-                                    })
-                                    .when(on && !editing, |d| d.child(ui::dot(theme::live()))),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .px_1()
-                                    .pb_1()
-                                    .child(
-                                        div()
-                                            .line_height(px(20.))
-                                            .line_clamp(2)
-                                            .text_ellipsis()
-                                            .overflow_hidden()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(title),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(px(size::SUBTITLE))
-                                            .text_color(if on { accent } else { theme::muted() })
-                                            .child(detail),
-                                    ),
-                            )
-                        }
-                    })
-            };
-            list = list.child(
-                item.on_click(
-                    cx.listener(move |this, _: &ClickEvent, _, cx| match &change {
-                        Change::Device { .. } if editing => {
-                            this.home.editing_activities = false;
-                            this.begin_edit(&name, change.clone(), cx);
-                        }
-                        Change::Device { id, .. } => {
-                            this.home_open = false;
-                            this.tab = Tab::Devices;
-                            this.open_device_page(Some(id.clone()), cx);
-                        }
-                        Change::Activity { .. } if editing => {
-                            this.home.editing_activities = false;
-                            this.begin_edit(&name, change.clone(), cx);
-                        }
-                        Change::Activity { id, .. } => {
-                            if !on && this.pending.is_none() {
-                                this.start_activity(id.clone(), cx);
+                            ui::icon("chevron-right", 18., theme::outline())
+                        })
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if editing {
+                                let change = Change::Device { id: id.clone(), hidden };
+                                this.edit_from_card(&name, change, cx);
+                            } else {
+                                this.home_open = false;
+                                this.tab = Tab::Devices;
+                                this.open_device_page(Some(id.clone()), cx);
                             }
-                            this.close_home(cx);
-                        }
-                    }),
-                ),
-            );
-        }
+                        })),
+                );
+            }
+            list
+        };
         if count == 0 {
             body = body.child(if devices {
                 ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
@@ -915,10 +614,7 @@ impl HngApp {
                 })));
             d.child(self.home_links(devices, cx))
         });
-        match side {
-            Some(left) => div().flex().gap_4().items_start().child(left).child(body).into_any_element(),
-            None => body.into_any_element(),
-        }
+        body.into_any_element()
     }
 }
 

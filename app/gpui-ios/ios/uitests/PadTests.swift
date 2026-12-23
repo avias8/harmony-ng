@@ -32,7 +32,10 @@ final class PadTests: XCTestCase {
         shot("03 remote")
         side(.favorites); shot("04 favorites")
         side(.overview); shot("05 overview")
-        tapSettings(); shot("06 settings")
+        // The carousel covers the sidebar, so the settings open from its top right corner.
+        tapPoint(x: app.frame.width - 50, fromTop: 58)
+        pause(2)
+        shot("06 settings")
         side(.activity)
         shot("07 remote again")
         XCUIDevice.shared.orientation = .portrait
