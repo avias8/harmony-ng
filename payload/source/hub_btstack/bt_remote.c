@@ -1,7 +1,7 @@
 #include "bt_remote.h"
 #include "bt_pairing.h"
 #include "bt_hid.h"
-#include "bt_bdr.h"
+#include "bt_classic_input.h"
 #include "bt_listen.h"
 #include "bt_listen_report.h"
 #include "bt_ps3.h"
@@ -34,6 +34,7 @@
 #ifndef RF_API_PORT
 #define RF_API_PORT 8092 /* hub_rf's API, on the loopback only (rf_api.c) */
 #endif
+#include "bt_input_defaults.h"
 #define RF_LAYER_NAME_MAX 24 /* with its NUL, as hub_rf's (rf_keymap.c) */
 
 static cJSON *g_cached_map_json = NULL;
@@ -85,7 +86,7 @@ typedef struct {
     cJSON *held_binding;
 } bt_input_t;
 
-/* The BD remote (bt_bdr.c), after the BLE links */
+/* The Classic HID remote (bt_classic_input.c), after the BLE links */
 #define BT_INPUT_BD BT_INPUT_MAX
 static bt_input_t s_inputs[BT_INPUT_MAX + 1] = {[0 ... BT_INPUT_MAX] = {.wake_grace_active = true}};
 
@@ -875,14 +876,15 @@ static cJSON *map_btn_item(cJSON *obj, const char *btn) {
     return NULL;
 }
 
-static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
+/* What the map has for btn, whatever it is: {} or null there is a key someone turned off */
+static cJSON *bt_find_btn_item(const char *btn, const char *ctx) {
     cJSON *map = get_cached_map();
     if (!map) return NULL;
     const char *lkey = ctx ? strchr(ctx, '\n') : NULL;
     if (lkey) {
         cJSON *layer = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(map, "layers"), lkey + 1);
         cJSON *lb = cJSON_IsObject(layer) ? map_btn_item(layer, btn) : NULL;
-        if (lb) return cJSON_IsObject(lb) ? lb : NULL; /* {} or null there: the key does nothing in the layer */
+        if (lb) return lb; /* {} or null there: the key does nothing in the layer */
     }
     char act_id[32];
     bt_ctx_activity(ctx, act_id, sizeof(act_id));
@@ -898,7 +900,12 @@ static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
         if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
         if (def_obj && cJSON_IsObject(def_obj)) btn_obj = map_btn_item(def_obj, btn);
     }
-    return (btn_obj && cJSON_IsObject(btn_obj)) ? btn_obj : NULL;
+    return btn_obj;
+}
+
+static cJSON *bt_resolve_btn_obj(const char *btn, const char *ctx) {
+    cJSON *btn_obj = bt_find_btn_item(btn, ctx);
+    return cJSON_IsObject(btn_obj) ? btn_obj : NULL;
 }
 
 static bool bt_layer_name_ok(const char *name) {
@@ -1285,25 +1292,6 @@ static void bt_kd_arm_timer(void) {
     }
 }
 
-static cJSON *binding_for(cJSON *activities, const char *act_id, const char *btn) {
-    cJSON *binding = NULL;
-    if (act_id[0] && strcmp(act_id, "-1") != 0) {
-        cJSON *act_obj = cJSON_GetObjectItemCaseSensitive(activities, act_id);
-        if (act_obj && cJSON_IsObject(act_obj)) {
-            binding = cJSON_GetObjectItemCaseSensitive(act_obj, btn);
-        }
-    }
-    if (!binding) {
-        cJSON *def_obj = cJSON_GetObjectItemCaseSensitive(activities, "-1");
-        if (!def_obj) def_obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
-        if (def_obj && cJSON_IsObject(def_obj)) {
-            binding = cJSON_GetObjectItemCaseSensitive(def_obj, btn);
-        }
-    }
-
-    return binding;
-}
-
 /* A BD remote has at most one key down. Retain only its small request,
  * never a pointer into the map: releasing after a reload or activity switch
  * must reach the device that received the press. */
@@ -1341,9 +1329,9 @@ fail:
     cJSON_Delete(req);
 }
 
-/* "ps3:*": the BD remote passed straight through to a PlayStation 3 device. The key's code goes
- * out as it is (same bluetooth-bd-v1 code space), to the device's command with keyCode
- * "PS3:<code>", holds included. */
+/* "classic:*": a Classic HID remote input passed straight through to a compatible output device.
+ * The key's code goes out as it is, to the device's command with keyCode "PS3:<code>", holds
+ * included. Only for an input whose plugin declares those codes (bt_classic_input_ps3_code). */
 static void bd_press_code(const char *target, int code) {
     char keycode[8];
     snprintf(keycode, sizeof(keycode), "PS3:%02X", code & 0xFF);
@@ -1359,6 +1347,27 @@ static void bd_press_code(const char *target, int code) {
     }
     bd_held = req;
     bd_send_device(1);
+}
+
+/* A Classic HID remote's own binding of btn ("*": the passthrough). Maps saved with the fork's
+ * firmware up to 4.1.x and its apps name it "ps3:<button>": those keep working, and an activity's
+ * own entry goes before the default one under either name. */
+static cJSON *classic_binding(cJSON *activities, const char *act_id, const char *btn) {
+    static const char *const prefix[] = { "classic", "ps3" };
+    char key[32];
+    for (int a = 0; a < 2; a++) {
+        const char *act = a == 0 ? act_id : "-1";
+        if (a == 0 && (!act[0] || strcmp(act, "-1") == 0)) continue;
+        cJSON *obj = cJSON_GetObjectItemCaseSensitive(activities, act);
+        if (a == 1 && !obj) obj = cJSON_GetObjectItemCaseSensitive(activities, "default");
+        for (int i = 0; i < 2; i++) {
+            int len = snprintf(key, sizeof(key), "%s:%s", prefix[i], btn);
+            if (len <= 0 || (size_t)len >= sizeof(key)) continue;
+            cJSON *b = cJSON_GetObjectItemCaseSensitive(obj, key);
+            if (b) return b;
+        }
+    }
+    return NULL;
 }
 
 static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool bd) {
@@ -1378,7 +1387,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {
             fprintf(ef, "{\"timestamp\":%ld,\"button\":\"%s\",\"bdaddr\":\"%s\",\"event\":\"down\"}\n",
-                    (long)g_last_seen, btn, bd_addr_to_str(remote_device.addr));
+                    (long)g_last_seen, btn, bd ? bt_classic_input_addr_str() : bd_addr_to_str(remote_device.addr));
             fclose(ef);
         }
 
@@ -1393,7 +1402,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         FILE *ef = fopen(BT_EVENT_FILE, "a");
         if (ef) {
             fprintf(ef, "{\"timestamp\":%ld,\"button\":\"%s\",\"bdaddr\":\"%s\",\"event\":\"up\"}\n",
-                    (long)time(NULL), btn, bd_addr_to_str(remote_device.addr));
+                    (long)time(NULL), btn, bd ? bt_classic_input_addr_str() : bd_addr_to_str(remote_device.addr));
             fclose(ef);
         }
         char msg[160];
@@ -1407,11 +1416,12 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
     }
 
     if (bd && bd_held) {
-        if (is_press != 1) {
-            bd_send_device(is_press);
-            return;
-        }
-        bd_send_device(0);
+        /* Of these keys only one with its plugin's default had a press event: its hold and release
+         * follow it, also the release a new press stands in for */
+        if (in->held_binding) bt_button_event(in->held_btn, is_press == 2 ? 2 : 0, in->held_binding);
+        bd_send_device(is_press == 2 ? 2 : 0);
+        if (is_press != 2) bt_held_set(in, "", NULL);
+        if (is_press != 1) return;
     }
     kd_emit_t emits[4];
     uint64_t now = get_time_monotonic_ms();
@@ -1440,14 +1450,11 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         bt_ctx_activity(ctx, act_id, sizeof(act_id));
         cJSON *activities = cJSON_GetObjectItemCaseSensitive(map, "activities");
         if (!activities || !cJSON_IsObject(activities)) activities = map;
-        cJSON *ps3_obj = NULL;
-        char key[32];
-        int len = snprintf(key, sizeof(key), "ps3:%s", btn);
-        if (len > 0 && (size_t)len < sizeof(key)) ps3_obj = binding_for(activities, act_id, key);
-        cJSON *pass = ps3_obj ? NULL : binding_for(activities, act_id, "ps3:*");
+        cJSON *ps3_obj = classic_binding(activities, act_id, btn);
+        cJSON *pass = ps3_obj ? NULL : classic_binding(activities, act_id, "*");
         const char *pass_act = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "action"));
         const char *pass_dev = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(pass, "deviceId"));
-        int code = bt_bdr_button_code(btn);
+        int code = bt_classic_input_ps3_code(btn);
         if (pass_act && !strcmp(pass_act, "passthrough") && pass_dev && pass_dev[0] && code >= 0) {
             bd_press_code(pass_dev, code);
             return;
@@ -1482,6 +1489,18 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         }
     }
     cJSON *btn_obj = map ? bt_resolve_btn_obj(btn, ctx) : NULL;
+    if (!btn_obj && bd && !bt_find_btn_item(btn, ctx)) {
+        /* nobody mapped it: what its plugin gives it in the running activity */
+        char act_id[32];
+        bt_ctx_activity(ctx, act_id, sizeof(act_id));
+        cJSON *def = input_default_binding(btn, act_id, bt_classic_input_ps3_code);
+        if (def) {
+            bt_button_event(btn, 1, def);
+            bt_held_set(in, btn, cJSON_Duplicate(def, 1)); /* for its release: def is the table's */
+            bd_press_device(def, id_str(def, "deviceId"), id_str(def, "command"));
+            return;
+        }
+    }
     if (!btn_obj) {
         bt_button_event(btn, 1, NULL);
         if (!map) {
@@ -1516,8 +1535,8 @@ static void dispatch_button_event(bt_input_t *in, const char *btn, int is_press)
     dispatch_input(in, btn, is_press, false);
 }
 
-/* The BD remote (bt_bdr.c) is an input of its own, so its keys do not end or double a key held on
- * the BLE remote. bt_bdr.c gives the holds and the release. */
+/* The Classic HID remote is an input of its own, so its keys do not end or double a key held on
+ * the BLE remote. bt_classic_input.c gives the holds and the release. */
 void dispatch_bd_button_event(const char *btn, int is_press) {
     bt_input_t *in = &s_inputs[BT_INPUT_BD];
     if (is_press == 1) snprintf(in->active_btn, sizeof(in->active_btn), "%s", btn ? btn : "");

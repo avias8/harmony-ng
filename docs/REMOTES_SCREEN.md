@@ -81,7 +81,7 @@ lights; its caption is printed on it) and keys (`names` the Hub reports, `label`
 `round`, `tone`). Every shape is a rounded rectangle. The tests check that each key is on its
 body, that none overlap, that the touch keys are clear of the keys and the screen, that every model
 has its body, and that the drawings carry the names in `rf_keymap.c`, `bt_remote.c` and
-`bt_bdr.c`.
+`bt_classic_input.c`.
 
 ### Harmony Companion smart home keys
 

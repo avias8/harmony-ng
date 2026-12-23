@@ -146,6 +146,10 @@ def main():
     log = os.path.join(os.environ.get("TMPDIR", "/tmp"), "test_plugin_datagrams_%d.log" % os.getpid())
     with HubHarness(port=PORT, log_path=log, dry_run=False) as hub:
         install_plugin(hub)
+        # Start it now: the watchdog would do it within 10 s, and a start removes the plugin's
+        # socket, so a command sent just then was lost
+        st, res = hub.http_post("/api/plugins/action", {"id": PID, "action": "start"})
+        check(st == 200 and res.get("running"), "plugin process started", str((st, res)))
         sock = PluginResponder()
         try:
             st, status = hub.http_get("/api/status")
@@ -194,6 +198,17 @@ def main():
 
             ids = sock.wait_ids(4)
             check(len(ids) == 4 and len(set(ids)) == 4, "command datagrams carry unique request ids", str(ids))
+
+            # A "PS3:<code>" command of a plugin with a process is the plugin's, not a Bluetooth key
+            st, res = hub.http_post("/ir/new-device", {
+                "name": "Bidir PS3", "type": "plugin:" + PID, "plugin": PID,
+                "config": json.dumps({"host": "192.168.1.91"}),
+                "commands": json.dumps([{"name": "OkCmd", "keyCode": "PS3:54"}]),
+            })
+            ps3_id = str(res.get("deviceId") or res.get("id")) if isinstance(res, dict) else ""
+            st, res = hub.http_post("/api/ir-send", {"deviceId": ps3_id, "command": "OkCmd", "wait": True})
+            check(st == 200 and res.get("reply", {}).get("ok") is True,
+                  "a process plugin's PS3: command goes to the plugin", str((st, res)))
 
             # 1.5 State datagram
             st, res = hub.http_post("/api/ir-send", {"deviceId": dev_id, "command": "SendState", "wait": True})
