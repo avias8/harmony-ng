@@ -16,7 +16,7 @@ int main(void) {
     assert(read(radio[0], report, sizeof(report)) == sizeof(report));
     assert(report[5] == RF_MSG_VERSION_REPORT);
     assert((((unsigned)report[12] << 8) | report[11]) & RF_CAP_BUTTON_LABELS);
-    assert(report[14] == (RF_CAP_EXT_TAG | (RF_CAP_EXT_PAIR_MASK >> 16)));
+    assert(report[14] == (RF_CAP_EXT_TAG | ((RF_CAP_EXT_PAIR_MASK | RF_CAP_NAV_KEYS) >> 16)));
     assert(report[15] == RF_CAP_LAYOUT_TAG);
     close(radio[0]);
     close(radio[1]);
