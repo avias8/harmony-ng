@@ -1358,6 +1358,7 @@ __attribute__((weak)) void ui_apps_open(void) {}
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    receiver_track();
     theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_inline_notice = false;

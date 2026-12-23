@@ -296,7 +296,7 @@ All application messages are encapsulated in the payload section of Report `0x12
 | `0x44` | `RF_MSG_PLUGIN_CTRL` | Both | Remote plugins: list, remove, set a theme by name, launch, stop, prompt; the remote's list and app state (ACK'd) |
 | `0x45` | `RF_MSG_PLUGIN_DATA` | Both | Remote plugins: fragments of one gateway message between an app on the remote and the Hub (ACK'd) |
 | `0x46` | `RF_MSG_DEVICE_CMD_ICONS` | Hub -> Remote | Icons and `icon_only`/`confirm` flags for up to 7 consecutive device-page entries (ACK'd, not a config chunk); only to remotes that report `RF_CAP9_DEVICE_ICONS` in `VERSION_REPORT` `payload[9]` |
-| `0x49` | `RF_MSG_RECEIVER_INFO` | Hub -> Remote | Volume, mute, sound mode and incoming signal of the device on the remote's volume keys (ACK'd); only to remotes that report `RF_CAP9_RECEIVER` in `VERSION_REPORT` `payload[9]` |
+| `0x49` | `RF_MSG_RECEIVER_INFO` | Hub -> Remote | Volume, mute, sound mode, input and incoming signal of the device on the remote's volume keys (ACK'd); only to remotes that report `RF_CAP9_RECEIVER` in `VERSION_REPORT` `payload[9]` |
 | `0x80` | `RF_MSG_BT_PAIR_REQUEST` | Remote -> Hub | This fork: a step of the Bluetooth pairing opened on the remote |
 | `0x81` | `RF_MSG_BT_PAIR_STATUS` | Hub -> Remote | This fork: the Bluetooth pairing's state (ACK'd); only to remotes that report `RF_CAP_BT_PAIRING` |
 | `0x82` | `RF_MSG_DEVICE_CMD_META` | Hub -> Remote | This fork: a device's layout, its commands' groups and the commands on the nav keys (ACK'd); only to remotes that report `RF_CAP_DEVICE_LAYOUT` |
@@ -429,8 +429,8 @@ An entry's icon is its own `icon`, else the `icon` of the command it sends (the 
 What the device on the remote's volume keys reports (`docs/API.md` 13.4). The Hub finds the device for each slot from what its `VolumeUp` key sends in the running activity: the key layer, the activity's keys, then the fallback's. It sends an update when something changed, and again when a remote that did not acknowledge one is heard; not during a config push or an RF OTA.
 - `payload[0]`: part, `payload[1]`: sequence number of the update
 - part `0`: `payload[2]` flags, `payload[3]` volume (`0` to `100`, `0xFF` none), `payload[4..7]` device id (its first 4 bytes, as in `0x0C`), `payload[8..18]` the volume on the device's own scale
-- part `1`: `payload[2..24]` sound mode; part `2`: `payload[2..24]` incoming signal
-- flags: `0x01` something to show, `0x02` muted, `0x04` part 1 follows, `0x08` part 2 follows, `0x10` keep the mode and the signal of the last update (a change of the volume alone is one frame)
+- part `1`: `payload[2..24]` sound mode; part `2`: `payload[2..24]` incoming signal; part `3`: `payload[2..24]` the name of the selected input (`input` of `docs/API.md` 13.4, cut to 23 bytes)
+- flags: `0x01` something to show, `0x02` muted, `0x04` part 1 follows, `0x08` part 2 follows, `0x10` keep the texts of the last update (a change of the volume alone is one frame), `0x20` part 3 follows
 
 The remote shows an update once all its announced parts are there. Texts are UTF-8, NUL-padded.
 
