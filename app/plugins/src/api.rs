@@ -331,6 +331,10 @@ pub fn read_token(status: u16, body: &[u8]) -> Result<String, Problem> {
 pub const PREVIEW_CATALOG: &str =
     "https://raw.githubusercontent.com/avias8/harmony-ng-plugins/preview/repository.json";
 
+/// The official catalog. The Hub marks its entries `verified` once it has checked the signature.
+pub const OFFICIAL_CATALOG: &str =
+    "https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json";
+
 /// The marketplace's offers. An entry an app cannot install (no URL, no 64-hex SHA-256) is left
 /// out rather than failing them all.
 pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem> {
@@ -344,7 +348,9 @@ pub fn read_marketplace(status: u16, body: &[u8]) -> Result<Vec<Offer>, Problem>
         .marketplace
         .into_iter()
         .filter_map(|v| {
-            let source = if v["repository"] == PREVIEW_CATALOG
+            let source = if v["repository"] == OFFICIAL_CATALOG && v["verified"] == true {
+                Source::Official
+            } else if v["repository"] == PREVIEW_CATALOG
                 && v["platform"] == "v4"
                 && v["compatible"] == true
             {

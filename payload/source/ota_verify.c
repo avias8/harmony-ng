@@ -42,6 +42,19 @@ static const unsigned char g_catalog_keys[][OTA_PUBKEY_BYTES] = {
     { 0 } /* terminator, never used as a key */
 };
 
+/* The official Hub plugin catalog keys (ota_keys.h): for that catalog only */
+static const unsigned char g_plugin_catalog_keys[][OTA_PUBKEY_BYTES] = {
+    OTA_PLUGIN_CATALOG_PUBKEYS
+#ifdef OTA_EXTRA_PLUGIN_CATALOG_PUBKEY
+    { OTA_EXTRA_PLUGIN_CATALOG_PUBKEY },
+#endif
+    { 0 } /* terminator, never used as a key */
+};
+
+int ota_plugin_catalog_key_count(void) {
+    return (int)(sizeof(g_plugin_catalog_keys) / sizeof(g_plugin_catalog_keys[0])) - 1;
+}
+
 int ota_catalog_key_count(void) {
     return (int)(sizeof(g_catalog_keys) / sizeof(g_catalog_keys[0])) - 1;
 }
@@ -99,6 +112,11 @@ int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned ch
 
 int ota_verify_catalog_signature(const unsigned char *msg, size_t len, const unsigned char *sig) {
     return verify_with(g_catalog_keys, ota_catalog_key_count(), msg, len, sig) ||
+           verify_with(g_release_keys, ota_key_count(), msg, len, sig);
+}
+
+int ota_verify_plugin_catalog_signature(const unsigned char *msg, size_t len, const unsigned char *sig) {
+    return verify_with(g_plugin_catalog_keys, ota_plugin_catalog_key_count(), msg, len, sig) ||
            verify_with(g_release_keys, ota_key_count(), msg, len, sig);
 }
 

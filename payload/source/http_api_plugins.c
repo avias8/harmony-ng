@@ -269,6 +269,7 @@ int http_api_plugins_handle(int client_fd, const char *method, const char *path,
             if (!ok) cJSON_AddStringToObject(e, "incompatible_reason", why);
             e = next;
         }
+        plugin_mgr_show_once(cat);
         cJSON_AddItemToObject(resp, "marketplace", cat ? cat : cJSON_CreateArray());
         send_cjson_resp(client_fd, 200, resp);
         cJSON_Delete(resp);

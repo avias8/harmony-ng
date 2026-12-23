@@ -77,6 +77,11 @@ int main(void) {
     unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", other, 32);
     unhex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", other + 32, 32);
 
+    /* the test build's plugin catalog key (RFC 8032 test 2) */
+    unsigned char third[64];
+    unhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb", third, 32);
+    unhex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", third + 32, 32);
+
     const char payload[] = "hub package bytes\n";
     write_file(fpath, payload, sizeof(payload) - 1);
     char sha[65];
@@ -160,6 +165,36 @@ int main(void) {
         csm[5] ^= 1;
         CHECK(!ota_verify_catalog_signature((const unsigned char *)cat, strlen(cat), csm),
               "a changed signature is refused");
+    }
+
+    /* the official Hub plugin catalog: Harmony-NG's keys, which sign nothing else on this Hub */
+    {
+        const char cat[] = "{\"repo_name\":\"Official\",\"plugins\":[]}\n";
+        unsigned char csm[64 + sizeof(cat)];
+        unsigned long long clen;
+        const unsigned char *msg = (const unsigned char *)cat;
+        crypto_sign(csm, &clen, msg, strlen(cat), third);
+        CHECK(ota_plugin_catalog_key_count() >= 2, "the plugin catalog keys are built in");
+        CHECK(ota_verify_plugin_catalog_signature(msg, strlen(cat), csm) == 1,
+              "a plugin catalog key signs the plugin catalog");
+        CHECK(!ota_verify_signature(msg, strlen(cat), csm), "a plugin catalog key is no release key");
+        CHECK(ota_signature_class(msg, strlen(cat), csm) == OTA_CLASS_NONE,
+              "a plugin catalog key signs no firmware manifest");
+        CHECK(!ota_verify_catalog_signature(msg, strlen(cat), csm),
+              "a plugin catalog key does not sign the remote catalog");
+        write_file(mpath, manifest, strlen(manifest));
+        sign_to_file(third, manifest, strlen(manifest), spath);
+        text = ota_load_signed_manifest(mpath, spath, err, sizeof(err));
+        CHECK(text == NULL, "a firmware manifest signed with a plugin catalog key is refused");
+        free(text);
+        crypto_sign(csm, &clen, msg, strlen(cat), other);
+        CHECK(!ota_verify_plugin_catalog_signature(msg, strlen(cat), csm),
+              "a remote catalog key does not sign the plugin catalog");
+        crypto_sign(csm, &clen, msg, strlen(cat), sk);
+        CHECK(ota_verify_plugin_catalog_signature(msg, strlen(cat), csm) == 1,
+              "a release key also signs the plugin catalog");
+        csm[5] ^= 1;
+        CHECK(!ota_verify_plugin_catalog_signature(msg, strlen(cat), csm), "a changed signature is refused");
     }
 
     unlink(mpath);

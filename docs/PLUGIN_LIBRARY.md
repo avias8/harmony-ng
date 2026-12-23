@@ -185,6 +185,11 @@ once. The picked things' plugins (`devices::suggestions`, each plugin once) show
 with its `role_name` and `suggestion_line`; a thing's `thing_note` under them (Fire TV: works
 without a plugin; PS5: what each of its three plugins is for). AVA1 is `Advanced` and never first.
 
+An entry of the signed official catalog (`verified`) replaces the built-in pin of the same
+plugin once its version is the same or newer, on fork and official firmware. The Hub picked its
+archive, so the pin's platform and IPv6 rules do not apply. Any other plugin comes from the first
+catalog that lists it, unless the official one is newer or the only one this Hub accepts.
+
 The fork adds its preview catalog before the official catalog on new Hubs. Hubs with
 an explicit repository list keep it. The built-in pins cover Matter and Apple TV
 even without the preview catalog. Other devices use the Hub's marketplace.

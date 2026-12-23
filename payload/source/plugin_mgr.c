@@ -1733,6 +1733,7 @@ void plugin_mgr_watchdog_tick(void) {
 
 static const char *fork_format(const char *id);
 static int installed_fork(const char *id, const char *version, const cJSON *src);
+static int installed_official(const cJSON *src);
 
 cJSON *plugin_mgr_get_installed_json(void) {
     cJSON *arr = cJSON_CreateArray();
@@ -1801,6 +1802,8 @@ cJSON *plugin_mgr_get_installed_json(void) {
             cJSON *src = installed_source(de->d_name);
             cJSON_DeleteItemFromObjectCaseSensitive(manifest, "fork_source");
             cJSON_AddBoolToObject(manifest, "fork_source", installed_fork(de->d_name, cJSON_GetStringValue(j_ver), src));
+            cJSON_DeleteItemFromObjectCaseSensitive(manifest, "official_source");
+            cJSON_AddBoolToObject(manifest, "official_source", installed_official(src));
             cJSON_Delete(src);
         }
         cJSON_AddItemToObject(p_obj, "manifest", manifest);
@@ -2169,6 +2172,16 @@ static cJSON *installed_source(const char *plugin_id) {
     return src;
 }
 
+/* Catalog entries of the official repository exist only when its signature was valid (a catalog
+ * without one is rejected as a whole), so its URL as a selected entry's repository is proof enough */
+static int is_official_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
+}
+
+static int is_fork_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_FORK_REPO_URL) == 0;
+}
+
 /* The release URL pattern of a fork-reserved plugin for one platform (NULL: no such build) */
 static const char *fork_platform_format(const char *id, const char *platform) {
     int time64 = !strcmp(platform, "v4-time64");
@@ -2182,7 +2195,9 @@ static const char *fork_platform_format(const char *id, const char *platform) {
     return NULL;
 }
 
-/* Non-NULL when the id is reserved for the fork's own releases */
+/* Non-NULL when the id is reserved: it comes from the fork's own releases or the signed official
+ * catalog, never from a community feed or an unnamed URL. Once the official catalog carries every
+ * fork change of a plugin, its patterns above can go and it becomes a plugin like any other. */
 static const char *fork_format(const char *id) {
     return fork_platform_format(id, "v4");
 }
@@ -2214,6 +2229,11 @@ static int installed_fork(const char *id, const char *version, const cJSON *src)
     const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "url"));
     return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev")) &&
            (!repo || !strcmp(repo, HARMONY_FORK_REPO_URL)) && fork_release(id, version, url);
+}
+
+static int installed_official(const cJSON *src) {
+    return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev")) &&
+           is_official_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository")));
 }
 
 static int installed_repo(const char *id, char repo[512]) {
@@ -2252,13 +2272,16 @@ static int repo_is_configured(const char *repo) {
 /* Checked again under the install lock before replacing any files. An installed catalog
  * package stays bound to its repository while that repository is still configured. Once it
  * has been removed, another configured repository may take over. This does not promote a
- * checksum-only file to a trusted marketplace release. Reserved fork plugins never switch. */
+ * checksum-only file to a trusted marketplace release. A plugin from the fork catalog may move to
+ * the signed official catalog, never to an older version: that is how the fork's plugins go
+ * upstream without an uninstall. A reserved plugin moves between those two only. */
 static int release_ok(const char *id, const char *version, const char *url, const char *repo,
                       char *err, size_t size) {
     int reserved = fork_format(id) != NULL;
-    if (reserved && (!fork_release(id, version, url) ||
-                     (repo && *repo && strcmp(repo, HARMONY_FORK_REPO_URL)))) {
-        if (err) snprintf(err, size, "This plugin requires its matching fork release");
+    int official = is_official_repo_url(repo);
+    if (reserved && !official &&
+        (!fork_release(id, version, url) || (repo && *repo && !is_fork_repo_url(repo)))) {
+        if (err) snprintf(err, size, "This plugin installs only from the Harmony-NG or fork plugin catalog");
         return -1;
     }
     char path[256];
@@ -2268,22 +2291,22 @@ static int release_ok(const char *id, const char *version, const char *url, cons
     const char *old_repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
     cJSON *old = plugin_mgr_get_manifest_item(id, "version");
     const char *v = cJSON_GetStringValue(old);
-    int conflict = reserved ? !installed_fork(id, v, src) :
-                              (old_repo && *old_repo &&
+    int to_official = official && is_fork_repo_url(old_repo);
+    int conflict = reserved ? !installed_fork(id, v, src) && !installed_official(src) :
+                              (!to_official && old_repo && *old_repo &&
                                (!repo || !*repo || (strcmp(old_repo, repo) && repo_is_configured(old_repo))));
     /* An installed build of another platform cannot run on this Hub (an OTA crossed from v4 to
-     * v4-time64 under it) and its own repository has no build for this one: the official catalog
-     * carries no v4-time64 builds and a fork Hub cannot verify it. The fork catalog's build of
-     * the same plugin may replace it, so the user is not left uninstalling (which deletes the
+     * v4-time64 under it) and its own repository may have no build for this one. The fork
+     * catalog's build of the same plugin may replace it, so the user is not left uninstalling (which deletes the
      * plugin's settings and pairings in plugin-data; an install keeps them). */
-    if (conflict && !reserved && repo && !strcmp(repo, HARMONY_FORK_REPO_URL) && !installed_platform_ok(id))
+    if (conflict && !reserved && is_fork_repo_url(repo) && !installed_platform_ok(id))
         conflict = 0;
-    int downgrade = reserved && v && harmony_version_compare(v, version) > 0;
+    int downgrade = (reserved || to_official) && v && harmony_version_compare(v, version) > 0;
     cJSON_Delete(old);
     cJSON_Delete(src);
     if (!conflict && !downgrade) return 0;
     if (err) snprintf(err, size, "%s", conflict ? "Installed plugin has another or unknown source" :
-                                                 "A newer fork release is already installed");
+                                                 "A newer release is already installed");
     return -1;
 }
 
@@ -2301,6 +2324,31 @@ int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size) {
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url")),
         cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository")), err, size);
+}
+
+void plugin_mgr_show_once(cJSON *cat) {
+    cJSON *fork = cat ? cat->child : NULL;
+    while (fork) {
+        cJSON *next = fork->next, *official = NULL;
+        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "id"));
+        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "version"));
+        if (id && v && is_fork_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "repository"))))
+            cJSON_ArrayForEach(official, cat) {
+                const char *oid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "id"));
+                if (oid && !strcmp(id, oid) && is_official_repo_url(
+                        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "repository")))) break;
+            }
+        const char *ov = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "version"));
+        if (ov) {
+            int fork_ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fork, "compatible"));
+            int official_ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(official, "compatible"));
+            int keep_fork = fork_ok != official_ok ? fork_ok : harmony_version_compare(v, ov) > 0;
+            cJSON *drop = keep_fork ? official : fork;
+            if (drop == next) next = next->next;
+            cJSON_Delete(cJSON_DetachItemViaPointer(cat, drop));
+        }
+        fork = next;
+    }
 }
 
 /* Browser proxy installs only carry the verified bytes and digest. Recover the
@@ -2540,11 +2588,12 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             if (rc) rc = pm_fail(err_msg, err_msg_sz, (match == CATALOG_AMBIGUOUS || match == CATALOG_MIRRORED)
                                  ? AMBIGUOUS_RELEASE : "Plugin ID or version differs from the selected release");
             else rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
-            if (rc == 0 && fork_format(plug_id)) source_repo = HARMONY_FORK_REPO_URL;
+            if (rc == 0 && fork_format(plug_id) && !is_official_repo_url(source_repo))
+                source_repo = HARMONY_FORK_REPO_URL;
             /* Whatever its catalog entry says, a remote plugin from a repository must come from
-             * the fork's own catalog. A local upload or a checksum-pinned URL names no repository. */
+             * the fork's own catalog or the signed official one. A local upload or a checksum-pinned URL names no repository. */
             if (rc == 0 && is_remote_manifest(manifest) && source_repo && source_repo[0] &&
-                strcmp(source_repo, HARMONY_FORK_REPO_URL))
+                !is_fork_repo_url(source_repo) && !is_official_repo_url(source_repo))
                 rc = pm_fail(err_msg, err_msg_sz, "Remote plugins install only from the Harmony-NG plugin catalog");
         }
         if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev,
@@ -2823,6 +2872,11 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
                 !fork_format(plugin_id) &&
                 (pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, HARMONY_FORK_REPO_URL, NULL, &selected)) != -1)
                 snprintf(repo, sizeof(repo), "%s", HARMONY_FORK_REPO_URL);
+            /* The fork catalog drops a plugin once the official one carries it: go on there
+             * (release_ok refuses an older version) */
+            else if (pmatch == -1 && is_fork_repo_url(repo) &&
+                     (pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, HARMONY_DEFAULT_REPO_URL, NULL, &selected)) != -1)
+                snprintf(repo, sizeof(repo), "%s", HARMONY_DEFAULT_REPO_URL);
             if (!pmatch || pmatch == CATALOG_SHARED) {
                 if (pmatch == CATALOG_SHARED) {
                     selected.version[0] = '\0';
@@ -3044,19 +3098,21 @@ int plugin_mgr_remove_repository(const char *url) {
     return res;
 }
 
-/* Reserve these IDs even if the fork feed is unreachable or the cached
+/* Reserve these IDs for the fork and official catalogs even if the fork feed is unreachable or the cached
  * catalog predates the migration. Other plugins can come from community feeds. */
 static int allowed_catalog_entry(const cJSON *entry) {
     const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
     if (!cJSON_IsString(id)) return 0;
-    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
-    /* A remote plugin takes over the BD remote channel: only the fork's own catalog lists one */
-    if (is_remote_manifest(entry) && !(repo && !strcmp(repo, HARMONY_FORK_REPO_URL))) return 0;
-    if (!fork_format(id->valuestring)) return 1;
+    const char *repo = current_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository")));
+    int official = is_official_repo_url(repo) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "verified"));
+    /* A remote plugin takes over the BD remote channel: only the fork's own catalog and the
+     * signed official one list one */
+    if (is_remote_manifest(entry) && !is_fork_repo_url(repo) && !official) return 0;
+    if (!fork_format(id->valuestring) || official) return 1;
     const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
     const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url"));
     const char *sha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
-    return repo && !strcmp(repo, HARMONY_FORK_REPO_URL) &&
+    return is_fork_repo_url(repo) &&
            sha && strlen(sha) == 64 && strspn(sha, "0123456789abcdefABCDEF") == 64 &&
            fork_platform_release(id->valuestring, manifest_platform(entry), version, url);
 }
@@ -3097,11 +3153,7 @@ int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const ch
         sig_buf[copy_len] = '\0';
         if (!ota_parse_sig_hex(sig_buf, sig)) return 0;
     }
-    return ota_verify_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
-}
-
-static int is_official_repo_url(const char *url) {
-    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
+    return ota_verify_plugin_catalog_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
 }
 
 /* Adds the official entries of a cached catalog whose signature was valid to out (NULL: only

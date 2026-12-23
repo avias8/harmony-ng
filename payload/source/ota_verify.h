@@ -29,6 +29,11 @@ int ota_verify_signature(const unsigned char *msg, size_t len, const unsigned ch
 int ota_verify_catalog_signature(const unsigned char *msg, size_t len, const unsigned char *sig);
 int ota_catalog_key_count(void);
 
+/* The same for repository.json of the official Hub plugin catalog: its own keys
+ * (OTA_PLUGIN_CATALOG_PUBKEYS) or a release key. Those keys never verify anything else. */
+int ota_verify_plugin_catalog_signature(const unsigned char *msg, size_t len, const unsigned char *sig);
+int ota_plugin_catalog_key_count(void);
+
 /* Parse 128 hex characters (blanks and a trailing newline allowed) into 64 bytes. */
 int ota_parse_sig_hex(const char *text, unsigned char sig[OTA_SIG_BYTES]);
 

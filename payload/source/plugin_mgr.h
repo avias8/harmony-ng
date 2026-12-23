@@ -138,6 +138,11 @@ int plugin_mgr_version_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
  * Hub's or "any", else -1 with the reason in err_msg */
 int plugin_mgr_ipv6_available(void);
 int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size);
+
+/* The marketplace as shown: a plugin that both the fork's and the official catalog list stays once,
+ * as the entry this Hub takes ("compatible", set by the caller), else the newer one, else the
+ * official one. Installs and pulls still look in the whole catalog. */
+void plugin_mgr_show_once(cJSON *cat);
 int plugin_mgr_platform_ok(const cJSON *entry, char *err_msg, size_t err_msg_sz);
 
 /* 1 when the marketplace lists the entry here: a platform this box runs, or another one of the same
