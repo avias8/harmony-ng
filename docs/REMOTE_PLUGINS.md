@@ -359,12 +359,15 @@ the focus with the arrows and types PIN digits itself:
  "focus": "start"}
 ```
 
+- A focused `pin` shows a keypad under its boxes (1-9, delete, 0, OK), worked with the arrows and
+  OK or by touch, so a remote without number keys can type a code. The items after the pin are
+  off the screen while it shows; down from the keypad's last row goes to them.
 - At most 16 items. `progress` -1 means busy. A list longer than the screen scrolls with the
   focus.
 - A text that starts with `@` comes from the package's `locale/<lang>.json`, with
   `locale/en.json` as fallback, so a view needs no translation code.
 - The app gets `HNG_EV_VIEW` events: `{"event":"select","id":...}` for OK or a tap,
-  `{"event":"pin","id":...,"value":"123456"}` when the digits are in, and `{"event":"back"}`
+  `{"event":"pin","id":...,"value":"123456"}` when the digits are in (or at the keypad's OK), and `{"event":"back"}`
   for the back arrow, when the app takes Back (`"keys": ["back"]`). An app that does not take
   Back is left by it.
 - A new view keeps the focus on the item with the same id, unless `focus` names another.

@@ -154,6 +154,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_gateway" "$SCRIPT_DIR/test_remote_plugin_gateway.c" \
     "$REPO_ROOT/payload/source/cJSON.c" "$REPO_ROOT/payload/source/mqtt_client.c" "$REPO_ROOT/payload/source/hub_mqtt_topics.c" \
     "$REPO_ROOT/payload/source/bt_status_api.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_plugin_view" \
+    "$SCRIPT_DIR/test_remote_plugin_view.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_remote_plugin_view"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_cjson_nesting" "$SCRIPT_DIR/test_cjson_nesting.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_cjson_nesting"
 
 # The remote's main loop (the real remote_main.c) on the mock: a hard key pressed with the screen

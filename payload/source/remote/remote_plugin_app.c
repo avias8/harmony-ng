@@ -676,7 +676,7 @@ bool remote_plugin_app_key(int code, int value) {
     bool view_taken = s_view_taken[code / 8] & (1u << (code % 8));
     if (value != HNG_KEY_PRESS && view_taken) {
         /* a held arrow keeps moving the focus; the release ends it, sent to no one */
-        if (value == HNG_KEY_REPEAT && fg && (code == 103 || code == 108) &&
+        if (value == HNG_KEY_REPEAT && fg && (code == 103 || code == 108 || code == 105 || code == 106) &&
             rview_key(code, view_ev + 1, sizeof(view_ev) - 1))
             g_screen_dirty = true;
         if (value == HNG_KEY_RELEASE) s_view_taken[code / 8] &= (uint8_t)~(1u << (code % 8));
