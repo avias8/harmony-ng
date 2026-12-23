@@ -1416,11 +1416,12 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
     }
 
     if (bd && bd_held) {
-        if (is_press != 1) {
-            bd_send_device(is_press);
-            return;
-        }
-        bd_send_device(0);
+        /* Of these keys only one with its plugin's default had a press event: its hold and release
+         * follow it, also the release a new press stands in for */
+        if (in->held_binding) bt_button_event(in->held_btn, is_press == 2 ? 2 : 0, in->held_binding);
+        bd_send_device(is_press == 2 ? 2 : 0);
+        if (is_press != 2) bt_held_set(in, "", NULL);
+        if (is_press != 1) return;
     }
     kd_emit_t emits[4];
     uint64_t now = get_time_monotonic_ms();
@@ -1495,6 +1496,7 @@ static void dispatch_input(bt_input_t *in, const char *btn, int is_press, bool b
         cJSON *def = input_default_binding(btn, act_id, bt_classic_input_ps3_code);
         if (def) {
             bt_button_event(btn, 1, def);
+            bt_held_set(in, btn, cJSON_Duplicate(def, 1)); /* for its release: def is the table's */
             bd_press_device(def, id_str(def, "deviceId"), id_str(def, "command"));
             return;
         }
