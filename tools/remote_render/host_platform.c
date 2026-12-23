@@ -74,3 +74,10 @@ void rf_stop_pairing(void) {}
 void rf_unpair(void) {}
 void send_remote_config_backup_rf(void) {}
 void send_version_report_rf(void) {}
+
+/* Trial build only: the renderer has no remote apps. */
+#include <stdbool.h>
+bool remote_plugin_app_open_for(const char *permission, unsigned bt_profile, const char *args) {
+    (void)permission; (void)bt_profile; (void)args;
+    return false;
+}

@@ -411,13 +411,14 @@ build_remote() {
     if [ "$ARM_TC_VER" != "2017.05" ]; then
         echo "[-] Building the bundled remote apps (ARM)..."
         mkdir -p "$bundled_dir"
-        local bundled_args=() id src
+        local id src
+        set --
         for id in net-pair bt-pair; do
             src="$REPO_ROOT/tools/remote_plugin_sdk/examples/$id"
-            "$ARM_CC" -static $NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source/remote -Itools/remote_plugin_sdk "$src/src/${id/-/_}.c" -o "$bundled_dir/$id"
-            bundled_args+=("$id=$src=$bundled_dir/$id")
+            "$ARM_CC" -static $NOPIE -Os -s -Wall -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source/remote -Itools/remote_plugin_sdk "$src/src/$(echo "$id" | tr - _).c" -o "$bundled_dir/$id"
+            set -- "$@" "$id=$src=$bundled_dir/$id"
         done
-        python3 "$SCRIPT_DIR/gen_bundled_apps.py" "$bundled_dir/remote_bundled_apps_data.h" "${bundled_args[@]}"
+        python3 "$SCRIPT_DIR/gen_bundled_apps.py" "$bundled_dir/remote_bundled_apps_data.h" "$@"
         BUNDLED_FLAGS="-DHNG_BUNDLED_APPS -Ibuild/tmp/bundled-apps"
     fi
     echo "[-] Building remote_ui (ARM)..."
