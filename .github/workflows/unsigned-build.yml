@@ -1,0 +1,357 @@
+# Builds OTA files without signing or publishing anything (not for main).
+name: Unsigned OTA build
+on:
+  push:
+    branches: [claude/hub-4.2.0-final]
+permissions:
+  contents: read
+env:
+  VERSION: '4.2.0'
+jobs:
+  build-webui:
+    name: Build WebUI & Gzip Assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Sync Version
+        run: python scripts/bump_version.py --version ${{ env.VERSION }}
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: |
+            app/ui/package-lock.json
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v15
+        with:
+          version: 6.0.13
+      - name: Package Svelte UI and remote screen renderer
+        run: |
+          python3 build/build_webui.py
+          test -f payload/www/index.html.gz
+          test -f payload/www/assets/remote_render.wasm.gz
+          test ! -e payload/www/app
+
+      # Recorded with the release (scripts/app_size.py); its budgets are checked by app-ui.yml.
+      # A size that cannot be measured does not stop a release
+      - name: Measure the new app
+        id: app-size
+        continue-on-error: true
+        working-directory: app/ui
+        run: npm run size -- --json size.json
+      - name: Archive the new app's size
+        if: steps.app-size.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-ui-size
+          path: app/ui/size.json
+      - name: Archive WebUI artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: webui-assets
+          path: payload/www/
+
+  build-remote:
+    name: Build Remote ARM Binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # the 6.18 kernel/rootfs set SOURCE_DATE_EPOCH from git log of their sources
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Sync Version
+        run: python scripts/bump_version.py --version ${{ env.VERSION }}
+      - name: Cache Bootlin ARM Toolchain
+        id: cache-arm-toolchain
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains
+          key: bootlin-armv5-uclibc-2026.08-1-2e78440c4b37
+      - name: Install Bootlin ARMv5 uClibc Toolchain
+        if: steps.cache-arm-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          # Pinned by SHA-256 as well as by name (the cache step keeps whatever was fetched once)
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2026.08-1.tar.xz"
+          echo "2e78440c4b37a9c84d6165f12fd2525e72bf88c32445e1c3400d1e01384c92ce  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
+      - name: Compile Remote Binaries & Extended BusyBox
+        run: |
+          chmod +x build/*.sh
+          ./build/compile_all.sh remote
+          ./build/build_busybox.sh arm
+          # static BusyBox for remotes on the stock kernel (remote/deploy_remote.py installs it
+          # there, for tools/install_remote_kernel6.py): the 64-bit time build needs Linux 6.18
+          curl -fsSL -o "$RUNNER_TEMP/toolchain2017.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "9afe6d92b2fdb5eee75c90f776374d19aa1203d5679651b289a4030dc9982036  $RUNNER_TEMP/toolchain2017.tar.bz2" | sha256sum -c -
+          [ -d build/toolchains/armv5-eabi--uclibc--stable ] || tar -xjf "$RUNNER_TEMP/toolchain2017.tar.bz2" -C build/toolchains/
+          TOOLCHAIN_VER=2017.05 ./build/build_busybox.sh arm
+          mkdir -p build/output/remote
+          [ -f remote/bin/busybox ] && cp -f remote/bin/busybox build/output/remote/ || true
+          cp -f remote/bin/busybox_stock build/output/remote/busybox_stock
+          [ -f remote/bin/dropbearmulti_musl ] && cp -f remote/bin/dropbearmulti_musl build/output/remote/ || true
+          [ -f remote/b64dec_tiny ] && cp -f remote/b64dec_tiny build/output/remote/ || true
+          if [ -f build/output/remote/dropbearmulti_musl ]; then
+            for link in dropbear dropbearkey scp; do
+              cp -f build/output/remote/dropbearmulti_musl "build/output/remote/$link"
+            done
+          fi
+          # /data/mknod: the stock-kernel BusyBox, which runs on both kernels
+          cp -f build/output/remote/busybox_stock build/output/remote/mknod
+          (cd build/output/remote && gzip -c -9 remote_ui > remote_ui.gz)
+          ls -lh build/output/remote
+      - name: Archive Remote Binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: remote-binaries
+          path: build/output/remote/
+      # the Linux 6.18 system of the screen remotes (tools/install_remote_kernel6.py), built here as
+      # its root file system needs the ARM BusyBox of the step above
+      - name: Install kernel build tools
+        run: |
+          # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
+          # the step: the packages come from Ubuntu, and one that apt could not list stops the install
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-arm-linux-gnueabi flex bison bc xz-utils u-boot-tools squashfs-tools
+      - name: Cache kernel source
+        id: cache-kernel-src
+        uses: actions/cache@v5
+        with:
+          path: ~/kbuild6/linux-6.18.65.tar.xz
+          key: linux-6.18.65
+      - name: Download kernel source
+        if: steps.cache-kernel-src.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kbuild6
+          # build/build_kernel6_remote.sh checks its SHA-256
+          curl -fsSL -o ~/kbuild6/linux-6.18.65.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.65.tar.xz"
+      - name: Build the remote's Linux 6.18 kernel and root file system
+        run: |
+          # BusyBox and dropbear of the root file system link the C library it ships (as the
+          # shared-library remote_ui does)
+          LINK=shared ./build/build_busybox.sh arm
+          ./build/build_minimal_dropbear.sh arm
+          WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6_remote.sh
+          STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6_remote.sh
+          # the bundle's kernel6/: what tools/install_remote_kernel6.py takes from it
+          mkdir -p build/output/kernel6_remote_asset
+          cp -f build/output/kernel6_remote/harmony-remote.uImage build/output/kernel6_remote/harmony-remote-rootfs.sqfs build/output/kernel6_remote_asset/
+          for s in init usb_gadget.sh; do tr -d '\r' < build/kernel6_remote/$s > build/output/kernel6_remote_asset/$s; done
+          ls -l build/output/kernel6_remote_asset
+      - name: Archive the remote's Linux 6.18 System
+        uses: actions/upload-artifact@v7
+        with:
+          name: kernel6-remote-images
+          path: build/output/kernel6_remote_asset/
+
+  build-hub:
+    name: Build Hub MIPS Binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Sync Version
+        run: python scripts/bump_version.py --version ${{ env.VERSION }}
+      - name: Cache Bootlin MIPS Toolchain
+        id: cache-mips-toolchain
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622-2017.05-a75aeb0f82ea
+      - name: Install Bootlin MIPS uClibc Toolchains
+        if: steps.cache-mips-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          # Pinned by SHA-256 as well as by name (the cache step keeps whatever was fetched once)
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
+          echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
+          # Keep 2017.05 for static stock-2.6.31 Hub tools (stock_tools/busybox)
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+      # build/build_btstack.sh fetches BTstack from GitHub only when build/tmp/btstack is not the
+      # pinned commit, so a cache hit needs no download. The key is the pinned commit; the patch
+      # is applied to a clean tree on every build, and the tree is reset before the cache is saved.
+      - name: Read the pinned BTstack commit
+        id: btstack-commit
+        run: |
+          commit=$(sed -n 's/^BTSTACK_COMMIT="\([0-9a-f]*\)".*/\1/p' build/build_btstack.sh)
+          [ -n "$commit" ] || { echo "BTSTACK_COMMIT not found in build/build_btstack.sh"; exit 1; }
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Cache BTstack Sources
+        uses: actions/cache@v5
+        with:
+          path: build/tmp/btstack
+          key: btstack-${{ steps.btstack-commit.outputs.commit }}
+      - name: Compile Hub Binaries & Extended BusyBox
+        run: |
+          chmod +x build/*.sh
+          ./build/compile_all.sh all
+          # static BusyBox for stock Hubs (tools/root_hub_usb.py, tools/backup_hub.py): payload/bin/busybox_stock
+          TOOLCHAIN_VER=2017.05 LINK=static ./build/build_busybox.sh mips
+          mkdir -p build/output/stock_tools
+          cp -f payload/bin/busybox_stock build/output/stock_tools/busybox
+          cp -f tools/bin/dropbearmulti_mips build/output/stock_tools/dropbearmulti_mips
+          mkdir -p build/output/hub
+          cp -a payload/bin/hub_* build/output/hub/ 2>/dev/null || cp -f payload/bin/hub_* build/output/hub/
+          # shared BearSSL for plugins (scripts/publish_ota.py puts it in hub_ota.tar.gz as lib/)
+          cp -f payload/lib/libbearssl.so.0 build/output/hub/
+          # the platform of these binaries (build/compile_all.sh): publish_ota.py and deploy_hub.py
+          cp -f build/output/platform build/output/hub/platform
+          # the C library they were built with: publish_ota.py compares it with the remote's
+          cp -f build/output/libc build/output/hub/libc
+          (cd build/output/hub && gzip -c -9 hub_daemon > hub_daemon.gz)
+          ls -lh build/output/hub
+          # BTstack dev build (info logs) and the two .debug files: a release asset of their own,
+          # never in the bundle or the OTA package
+          mkdir -p build/output/btstack_dev_asset
+          cp -f build/output/hub_btstack_dev build/output/hub_btstack_dev.debug build/output/hub_btstack.debug build/output/btstack_dev_asset/
+      - name: Reset the BTstack tree for the cache
+        run: git -C build/tmp/btstack checkout -q -- . && git -C build/tmp/btstack clean -fdq
+      - name: Archive Hub Binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: hub-binaries
+          path: build/output/hub/
+      - name: Archive Stock Hub Tools
+        uses: actions/upload-artifact@v7
+        with:
+          name: stock-tools
+          path: build/output/stock_tools/
+      - name: Archive BTstack Dev Build
+        uses: actions/upload-artifact@v7
+        with:
+          name: hub-btstack-dev
+          path: build/output/btstack_dev_asset/
+
+  build-kernel6:
+    name: Build Linux 6.18 Hub System (kernel + root file system)
+    runs-on: ubuntu-24.04
+    env:
+      KVER: '6.18.65'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # the image time stamps are the last commit of the Hub system's sources
+          # (SOURCE_DATE_EPOCH in build/build_kernel6.sh): a shallow clone would give HEAD's
+          fetch-depth: 0
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Sync Version
+        run: python scripts/bump_version.py --version ${{ env.VERSION }}
+      - name: Cache Bootlin MIPS Toolchains
+        id: cache-mips-toolchain
+        uses: actions/cache@v5
+        with:
+          path: build/toolchains
+          key: bootlin-mips32-uclibc-2026.08-1-bc4529aec622-2017.05-a75aeb0f82ea
+      - name: Install Bootlin MIPS uClibc Toolchains
+        if: steps.cache-mips-toolchain.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p build/toolchains
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.xz" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2026.08-1.tar.xz"
+          echo "bc4529aec62251d2dc59215944354b571dd8a66c4cfb17a552663f50a6d9e290  $RUNNER_TEMP/toolchain.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/toolchain.tar.xz" -C build/toolchains/
+          # 2017.05 (uClibc-ng 1.0.24) for the static rescue hub_util: it runs on stock 2.6.31 Hubs
+          curl -fsSL -o "$RUNNER_TEMP/toolchain.tar.bz2" "https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2017.05-toolchains-1-1.tar.bz2"
+          echo "a75aeb0f82eaeaf1989a7dfdf80219486b5ed1470c29c6f253fbcf824922c29f  $RUNNER_TEMP/toolchain.tar.bz2" | sha256sum -c -
+          tar -xjf "$RUNNER_TEMP/toolchain.tar.bz2" -C build/toolchains/
+      - name: Install kernel build tools
+        run: |
+          # a failing source of the runner image (packages.microsoft.com 403, 2026-12-13) does not stop
+          # the step: the packages come from Ubuntu, and one that apt could not list stops the install
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y gcc-mips-linux-gnu flex bison bc xz-utils u-boot-tools squashfs-tools pkg-config
+      - name: Cache kernel source
+        id: cache-kernel-src
+        uses: actions/cache@v5
+        with:
+          path: ~/kbuild6/linux-${{ env.KVER }}.tar.xz
+          key: linux-${{ env.KVER }}
+      - name: Download kernel source
+        if: steps.cache-kernel-src.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/kbuild6
+          # build/build_kernel6.sh checks its SHA-256
+          curl -fsSL -o ~/kbuild6/linux-$KVER.tar.xz "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz"
+      - name: Build the system tools, kernel and root file system
+        run: |
+          chmod +x build/*.sh
+          ./build/compile_all.sh util
+          # the rescue hub_util runs on stock 2.6.31 Hubs: build it with 2017.05 (uClibc-ng 1.0.24)
+          LINK=static TOOLCHAIN_VER=2017.05 ./build/compile_all.sh util
+          ./build/build_busybox.sh mips
+          LINK=static ./build/build_busybox.sh mips
+          ./build/build_minimal_dropbear.sh
+          ./build/build_wpa_supplicant.sh
+          ./build/build_bluez_tools.sh
+          ./build/build_e2fsprogs.sh
+          BUSYBOX="$PWD/payload/bin/busybox" RECOVERY_DROPBEAR="$PWD/tools/bin/dropbearmulti_mips" WORK="$RUNNER_TEMP/kwork" ./build/build_kernel6.sh
+          STAGE="$RUNNER_TEMP/rootfs" ./build/build_rootfs6.sh
+          # what tools/install_kernel6.py needs, in the layout of the release bundle (kernel6/)
+          mkdir -p build/output/kernel6_asset/static
+          cp -f build/output/kernel6/harmony-hub-flash.uImage build/output/kernel6/harmony-hub-recovery.uImage build/output/kernel6/harmony-hub-rootfs.sqfs build/output/kernel6_asset/
+          # the kernel module packages of this build (docs/KERNEL_PACKAGES.md): for the OTA manifest
+          # (kernel6/pkg/) and for tools/install_kernel6.py (kpkg/ beside the images); kpkg/index and
+          # kbuild-id tell both which packages the build has, so that a missing one is noticed
+          mkdir -p build/output/kernel6_asset/kpkg
+          cp -f build/output/kernel6/kpkg/*.tar.gz build/output/kernel6/kpkg/index build/output/kernel6_asset/kpkg/
+          cp -f build/output/kernel6/kbuild-id build/output/kernel6_asset/
+          cp -f build/output/kernel6/static/hub_util build/output/kernel6_asset/static/
+          for s in rc.sh udhcpc.sh modprobe.sh usb_gadget.sh; do tr -d '\r' < build/kernel6/$s > build/output/kernel6_asset/$s; done
+          ls -lR build/output/kernel6_asset
+      - name: Archive Linux 6.18 System
+        uses: actions/upload-artifact@v7
+        with:
+          name: kernel6-images
+          path: build/output/kernel6_asset/
+
+  package:
+    needs: [build-webui, build-remote, build-hub, build-kernel6]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Sync Version
+        run: python scripts/bump_version.py --version ${{ env.VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: webui-assets
+          path: payload/www/
+      - uses: actions/download-artifact@v8
+        with:
+          name: remote-binaries
+          path: build/output/remote/
+      - uses: actions/download-artifact@v8
+        with:
+          name: hub-binaries
+          path: build/output/hub/
+      - uses: actions/download-artifact@v8
+        with:
+          name: kernel6-images
+          path: build/output/kernel6/
+      - name: Package, unsigned
+        run: |
+          cp -f build/output/hub/platform build/output/hub/libc build/output/ || true
+          python scripts/publish_ota.py --version "$VERSION" --channel beta --staging-tarball "ota-unsigned-v$VERSION.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ota-unsigned
+          path: ota-unsigned-v*.tar.gz
+          if-no-files-found: error
