@@ -1027,7 +1027,7 @@ static bool can_pair(void) {
 /* An installed pairing app takes the place of the built-in screen */
 static void open_pairing(void) {
     const rf_device_t *dev = &g_rf_devices[g_browse_dev];
-    if (!remote_plugin_app_open_for("plugin.pair", dev->id)) ui_netpair_start(dev);
+    if (!remote_plugin_app_open_for("plugin.pair", 0, dev->id)) ui_netpair_start(dev);
 }
 
 static int pair_width(void) {

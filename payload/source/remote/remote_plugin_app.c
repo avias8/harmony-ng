@@ -1045,7 +1045,7 @@ static int scan_apps(app_entry_t *out, int max) {
     return n;
 }
 
-bool remote_plugin_app_open_for(const char *permission, const char *dev_id) {
+bool remote_plugin_app_open_for(const char *permission, unsigned bt_profile, const char *args) {
     if (!remote_plugin_api_version()) return false;
     char best[RF_PLUGIN_ID_MAX + 1] = "";
     DIR *d = opendir(RPLUGIN_APP_DIR);
@@ -1056,13 +1056,14 @@ bool remote_plugin_app_open_for(const char *permission, const char *dev_id) {
         rpkg_manifest_t m;
         snprintf(dir, sizeof(dir), RPLUGIN_APP_DIR "/%.16s", e->d_name);
         if (rpkg_read_manifest(dir, &m, err, sizeof(err)) != 0 || m.type != RF_PLUGIN_TYPE_APP ||
-            strcmp(m.id, e->d_name) != 0 || !(m.entries & RPKG_ENTRY_DEVICE)) continue;
+            strcmp(m.id, e->d_name) != 0 || !(m.entries & RPKG_ENTRY_DEVICE) ||
+            (m.bt_profiles & bt_profile) != bt_profile) continue;
         for (int i = 0; i < RPKG_PERMISSIONS_MAX; i++)
             if (strcmp(m.permissions[i], permission) == 0) snprintf(best, sizeof(best), "%s", m.id);
     }
     if (d) closedir(d);
     /* a failed start says nothing: the built-in screen follows */
-    return best[0] && remote_plugin_app_launch(best, RF_PLUGIN_ENTRY_DEVICE, dev_id, true) == 0;
+    return best[0] && remote_plugin_app_launch(best, RF_PLUGIN_ENTRY_DEVICE, args, true) == 0;
 }
 
 int remote_plugin_app_count(void) {

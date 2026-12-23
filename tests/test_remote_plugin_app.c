@@ -463,14 +463,15 @@ int main(void) {
     CHECK(!remote_plugin_app_running("game") && last_state("game") == RF_APP_STATE_STOPPED, "it is stopped, not crashed");
 
     /* the device page's action: only an app with the "device" entry and the permission */
-    CHECK(!remote_plugin_app_open_for("plugin.pair", "5"), "an app of the Apps picker only is not the device's");
+    CHECK(!remote_plugin_app_open_for("plugin.pair", 0, "5"), "an app of the Apps picker only is not the device's");
     put(RPLUGIN_APP_DIR "/game/manifest.json",
         "{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"game\",\"name\":\"Game\",\"version\":\"1.0.0\","
         "\"platform\":\"v4-time64\",\"libc\":\"static\",\"entrypoint\":\"bin/app\",\"draw\":\"canvas\","
         "\"entries\":[\"device\"],\"keys\":[],\"memory_kb\":16384,\"permissions\":[\"plugin.pair\"]}");
-    CHECK(!remote_plugin_app_open_for("bt.pair", "5"), "not for another permission");
+    CHECK(!remote_plugin_app_open_for("bt.pair", 0, "5"), "not for another permission");
+    CHECK(!remote_plugin_app_open_for("plugin.pair", RPKG_BT_PS3, "5"), "nor for a pairing it does not cover");
     clear_events();
-    CHECK(remote_plugin_app_open_for("plugin.pair", "5"), "it opens for the device");
+    CHECK(remote_plugin_app_open_for("plugin.pair", 0, "5"), "it opens for the device");
     RUN_UNTIL(has("entry=device"), 3000);
     CHECK(has("entry=device"), "with the device entry");
     CHECK(remote_plugin_app_stop_id("game") == 0, "stopped again");

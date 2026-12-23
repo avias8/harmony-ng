@@ -25,9 +25,10 @@ bool remote_plugin_app_running(const char *id);
 /* Starts an installed app; from_hub: the Hub asked (RF_PLUGIN_OP_LAUNCH). 0 or RF_PLUGIN_ERR_* */
 int remote_plugin_app_launch(const char *id, int entry, const char *args, bool from_hub);
 /* The device page's action: opens the installed app that declares the "device" entry and this
- * permission (the lowest id of several), with the device's id as HNG_ARGS. False when there is
- * none or it does not start: the caller then shows the firmware's own screen. */
-bool remote_plugin_app_open_for(const char *permission, const char *dev_id);
+ * permission (the lowest id of several) with args as HNG_ARGS; bt_profile (RPKG_BT_*, 0 none)
+ * must be among its "bt_profiles". False when there is none or it does not start: the caller then
+ * shows the firmware's own screen. */
+bool remote_plugin_app_open_for(const char *permission, unsigned bt_profile, const char *args);
 /* Stops the app with this id, or the running one when id is NULL. 0 or RF_PLUGIN_ERR_* */
 int remote_plugin_app_stop_id(const char *id);
 /* The Hub asks the user to open an app (the remote shows a prompt, never opens by itself) */

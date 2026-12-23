@@ -37,6 +37,10 @@
 #define RPKG_KEY_COLOURS        0x20       /* red, green, yellow, blue */
 #define RPKG_KEY_CHANNEL        0x40       /* channel up/down, page */
 #define RPKG_KEY_TOUCH          0x80       /* touch events on the screen */
+/* "bt_profiles": what the app pairs the Hub as */
+#define RPKG_BT_KEYBOARD        0x01
+#define RPKG_BT_PS3             0x02
+
 /* how an app draws */
 #define RPKG_DRAW_CANVAS        1
 #define RPKG_DRAW_VIEW          2
@@ -58,6 +62,7 @@ typedef struct {
     char libc[16];
     unsigned memory_kb;
     unsigned entries;                      /* RPKG_ENTRY_* */
+    unsigned bt_profiles;                  /* RPKG_BT_*: the pairings a device-page app covers */
     unsigned keys;                         /* RPKG_KEY_* */
     int draw;                              /* RPKG_DRAW_* */
     int permission_count;

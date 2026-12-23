@@ -102,8 +102,8 @@ int main(int argc, char **argv) {
         setenv("HNG_APP_ID", "emu", 1);
         setenv("HNG_DATA_DIR", data, 1);
         setenv("HNG_LANG", "en", 1);
-        setenv("HNG_ENTRY", "apps", 1);
-        setenv("HNG_ARGS", "", 1);
+        setenv("HNG_ENTRY", "apps", 0); /* HNG_ENTRY, HNG_ARGS from outside stay */
+        setenv("HNG_ARGS", "", 0);
         execv(argv[optind], &argv[optind]);
         _exit(127);
     }

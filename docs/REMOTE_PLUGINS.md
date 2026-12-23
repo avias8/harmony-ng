@@ -68,6 +68,7 @@ header (at most 240x320), `.faa` fonts by their tables, JSON files must parse (6
 | `entries` | App only: where it shows: `apps` (the Apps screen), `settings` (Settings > Plugins), `device` (an action on a device's page), `activity` (a page of a running activity) |
 | `keys` | App only: the keys it takes: `dpad`, `ok`, `back`, `digits`, `media`, `colours`, `channel`, `touch`. Every other key still goes to the Hub; Activities and Off always belong to `remote_ui` |
 | `memory_kb` | App only: its address space limit (256 to 16384, default 4096) |
+| `bt_profiles` | App only: what it pairs the Hub as, `keyboard` and/or `ps3` (section 9, the device page) |
 | `permissions` | App only: the gateway services it may call (section 8) |
 
 ## 2. Themes
@@ -353,6 +354,12 @@ entry and the permission `plugin.pair` (`HNG_ARGS` the device id). Without one, 
 start, the remote's built-in screen opens, so remotes that run no apps keep pairing.
 `tools/remote_plugin_sdk/examples/net-pair` is that app.
 
+Bluetooth pairing works the same way, on a Bluetooth device's page and when the Hub prompts for a
+device with no paired host: the app needs the `device` entry, the permission `bt.pair` and the
+pairing in `bt_profiles` (`HNG_ARGS` `ps3:<id>` or `keyboard:<id>`). It asks before it starts.
+`examples/bt-pair` is that app. Registering a real BD Remote stays on the built-in screen
+(Settings).
+
 ## 9. Views
 
 An app with `"draw": "view"` sends no pixels. It describes a screen (`hng_view()`), and
@@ -383,9 +390,9 @@ the focus with the arrows and types PIN digits itself:
   Back is left by it.
 - A new view keeps the focus on the item with the same id, unless `focus` names another.
 
-`tools/remote_plugin_sdk/examples/bt-pair` pairs the Hub as a Bluetooth keyboard from the remote
-this way: device list, start, PIN, paired, cancel, a 2-minute timeout, and the messages for a
-missing service (404) or permissions that were not accepted (403). In `hng_emu` the Hub's answers
+`tools/remote_plugin_sdk/examples/bt-pair` pairs the Hub as a Bluetooth keyboard or a PS3 remote
+this way: the choice, device list, start, the time left, PIN, paired, cancel, and the messages for
+a missing service (404) or permissions that were not accepted (403). In `hng_emu` the Hub's answers
 are typed as `hub {...}` lines.
 
 ## 10. Adding a gateway service

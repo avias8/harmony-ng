@@ -11,6 +11,7 @@
 #include "remote_fb.h"
 #include "remote_rf.h"
 #include "remote_input.h"
+#include "remote_plugin_app.h"
 
 #include <ctype.h>
 #include <pthread.h>
@@ -174,8 +175,19 @@ bool ui_btpair_device_is_bt(int dev) {
     return false;
 }
 
+/* An installed pairing app takes the place of this screen, on the device page and for the Hub's
+ * prompt. Never with s_bt_lock held: the app runtime draws (and asks ui_btpair_active) under
+ * its own lock. */
+static bool open_app(uint8_t profile, const char *dev_id) {
+    bool ps3 = profile == RF_BTP_PROFILE_PS3;
+    char args[24];
+    snprintf(args, sizeof(args), "%s:%.6s", ps3 ? "ps3" : "keyboard", dev_id);
+    return remote_plugin_app_open_for("bt.pair", ps3 ? RPKG_BT_PS3 : RPKG_BT_KEYBOARD, args);
+}
+
 /* From the device page: the same screen as the Hub's prompt, for that device */
 void ui_btpair_open_for(int dev) {
+    if (!ui_btpair_active() && open_app(RF_BTP_PROFILE_PS3, g_rf_devices[dev].id)) return;
     pthread_mutex_lock(&s_bt_lock);
     if (s_bt.state == BTP_CLOSED) {
         uint8_t p[RF_BTP_NAME_OFF + RF_BTP_NAME_LEN] = {0};
@@ -191,6 +203,11 @@ void ui_btpair_open_for(int dev) {
 /* RF_MSG_BT_PAIR_STATUS from the Hub, on the RF thread */
 void ui_btpair_on_status(const rf_frame_t *f) {
     const uint8_t *p = f->payload;
+    if (p[0] == RF_BTP_PROMPT && !ui_btpair_active()) {
+        char id[7] = { 0 };
+        memcpy(id, &p[4], 6);
+        if (id[0] && open_app(p[1], id)) return;
+    }
     pthread_mutex_lock(&s_bt_lock);
     if (p[0] == RF_BTP_PROMPT) {
         prompt_locked(p);
