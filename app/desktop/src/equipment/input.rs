@@ -193,6 +193,14 @@ impl Editor {
             "selectbutton" => "Select".into(),
             "home" => "PS".into(),
             "back" => "Circle".into(),
+            // The plugin writes these as one word.
+            "topmenu" => "Top menu".into(),
+            "popupmenu" => "Pop-up menu".into(),
+            "previoustrack" => "Previous track".into(),
+            "nexttrack" => "Next track".into(),
+            "fastforward" => "Fast forward".into(),
+            "stepback" => "Step back".into(),
+            "stepforward" => "Step forward".into(),
             _ => crate::remote_art::key_words(k),
         }
     }

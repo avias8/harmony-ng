@@ -115,7 +115,8 @@ impl HngApp {
             .border_t_1()
             .border_color(theme::border())
             .bg(theme::canvas())
-            .pb((bottom - px(14.)).max(px(0.)));
+            // An iPhone's home indicator is thin enough to share the row. Android's bar is not.
+            .pb(if cfg!(target_os = "android") { bottom } else { (bottom - px(14.)).max(px(0.)) });
         for (tab, label, icon) in Tab::ALL {
             let on = self.tab == tab;
             let colour = if on { theme::accent() } else { theme::muted() };

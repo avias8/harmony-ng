@@ -26,6 +26,7 @@ pub(super) struct Home {
     pub(super) carousel: super::carousel::Carousel,
 }
 
+#[cfg(not(target_os = "android"))]
 pub(super) use crate::theme::activity_colours;
 
 impl Home {
@@ -168,6 +169,10 @@ impl HngApp {
         haptics::tap();
         self.sheet = None;
         self.home_open = true;
+        // On an Android tablet the devices stay beside the remote. This is for the activities.
+        if self.dual_pane() {
+            self.home.devices = false;
+        }
         self.peek_update(cx);
         cx.notify();
     }
@@ -349,6 +354,8 @@ impl HngApp {
                                 "Show on remote",
                                 if hidden { "Hidden" } else { "Visible" },
                             ))
+                            .children(crate::platform_actions::control("Show on remote",
+                                if hidden { crate::platform_actions::Control::SwitchOff } else { crate::platform_actions::Control::SwitchOn }))
                             .child(ui::switch(!hidden))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 if let Some(Editor {
@@ -557,7 +564,13 @@ impl HngApp {
             .filter(|d| !d.hide_in_devices_tab)
             .collect();
         let count = if devices { visible.len() } else { self.activities.len() };
-        let list = {
+        #[cfg(target_os = "android")]
+        let tiles = (!devices).then(|| self.activity_tiles(editing, cx));
+        #[cfg(not(target_os = "android"))]
+        let tiles = None::<Div>;
+        let list = if let Some(tiles) = tiles {
+            tiles
+        } else {
             let mut list = if roomy { div().grid().grid_cols(2).gap_3() } else { card() };
             for (i, d) in visible.into_iter().enumerate() {
                 let name = d.name.clone();
@@ -600,7 +613,11 @@ impl HngApp {
             body = body.child(if devices {
                 ui::empty("devices", "No devices yet", "Add your first device and its remote appears here.")
             } else {
-                ui::empty("tv", "No activities yet", "Make your first one in the full setup.")
+                ui::empty("tv", "No activities yet", if cfg!(target_os = "android") {
+                    "Make your first one on the Hub’s web page."
+                } else {
+                    "Make your first one in the full setup."
+                })
             });
         } else {
             body = body.child(list);

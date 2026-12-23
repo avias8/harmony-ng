@@ -25,6 +25,7 @@ smoke = []
 runtime-403 = ["suite", "hng-android-platform/runtime-403"]
 lab = ["suite", "hng-setup/lab", "hng-companion/lab", "hng-android-platform/lab"]
 suite = ["dep:hng-android-platform", "dep:hng-desktop", "dep:hng-setup", "dep:hng-companion"]
+companion-lab = ["companion-only", "hng-companion/lab", "hng-android-platform/lab"]
 companion-only = ["dep:hng-android-platform", "dep:hng-desktop", "dep:hng-companion", "hng-companion/companion-only"]
 
 [dependencies]

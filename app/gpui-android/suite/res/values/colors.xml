@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's dark theme, as app/gpui-ios/src/theme.rs draws it. -->
+<resources>
+    <color name="canvas">#FF0A0E17</color>
+    <color name="canvas_top">#FF102B42</color>
+    <color name="sheet">#FF161F2E</color>
+    <color name="field">#FF0F1522</color>
+    <color name="outline">#FF64748B</color>
+    <color name="text">#FFF1F5F9</color>
+    <color name="muted">#FF9CA3AF</color>
+    <color name="accent">#FF38BDF8</color>
+    <color name="selection">#5538BDF8</color>
+</resources>

@@ -87,6 +87,7 @@ fn shape(name: &str) -> &'static str {
         "games"=>"M8 6H16C20 6 22 12 22 17Q22 22 16 16H8Q2 22 2 17C2 12 4 6 8 6ZM7 9V13M5 11H9M15 12H15.2M18 10H18.2",
         "remote"=>"M9 2H15Q18 2 18 5V19Q18 22 15 22H9Q6 22 6 19V5Q6 2 9 2ZM14 9A2 2 0 1 1 10 9A2 2 0 1 1 14 9M10 15H10.1M14 15H14.1M10 18H10.1M14 18H14.1",
         "power"=>"M12 2V11M6.5 5.3A9 9 0 1 0 17.5 5.3",
+        "trash"=>"M4 7H20M9 7V4H15V7M6 7L7 21H17L18 7M10 11V17M14 11V17",
         "refresh"=>"M21 4V10H15M3 20V14H9M21 10A9 9 0 0 0 4.5 7M3 14A9 9 0 0 0 19.5 17",
         "edit"=>"M4 16L16.5 3.5Q18 2 19.5 3.5L21 5Q22 6 20.5 7.5L8 20L3 21ZM14 6L18 10M13 21H21",
         "switch"=>"M3 7H21M16 2L21 7L16 12M21 17H3M8 12L3 17L8 22",
@@ -106,6 +107,9 @@ fn shape(name: &str) -> &'static str {
         "PlayPause"=>"M4 5L13 12L4 19ZM16 6V18M20 6V18",
         "Stop"=>"M5 5H19V19H5Z","SkipForward"=>"M4 5L16 12L4 19ZM20 5V19",
         "SkipBack"=>"M20 5L8 12L20 19ZM4 5V19",
+        "PlayBack"=>"M18 4L4 12L18 20Z",
+        "StepForward"=>"M4 5V19M9 5L21 12L9 19Z","StepBack"=>"M20 5V19M15 5L3 12L15 19Z",
+        "Eject"=>"M12 5L20 14H4ZM4 19H20","Backspace"=>"M8 5H21V19H8L2 12ZM11 9L17 15M17 9L11 15",
         "FastForward"=>"M3 5L12 12L3 19ZM12 5L21 12L12 19Z",
         "Rewind"=>"M21 5L12 12L21 19ZM12 5L3 12L12 19Z",
         "Info"=>"M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12M12 11V17M12 7V7.1",
@@ -129,12 +133,32 @@ thread_local! {static CACHE:RefCell<Cache>=RefCell::new(HashMap::new());}
 pub fn glyph(name: &'static str, color: u32, size: f32) -> impl IntoElement {
     let color = themed(color);
     let handle=CACHE.with(|c|c.borrow_mut().entry((name,color)).or_insert_with(||{
-        let fill=if matches!(name,"Play"|"Stop"|"Rewind"|"FastForward"|"SkipBack"|"SkipForward"){format!("#{color:06x}")}else{"none".into()};
+        let fill=if matches!(name,"Play"|"PlayBack"|"StepForward"|"StepBack"|"Eject"|"Stop"|"Rewind"|"FastForward"|"SkipBack"|"SkipForward"){format!("#{color:06x}")}else{"none".into()};
         let weight=if name=="Pause"{3.5}else if name=="More"{3.2}else{1.85};
         let svg=format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 24 24"><path d="{}" fill="{fill}" stroke="#{color:06x}" stroke-width="{weight}" stroke-linecap="round" stroke-linejoin="round"/></svg>"##,shape(name));
         bundled_image(ImageFormat::Svg,svg.as_bytes())
     }).clone());
     img(handle).size(px(size)).flex_none()
+}
+
+/// The icon of a sign printed on a handset's key. Android draws these signs with its emoji font,
+/// which leaves the keys blank here.
+#[cfg(target_os = "android")]
+pub fn printed(label: &str) -> Option<&'static str> {
+    Some(match label {
+        "◀" => "PlayBack",
+        "▶" => "Play",
+        "◀◀" => "Rewind",
+        "▶▶" => "FastForward",
+        "|◀◀" => "SkipBack",
+        "▶▶|" => "SkipForward",
+        "◀|" => "StepBack",
+        "|▶" => "StepForward",
+        "⏏" => "Eject",
+        "⏻" => "power",
+        "⌫" => "Backspace",
+        _ => return None,
+    })
 }
 
 pub fn hub_art() -> impl IntoElement {

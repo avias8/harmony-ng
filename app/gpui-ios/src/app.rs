@@ -44,15 +44,18 @@ mod android_equipment;
 #[cfg(target_os = "android")]
 #[path = "../../gpui-android/companion/help.rs"]
 mod android_help;
+#[cfg(target_os = "android")]
+#[path = "../../gpui-android/companion/tablet.rs"]
+mod tablet;
 mod activity_cards;
 mod carousel;
 mod navigation;
 #[cfg(not(target_os = "android"))]
 mod ipad;
-#[cfg(not(target_os = "android"))]
 mod now_playing_screen;
 #[cfg(not(target_os = "android"))]
 mod phone_now;
+mod playing;
 mod plugin_screen;
 mod remotes_screen;
 mod sign_in_screen;
@@ -185,9 +188,9 @@ pub struct HngApp {
     sleep_until: Option<Instant>,
     device_states: HashMap<String, DeviceState>,
     /// What each device's state says it plays (Home Assistant media players), by device id.
-    #[cfg(not(target_os = "android"))]
     now_players: HashMap<String, hub::NowPlaying>,
-    #[cfg(not(target_os = "android"))]
+    /// What the Hub last said plays.
+    reported: hub::NowPlaying,
     now: now_playing_screen::NowPlayingScreen,
     loaded: bool,
     remote_error: Option<String>,
@@ -279,10 +282,29 @@ impl HngApp {
         }
         #[cfg(target_os = "android")]
         {
+            // Portrait tablets keep one column. Two would leave the keys at the top,
+            // far from both thumbs.
             let (w, h) = self.viewport;
-            w >= 600. && (h <= 520. || w >= 760.)
+            if h > 520. && self.screen != Screen::Remote {
+                // One form or list, in the middle of a tablet.
+                return false;
+            }
+            w >= 600. && (h <= 520. || w >= 760. && w > h) && !self.dual_pane()
         }
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        { false }
+    }
+
+    /// A tablet or an unfolded phone has room for the Hub and its remote together,
+    /// so choosing an activity never hides the keys.
+    pub(super) fn dual_pane(&self) -> bool {
+        #[cfg(target_os = "android")]
+        {
+            let (w, h) = self.viewport;
+            self.screen == Screen::Remote
+                && (w >= 820. && h >= 600. && w > h || tablet::stacked(self.viewport))
+        }
+        #[cfg(not(target_os = "android"))]
         { false }
     }
 
@@ -311,9 +333,17 @@ impl HngApp {
         { false }
     }
 
+    /// A phone whose large text leaves less room than its size would.
+    fn narrow(&self) -> bool {
+        #[cfg(target_os = "android")]
+        { self.viewport.0 < 350. }
+        #[cfg(not(target_os = "android"))]
+        { false }
+    }
+
     fn short_panel(&self) -> bool {
         #[cfg(target_os = "android")]
-        { self.wide_panel() && self.viewport.1 <= 400. }
+        { self.wide_panel() && self.viewport.1 <= 440. }
         #[cfg(not(target_os = "android"))]
         { false }
     }
@@ -407,9 +437,8 @@ impl HngApp {
             activity_revision: 0,
             sleep_until: None,
             device_states: HashMap::new(),
-            #[cfg(not(target_os = "android"))]
             now_players: HashMap::new(),
-            #[cfg(not(target_os = "android"))]
+            reported: hub::NowPlaying::default(),
             now: now_playing_screen::NowPlayingScreen::new(),
             loaded: false,
             remote_error: None,
@@ -455,6 +484,29 @@ impl HngApp {
             snack_timer: None,
             _subscriptions: subscriptions,
         };
+        #[cfg(target_os = "android")]
+        cx.spawn(async move |this, cx| {
+            for second in 0_u64.. {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let tick = this.update(cx, |this, cx| {
+                    cx.set_reduce_motion(crate::haptics::reduce_motion());
+                    let said = this.last_sent.is_some()
+                        && this.sent_at.elapsed() >= Duration::from_secs(5);
+                    if said {
+                        this.last_sent = None;
+                    }
+                    this.now_playing_tick(cx);
+                    // The bar of what plays moves on.
+                    if said || second % 5 == 0 && this.playing_card_shown() {
+                        cx.notify();
+                    }
+                });
+                if tick.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
         // Not among `tasks`, which end with the Hub: a list of Hubs left open rests too.
         #[cfg(not(target_os = "android"))]
         cx.spawn(async move |this, cx| {
@@ -503,8 +555,9 @@ impl HngApp {
     /// Stops what follows the Hub: the event stream, the key sender, held keys.
     fn leave_remote(&mut self) {
         // Another Hub may come next, and its activities are its own.
-        #[cfg(not(target_os = "android"))]
         self.leave_now_playing();
+        self.reported = hub::NowPlaying::default();
+        self.now_players.clear();
         self.sleep_until = None;
         self.after_start = None;
         self.pending = None;
@@ -1056,7 +1109,6 @@ impl HngApp {
         match event {
             Event::Connected => {
                 self.link = Link::Live;
-                #[cfg(not(target_os = "android"))]
                 self.read_now_playing(cx);
             }
             Event::Disconnected => {
@@ -1130,18 +1182,13 @@ impl HngApp {
                     .map(|seconds| Instant::now() + Duration::from_secs(seconds));
             }
             Event::Progress(step) => self.on_progress(step),
-            #[cfg(not(target_os = "android"))]
             Event::NowPlaying(n) => self.now_playing_reported(n, cx),
-            #[cfg(target_os = "android")]
-            Event::NowPlaying(_) => return,
             Event::Devices { states, full } => {
                 if full {
                     self.device_states.clear();
-                    #[cfg(not(target_os = "android"))]
                     self.now_players.clear();
                 }
                 for s in states {
-                    #[cfg(not(target_os = "android"))]
                     match hub::NowPlaying::from_device(&s).filter(|_| !s.removed) {
                         Some(n) => self.now_players.insert(s.device.clone(), n),
                         None => self.now_players.remove(&s.device),
@@ -1184,7 +1231,6 @@ impl HngApp {
             }
         }
         let switched = new.running_id() != self.current.running_id();
-        #[cfg(not(target_os = "android"))]
         let started = new.state == 2 && (switched || self.current.state != 2);
         self.activity_revision = self.activity_revision.wrapping_add(1);
         self.current = new;
@@ -1213,7 +1259,6 @@ impl HngApp {
                 }
             }
         }
-        #[cfg(not(target_os = "android"))]
         self.now_playing_activity(started, cx);
         cx.notify();
     }
@@ -1318,7 +1363,6 @@ impl HngApp {
     }
 
     fn on_gesture(&mut self, gesture: Gesture, cx: &mut Context<Self>) {
-        #[cfg(not(target_os = "android"))]
         self.now_playing_touched();
         let key = |d: Dir| match d {
             Dir::Up => Key::Up,
@@ -1462,7 +1506,7 @@ impl HngApp {
                     }
                 })
                 .active(|s| s.opacity(0.7))
-                .child(label)
+                .child(div().min_w_0().truncate().child(label))
         };
         let activity_on = open.is_none();
         let activity_icon = self
@@ -1494,6 +1538,8 @@ impl HngApp {
                     open.as_deref() == Some(d.id.as_str()),
                 )
                 .flex_none()
+                // Two fit beside the activity's icon, so that long names don't push the keys down.
+                .when(cfg!(target_os = "android"), |d| d.max_w(gpui::relative(0.42)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let again = this.device_page.as_deref() == Some(id.as_str());
                     this.open_device_page((!again).then(|| id.clone()), cx)
@@ -1503,7 +1549,7 @@ impl HngApp {
         // The Android backend cannot pan a nested horizontal list by touch.
         // Wrap instead so every device is also reachable with a controller.
         if cfg!(target_os = "android") {
-            return row.flex_wrap().when(self.compact_remote(), |d| d.gap_1());
+            return row.w_full().flex_wrap().when(self.compact_remote(), |d| d.gap_1());
         }
         // One line that scrolls sideways when the names do not fit.
         div().child(div().id("device-row").overflow_x_scroll().child(row))
@@ -1804,7 +1850,9 @@ impl HngApp {
         #[cfg(not(target_os = "android"))]
         let covered = self.home_open && !self.now_playing_shown();
         #[cfg(target_os = "android")]
-        let covered = self.home_open;
+        let covered = self.home_open
+            && !self.now_playing_shown()
+            && (!self.dual_pane() || self.carousel_shown());
         if self.screen != Screen::Remote || self.sheet.is_some() || covered || held {
             return;
         }
@@ -1827,7 +1875,6 @@ impl HngApp {
     /// others wait for the lift (docs/UI_DESIGN.md 10.1).
     fn key_down(&mut self, key: Key, cx: &mut Context<Self>) {
         // A key held or tapped by touch reaches the app here first, not as a mouse press.
-        #[cfg(not(target_os = "android"))]
         self.now_playing_touched();
         let Some(binding) = self.keymap.binding(key) else {
             return;
@@ -2279,7 +2326,9 @@ impl HngApp {
             // A tall phone has the height for a D-pad as wide as the rockers allow.
             #[cfg(target_os = "ios")]
             let tall = scale == 1. && self.viewport.1 >= 740. && !beside_inputs;
-            #[cfg(not(target_os = "ios"))]
+            #[cfg(target_os = "android")]
+            let tall = tablet::remote_height(self.viewport, self.dual_pane()) >= 740. && !beside_inputs;
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
             let tall = false;
             if tall {
                 room.clamp(168., 236.)
@@ -2556,6 +2605,13 @@ impl HngApp {
                                 return d.child(div().flex_1().flex().items_center().child(
                                     self.now_card(width - 32., room, cx)));
                             }
+                            #[cfg(target_os = "android")]
+                            if let Some(card) = self.playing_card(cx) {
+                                return d.child(div().flex_1().min_h_0().flex().flex_col()
+                                    .overflow_hidden()
+                                    .child(div().flex_1().min_h_0().flex().items_center().child(card))
+                                    .child(self.sent_line().justify_center()));
+                            }
                             #[cfg(not(target_os = "android"))]
                             if self.phone_remote() {
                                 return d.child(self.phone_room(cx));
@@ -2597,11 +2653,11 @@ impl HngApp {
     /// What the last key sent, small and out of the way; else what plays.
     fn sent_line(&self) -> Div {
         // A device's own page has no other line for it.
-        let lost = self.tab == Tab::Devices && self.hub_lost();
-        #[cfg(not(target_os = "android"))]
+        let lost = (self.tab == Tab::Devices || cfg!(target_os = "android")) && self.hub_lost();
         let playing = (self.tab == Tab::Activity).then(|| self.playing_line()).flatten();
+        // The card above says it.
         #[cfg(target_os = "android")]
-        let playing = None::<SharedString>;
+        let playing = playing.filter(|_| !self.playing_card_shown());
         let line = div()
             .h(px(20.))
             .max_w_full()
@@ -2612,7 +2668,11 @@ impl HngApp {
             .text_color(theme::muted());
         let text = |t: SharedString| div().min_w_0().truncate().child(t);
         if lost {
-            line.text_color(theme::warning()).child(text(RECONNECTING.into()))
+            line.children(crate::platform_actions::control(RECONNECTING, crate::platform_actions::Control::Text)).when(cfg!(target_os = "android"), |d| {
+                d.text_size(px(size::SUBTITLE)).child(ui::dot(theme::warning()))
+            })
+            .text_color(theme::warning())
+            .child(text(RECONNECTING.into()))
         } else if let Some(sent) = self.last_sent.clone() {
             line.child(text(sent))
         } else if let Some(playing) = playing {
@@ -2685,6 +2745,8 @@ impl HngApp {
             && !(self.tab == Tab::Activity && self.switching())
             && !self.wide_panel()
             && !self.roomy()
+            // The bar on a tablet belongs to the Hub, beside the remote.
+            && !self.dual_pane()
     }
 
     /// A phone's remote, or an app window as small as one; an upright iPad has its own.
@@ -2791,9 +2853,11 @@ impl HngApp {
             Dir::Left => "chevron-left",
             Dir::Right => "chevron-right",
         };
+        // On Android the pad takes the page's height, and leaves the keys below it to the thumb.
+        let fill = cfg!(target_os = "android") && !self.wide_panel();
         let surface = div()
             .w(px(width - 32.))
-            .h(px(self.pad_height(width, 112.)))
+            .map(|d| if fill { d.flex_1().min_h(px(200.)) } else { d.h(px(self.pad_height(width, 112.))) })
             .rounded(px(32.))
             .bg(theme::key_face())
             .border_1()
@@ -2859,7 +2923,7 @@ impl HngApp {
                     }),
                 )
         });
-        div().flex().flex_col().gap_3().child(pad).child(
+        div().when(fill, |d| d.flex_1()).flex().flex_col().gap_3().child(pad).child(
             div()
                 .flex()
                 .flex_col()
@@ -2891,9 +2955,11 @@ impl HngApp {
 
     fn touchpad_view(&mut self, width: f32, cx: &mut Context<Self>) -> Div {
         let entity = cx.entity().downgrade();
+        // On Android the pad takes the page's height, and leaves the keys below it to the thumb.
+        let fill = cfg!(target_os = "android") && !self.wide_panel();
         let surface = div()
             .w(px(width - 32.))
-            .h(px(self.pad_height(width, 56.)))
+            .map(|d| if fill { d.flex_1().min_h(px(200.)) } else { d.h(px(self.pad_height(width, 56.))) })
             .rounded(px(32.))
             .bg(theme::key_face())
             .border_1()
@@ -2931,7 +2997,7 @@ impl HngApp {
             .child(self.round_key(Key::Play, "play", 56., cx))
             .child(self.round_key(Key::VolumeDown, "minus", 56., cx))
             .child(self.round_key(Key::VolumeUp, "plus", 56., cx));
-        div().flex().flex_col().gap_4().child(pad).child(keys)
+        div().when(fill, |d| d.flex_1()).flex().flex_col().gap_4().child(pad).child(keys)
     }
 
     fn is_pressed(&self, key: Key) -> bool {
@@ -3730,6 +3796,9 @@ impl HngApp {
                     .pb(if dialog { px(24.) } else { bottom + px(16.) })
                     .child(body),
             )
+            .when(cfg!(target_os = "android") && bottom > px(0.), |d| {
+                d.child(fade_out(theme::nav(), bottom))
+            })
             .with_animation(
                 ("sheet-in", sheet as usize),
                 Animation::new(Duration::from_millis(250)).with_easing(ease_out_quint()),
@@ -3766,8 +3835,9 @@ impl HngApp {
         if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading) {
             return self.welcome_bar(cx);
         }
-        let on_home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
-        let on_remote = self.screen == Screen::Remote && !self.home_open;
+        let home_shown = self.home_open || self.dual_pane();
+        let on_home = self.screen == Screen::Remote && home_shown && self.home.editor.is_none();
+        let on_remote = self.screen == Screen::Remote && !home_shown;
         let back = self.has_back();
         let (dot, title): (Option<Hsla>, SharedString) = match self.screen {
             Screen::Remote => (
@@ -3788,7 +3858,7 @@ impl HngApp {
             .items_center()
             .gap_3()
             .px_4()
-            .when(on_remote, |d| {
+            .when(on_remote || self.dual_pane() && !self.home_open && self.home.editor.is_none(), |d| {
                 d.child(
                     ui::round_button("home", "home", theme::key(), theme::text())
                         .size(px(40.))
@@ -3825,7 +3895,7 @@ impl HngApp {
                     // the Hub's name opens the Hubs screen: another Hub is a tap away
                     .when(on_remote || on_home, |d| {
                         d.children(crate::platform_actions::control("Choose another Hub", crate::platform_actions::Control::Button))
-                            .when_some(self.selected_ram().filter(|ram| show_ram && !on_remote && *ram != "RAM unknown"), |d, ram| d.child(ui::subtitle(ram)))
+                            .when_some(self.selected_ram().filter(|ram| show_ram && !on_remote && !self.narrow() && *ram != "RAM unknown"), |d, ram| d.child(ui::subtitle(ram)))
                             .child(ui::icon("chevron-down", 16., theme::muted()))
                             .active(|s| s.opacity(0.7))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.show_hubs(cx)))
@@ -3834,8 +3904,22 @@ impl HngApp {
             .when(on_remote && self.modes_in_bar(), |d| {
                 d.child(div().flex_1()).children(self.mode_icons(cx))
             })
+            .map(|d| {
+                #[cfg(target_os = "android")]
+                if (on_home || on_remote) && self.now_playing_possible() {
+                    return d.child(div().flex_1()).child(
+                        ui::round_button("full-screen", "expand", theme::key(), theme::text())
+                            .size(px(44.))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                haptics::tap();
+                                this.open_now_playing(cx)
+                            })),
+                    );
+                }
+                d.when(on_home, |d| d.child(div().flex_1()))
+            })
             .when(on_home, |d| {
-                d.child(div().flex_1()).child(
+                d.child(
                     ui::round_button("settings", "more", gpui::white().opacity(0.12), theme::text())
                         .size(px(44.))
                         .when(self.hubs.update_ready().is_some(), |d| {
@@ -3869,6 +3953,7 @@ impl HngApp {
                 .bg(theme::warning().opacity(0.12))
                 .border_1()
                 .border_color(theme::warning().opacity(0.25))
+                .children(crate::platform_actions::control(RECONNECTING, crate::platform_actions::Control::Text))
                 .child(ui::dot(theme::warning()))
                 .child(div().text_size(px(size::SUBTITLE)).child(RECONNECTING))
         })
@@ -3927,9 +4012,27 @@ impl Render for HngApp {
         let insets = window.insets();
         #[cfg(target_os = "android")]
         if let Some(panel) = self.equipment.clone() {
-            return div().size_full().pt(insets.safe_area.top)
-                .pb(insets.safe_area.bottom.max(insets.ime.bottom))
-                .child(panel);
+            let bottom = insets.safe_area.bottom.max(insets.ime.bottom);
+            return div()
+                .size_full()
+                .relative()
+                .bg(hng_desktop::equipment::page())
+                .pt(insets.safe_area.top)
+                .pb(bottom)
+                // Held sideways, the camera or the buttons can be at a side.
+                .pl(insets.safe_area.left)
+                .pr(insets.safe_area.right)
+                .child(panel)
+                // The list goes out of sight instead of stopping at a hard edge.
+                .when(insets.ime.bottom <= insets.safe_area.bottom, |d| {
+                    d.child(div().absolute().bottom(bottom).left_0().right_0().h(px(20.)).bg(
+                        gpui::linear_gradient(
+                            180.,
+                            gpui::linear_color_stop(theme::canvas().opacity(0.), 0.),
+                            gpui::linear_color_stop(theme::canvas(), 1.),
+                        ),
+                    ))
+                });
         }
         let top = insets.safe_area.top;
         let safe_bottom = insets.safe_area.bottom;
@@ -3947,34 +4050,51 @@ impl Render for HngApp {
         #[cfg(any(target_os = "android", target_os = "ios"))]
         let width = {
             let available = width - sidebar - f32::from(insets.safe_area.left + insets.safe_area.right);
-            let usable = (available - if sidebar > 0. { 24. } else { 0. }).clamp(260., 1080.);
-            // An iPad's on-screen keyboard must not turn a portrait window into a landscape one.
-            let below = if cfg!(target_os = "ios") { safe_bottom } else { bottom };
-            self.viewport = (usable, f32::from(window.viewport_size().height - top - below));
-            // One column on an iPad: no wider than a large phone, and centred.
-            let remote_page = self.screen == Screen::Remote && usable >= 720.;
-            // Settings read better in one column at any size.
-            let one = !self.wide_panel() || sidebar > 0. && self.screen != Screen::Remote;
-            let home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
-            if cfg!(target_os = "ios") && one && home && crate::wall::is_ipad() {
-                usable.min(HOME_WIDTH)
-            } else if cfg!(target_os = "ios") && one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
+            #[cfg(target_os = "android")]
+            {
+                self.viewport = (available, f32::from(window.viewport_size().height - top - bottom));
+                if self.wide_panel() || self.dual_pane() {
+                    available.clamp(260., 1080.)
+                } else if self.screen == Screen::Remote && !self.home_open {
+                    // A phone's remote stays phone sized, with every key in reach.
+                    available.clamp(260., 480.)
+                } else {
+                    available.clamp(260., 640.)
+                }
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let usable = (available - if sidebar > 0. { 24. } else { 0. }).clamp(260., 1080.);
+                // An iPad's on-screen keyboard must not turn a portrait window into a landscape one.
+                self.viewport = (usable, f32::from(window.viewport_size().height - top - safe_bottom));
+                // One column on an iPad: no wider than a large phone, and centred.
+                let remote_page = self.screen == Screen::Remote && usable >= 720.;
+                // Settings read better in one column at any size.
+                let one = !self.wide_panel() || sidebar > 0. && self.screen != Screen::Remote;
+                let home = self.screen == Screen::Remote && self.home_open && self.home.editor.is_none();
+                if one && home && crate::wall::is_ipad() {
+                    usable.min(HOME_WIDTH)
+                } else if one { usable.min(if sidebar > 0. || remote_page { 680. } else { 600. }) } else { usable }
+            }
         };
+        let dual = self.dual_pane();
 
-        #[cfg(not(target_os = "android"))]
         let now = {
             self.now.size = (
                 f32::from(window.viewport_size().width - insets.safe_area.left - insets.safe_area.right),
                 f32::from(window.viewport_size().height - top - safe_bottom),
             );
+            #[cfg(target_os = "android")]
+            {
+                let window = window.viewport_size();
+                self.now.short_side = f32::from(window.width.min(window.height));
+            }
             let shown = self.now_playing_shown();
             // A sheet or an activity on its way hides it too. Not while drawing, since the status
             // bar changes the layout.
             cx.defer(move |_| crate::wall::whole_screen(shown));
             shown
         };
-        #[cfg(target_os = "android")]
-        let now = false;
         // With nothing on there is nothing for a remote to work, so an activity is picked.
         if self.screen == Screen::Remote
             && self.tab == Tab::Activity
@@ -3985,7 +4105,11 @@ impl Render for HngApp {
         {
             self.home_open = true;
         }
-        let home = self.screen == Screen::Remote && self.home_open && !now;
+        let home = self.screen == Screen::Remote
+            && self.home_open
+            && !now
+            // Beside the remote only the carousel takes the whole window.
+            && (!dual || self.carousel_shown());
         let remote = self.screen == Screen::Remote && !home && !now;
         let carousel = home && self.carousel_shown();
         if !carousel {
@@ -3997,7 +4121,7 @@ impl Render for HngApp {
         }
         // A long list must not leave the next page or editor scrolled off screen.
         let scroll_id = match self.screen {
-            Screen::Remote if home => self.home.scroll_id(),
+            Screen::Remote if home || dual => self.home.scroll_id(),
             Screen::Remote => "remote",
             Screen::Hubs if self.hubs.manual => "manual",
             Screen::Hubs => "hubs",
@@ -4038,6 +4162,7 @@ impl Render for HngApp {
             Screen::Remote if now => div().into_any_element(),
             Screen::Remote if carousel => div().into_any_element(),
             Screen::Remote if home => self.home_view(cx),
+            Screen::Remote if dual => self.home_view(cx),
             Screen::Remote => self.tab_view(width, cx),
             Screen::HubPage => self.hub_page_view(cx),
             Screen::Remotes => self.remotes_view(width, cx),
@@ -4049,19 +4174,19 @@ impl Render for HngApp {
         let show_sheet = remote;
         let sheet = self
             .sheet
-            .filter(|_| show_sheet)
+            .filter(|_| show_sheet && !dual)
             .map(|s| self.sheet_view(s, width, safe_bottom, cx));
         // The tabs sit under the remote, out of the way while the keyboard is up.
         let tabs_shown = remote && sidebar == 0. && insets.ime.bottom <= safe_bottom;
-        let tab_bar = tabs_shown.then(|| self.tab_bar(safe_bottom, cx));
+        let tab_bar = (tabs_shown && !dual).then(|| self.tab_bar(safe_bottom, cx));
         // A receiver's volume stays in reach, under the scrolling sections.
-        let dock = if tabs_shown && self.sheet.is_none() && !self.wide_panel() {
+        let dock = if tabs_shown && !dual && self.sheet.is_none() && !self.wide_panel() {
             self.receiver_dock(cx)
         } else {
             None
         };
         // A swipe in from the left edge goes back, as it does everywhere on the phone.
-        let edge = (sidebar == 0. && self.sheet.is_none() && !now && self.can_swipe_back()).then(|| {
+        let edge = (sidebar == 0. && self.sheet.is_none() && !now && !dual && self.can_swipe_back()).then(|| {
             let end = cx.entity().downgrade();
             crate::press::pull(
                 div().absolute().left_0().top(top + px(52.)).bottom(safe_bottom + px(60.)).w(px(14.)),
@@ -4074,7 +4199,7 @@ impl Render for HngApp {
                 },
             )
         });
-        let snack_bottom = if tabs_shown {
+        let snack_bottom = if tabs_shown && !dual {
             safe_bottom + px(68.)
         } else {
             safe_bottom + px(16.)
@@ -4106,11 +4231,14 @@ impl Render for HngApp {
                 } else {
                     ui::icon("check", 20., theme::live())
                 })
-                .child(div().flex_1().min_w_0().child(s.text.clone()))
+                .child(div().flex_1().min_w_0()
+                    .children(crate::platform_actions::control(&s.text, crate::platform_actions::Control::Text))
+                    .child(s.text.clone()))
                 .when_some(s.problem.clone(), |d, p| {
                     d.child(
                         div()
                             .id("snack-copy")
+                            .children(crate::platform_actions::control("Copy", crate::platform_actions::Control::Button))
                             .flex_none()
                             .px_2()
                             .py_1()
@@ -4130,6 +4258,10 @@ impl Render for HngApp {
             place.child(note)
         });
 
+        #[cfg(target_os = "android")]
+        if dual && !now && !home {
+            return self.dual_view(scroll_id, body, snack, insets, cx);
+        }
         // In a resizable iPad window, iPadOS draws its window controls over the bar's left end.
         #[cfg(target_os = "ios")]
         let clear = {
@@ -4158,9 +4290,10 @@ impl Render for HngApp {
                 .w(insets.safe_area.left + px(sidebar))
                 .pl(insets.safe_area.left)
         });
-        // On an iPad the first screens stand a little above the middle, not at the top.
+        // On a tablet the first screens stand a little above the middle, not at the top.
         let lowered = if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading)
-            && crate::wall::is_ipad()
+            && (crate::wall::is_ipad()
+                || cfg!(target_os = "android") && self.viewport.0.min(self.viewport.1) >= 600.)
         {
             (f32::from(window.viewport_size().height) - 620.).max(0.) * 0.35
         } else {
@@ -4178,18 +4311,14 @@ impl Render for HngApp {
             && self.loaded
             && (self.switching() || self.running_activity().is_none());
         // The page takes a little of the running activity's colour.
-        #[cfg(not(target_os = "android"))]
         let first = matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading);
         let glow = ((!first || sidebar > 0.) && !now).then(|| {
             if home || choosing { self.home_light() } else { self.page_glow() }
         });
         #[cfg(target_os = "android")]
-        let (side, glow) = (None::<Div>, (home || choosing).then(|| self.home_light()));
+        let side = None::<Div>;
 
-        #[cfg(not(target_os = "android"))]
         let now_playing = now.then(|| self.now_playing_view(window, cx));
-        #[cfg(target_os = "android")]
-        let now_playing = None::<Div>;
         let carousel = carousel.then(|| self.carousel_view(window, &insets, cx));
 
         div()
@@ -4199,10 +4328,7 @@ impl Render for HngApp {
                     this.hardware_key(&e.keystroke, true, e.is_held, cx);
                 }
             }))
-            .capture_any_mouse_down(cx.listener(|_this, _, _, _cx| {
-                #[cfg(not(target_os = "android"))]
-                _this.now_playing_touched();
-            }))
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| this.now_playing_touched()))
             .on_key_up(cx.listener(|this, e: &KeyUpEvent, window, cx| {
                 if this.focus.is_focused(window) {
                     this.hardware_key(&e.keystroke, false, false, cx);
@@ -4262,6 +4388,9 @@ impl Render for HngApp {
                 ),
             )
             .children(edge)
+            .when(cfg!(target_os = "android") && !tabs_shown && safe_bottom > px(0.), |d| {
+                d.child(fade_out(theme::canvas(), safe_bottom))
+            })
             .children(dock)
             // Edge to edge, also where the column above is narrower.
             .children(tab_bar.map(|bar| bar.mx(-px(side_margin)).px(px(side_margin))))
@@ -4271,6 +4400,15 @@ impl Render for HngApp {
             .children(carousel)
             .children(snack)
     }
+}
+
+/// What scrolls on behind Android's navigation buttons goes out of sight below them.
+fn fade_out(ground: Hsla, buttons: gpui::Pixels) -> Div {
+    div().absolute().bottom_0().left_0().right_0().h(buttons + px(20.)).bg(gpui::linear_gradient(
+        180.,
+        gpui::linear_color_stop(ground.opacity(0.), 0.),
+        gpui::linear_color_stop(ground, 0.5),
+    ))
 }
 
 /// The remote key a keyboard key stands for: arrows, Return (OK), Escape or Delete (Back), Space
