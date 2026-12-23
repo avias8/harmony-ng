@@ -1620,13 +1620,20 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
-    /* "PS3:<hex>" is a BD Remote key for the paired PS3 host: Bluetooth only, whatever the device type */
+    /* "PS3:<hex>" is a Classic HID output key for the paired host: Bluetooth only when the device
+     * has no plugin or its plugin is a data-only output plugin. A stopped or disabled output
+     * plugin refuses the send, like a stopped process plugin; process plugins are untouched. */
     if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
         strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
+        if (strncasecmp(keycode_str, "PS3:", 4) == 0 && is_plugin && plugin_id[0]) {
+            int out_state = plugin_mgr_output_plugin_state(plugin_id);
+            if (out_state < 0) return -1;
+            if (out_state > 0) is_plugin = 0;
+        }
     }
 
     int to_mqtt = is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0;

@@ -2,7 +2,7 @@
 #include "hw_action.h"
 #include "http_api_plugins.h"
 #include "plugin_mgr.h"
-#include "remote_input.h"
+#include "plugin_defs.h"
 #include "ota_source.h"
 #include "http_util.h"
 #include "http_auth.h"

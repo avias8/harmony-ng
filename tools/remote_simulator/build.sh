@@ -49,6 +49,9 @@ fi
 if grep -q 'ui_btpair_active(' "$R/remote_ui.h"; then
     flags+=(-DSIM_HAS_BTPAIR)
 fi
+if [[ -f "$R/remote_ir.h" ]]; then
+    flags+=(-DSIM_HAS_IR)
+fi
 if grep -q 'pairable' "$R/remote_state.h"; then
     flags+=(-DSIM_HAS_PAIRABLE)
 fi

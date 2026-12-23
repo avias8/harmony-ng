@@ -779,7 +779,7 @@ static int ui_row_size_extra(void) {
 int ui_screen_btn_row_h(void) {
     int h = g_font_main.height + 25;
     h = g_theme.footer_navigation ? STOCK_ROW_PITCH - 6 : (h < 40 ? 40 : h) + ui_row_size_extra();
-    if (now_playing_bar_h()) {
+    if (now_playing_bar_h() || receiver_strip_h()) {
         /* Fit whole rows above the dock. Scroll geometry and touch rectangles
          * use this same pitch, including the last row at maximum scroll. */
         int available = activity_screen_bottom() - UI_CONTENT_Y + 6;
@@ -1358,6 +1358,7 @@ __attribute__((weak)) void ui_apps_open(void) {}
 
 /* Draws the current state into g_backbuffer. Shared by the remote and the host renderer. */
 void render_frame(void) {
+    receiver_track();
     theme_select_fonts(g_current_view, g_browse_dev >= 0);
     s_press_drawn = false;
     s_inline_notice = false;

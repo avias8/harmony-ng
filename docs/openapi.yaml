@@ -2705,7 +2705,7 @@ paths:
         - Devices & Commands
       summary: Device state
       description: |
-        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, title, artist, album, elapsed, elapsedAt, duration) are present for the ha and plugin sources only, always all eleven. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
+        The state the Hub keeps for each device that has a state source (docs/API.md section 13): whether it is on (power on, off or unknown), whether the source can see it (available), when that last changed (since, Hub clock seconds, null before the clock is set) and how old the last value is (age, seconds, null before the first one). Only devices whose stateSource is not assumed are listed. Display fields (volume, muted, playing, app, level, title, artist, album, elapsed, elapsedAt, duration, volumeText, soundMode, signal) are present for the ha and plugin sources only, always all fourteen. Open to the user role. Also pushed as the device_state WebSocket event and the retained MQTT <base>/device_state. A ha device is unknown until its reporter sends a report (POST below); a plugin device stays unknown until the plugin protocol has a state datagram.
       parameters:
         - name: device
           in: query
@@ -2721,7 +2721,7 @@ paths:
                 ok: true
                 devices:
                   - {device: "5", source: bt_link, available: true, power: "off", input: null, since: 1764768800, age: 1210}
-                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, since: 1764768000, age: null}
+                  - {device: "9", source: ha, available: false, power: unknown, input: null, volume: null, muted: null, playing: null, app: null, level: null, title: null, artist: null, album: null, elapsed: null, elapsedAt: null, duration: null, volumeText: null, soundMode: null, signal: null, since: 1764768000, age: null}
     post:
       tags:
         - Devices & Commands
@@ -2761,6 +2761,9 @@ paths:
                       album: {type: [string, "null"], maxLength: 127, description: "UTF-8 text without control characters; maxLength in bytes"}
                       elapsed: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Playback position in seconds; Hub stamps output-only elapsedAt (wall-clock ms) and suppresses events for smooth progression (<= 2 s drift)"}
                       duration: {type: [integer, "null"], minimum: 0, maximum: 2147483647, description: "Total duration in seconds, or null for live streams/radio"}
+                      volumeText: {type: [string, "null"], description: "Volume on the device's own scale, at most 11 bytes; a longer or invalid text is stored as null"}
+                      soundMode: {type: [string, "null"], description: "Sound mode in the device's words, at most 23 bytes; a longer or invalid text is stored as null"}
+                      signal: {type: [string, "null"], description: "Incoming signal, at most 23 bytes; a longer or invalid text is stored as null"}
             example:
               reporter: ha
               session: 1764769912000
@@ -3184,7 +3187,7 @@ paths:
                 deviceId: {type: string, description: "Device id (also accepted as device_id, device or id)"}
                 command: {type: string, description: "One command name (also accepted as name); a list answers 400"}
                 commandId: {type: string, description: "Optional stable command ID; may be passed without command"}
-                keyCode: {type: string, description: "In place of command and commandId: the device's command whose keyCode (or raw) is this code, any case, e.g. PS3:54 (a BD remote key passed through, docs/API.md 6.2c). 404 when the device has none."}
+                keyCode: {type: string, description: "In place of command and commandId: the device's command whose keyCode (or raw) matches case-insensitively, e.g. PS3:54 (docs/API.md 6.2c). 404 when the device has none."}
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin], description: "Optional transport selector on a Combined device"}
                 plugin: {type: string, description: "Optional plugin selector on a multi-plugin Combined device"}
                 action:
@@ -3761,15 +3764,11 @@ paths:
     post:
       tags:
         - Bluetooth HID
-      summary: Register or forget a BD Remote as an input
+      summary: The former name of /api/bt-classic-input
+      deprecated: true
       description: >-
-        A Sony BD Remote Control registered to the Hub sends its keys through the remote map
-        (POST /api/remote-mapping-save) for the current activity, like the BLE remote: up, down,
-        left, right, select, back (the BACK key, Circle), home and 0 to 9 keep the BLE remote's
-        names, the other keys are their name in lower case (return, play, triangle, topmenu...).
-        "pair" looks for a remote held in
-        pairing mode (START + ENTER) for about 10 s; GET /api/bt-status shows it as bd_remote.
-        Admin only.
+        Same request and answers as POST /api/bt-classic-input. GET /api/bt-status also repeats
+        classic_input as bd_remote for apps that use this name. Admin only.
       requestBody:
         required: true
         content:
@@ -3779,21 +3778,15 @@ paths:
               required: [action]
               properties:
                 action: {type: string, enum: [pair, forget]}
-            example:
-              action: pair
       responses:
         '200':
-          description: Registration started, or the remote forgotten
-          content:
-            application/json:
-              example:
-                ok: true
-                action: pair
-                message: Looking for a BD Remote in pairing mode (hold START + ENTER) for about 10 s
+          description: Handed to hub_btstack
         '400':
-          description: action other than pair and forget
+          description: action must be pair or forget
         '409':
-          description: Pairing needs the PS3 Blu-ray remote input plugin installed and enabled
+          description: No running classic-hid-input-v1 remote input plugin (pair only)
+        '500':
+          description: Could not reach hub_btstack
         '503':
           description: Bluetooth is off
 
@@ -3836,6 +3829,43 @@ paths:
           description: hub_btstack did not take the command
         '503':
           description: hub_btstack is not running
+
+  /api/bt-classic-input:
+    post:
+      tags:
+        - Bluetooth HID
+      summary: Pair or forget a Classic HID remote input
+      description: >-
+        Registers a Classic Bluetooth HID remote control as a Hub input, or forgets it. Pairing
+        requires a running classic-hid-input-v1 remote input plugin (docs/PLUGINS.md). Admin only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: {type: string, enum: [pair, forget]}
+            example:
+              action: pair
+      responses:
+        '200':
+          description: Handed to hub_btstack
+          content:
+            application/json:
+              example:
+                ok: true
+                action: pair
+                message: Looking for a remote in pairing mode for about 10 s
+        '400':
+          description: action must be pair or forget
+        '409':
+          description: No running classic-hid-input-v1 remote input plugin (pair only)
+        '500':
+          description: Could not reach hub_btstack
+        '503':
+          description: Bluetooth is off
 
   /api/bt-connect:
     post:
@@ -6230,7 +6260,7 @@ paths:
       tags:
         - Plugins
       summary: List installed plugins and plugin storage
-      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. The fork reports platform and ipv6_available. For Apple TV and Matter, manifest.fork_source indicates whether the recorded source matches the installed fork release. Admin role only. Remote profiles have kind remote and can be running without a pid. pid (of the process hub_daemon started) is present only while the plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
+      description: 'Every plugin in /data/harmony/plugins with its manifest, state and size, plus the free space of /data. Admin role only. kind is "device" or "remote". Data-only remote input and output plugins report running without a pid. pid (of the process hub_daemon started) is present only while an executable plugin runs. stopped is true after a stop request (the watchdog does not restart it). storage.reserve_bytes is the space an install keeps free, storage.reuse_unchanged tells that identical files can be shared with the installed version, and storage.update_window_bytes (optional) is present only when an update can check the space in batches (JFFS2). docs/PLUGINS.md.'
       responses:
         '200':
           description: Installed plugins

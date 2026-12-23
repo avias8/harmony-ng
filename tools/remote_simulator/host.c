@@ -219,6 +219,39 @@ API void set_now_playing(int state, const char *dev_id, const char *title, const
     (void)app; (void)elapsed_s; (void)duration_s;
 #endif
 }
+#ifdef SIM_HAS_IR
+/* IR from the remote (remote_ir.h): the simulator has no emitter and no receiver */
+#include "remote_ir.h"
+uint32_t remote_ir_caps(void) { return 0; }
+uint8_t remote_ir_key(uint16_t key_code, int value) { (void)key_code; (void)value; return 0; }
+uint8_t remote_ir_screen_button(const char *act_id, uint8_t idx, bool favorite, int value) {
+    (void)act_id; (void)idx; (void)favorite; (void)value;
+    return 0;
+}
+uint8_t remote_ir_device_cmd(const char *dev_id, uint8_t idx, int value) { (void)dev_id; (void)idx; (void)value; return 0; }
+void ui_ir_learn_open(void) {}
+void ui_ir_learn_close(void) {}
+void ui_ir_learn_info(ir_learn_info_t *info) { memset(info, 0, sizeof(*info)); }
+int ui_ir_learn_button_count(void) { return 1; }
+void ui_ir_learn_action(int idx) { (void)idx; }
+#endif
+
+/* The receiver on the volume keys */
+API void set_receiver(int shown, const char *dev, int percent, int muted, const char *level,
+                      const char *mode, const char *signal) {
+#ifdef RF_RCV_NO_VOLUME
+    memset(&g_receiver, 0, sizeof(g_receiver));
+    g_receiver.shown = shown;
+    g_receiver.percent = percent < 0 ? RF_RCV_NO_VOLUME : percent;
+    g_receiver.muted = muted;
+    snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%s", dev);
+    snprintf(g_receiver.level, sizeof(g_receiver.level), "%s", level);
+    snprintf(g_receiver.mode, sizeof(g_receiver.mode), "%s", mode);
+    snprintf(g_receiver.signal, sizeof(g_receiver.signal), "%s", signal);
+    g_screen_dirty = true;
+    if (g_screen_on) render_screen();
+#endif
+}
 API void inject(int kind,int value) {
     switch(kind) {
         case 0: g_rf_link_connected=value; break;
@@ -492,6 +525,7 @@ static int probe_pixel(int x, int y, const header_layout_t *hl, const rf_activit
             *kind_out = "header"; *idx_out = 1; *disp_out = "open_link";
             snprintf(label, lcap, "RF Link"); return (RG_HEADER << 16) | 1;
         }
+#endif
         if (hl->update_x >= 0 && y >= HDR_STATUS_Y - 3 &&
             x >= hl->update_x - 4 && x < hl->update_x + hl->update_w + 4) {
             *kind_out = "header"; *idx_out = 2; *disp_out = "open_update";
