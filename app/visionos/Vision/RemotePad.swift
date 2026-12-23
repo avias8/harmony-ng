@@ -347,21 +347,28 @@ private struct Commands: View {
     @Environment(\.dismiss) var dismiss
     @State private var search = ""
 
+    private func matches(_ device: Device) -> [(offset: Int, element: DeviceCommand)] {
+        Array(device.catalog.enumerated()).filter {
+            search.isEmpty || $0.element.name.localizedCaseInsensitiveContains(search)
+                || $0.element.title.localizedCaseInsensitiveContains(search)
+        }.map { ($0.offset, $0.element) }
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 ForEach(hub.targets) { device in
-                    Section(device.name) {
-                        ForEach(Array(device.catalog.enumerated()).filter {
-                            search.isEmpty || $0.element.name.localizedCaseInsensitiveContains(search)
-                                || $0.element.title.localizedCaseInsensitiveContains(search)
-                        }, id: \.offset) { _, entry in
-                            Button { hub.send(device.id, entry.name, entry: entry) } label: {
-                                HStack {
-                                    Text(entry.title)
-                                    Spacer()
-                                    if let route = entry.plugin ?? entry.transport {
-                                        Text(route).font(.subheadline).foregroundStyle(.secondary)
+                    let found = matches(device)
+                    if !found.isEmpty {
+                        Section(device.name) {
+                            ForEach(found, id: \.offset) { _, entry in
+                                Button { hub.send(device.id, entry.name, entry: entry) } label: {
+                                    HStack {
+                                        Text(entry.title)
+                                        Spacer()
+                                        if let route = entry.plugin ?? entry.transport {
+                                            Text(route).font(.subheadline).foregroundStyle(.secondary)
+                                        }
                                     }
                                 }
                             }
@@ -370,6 +377,11 @@ private struct Commands: View {
                 }
             }
             .disabled(hub.offline || hub.working)
+            .overlay {
+                if !search.isEmpty && hub.targets.allSatisfy({ matches($0).isEmpty }) {
+                    ContentUnavailableView.search(text: search)
+                }
+            }
             .searchable(text: $search, prompt: "Find a command")
             .navigationTitle("All commands")
             .toolbar { Button("Done") { dismiss() } }

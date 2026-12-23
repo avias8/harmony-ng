@@ -145,6 +145,7 @@ private struct RoomBar: View {
     @EnvironmentObject var hub: Session
     @Environment(\.openWindow) private var openWindow
     @State private var details = false
+    @State private var confirming = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -171,10 +172,17 @@ private struct RoomBar: View {
             }
             .labelStyle(.iconOnly)
             .help("Open a compact remote")
-            Button("Power off", systemImage: "power", role: .destructive) { hub.switchActivity(nil) }
+            Button("Power off", systemImage: "power", role: .destructive) { confirming = true }
                 .labelStyle(.iconOnly)
                 .help("Power off")
                 .disabled(hub.working || hub.offline || hub.current?.state != 2)
+                // One stray tap beside the compact remote button must not turn the room off.
+                .confirmationDialog("Turn everything off?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Power off", role: .destructive) { hub.switchActivity(nil) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This ends \(hub.running?.name ?? "the activity") and turns off its devices.")
+                }
         }
         .padding(.horizontal, 22).padding(.vertical, 12)
         // The bar overlaps the window, so it can't keep growing. Hub details repeats its text in full.
