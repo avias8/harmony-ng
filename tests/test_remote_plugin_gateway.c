@@ -334,6 +334,23 @@ static void test_pairing(void) {
     CHECK(call("{\"id\":1,\"call\":\"plugin.pair.status\"}") == 200 && strstr(s_sent, "\"stage\":\"idle\""));
 }
 
+/* An app of the firmware has no record: it gets its own permissions, nothing else */
+static void test_bundled(void) {
+    cJSON_Delete(s_entry);
+    s_entry = NULL;
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":1,\"call\":\"plugin.pair.targets\"}");
+    CHECK(strstr(s_sent, "\"ok\":true"));
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":2,\"call\":\"activity.list\"}");
+    CHECK(strstr(s_sent, "\"code\":403"));
+    /* a record, from an install through the Hub, goes first */
+    app(false, "plugin.pair");
+    s_sent[0] = '\0';
+    handle(2, "net-pair", "{\"id\":3,\"call\":\"plugin.pair.targets\"}");
+    CHECK(strstr(s_sent, "\"code\":403"));
+}
+
 static void test_events(void) {
     /* each event needs the permission that gates the same data as a call */
     app(true, "events");
@@ -383,6 +400,7 @@ int main(void) {
     test_storage();
     test_bt_status();
     test_pairing();
+    test_bundled();
     test_events();
     char cmd[200];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", g_storage_dir);

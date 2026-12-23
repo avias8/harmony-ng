@@ -360,6 +360,14 @@ pairing in `bt_profiles` (`HNG_ARGS` `ps3:<id>` or `keyboard:<id>`). It asks bef
 `examples/bt-pair` is that app. Registering a real BD Remote stays on the built-in screen
 (Settings).
 
+**Apps of the firmware.** `net-pair` and `bt-pair` come with `remote_ui`, which carries their
+files (`build/gen_bundled_apps.py`) and installs them at start on a Linux 6.18 remote, so an
+update from any version brings them, with nothing to upload. The Hub grants them the permissions
+of `payload/source/remote_bundled_apps.h` without a record; a record from an install through the
+Hub goes first. A newer firmware updates them. One the user removed stays removed, and one the
+user installed under the same id stays as it is. If one cannot be installed (no room, a failed
+`--check`), the built-in screen pairs, and the next start tries again.
+
 ## 9. Views
 
 An app with `"draw": "view"` sends no pixels. It describes a screen (`hng_view()`), and

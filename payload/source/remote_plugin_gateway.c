@@ -35,6 +35,7 @@
 #include "harmony_version.h"
 #include "http_api_remote_plugins.h"
 #include "state_watch.h"
+#include "remote_bundled_apps.h"
 #include "http_api_remotes.h"
 #include "http_auth.h"
 #include "http_util.h"
@@ -139,6 +140,18 @@ static bool permitted(const gw_ctx_t *c, const char *perm) {
         if (cJSON_IsString(p) && strcmp(p->valuestring, perm) == 0) return true;
     }
     return false;
+}
+
+/* The record of an app that came with the firmware, which no install through the Hub made */
+static cJSON *bundled_entry(const char *plugin) {
+    const remote_bundled_app_t *a = remote_bundled_app(plugin);
+    if (!a) return NULL;
+    cJSON *e = cJSON_CreateObject();
+    cJSON_AddStringToObject(e, "type", "app");
+    cJSON_AddBoolToObject(e, "accepted", 1);
+    cJSON *perms = cJSON_AddArrayToObject(e, "permissions");
+    for (int i = 0; a->permissions[i]; i++) cJSON_AddItemToArray(perms, cJSON_CreateString(a->permissions[i]));
+    return e;
 }
 
 static bool rate_ok(int slot, const char *plugin) {
@@ -852,6 +865,7 @@ static void handle(int slot, const char *plugin, const char *msg) {
         snprintf(err, sizeof(err), "too many calls: slow down");
     } else {
         if (record_key_for(slot, c.key, sizeof(c.key))) c.entry = remote_plugins_record_entry(c.key, plugin);
+        if (!c.entry) c.entry = bundled_entry(plugin); /* an install through the Hub goes first */
         if (!permitted(&c, s->permission)) {
             code = 403;
             if (!c.entry) snprintf(err, sizeof(err), "install the app through the Hub to use %s", s->name);
