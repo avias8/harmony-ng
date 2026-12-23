@@ -34,6 +34,7 @@
 #include "config_store.h"
 #include "harmony_version.h"
 #include "http_api_remote_plugins.h"
+#include "state_watch.h"
 #include "http_api_remotes.h"
 #include "http_auth.h"
 #include "http_util.h"
@@ -51,6 +52,9 @@
 #define GW_REFILL_MS    250     /* then one call every 250 ms */
 #define GW_SUB_TTL_S    600     /* a subscription ends unless renewed */
 #define GW_KEY_CACHE_S  10
+#ifndef GW_BT_STATUS_PATH
+#define GW_BT_STATUS_PATH "/tmp/hub_btstack_status.json"
+#endif
 #ifndef GW_STORAGE_DIR /* the unit test puts it elsewhere */
 #define GW_STORAGE_DIR  "/data/harmony/remote_plugin_storage"
 #endif
@@ -394,12 +398,14 @@ static int svc_bt_mouse(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t 
 /* hub_btstack's status (GET /api/bt-status), the parts an app needs within its 4 KB */
 static int svc_bt_status(gw_ctx_t *c, const cJSON *a, cJSON **r, char *e, size_t es) {
     (void)c; (void)a;
-    cJSON *st = read_json_file("/tmp/hub_btstack_status.json", 32768);
+    cJSON *st = read_json_file(GW_BT_STATUS_PATH, 32768);
     if (!cJSON_IsObject(st)) {
         cJSON_Delete(st);
         snprintf(e, es, "Bluetooth is off");
         return 503;
     }
+    /* the file says these only under "host" and "hosts": as GET /api/bt-status answers */
+    bt_status_normalize(st);
     static const char *const keep[] = { "pairing", "profile", "pin", "hosts", "connected", "powered", NULL };
     *r = cJSON_CreateObject();
     for (int i = 0; keep[i]; i++) {

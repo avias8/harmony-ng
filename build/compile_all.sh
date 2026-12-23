@@ -308,6 +308,7 @@ build_daemon() {
         payload/source/bt_script.c \
         payload/source/ws_server.c \
         payload/source/state_watch.c \
+        payload/source/bt_status_api.c \
         payload/source/device_state.c \
         payload/source/bt_ack.c \
         payload/source/hub_events.c \

@@ -152,7 +152,8 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_ir,remote_blob,remote_ir_tx,remote_ir_rx,remote_ir_codec,remote_ui_ir_learn,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_netpair,remote_layouts,remote_ui_btpair,remote_ui_sleep,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && "$BUILD_DIR/test_remote_plugin_app"
 build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_remote_plugin_gateway" "$SCRIPT_DIR/test_remote_plugin_gateway.c" \
-    "$REPO_ROOT/payload/source/cJSON.c" "$REPO_ROOT/payload/source/mqtt_client.c" "$REPO_ROOT/payload/source/hub_mqtt_topics.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
+    "$REPO_ROOT/payload/source/cJSON.c" "$REPO_ROOT/payload/source/mqtt_client.c" "$REPO_ROOT/payload/source/hub_mqtt_topics.c" \
+    "$REPO_ROOT/payload/source/bt_status_api.c" -lpthread -lm && "$BUILD_DIR/test_remote_plugin_gateway"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_cjson_nesting" "$SCRIPT_DIR/test_cjson_nesting.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_cjson_nesting"
 
 # The remote's main loop (the real remote_main.c) on the mock: a hard key pressed with the screen

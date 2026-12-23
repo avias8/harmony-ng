@@ -12,6 +12,8 @@
 
 static char g_storage_dir[128];
 #define GW_STORAGE_DIR g_storage_dir
+static char g_bt_status[300];
+#define GW_BT_STATUS_PATH g_bt_status
 
 #include "../payload/source/remote_plugin_gateway.c"
 #include "../payload/source/hub_mqtt_topics.h"
@@ -284,6 +286,19 @@ static void test_storage(void) {
     CHECK(call("{\"id\":1,\"call\":\"storage.get\",\"args\":{\"key\":\"best\"}}") == 200 && strstr(s_sent, "\"value\":null"));
 }
 
+/* hub_btstack says "pairing" only under "host": an app gets it as GET /api/bt-status does */
+static void test_bt_status(void) {
+    app(true, "bt.pair");
+    FILE *f = fopen(g_bt_status, "w");
+    fputs("{\"host\":{\"connected\":false,\"pairing\":true},\"hosts\":[{\"name\":\"TV\",\"connected\":true,"
+          "\"link_ms\":5}]}", f);
+    fclose(f);
+    CHECK(call("{\"id\":1,\"call\":\"bt.pair.status\"}") == 200);
+    CHECK(strstr(s_sent, "\"pairing\":true") && strstr(s_sent, "\"connected\":true") && !strstr(s_sent, "link_ms"));
+    unlink(g_bt_status);
+    CHECK(call("{\"id\":1,\"call\":\"bt.pair.status\"}") == 503);
+}
+
 static void test_events(void) {
     /* each event needs the permission that gates the same data as a call */
     app(true, "events");
@@ -323,6 +338,7 @@ int main(void) {
     const char *tmp = getenv("TMPDIR");
     snprintf(g_storage_dir, sizeof(g_storage_dir), "%s/test_gw_%d", tmp && tmp[0] ? tmp : "/tmp", (int)getpid());
     mkdir(g_storage_dir, 0700);
+    snprintf(g_bt_status, sizeof(g_bt_status), "%s/bt_status.json", g_storage_dir);
     test_unknown_app();
     test_permissions();
     test_devices_and_bt();
@@ -330,6 +346,7 @@ int main(void) {
     test_mqtt();
     test_rate_limit();
     test_storage();
+    test_bt_status();
     test_events();
     char cmd[200];
     snprintf(cmd, sizeof(cmd), "rm -rf %s", g_storage_dir);
