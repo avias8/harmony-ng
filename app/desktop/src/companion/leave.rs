@@ -68,6 +68,10 @@ impl Companion {
     }
 
     fn discard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // While a save is on its way, whether it fails decides if there is still something to lose.
+        if self.pending.is_some() {
+            return;
+        }
         self.leaving = false;
         self.editor = None;
         self.mapper = None;
@@ -119,7 +123,7 @@ impl Companion {
                             "discard-changes",
                             "Discard changes",
                             Style::Danger,
-                            true,
+                            self.pending.is_none(),
                             cx,
                             |this, window, cx| this.discard(window, cx),
                         )),
@@ -213,6 +217,10 @@ fn changes_that_are_not_saved_are_asked_about() {
             app.leaving && app.editor.is_some(),
             "a double click on Close keeps the changes"
         );
+        app.pending = Some("Saving");
+        app.discard(w, cx);
+        assert!(app.editor.is_some(), "a save on its way may still fail");
+        app.pending = None;
         app.discard(w, cx);
         assert!(!app.leaving && app.editor.is_none());
 
