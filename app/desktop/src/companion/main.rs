@@ -10,6 +10,8 @@ mod help;
 use hng_desktop::icons;
 mod map_view;
 use hng_desktop::{mapper, model};
+#[cfg(any(target_os = "macos", test))]
+mod placement;
 mod plugins;
 mod ui;
 
@@ -38,7 +40,10 @@ use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-actions!(companion, [Submit, FocusNext, FocusPrevious, Quit]);
+actions!(
+    companion,
+    [Submit, FocusNext, FocusPrevious, Quit, Minimize, Zoom]
+);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
@@ -1334,16 +1339,33 @@ fn bind_quit(cx: &mut App, quit: impl Fn(&App) + 'static) {
     cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
 }
 
+/// Minimize and Zoom in the Window menu, with macOS's own key for Minimize.
+#[cfg(target_os = "macos")]
+fn bind_window(cx: &mut App) {
+    fn front(cx: &mut App, act: impl FnOnce(&Window) + 'static) {
+        // GPUI takes the active window out of App during action dispatch.
+        cx.defer(move |cx| {
+            if let Some(window) = cx.active_window() {
+                let _ = window.update(cx, |_, window, _| act(window));
+            }
+        });
+    }
+    cx.on_action(|_: &Minimize, cx| front(cx, Window::minimize_window));
+    cx.on_action(|_: &Zoom, cx| front(cx, Window::zoom_window));
+    cx.bind_keys([KeyBinding::new("cmd-m", Minimize, None)]);
+}
+
 /// macOS gives an app no menus of its own: without these the app menu opens empty and greyed
 /// out, and Command-Q does nothing, because macOS sends it through the Quit menu item. The Edit
 /// menu shows the text fields' Cut, Copy, Paste and Select All, with their keys from
-/// `text_field::bind_keys`.
+/// `text_field::bind_keys`. macOS lists the open windows under the menu named Window.
 #[cfg(target_os = "macos")]
 fn mac_menus(cx: &mut App) {
     use gpui::{Menu, MenuItem, OsAction};
     use text_field::{Copy, Cut, Paste, SelectAll};
 
     bind_quit(cx, App::quit);
+    bind_window(cx);
     cx.set_menus(vec![
         Menu {
             name: "Harmony-NG Companion".into(),
@@ -1358,6 +1380,14 @@ fn mac_menus(cx: &mut App) {
                 MenuItem::os_action("Paste", Paste, OsAction::Paste),
                 MenuItem::separator(),
                 MenuItem::os_action("Select All", SelectAll, OsAction::SelectAll),
+            ],
+            disabled: false,
+        },
+        Menu {
+            name: "Window".into(),
+            items: vec![
+                MenuItem::action("Minimize", Minimize),
+                MenuItem::action("Zoom", Zoom),
             ],
             disabled: false,
         },
@@ -1448,7 +1478,27 @@ fn main() {
                 )
             })
             .unwrap_or((1060., 730.));
-        let bounds = Bounds::centered(None, size(px(w), px(h)), cx);
+        let least = size(px(386.), px(510.));
+        let first = (None, Bounds::centered(None, size(px(w), px(h)), cx));
+        #[cfg(target_os = "macos")]
+        let first = (!preview)
+            .then(|| placement::restore(least, cx))
+            .flatten()
+            .unwrap_or(first);
+        let (display_id, bounds) = first;
+        #[cfg(target_os = "macos")]
+        let place = std::rc::Rc::new(std::cell::RefCell::new(None::<placement::Placement>));
+        #[cfg(target_os = "macos")]
+        {
+            let place = place.clone();
+            cx.on_app_quit(move |_| {
+                if let Some(place) = place.borrow().as_ref().filter(|_| !preview) {
+                    place.save();
+                }
+                async {}
+            })
+            .detach();
+        }
         cx.open_window(
             WindowOptions {
                 app_id: Some(app_id.into()),
@@ -1464,10 +1514,25 @@ fn main() {
                     ..Default::default()
                 }),
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(386.), px(510.))),
+                display_id,
+                window_min_size: Some(least),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Companion::new(window, cx, preview, address)),
+            move |window, cx| {
+                cx.new(|cx| {
+                    #[cfg(target_os = "macos")]
+                    {
+                        place.replace(placement::Placement::of(window, cx));
+                        cx.observe_window_bounds(window, move |_, window, cx| {
+                            if let Some(now) = placement::Placement::of(window, cx) {
+                                place.replace(Some(now));
+                            }
+                        })
+                        .detach();
+                    }
+                    Companion::new(window, cx, preview, address)
+                })
+            },
         )
         .detach_and_log_err(cx);
         cx.on_window_closed(|cx, _| {

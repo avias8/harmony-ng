@@ -3,24 +3,15 @@ import DeviceLibrary
 import SwiftUI
 
 @main struct Harmony: App {
-  @State private var s = Session()
+  @NSApplicationDelegateAdaptor private var app: AppDelegate
   @Environment(\.openWindow) var open
+  private var s: Session { app.session }
   var body: some Scene {
+    let _ = app.openWindow = { open(id: "main") }
     Window("Harmony-NG Companion", id: "main") {
-      Root().environment(s).scaled().frame(minWidth: 920, minHeight: 620)
-        .onAppear {
-          NSApp.setActivationPolicy(.regular)
-          NSApp.activate(ignoringOtherApps: true)
-        }
-        .task {
-          if s.ephemeral && s.hub == nil && !s.busy {
-            await s.connect("127.0.0.1:18189")
-          } else if !s.didManualLeave && s.hub == nil && !s.busy, let last = s.recent.first {
-            await s.connect(last)
-          }
-        }
-
-    }.defaultSize(width: 1090, height: 730)
+      Root(openCompact: app.compact.show).environment(s).scaled()
+        .frame(minWidth: 920, minHeight: 620)
+    }.defaultSize(width: 1090, height: 730).opensAtLaunch(!app.quiet)
       .commands {
         CommandGroup(replacing: .newItem) {
           Button("New Activity…") {
@@ -30,14 +21,14 @@ import SwiftUI
         }
         CommandGroup(after: .toolbar) { SizePicker() }
         CommandMenu("Activities") {
-          ActivityMenu(session: s)
+          ActivityMenu(session: s, openMain: app.showMain, openCompact: app.compact.show)
         }
         CommandMenu("Hub") {
           Button("Live Remote") {
             s.selection = .live
             open(id: "main")
           }.keyboardShortcut("1")
-          Button("Compact Remote") { open(id: "mini") }.keyboardShortcut("2")
+          Button("Compact Remote") { app.compact.show() }.keyboardShortcut("2")
           Button("Handsets") {
             s.selection = .handsets
             open(id: "main")
@@ -52,24 +43,23 @@ import SwiftUI
         }
       }
     MenuBarExtra("Harmony-NG", systemImage: "av.remote.fill") {
-      ActivityMenu(session: s)
+      ActivityMenu(session: s, openMain: app.showMain, openCompact: app.compact.show)
       Divider()
-      Button("Open Harmony-NG", systemImage: "macwindow") {
-        open(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
-      }
-      Button("Quit Harmony-NG") { NSApp.terminate(nil) }.disabled(s.draft != nil || s.busy)
+      HubsMenu(session: s, openMain: app.showMain)
+      Menu("Options", systemImage: "gearshape") { OptionToggles(options: app.options) }
+      Button("Open Harmony-NG", systemImage: "macwindow") { app.showMain() }
+      // Trying to reach a Hub that isn’t there is no reason to stay.
+      Button("Quit Harmony-NG") { NSApp.terminate(nil) }
+        .disabled(s.draft != nil || (s.busy && s.hub != nil))
     }.menuBarExtraStyle(.menu)
 
-    Window("Compact Remote", id: "mini") {
-      Mini().environment(s).scaled(compact: true).fixedSize()
-    }.windowResizability(.contentSize).windowStyle(.hiddenTitleBar)
+    Settings { OptionsForm(options: app.options) }
   }
 }
 struct Mini: View {
   @Environment(\.interfaceScale) private var scale
   @Environment(Session.self) var s
-  @Environment(\.openWindow) var open
+  let openMain: () -> Void
   @State var pinned = true
   var body: some View {
     VStack(spacing: 12) {
@@ -92,7 +82,7 @@ struct Mini: View {
           .foregroundStyle(.secondary).frame(height: 18 * scale.text)
       } else {
         Text("Nothing playing").interfaceFont(.title2)
-        Button("Open Harmony-NG") { open(id: "main") }
+        Button("Open Harmony-NG") { openMain() }
       }
     }.padding(12).frame(width: scale(336)).background(ink).environment(\.colorScheme, .dark)
       .background(WindowLevel(pinned: pinned))
@@ -115,7 +105,7 @@ struct Root: View {
   #endif
   @State private var library = false
   @Environment(Session.self) var s
-  @Environment(\.openWindow) var open
+  let openCompact: () -> Void
   var body: some View {
     @Bindable var s = s
     Group {
@@ -212,7 +202,7 @@ struct Root: View {
             }
             Menu("Size", systemImage: "textformat.size") { SizePicker().pickerStyle(.inline) }
               .help("Choose how large everything appears.")
-            Button("Compact Remote", systemImage: "pip.enter") { open(id: "mini") }
+            Button("Compact Remote", systemImage: "pip.enter") { openCompact() }
           }
         }
       } else {
@@ -343,6 +333,8 @@ struct Connect: View {
             Button("Back") {
               account = HubLogin()
               s.login = false
+              // Otherwise the app would try this Hub again and come straight back here.
+              s.didManualLeave = true
               s.message = nil
             }
             Spacer()
