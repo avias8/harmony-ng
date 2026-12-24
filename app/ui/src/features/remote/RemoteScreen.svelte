@@ -23,6 +23,7 @@
   import type { SessionStore } from '../../lib/services/session.svelte';
   import type { Activity } from '../../lib/services/types';
   import InventoryGate from '../devices/InventoryGate.svelte';
+  import EditRemotes from './EditRemotes.svelte';
   import FailureCard from './FailureCard.svelte';
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
@@ -30,10 +31,11 @@
 
   interface Props {
     control?: ActivityControl;
-    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'>;
+    hub?: Pick<HubStore, 'connection' | 'snapshot' | 'activityState' | 'deviceStates'> &
+      Partial<Pick<HubStore, 'rfStatus'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'device' | 'follow' | 'load'>;
     /**
-     * Creating an activity, editing its on-screen buttons and fixing a failed start are for
+     * Creating an activity, editing its remote and fixing a failed start are for
      * admins (docs/API.md 11.5). The role can arrive after the screen opens.
      */
     session?: Pick<SessionStore, 'role'>;
@@ -221,6 +223,7 @@
         </ul>
       </section>
     {/if}
+    {#if isAdmin}<EditRemotes status={hub.rfStatus} />{/if}
   </div>
 {/if}
 

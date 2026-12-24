@@ -433,6 +433,8 @@ const he: InstallerCatalog = {
       remote_hub_on_usb: 'Harmony Hub נמצא ב-USB, לא בשלט.',
     },
     hint: {
+      remote_driver_manual:
+        'Windows לא הצליח להתקין בעצמו את מנהל ההתקן של רשת ה-USB של השלט. ב-Device Manager, לחץ לחיצה ימנית על השלט (התקן USB טורי או יציאת COM, או התקן עם סימן אזהרה), ואז Update driver > Browse my computer for drivers > Let me pick from a list of available drivers on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device, ואשר. אם אין ברשימה Network adapters, השתמש ב-Have Disk ופתח את C:\\Windows\\INF\\netrndis.inf. לאחר מכן הפעל את ההתקנה שוב.',
       host_key_changed: 'בדוק ש-{ip} הוא ה-Hub שלך, ואז הפעל שוב את ההתקנה וקבל את המפתח החדש.',
       check_address: 'בדוק את הכתובת של ה-Hub.',
       enter_address: 'הזן את הכתובת של ה-Hub.',

@@ -35,6 +35,13 @@ const answers: Record<string, unknown> = {
   '/api/plugins/repositories': { ok: true, repositories: [] },
   '/api/rf/status': rfStatusFixture,
   '/api/rf/remote-config': remoteConfigFixture,
+  '/api/rf-mapping': {
+    activities: {
+      '-1': {
+        VolumeMute: { type: 'command', action: 'device_cmd', deviceId: '2001', command: 'Mute' },
+      },
+    },
+  },
   '/api/bt-status': snapshotFixture.bt_status,
   '/api/icons': iconNamesFixture,
   '/api/custom-icons': customIconsFixture,
@@ -45,7 +52,20 @@ const answers: Record<string, unknown> = {
     bt_enabled: true,
     bt_running: true,
   },
-  '/api/ui-remote-layout': { ok: true, layouts: {} },
+  // One on-screen button in each colour
+  '/api/ui-remote-layout': {
+    ok: true,
+    layouts: {
+      activity_1001: {
+        grid: [
+          { deviceId: '2001', command: 'Input HDMI 1', label: 'HDMI 1', variant: 'primary' },
+          { deviceId: '2002', command: 'PowerToggle', label: 'Player', variant: 'accent' },
+          { deviceId: '2005', command: 'Toggle', label: 'Lamp', variant: 'warning' },
+          { deviceId: '2001', command: 'PowerOff', label: 'TV off', variant: 'danger' },
+        ],
+      },
+    },
+  },
   '/api/users': {
     ok: true,
     auth_enabled: true,

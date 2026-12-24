@@ -24,6 +24,8 @@ python3 "$SCRIPT_DIR/test_build_theme_cache.py"
 sh "$SCRIPT_DIR/test_prebuilt_hashes.sh"
 # build/build_webui.py, build_apk.py, deploy_hub.py: one web UI packaging step, results checked
 python3 "$SCRIPT_DIR/test_webui_sync.py"
+# tools/capture_remote_fb.py --video: frame stream, dropped repeats, constant rate, ffmpeg command
+python3 "$SCRIPT_DIR/test_capture_remote_fb_video.py"
 # tools/remote_render: --select kept inside the activity list (UBSan), unreadable input files
 sh "$SCRIPT_DIR/test_remote_render_select.sh"
 # tools/migrate_hub_configs.py: a stock PS3 comes in as a Bluetooth device with its BD Remote keys

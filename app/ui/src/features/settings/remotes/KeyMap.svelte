@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, untrack, type Snippet } from 'svelte';
   import Button from '../../../lib/components/Button.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
@@ -92,6 +92,8 @@
     button?: ButtonEvent | null;
     /** The Hub's plugins, for the Matter bridge's state; empty when they could not be read. */
     plugins?: readonly Partial<InstalledPlugin>[];
+    /** What the page adds after the keys' own sections. */
+    children?: Snippet;
   }
 
   let {
@@ -105,6 +107,7 @@
     activityId = $bindable(OFF_ID),
     button = null,
     plugins = [],
+    children,
   }: Props = $props();
 
   /** A Matter device's buttons are picked as Matter buttons, never as a device's commands. */
@@ -201,7 +204,7 @@
       ? t('remote_map.source_reserved')
       : `${summary} (${t(SOURCE_LABELS[resolved.source])})`;
     return {
-      label: `${keyName(id)}: ${now}`,
+      label: `${keyName(id, model)}: ${now}`,
       source: resolved.source,
       bound: resolved.source === 'fixed' || isBound(resolved.binding),
       multi: Boolean(resolved.binding?.longPress || resolved.binding?.doublePress),
@@ -378,6 +381,7 @@
   <div class="side">
     <KeyPanel
       keyId={selected}
+      {model}
       resolved={resolve(selected)}
       {scope}
       reserved={reserved(selected)}
@@ -447,6 +451,7 @@
         onchange={(ids) => (map = withSlotDeviceOrder(map, ids))}
       />
     {/if}
+    {@render children?.()}
   </div>
 </div>
 
@@ -459,7 +464,7 @@
     ? noneAction(editing.key, own, inherited, { offIsKey, inLayer: scope === 'layer' })
     : null}
   <BindingEditor
-    title={editing.item ? editing.key : keyName(editing.key)}
+    title={editing.item ? editing.key : keyName(editing.key, model)}
     binding={editedBinding}
     screenItem={editing.item !== undefined}
     pressDefault={editing.key === OFF_KEY && offIsKey && scope !== 'device' && none !== 'nothing'
