@@ -91,7 +91,7 @@ def verified_remote_bundle(name: str) -> Path | None:
     binary = find_candidate_file(REMOTE_PACKAGES[name], ARM_SEARCH_PATHS)
     with tarfile.open(bundle, "r:gz") as archive:
         files = {m.name.removeprefix("./"): m for m in archive if m.isfile()}
-        for part in ("remote_ui", "remote_sync", *REMOTE_PACKAGE_SCRIPTS, "themes/dark/theme.json"):
+        for part in ("remote_ui", "remote_sync", *REMOTE_PACKAGE_SCRIPTS, "themes/colourful/theme.json"):
             if part not in files:
                 raise ValueError(f"Incomplete remote OTA bundle: {part}")
         if not binary or archive.extractfile(files["remote_ui"]).read() != binary.read_bytes():
