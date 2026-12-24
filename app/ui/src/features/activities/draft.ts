@@ -12,6 +12,7 @@ import {
   stepUsesCommand,
   withCommand,
 } from './sequence';
+import { hasLostState, hasLostWait, withoutLostWait } from './step-rules';
 
 /**
  * An activity being edited: what the editor changes, and the stored activity's other fields,
@@ -239,7 +240,7 @@ export function withDeviceInput(
       return next;
     }
     const buttons = stepButtons(device);
-    next[index] = withCommand(next[index], device.id, input);
+    next[index] = withoutLostWait(withCommand(next[index], device.id, input), device);
     return next.filter((step) => !stepUsesCommand(step, device.id, buttons));
   }
   if (input === null) return next;
@@ -446,6 +447,8 @@ export type ProblemCode =
   | 'step_command_missing'
   | 'step_command_unknown'
   | 'step_device_outside'
+  | 'step_unconfirmed'
+  | 'step_unverified'
   | 'input_twice'
   | 'switched_twice';
 
@@ -464,6 +467,7 @@ function checkSequence(
   draft: ActivityDraft,
   sequence: 'start' | 'stop',
   devices: readonly Device[] | null,
+  rules: boolean,
 ): DraftProblem[] {
   const steps = sequence === 'start' ? draft.startSequence : draft.stopSequence;
   const problems: DraftProblem[] = [];
@@ -496,6 +500,10 @@ function checkSequence(
         command,
         ...at,
       });
+    } else if (rules && hasLostWait(step, device)) {
+      problems.push({ level: 'warning', code: 'step_unconfirmed', command, ...at });
+    } else if (rules && hasLostState(step, device)) {
+      problems.push({ level: 'warning', code: 'step_unverified', device: device.name, ...at });
     }
     // Power Off has no devices of its own: its steps may name any device.
     if (draft.id !== POWER_OFF_ID && !draft.deviceIds.includes(device.id)) {
@@ -524,11 +532,13 @@ function checkSequence(
 /**
  * The checks made before a save: a name, devices the Hub still has, steps that name a device
  * and a command it has, one input per device. Errors first. Without the Hub's devices (`null`,
- * not read yet or not readable) the checks that need them are left out rather than failed.
+ * not read yet or not readable) the checks that need them are left out rather than failed. `rules`:
+ * the Hub runs the rules of a step (`hasStepRules`), which are then checked too.
  */
 export function checkDraft(
   draft: ActivityDraft,
   devices: readonly Device[] | null,
+  rules = false,
 ): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (draft.name.trim() === '') problems.push({ level: 'error', code: 'name_missing' });
@@ -538,8 +548,8 @@ export function checkDraft(
     }
   }
   problems.push(
-    ...checkSequence(draft, 'start', devices),
-    ...checkSequence(draft, 'stop', devices),
+    ...checkSequence(draft, 'start', devices, rules),
+    ...checkSequence(draft, 'stop', devices, rules),
   );
   return problems.sort((a, b) => (a.level === b.level ? 0 : a.level === 'error' ? -1 : 1));
 }
@@ -552,9 +562,10 @@ export function hasNewWarning(
   draft: ActivityDraft,
   saved: ActivityDraft,
   devices: readonly Device[] | null,
+  rules = false,
 ): boolean {
   const warnings = (of: ActivityDraft) =>
-    checkDraft(of, devices)
+    checkDraft(of, devices, rules)
       .filter(({ level }) => level === 'warning')
       .map((warning) => JSON.stringify({ ...warning, step: undefined }));
   const known = warnings(saved);

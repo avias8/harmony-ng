@@ -191,7 +191,7 @@ mod tests {
     use serde_json::json;
     #[test]
     fn the_published_ps3_layout_places_every_button() {
-        let m = include_str!("../../../tests/fixtures/ps3-bd-remote/manifest.json");
+        let m = include_str!("../tests/fixtures/ps3-bd-remote.json");
         let profile = Profile::parse(&serde_json::from_str(m).unwrap()).unwrap();
         let layout = profile.layout.as_ref().unwrap();
         assert_eq!((layout.width, layout.height), (170, 690));
@@ -278,18 +278,15 @@ mod tests {
         assert!(Profile::parse(&m).is_none());
     }
 
-    /// The plugin's manifest as the Hub's tests hold it, under both names of its transport.
+    /// The plugin's manifest, under both names of its transport.
     #[test]
     fn real_manifests_parse_alike() {
         let read = |file: &str| {
-            let path = format!(
-                "{}/../../tests/fixtures/ps3-bd-remote/{file}",
-                env!("CARGO_MANIFEST_DIR")
-            );
+            let path = format!("{}/tests/fixtures/{file}", env!("CARGO_MANIFEST_DIR"));
             let text = std::fs::read_to_string(path).unwrap();
             Profile::parse(&serde_json::from_str(&text).unwrap()).unwrap()
         };
-        let (new, old) = (read("manifest.json"), read("manifest-bd-v1.json"));
+        let (new, old) = (read("ps3-bd-remote.json"), read("ps3-bd-remote-bd-v1.json"));
         assert_eq!(new.transport, "classic-hid-input-v1");
         assert_eq!(old.transport, "bluetooth-bd-v1");
         assert_eq!(new.buttons, old.buttons);

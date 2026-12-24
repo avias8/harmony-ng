@@ -601,6 +601,9 @@
         bind:edited={settings}
         navLocked={navKeysActive(config)}
         disabled={saving}
+        devices={inventory.devices ?? []}
+        {http}
+        {snackbar}
       />
     {:else}
       <EmptyState message={t('remote_settings.load_failed')}>

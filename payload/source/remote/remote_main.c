@@ -918,6 +918,7 @@ int main(int argc, char **argv) {
 
         if (g_confirm_pending_idx >= 0 && now_ms >= g_confirm_pending_deadline_ms) {
             g_confirm_pending_idx = -1;
+            g_confirm_restart = false;
             g_screen_dirty = true;
         }
         if (g_confirm_pending_rf_code != 0 && now_ms >= g_confirm_pending_rf_deadline_ms) {
@@ -1125,6 +1126,7 @@ int main(int argc, char **argv) {
                      * with Select on Play, Play is OK in the open menu, not a key for the page behind */
                     int nav_role = nav_role_of_key(rf_code);
                     int ov_code = nav_role >= 0 ? nav_role_overlay_code(nav_role) : ev.code;
+                    bool ok_key = ov_code == 148 || ov_code == 352 || ov_code == 28;
                     /* The open menu takes the D-pad, OK and Back. Left and Right as navigation keys do
                      * nothing there, not a step of the page behind. Help, the Sleep Timer and the two
                      * pairing screens take theirs; other keys, such as volume, still act. The release
@@ -1132,7 +1134,8 @@ int main(int argc, char **argv) {
                     bool page_step = nav_role == RF_NAV_ROLE_LEFT || nav_role == RF_NAV_ROLE_RIGHT;
                     if (ev.value != 0 && (
                         (g_menu_open && (ui_menu_handle_key(ov_code) || page_step)) ||
-                        (!g_menu_open && ui_help_active() && ui_help_handle_key(ov_code)) ||
+                        /* held or not, one press of OK sends one fix or answer of Help */
+                        (!g_menu_open && ui_help_active() && ((ev.value == 2 && ok_key) || ui_help_handle_key(ov_code))) ||
                         (!g_menu_open && ui_netpair_active() && ui_netpair_handle_key(ov_code)) ||
                         (!g_menu_open && ui_sleep_active() && ui_sleep_handle_key(ov_code)) ||
                         (!g_menu_open && ui_btpair_active() && ui_btpair_handle_key(ov_code)))) {
@@ -1152,8 +1155,7 @@ int main(int argc, char **argv) {
                        activity prompt (handle_activity_ok), before the key can reach
                        the Hub, whatever the navigation keys and touch; the rest of that press
                        (repeat, release) goes nowhere. A key with another role does that role. */
-                    if ((ov_code == 148 || ov_code == 352 || ov_code == 28) && ev.value == 1 &&
-                        (device_browser_ok_confirm() || handle_activity_ok(ov_code))) {
+                    if (ok_key && ev.value == 1 && (device_browser_ok_confirm() || handle_activity_ok(ov_code))) {
                         key_set_swallowed(ev.code, true);
                         render_screen();
                         continue;

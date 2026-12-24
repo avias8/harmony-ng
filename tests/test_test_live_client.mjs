@@ -37,6 +37,10 @@ const hubActivities = {
     stopSequence: [{ type: 'Command', deviceId: '7', command: 'PowerToggle', delay: 0 }],
   }],
 };
+// and in the app a step keeps what completes it and what its failure does (docs/API.md 4.6)
+const contract = { complete: 'verified', verify: { condition: 'on', timeout_ms: 20000 }, on_fail: 'retry' };
+Object.assign(hubActivities.activities[0].startSequence[0], contract);
+const contractOf = ({ complete, verify, on_fail }) => ({ complete, verify, on_fail });
 {
   const api = createActivitiesApi({ request: async (path) => (path === '/api/activities' ? hubActivities : null) });
   const { activities } = await api.getActivities();

@@ -17,8 +17,8 @@ import { parseArgs } from 'node:util';
 import { gzipSync } from 'node:zlib';
 
 const FIRST_LOAD_BUDGET_BYTES = 250 * 1024;
-// Upstream's 768 KiB and one language more, Hebrew (about 32 KiB gzipped)
-const WHOLE_APP_BUDGET_BYTES = 800 * 1024;
+// Upstream's 800 KiB and one language more, Hebrew, with this fork's own screens
+const WHOLE_APP_BUDGET_BYTES = 840 * 1024;
 const DIST_DIR = fileURLToPath(new URL('../dist/', import.meta.url));
 const LOCALES_DIR = fileURLToPath(new URL('../src/lib/i18n/locales/', import.meta.url));
 

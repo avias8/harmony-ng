@@ -82,6 +82,8 @@ pub fn pair_rf(slot: u8) -> Option<Call> {
 
 /// Starts looking for a PS3 remote held in pairing (START and ENTER): the Hub looks for about
 /// ten seconds, with `bd_remote.pairing` true meanwhile.
+/// `/api/bt-classic-input` is the same route on this fork's Hubs from 4.2; the older name also
+/// reaches the ones before.
 pub fn pair_ps3() -> Call {
     post("/api/bt-bd-remote", json!({ "action": "pair" }))
 }
