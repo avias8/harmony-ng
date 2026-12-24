@@ -12,7 +12,7 @@ def remote_build(root, *, omit=None, shared=False):
         bundle = "remote_ui.ota.gz" if variant == "static" else "remote_ui-shared.ota.gz"
         with tarfile.open(arm / bundle, "w:gz") as tar:
             for name in ("remote_ui", "remote_sync", "init.sh", "rcS.local", "remote_watchdog.sh",
-                         "safe_reboot.sh", "factory_reset.sh", "themes/dark/theme.json"):
+                         "safe_reboot.sh", "factory_reset.sh", "themes/colourful/theme.json"):
                 if name == omit:
                     continue
                 member = (binary_dir if name == "remote_ui" else arm) / name

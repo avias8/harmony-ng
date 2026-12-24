@@ -252,15 +252,16 @@ int main(void) {
     f = fopen(CURRENT_ACT_FILE, "w");
     if (f) { fputs("4\n", f); fclose(f); }
     reset_requests();
+    /* each edge of a key makes two posts: the command and the button event */
     cJSON_AddItemToObject(base, "classic:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"New\"}"));
     cJSON_AddItemToObject(base, "ps3:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"8\",\"command\":\"Old\"}"));
     dispatch_bd_button_event("red", 1);
     dispatch_bd_button_event("red", 0);
-    wait_requests(2);
+    wait_requests(4);
     cJSON_AddItemToObject(act4, "ps3:red", cJSON_Parse("{\"action\":\"device_cmd\",\"deviceId\":\"9\",\"command\":\"Old4\"}"));
     dispatch_bd_button_event("red", 1);
     dispatch_bd_button_event("red", 0);
-    wait_requests(4);
+    wait_requests(8);
     const char *lnew = find_body("/api/ir-send", 0), *lact = find_body("/api/ir-send", 2);
     CHECK(lnew && strstr(lnew, "\"New\""), "classic:<btn> goes before ps3:<btn>: %s", lnew ? lnew : "(none)");
     CHECK(lact && strstr(lact, "\"Old4\""), "an activity's ps3:<btn> goes before a default classic:<btn>: %s", lact ? lact : "(none)");
@@ -269,7 +270,7 @@ int main(void) {
     reset_requests();
     dispatch_bd_button_event("red", 1);
     dispatch_bd_button_event("red", 0);
-    wait_requests(2);
+    wait_requests(4);
     const char *lold = find_body("/api/ir-send", 0);
     CHECK(lold && strstr(lold, "\"Old\""), "a saved ps3:<btn> still works: %s", lold ? lold : "(none)");
     cJSON_DeleteItemFromObjectCaseSensitive(base, "ps3:red");
@@ -327,7 +328,7 @@ int main(void) {
     cJSON_AddItemToObject(base, "ps3:*", cJSON_Parse("{\"action\":\"passthrough\",\"deviceId\":\"9\"}"));
     dispatch_bd_button_event("left", 1);
     dispatch_bd_button_event("left", 0);
-    wait_requests(2);
+    wait_requests(4);
     const char *lp = find_body("/api/ir-send", 0);
     CHECK(lp && strstr(lp, "\"deviceId\":\"9\"") && strstr(lp, "\"keyCode\":\"PS3:57\""),
           "a saved ps3:* still passes the keys through: %s", lp ? lp : "(none)");

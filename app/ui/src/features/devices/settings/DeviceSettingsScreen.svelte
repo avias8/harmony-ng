@@ -41,6 +41,7 @@
     PRESS_REPEATS,
     type DeviceForm,
   } from './device-form';
+  import { hasStepRules } from '../../activities/step-rules';
   import PluginSettingsSection from './PluginSettingsSection.svelte';
   import PowerSection from './PowerSection.svelte';
   import StateSection from './StateSection.svelte';
@@ -203,7 +204,12 @@
         onconvert={() => (converting = true)}
       />
 
-      <PowerSection device={base} bind:form inventory={inventory.devices ?? []} />
+      <PowerSection
+        device={base}
+        bind:form
+        inventory={inventory.devices ?? []}
+        rules={hasStepRules(hub)}
+      />
 
       <section aria-labelledby="ds-timing">
         <SectionLabel label={t('device_settings.timing')} id="ds-timing" />
@@ -217,8 +223,6 @@
               <Stepper
                 label={t('device_settings.press_repeats')}
                 hint={t('device_settings.press_repeats_hint')}
-                decrementLabel={t('device_settings.less')}
-                incrementLabel={t('device_settings.more')}
                 min={PRESS_REPEATS.min}
                 max={PRESS_REPEATS.max}
                 bind:value={form.pressMinRepeats}
@@ -325,8 +329,6 @@
       <Stepper
         label={t(`device_settings.${key}`)}
         hint={t(`device_settings.${key}_hint`)}
-        decrementLabel={t('device_settings.less')}
-        incrementLabel={t('device_settings.more')}
         min={DELAY_MS.min}
         max={DELAY_MS.max}
         step={10}
