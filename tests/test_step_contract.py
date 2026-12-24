@@ -338,6 +338,9 @@ def events(hub):
     # a plugin's refusal of a step that does not wait for it
     for act, fails in (("35", 1), ("36", 0)):
         m, frames = start(act, done)
+        if not any(f.get("type") == "device_command" and f.get("device") == "61" for f in frames):
+            # the web server's answer comes on another thread: it may follow "Transition completed"
+            frames += ws.wait_for("device_command", 3, lambda f: f.get("device") == "61")[1]
         ev = [f for f in frames if f.get("type") == "device_command" and f.get("device") == "62"]
         first = next((i for i, f in enumerate(frames) if f.get("type") == "device_command" and f.get("device") == "61"), -1)
         check(m and m.get("failedSteps", 0) == fails and [(e.get("result"), e.get("reason")) for e in ev] == [("sent", None)] and

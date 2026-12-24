@@ -98,10 +98,10 @@ class FakeBtstack:
                 data, _ = self.cmd.recvfrom(512)
                 with self.lock:
                     self.cmds.append(data.decode())
-                if data.startswith(b"pair_req ") and self.pair_answer:
-                    self.send(self.pair_answer % data.split()[1].decode())
                     if data.decode().strip() == "link_sync":
                         self.syncs.append(time.monotonic())
+                if data.startswith(b"pair_req ") and self.pair_answer:
+                    self.send(self.pair_answer % data.split()[1].decode())
                 self.asked(data.decode())
             except (socket.timeout, OSError):
                 pass
