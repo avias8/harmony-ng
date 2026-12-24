@@ -14,8 +14,11 @@
     /** Technical values can retain their order independently of the UI language. */
     valueDirection?: 'ltr' | 'rtl' | 'auto';
     leading?: Snippet;
-    /** A control of its own (a switch, a button): it stays outside the row's action. */
-    trailing?: Snippet;
+    /**
+     * A control of its own (a switch, a button): it stays outside the row's action. It is given the
+     * id of the row's title, the `context` of a Button whose label does not name the row.
+     */
+    trailing?: Snippet<[titleId: string]>;
     /**
      * A navigation chevron, inside the row's action. With a `trailing` control it follows that
      * control instead and is decoration only: a click on it does nothing.
@@ -44,6 +47,8 @@
     onclick,
   }: Props = $props();
 
+  const titleId = $props.id();
+
   // Svelte drops the white space between the pills of a list: this one keeps them apart in the
   // row's accessible name ("Locked IR", not "LockedIR"). A flex box does not draw it.
   const SPACE = ' ';
@@ -69,7 +74,7 @@
 
   <span class="main">
     <span class="text">
-      <span class="title">{title}</span>
+      <span class="title" id={trailing && titleId}>{title}</span>
       {#if subtitle}
         <span class="subtitle">{subtitle}</span>
       {/if}
@@ -127,7 +132,7 @@
 
   {#if trailing}
     <span class="trailing">
-      {@render trailing()}
+      {@render trailing(titleId)}
       {#if chevron}
         <span class="chevron" aria-hidden="true"></span>
       {/if}

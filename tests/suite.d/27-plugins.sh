@@ -19,3 +19,5 @@ python3 "$SCRIPT_DIR/test_plugin_hub_name.py"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_discover" "$SCRIPT_DIR/test_net_discover.c" "$REPO_ROOT/payload/source/net_discover.c" && "$BUILD_DIR/test_net_discover"
 python3 "$SCRIPT_DIR/test_pair_session.py"
 python3 "$SCRIPT_DIR/test_plugin_datagrams.py"
+# who is told of a plugin's reply: once, also without a reply, with its slot taken, taken back or at the shutdown
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGINS_RUN_DIR="\"$PLUGIN_TEST_RUN\"" -DPLUGIN_IPC_REPLY_MAX_MS=100 -o "$BUILD_DIR/test_plugin_reply" "$SCRIPT_DIR/test_plugin_reply.c" "$REPO_ROOT"/payload/source/{plugin_ipc,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_plugin_reply"
