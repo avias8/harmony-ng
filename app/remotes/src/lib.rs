@@ -1,6 +1,6 @@
 //! The remotes screen of the Harmony-NG apps: the setup app on a computer and the phone app use
 //! this crate, so both show the same remotes, drawn the same way, light the same keys and say the
-//! same things. The spec is `docs/REMOTES_SCREEN.md`.
+//! same things. The spec is `docs/REMOTES_SCREEN.md` of the harmony-ng-apps repository.
 //!
 //! - [`Remotes`]: the remotes a Hub knows, from `GET /api/rf/status` and `GET /api/bt-status` or
 //!   the WebSocket's `snapshot`, `rf_status` and `bt_status` events.
@@ -126,7 +126,8 @@ pub struct Remotes {
     pub ps3: Option<Remote>,
     /// `hub_rf` runs (the RF radio answers).
     pub rf_running: bool,
-    /// The Hub's build knows the PS3 remote (its `bt_status` has `bd_remote`).
+    /// The Hub reports a PS3 remote, paired or being paired. A Hub that has neither leaves the
+    /// object out, so `false` does not mean that it cannot pair one.
     pub ps3_supported: bool,
     /// The Hub is looking for a PS3 remote to pair.
     pub ps3_pairing: bool,
@@ -270,7 +271,10 @@ impl Remotes {
             battery: None,
             connected: status.pointer("/remote/connected").and_then(Value::as_bool) == Some(true),
         });
-        let bd = status.get("bd_remote").filter(|v| v.is_object());
+        // `bd_remote` is the name in the firmware of avias8's fork before 4.2
+        let bd = ["classic_input", "bd_remote"]
+            .iter()
+            .find_map(|key| status.get(key).filter(|v| v.is_object()));
         self.ps3_supported = bd.is_some();
         self.ps3_pairing = bd
             .and_then(|b| b.get("pairing")?.as_bool())
@@ -315,8 +319,10 @@ impl Remotes {
     }
 
     /// The remote a key came from. RF keys carry their slot. The Bluetooth LE remote and the PS3
-    /// remote both report as `bt_remote` with no address: a name the Bluetooth LE remote never sends, or the
-    /// PS3 remote's link being up (it connects for its key presses), says it was the PS3 remote.
+    /// remote both report as `bt_remote` with no address. It was the PS3 remote when its link is up
+    /// (it connects for its key presses), or when the name is one of its keys and not one the
+    /// Bluetooth LE remote sends. Any other name is the Bluetooth LE remote's, which also sends
+    /// generic ones (`consumer_0x00ab`).
     pub fn who_pressed(&self, key: &KeyPress) -> Option<&Remote> {
         match key.source {
             KeySource::Rf => {
@@ -324,7 +330,9 @@ impl Remotes {
                 self.rf.iter().find(|r| r.kind == Kind::Rf { slot })
             }
             KeySource::Bluetooth => {
-                let ps3_only = !design::BLUETOOTH_NAMES.contains(&key.button.as_str());
+                let name = key.button.as_str();
+                let ps3_only = design::ps3().key_for(name).is_some()
+                    && !design::BLUETOOTH_NAMES.contains(&name);
                 match (&self.bluetooth, &self.ps3) {
                     (_, Some(ps3)) if ps3_only || ps3.connected => Some(ps3),
                     (Some(bt), _) => Some(bt),
@@ -586,7 +594,7 @@ mod tests {
 
     fn bt_status(bd: Value) -> Value {
         json!({"running": true, "target": "11:22:33:44:55:66",
-               "remote": {"connected": true, "addr": "11:22:33:44:55:66"}, "bd_remote": bd})
+               "remote": {"connected": true, "addr": "11:22:33:44:55:66"}, "classic_input": bd})
     }
 
     #[test]
@@ -752,7 +760,7 @@ mod tests {
             &json!({"running": true, "target": "", "remote": {"connected": false, "addr": ""}}),
         );
         assert_eq!(r.bluetooth, None, "no pinned remote");
-        assert!(!r.ps3_supported, "an older Hub has no bd_remote");
+        assert!(!r.ps3_supported, "no PS3 remote paired or being paired");
         r.apply_bt_status(&bt_status(
             json!({"addr": "00:00:00:00:00:00", "connected": false, "pairing": true}),
         ));
@@ -765,6 +773,8 @@ mod tests {
         assert_eq!(r.ps3.as_ref().unwrap().family, Family::Ps3);
         let ids: Vec<&str> = r.list().iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids, ["bluetooth", "ps3"]);
+        r.apply_bt_status(&json!({"bd_remote": {"addr": "00:11:22:33:44:55"}}));
+        assert!(r.ps3.is_some(), "the fork's older name");
     }
 
     #[test]
@@ -810,18 +820,22 @@ mod tests {
             "rf-slot-2"
         );
         assert_eq!(r.who_pressed(&key(KeySource::Rf, Some(5), "Select")), None);
-        assert_eq!(
-            r.who_pressed(&key(KeySource::Bluetooth, None, "up"))
-                .unwrap()
-                .id,
-            "bluetooth"
-        );
-        assert_eq!(
-            r.who_pressed(&key(KeySource::Bluetooth, None, "triangle"))
-                .unwrap()
-                .id,
-            "ps3"
-        );
+        // `stop` and `rewind` are sent by both remotes, `consumer_0x00ab` is a key with no name
+        for (button, id) in [
+            ("up", "bluetooth"),
+            ("tv", "bluetooth"),
+            ("play_pause", "bluetooth"),
+            ("page_up", "bluetooth"),
+            ("stop", "bluetooth"),
+            ("rewind", "bluetooth"),
+            ("consumer_0x00ab", "bluetooth"),
+            ("triangle", "ps3"),
+            ("play", "ps3"),
+            ("fastforward", "ps3"),
+        ] {
+            let from = r.who_pressed(&key(KeySource::Bluetooth, None, button));
+            assert_eq!(from.unwrap().id, id, "{button}");
+        }
         r.apply_bt_status(&bt_status(
             json!({"addr": "00:11:22:33:44:55", "connected": true}),
         ));

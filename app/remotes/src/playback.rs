@@ -61,10 +61,9 @@ mod tests {
 
     #[test]
     fn independent_snapshot_fields() {
-        let snapshot: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/activity-reconnect.json"
-        ))
-        .unwrap();
+        let snapshot: Value =
+            serde_json::from_str(include_str!("../tests/fixtures/activity-reconnect.json"))
+                .unwrap();
         let frame = PlaybackFrame::parse(&snapshot);
         assert_eq!(frame.activity.unwrap()["activity"], "3");
         let timer = frame.timer.and_then(SleepTimer::parse).unwrap();

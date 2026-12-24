@@ -21,11 +21,12 @@ The owner can separately enable activity controls on enrolled Hubs.
 |---|---|---|
 | `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`, `remote`, `stock_fw`). |
 | `cli/` | `hng` | Command-line front end. |
+| `remotes/` | `hng-remotes` | The remotes screen of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the remotes a Hub knows, their drawings, the keys pressed, pairing and the wording. No network code: each app sends the requests it describes. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
 The web UI (`app/ui`) is built separately, and the desktop and mobile shell
-will come later; apart from the installer, this workspace contains the library
-and the CLI.
+will come later; apart from the installer, this workspace contains the library,
+the CLI and the crates shared with the native apps.
 
 ## Requirements
 
@@ -413,10 +414,10 @@ contract.
 ## CI
 
 `../.github/workflows/app-rust.yml` runs formatting, clippy, tests and the release
-build of `hng` on Linux, macOS and Windows when the workspace changes, checks
-the workspace against the declared MSRV (1.89) with `cargo check --locked`, and
-uploads the binary as an artifact. An `hng-core-v*` tag runs the same checks,
-then publishes a release of the library:
+build of `hng` on Linux, macOS (not for a draft pull request) and Windows when
+the workspace changes, checks the workspace against the declared MSRV (1.89)
+with `cargo check --locked`, and uploads the binary as an artifact. An
+`hng-core-v*` tag runs the same checks, then publishes a release of the library:
 [`docs/APP_RELEASES.md`](../docs/APP_RELEASES.md).
 
 See [`docs/APP_TOOLS_DESIGN.md`](../docs/APP_TOOLS_DESIGN.md) for the
