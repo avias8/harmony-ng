@@ -104,6 +104,8 @@ static const struct ir_device *inv_device(const struct ir_inventory *inv, const 
     return NULL;
 }
 
+static int step_is_power_toggle(const struct ir_inventory *inv, const orch_step_t *s);
+
 /* 1 when a command step of the device's power-on (on = 1) or power-off sequence names command */
 static int in_power_seq(const struct ir_device *dev, const char *command, int on) {
     int n = on ? dev->power_on_count : dev->power_off_count;
@@ -709,7 +711,8 @@ int orch_build_steps(const char *current_id, const char *target_id,
         }
     }
 
-    /* 3. Power ON arriving devices (in entering_act, but not in leaving_act) */
+    /* 3. Power ON arriving devices (in entering_act, but not in leaving_act), and a device both
+     * use when its state source measures it "off" (switched off by hand, or by itself) */
     if (has_ir && entering_devs) {
         int max_warmup = 0;
         for (int i = 0; i < entering_act->device_count && main_count < max_main; i++) {
@@ -720,7 +723,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                     if (strcmp(leaving_act->device_ids[j], dev_id) == 0) { in_old = 1; break; }
                 }
             }
-            if (!in_old) {
+            char state[8] = "";
+            if (in_old) orch_device_power_state(dev_id, state, sizeof(state));
+            if (!in_old || strcmp(state, "off") == 0) {
                 struct ir_device *dev = NULL;
                 for (int j = 0; j < ir_inv->device_count; j++) {
                     if (strcmp(ir_inv->devices[j].id, dev_id) == 0) {
@@ -733,8 +738,9 @@ int orch_build_steps(const char *current_id, const char *target_id,
                  * counted below, its power on is not sent again */
                 if (warm_entry(dev_id)) continue;
 
+                /* a shared device's power steps are left out of the start sequence */
                 int in_start_seq = 0;
-                for (int s = 0; s < entering_act->start_count; s++) {
+                for (int s = 0; !in_old && s < entering_act->start_count; s++) {
                     if (strcmp(entering_act->start_steps[s].device_id, dev_id) == 0 &&
                         cmd_is_power(ir_inv, dev_id, entering_act->start_steps[s].command, 1)) {
                         in_start_seq = 1;
@@ -743,8 +749,19 @@ int orch_build_steps(const char *current_id, const char *target_id,
                 }
                 if (in_start_seq) continue;
 
+                size_t before = main_count;
+                uint32_t t_before = t_sim;
                 append_device_power(main_steps, &main_count, max_main, dev, 1, &t_sim);
-                if (dev->power_on_delay > max_warmup) {
+                /* never a toggle for a shared device: a stale "off" would switch it off */
+                int toggles = 0;
+                for (size_t k = before; in_old && k < main_count; k++)
+                    toggles |= step_is_power_toggle(ir_inv, &main_steps[k]);
+                if (toggles) {
+                    main_count = before;
+                    t_sim = t_before;
+                    continue;
+                }
+                if (main_count > before && dev->power_on_delay > max_warmup) {
                     max_warmup = dev->power_on_delay;
                 }
             }
