@@ -236,7 +236,7 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
-        if self.copying_stock() || self.flashing_stock_fw() {
+        if self.copying_stock() || self.stock_fw_unsettled() {
             return;
         }
         #[cfg(desktop_owner)]

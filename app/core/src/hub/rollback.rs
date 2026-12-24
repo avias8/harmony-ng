@@ -1268,7 +1268,10 @@ mod tests {
             fs::write(&path, good).unwrap();
         }
         fs::write(request.backup.join(SUMS), "").unwrap();
-        assert!(matches!(request.load(), Err(RollbackError::BadImage { .. })));
+        assert!(matches!(
+            request.load(),
+            Err(RollbackError::BadImage { .. })
+        ));
     }
 
     #[test]

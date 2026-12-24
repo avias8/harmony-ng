@@ -271,10 +271,7 @@ impl Setup {
             if looking {
                 let detection = cx
                     .background_executor()
-                    .spawn(async move {
-                        let _usb = stock_fw_ui::usb_turn();
-                        backend.look()
-                    })
+                    .spawn(async move { backend.look() })
                     .await;
                 let still_open = this.update(cx, |this, cx| {
                     if !this.looks_on_usb() {
@@ -668,7 +665,7 @@ impl Setup {
         if self.lan_backup.is_some() {
             return false;
         }
-        if self.stock_backup.is_some() || self.flashing_stock_fw() {
+        if self.stock_backup.is_some() || self.stock_fw_unsettled() {
             return false;
         }
         #[cfg(target_os = "linux")]
