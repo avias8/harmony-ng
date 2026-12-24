@@ -362,20 +362,32 @@ fn describe_remote<R: Remote>(
         _ => None,
     };
     if condition != Condition::Converted {
-        let bundle = super::resolve_remote_dir(folder, pins_json.is_some())
+        let dir = super::resolve_remote_dir(folder, pins_json.is_some());
+        let bundle = dir
+            .as_deref()
             .ok_or("bundle")
-            .and_then(|dir| deploy::check_bundle(&dir, version, pins_json));
+            .and_then(|dir| deploy::check_bundle(dir, version, pins_json));
         match bundle.and_then(|b| deploy::matching_files(&b, &facts.hashes)) {
             Ok((same, all)) => report.row(
                 "Files matching this Setup",
                 format!("{same} of {all} (version {version})"),
                 None,
             ),
-            Err(_) => report.row(
-                "Files matching this Setup",
-                "Setup's own files failed verification",
-                false,
-            ),
+            Err(_) => {
+                let problem = match (&dir, pins_json) {
+                    (Some(dir), Some(pins)) => deploy::pin_problem(dir, pins),
+                    (None, _) => Some("no Remote files folder".into()),
+                    _ => None,
+                };
+                let failed = "Setup's own files failed verification";
+                report.row(
+                    "Files matching this Setup",
+                    problem.map_or_else(|| failed.to_owned(), |p| format!("{failed}: {p}")),
+                    false,
+                );
+                // The remote may be fine, but this Setup can't update it: not "no problem".
+                report.code = report.code.or(Some("bundle"));
+            }
         }
         report.row(
             "Starts by itself",
@@ -499,6 +511,27 @@ mod tests {
             condition("have=remote_ui\nrunning=1\nunfinished=1\n"),
             Condition::Partial
         );
+    }
+
+    #[test]
+    fn setup_files_that_fail_are_a_problem_and_name_the_file() {
+        let mut fake = Fake {
+            facts: "have=remote_ui\nhave=remote_sync\nhave=init.sh\nboots=1\nrunning=1\n",
+            commands: Vec::new(),
+            inputs: 0,
+        };
+        let folder = TempDir::new().unwrap();
+        let files = folder.path().join("Remote files");
+        std::fs::create_dir(&files).unwrap();
+        std::fs::write(files.join("notes.txt"), "x").unwrap();
+        let pins = r#"{"VERSION":"00","bin/remote_ui":"00"}"#;
+        let mut report = Report::default();
+        describe_remote(&mut report, &mut fake, folder.path(), "4.0.2", Some(pins));
+        assert_eq!(report.condition, Condition::Running);
+        assert_eq!(report.code, Some("bundle"));
+        assert!(report
+            .text("0.64.1")
+            .contains("Setup's own files failed verification: extra file notes.txt"));
     }
 
     #[test]
