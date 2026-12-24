@@ -582,6 +582,7 @@ fn simulated_report() -> Report {
 fn heading(code: &str) -> &'static str {
     match code {
         "signature" => "The remote release could not be verified",
+        "bundle" => "Setup’s own files didn’t pass the check",
         "stock" if updates_only() => "This remote still runs Logitech software",
         "conflict" | "route" => "Another network is using the remote’s address",
         "address" => "Give the remote’s USB connection an address",
@@ -668,7 +669,7 @@ pub(crate) fn help(code: &str) -> &'static str {
         "preflight" => "The remote did not pass the readiness check. Check its storage and USB connection.",
         "space" => "Free at least 512 MB on this computer for the backup.",
         "backup" => "Setup couldn’t verify the backup. The software installation was stopped.",
-        "bundle" => "The remote software is incomplete or doesn’t match this version. Extract a fresh Setup download.",
+        "bundle" => "Setup’s own copy of the remote software is incomplete or was changed, so it can’t be installed. This isn’t a fault of your remote. Download Setup again, extract it into a new, empty folder and run it from there.",
         "tools" => "Check the remote’s USB connection and try again.",
         "interrupted" => "Setup lost contact with the remote. Keep it powered, wait for it to start and check again.",
         "kernel6" => "This remote needs the move to the new system first. Check it again and choose Back up and move.",
@@ -2193,6 +2194,14 @@ fn run_windows_rndis_install() -> RndisOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_setup_folder_is_not_blamed_on_the_remote() {
+        assert_ne!(heading("bundle"), heading("unlisted"));
+        if !cfg!(target_os = "android") {
+            assert!(help("bundle").contains("new, empty folder"));
+        }
+    }
 
     #[cfg(any(feature = "owner-setup", feature = "upgrade-only"))]
     #[test]
