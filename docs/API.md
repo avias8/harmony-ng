@@ -2109,6 +2109,9 @@ Switches to or starts the target activity sequence.
   A dry run is not queued: while a transition runs it answers `409` (`"Interlock busy"`). It lists
   the whole plan; when it cannot, it answers `500` (`"Could not build the plan"`, or `"The plan is
   too large to list"` past about 400 KB, which no configuration reaches), never an empty `steps`.
+- A switch leaves a device both activities use powered. It sends that device's power on only
+  when its state source (13.5) measures it `"off"`, and never a power toggle. A device that is
+  `"on"`, `"unknown"` or without a state source gets no power command.
 - **Error `400`**: `{"ok": false, "error": "Missing activity parameter"}` without `activity`.
 - **Error `404`**: `{"ok": false, "error": "Activity not found"}` when no activity has that id.
   Nothing is sent, and nothing is queued for it either. The WebSocket and MQTT `start_activity`

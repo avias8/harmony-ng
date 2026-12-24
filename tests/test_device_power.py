@@ -65,6 +65,7 @@ PORT_REVIEW = 9354
 PORT_REVIEW2 = 9355
 PORT_UTF8 = 9356
 PORT_HA = 9357
+PORT_SHARED = 9358
 BASE = "harmony"
 STREAMER = "00:11:22:33:44:55"  # placeholder
 SPEAKER = "00:11:22:33:44:66"   # placeholder
@@ -228,6 +229,51 @@ def ws_ask(ws, req, timeout=5.0):
         if m and m.get("type") == "ack" and m.get("msgId") == req.get("msgId"):
             return m
     return None
+
+
+def shared_checks():
+    """An activity switch and a device both activities use: powered on only when measured off"""
+    cfg = tempfile.mkdtemp(prefix="device_power_shared_")
+    def dev(i, name, cmd, source="ha"):
+        d = {"id": i, "name": name, "type": "AudioReceiver", "powerOnDelay": 0,
+             "commands": [{"name": cmd, "raw": PRONTO, "port": 7}]}
+        if source:
+            d["stateSource"] = source
+        return d
+    shared = ["30", "31", "32"]
+    json.dump({"devices": [dev("30", "Amp", "PowerOn"), dev("31", "Toggler", "PowerToggle"),
+                           dev("32", "Unmeasured", "PowerOn", None)]},
+              open(os.path.join(cfg, "devices.json"), "w"))
+    json.dump({"activities": [
+        {"id": i, "name": n, "type": "Custom", "order": k, "deviceIds": shared,
+         "startSequence": [], "stopSequence": []} for k, (i, n) in enumerate((("20", "One"), ("21", "Two")))]},
+        open(os.path.join(cfg, "activities.json"), "w"))
+    shutil.copy(os.path.join(SAMPLE_CONFIG, "settings.json"), os.path.join(cfg, "settings.json"))
+    try:
+        with HubHarness(port=PORT_SHARED, config_dir=cfg) as hub:
+            print("[-] a switch and the devices both activities use")
+            hub.http_post("/api/activity", {"activity": "20"})
+            check(wait_quiet(hub), "the first activity is running")
+            seq = [0]
+
+            def planned(avail, pw):
+                time.sleep(1.1)  # one report a second (API.md 13.4)
+                seq[0] += 1
+                st, r = hub.http_post("/api/device-state", {
+                    "reporter": "ha", "session": 5, "seq": seq[0],
+                    "states": [{"device": d, "available": avail, "power": pw} for d in ("30", "31")]})
+                check(st == 200, "reported %s" % (pw if avail else "not available"), r)
+                st, a = hub.http_post("/api/activity", {"activity": "21", "dry_run": True})
+                return [d for d in (s.get("description", "") for s in a.get("steps", [])) if d.startswith("Power")]
+
+            got = planned(True, "off")
+            check(got == ["Power on Amp"], "measured off: PowerOn, never a toggle, nothing without a state", got)
+            got = planned(True, "on")
+            check(got == [], "measured on: nothing", got)
+            got = planned(False, "unknown")
+            check(got == [], "unknown: nothing, as before", got)
+    finally:
+        shutil.rmtree(cfg, ignore_errors=True)
 
 
 def main_checks():
