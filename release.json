@@ -1,7 +1,7 @@
 {
-  "version": "4.1.9",
+  "version": "4.2.0",
   "ota_installable": true,
   "channel": "stable",
-  "release_url": "https://github.com/avias8/harmony-ng/releases/tag/hub-v4.1.9",
+  "release_url": "https://github.com/avias8/harmony-ng/releases/tag/hub-v4.2.0",
   "crossing": false
 }
