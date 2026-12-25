@@ -1628,6 +1628,10 @@ impl Switch<'_, '_> {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        super::rollback::write_sums(&dir).map_err(|error| SystemError::Local {
+            path: dir.join(super::rollback::SUMS),
+            error,
+        })?;
         self.hub.run(&format!("echo '{name}' > {BACKUP_MARK}"))?;
         Ok((dir, false))
     }

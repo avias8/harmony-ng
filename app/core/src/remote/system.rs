@@ -101,6 +101,8 @@ pub enum Stage {
     Restarting,
     /// Waiting for the remote on its new system.
     Waiting,
+    /// Something was skipped or is not as usual; also in [`Installed::notes`].
+    Note(String),
 }
 
 /// The switch or update done and confirmed.
@@ -583,6 +585,11 @@ struct Installer<'a, 'p> {
 }
 
 impl Installer<'_, '_> {
+    fn note(&mut self, text: String) {
+        (self.progress)(Stage::Note(text.clone()));
+        self.notes.push(text);
+    }
+
     fn md5_on_remote(&mut self, path: &str) -> Result<Option<String>, SystemError> {
         let out = self
             .r
@@ -751,7 +758,7 @@ impl Installer<'_, '_> {
 
     fn ensure_stock_fallback(&mut self) -> Result<(), SystemError> {
         let Some((node, _)) = self.vols.get("kernel2").cloned() else {
-            self.notes.push(
+            self.note(
                 "no \"kernel2\" volume: U-Boot has no stock fallback if a kernel write is cut"
                     .into(),
             );
@@ -858,10 +865,14 @@ impl Installer<'_, '_> {
                 continue;
             }
             if let Err(e) = self.r.pull(&node, &local, &name, self.progress) {
-                if !mounted.contains(&format!("ubi0:{name} ")) {
+                // only a mounted volume can change meanwhile; a full disk or a lost connection
+                // leaves no usable copy
+                if !matches!(e, SystemError::Mismatch(_))
+                    || !mounted.contains(&format!("ubi0:{name} "))
+                {
                     return Err(e);
                 }
-                self.notes.push(format!(
+                self.note(format!(
                     "{name} changed while it was read (mounted): the copy is from one moment of it"
                 ));
             }
