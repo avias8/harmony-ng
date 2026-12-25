@@ -40,6 +40,8 @@ struct Handsets: View {
                 ForEach(hub.bluetoothMap.matterLabels(activityID: hub.running?.id,
                     devices: hub.devices, ps3Only: bt.scopedMapping), id: \.self) { Text($0) }
                 Button("Review button assignments") { review = true }
+                    // The system's own fill disappears on a glass panel.
+                    .background(.white.opacity(0.22), in: .capsule)
                     .sheet(isPresented: $review) { AssignmentReview() }
                 Text(bt.mappingAdvice).font(.footnote).foregroundStyle(.secondary)
             } else if hub.pairing || bt.pairing {
@@ -139,8 +141,15 @@ private struct AssignmentReview: View {
                         }
                     }
                 }
-            } else { ContentUnavailableView("Buttons unavailable", systemImage: "av.remote",
-                description: Text("Turn on the PS3 Blu-ray remote plugin on your Hub, then refresh.")) }
+            } else {
+                ContentUnavailableView {
+                    Label("Buttons unavailable", systemImage: "av.remote")
+                } description: {
+                    Text("Turn on the PS3 Blu-ray remote plugin on your Hub, then refresh.")
+                } actions: {
+                    Button("Done") { dismiss() }
+                }
+            }
         }.padding(36).frame(width: 880, height: 690)
     }
 }
