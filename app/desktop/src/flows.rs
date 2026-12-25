@@ -236,7 +236,7 @@ impl MaintainStep {
 impl Setup {
     /// Back to the start screen; what the flows found is kept for a second visit.
     pub fn go_start(&mut self, cx: &mut Context<Self>) {
-        if self.copying_stock() || self.flashing_stock_fw() {
+        if self.copying_stock() || self.stock_fw_unsettled() {
             return;
         }
         #[cfg(desktop_owner)]
@@ -1894,6 +1894,7 @@ impl Setup {
                     match result {
                         Ok(ran) => {
                             run.phases[i] = PhaseState::Done(ran.summary);
+                            run.unconfirmed |= ran.unconfirmed;
                             if ran.installed.is_some() {
                                 run.installed = ran.installed;
                             }
@@ -2599,6 +2600,15 @@ impl Setup {
                     },
                 )
             }
+            Some(Job::Rollback { backup }) if m.run.unconfirmed => {
+                rows.push(("From the backup", backup_label(backup)));
+                (
+                    "Keep your Hub plugged in",
+                    "The Hub stopped answering, so Setup can't confirm that it runs the Logitech \
+                     firmware again. It may still be writing: don't unplug it until Logitech's \
+                     app finds it.",
+                )
+            }
             Some(Job::Rollback { backup }) => {
                 rows.push(("From the backup", backup_label(backup)));
                 (
@@ -2646,7 +2656,11 @@ impl Setup {
         };
         step_layout(
             self.narrow,
-            hub_illustration(HubLook::Live),
+            hub_illustration(if m.run.unconfirmed {
+                HubLook::Urgent
+            } else {
+                HubLook::Live
+            }),
             question,
             help,
             details_card(rows),

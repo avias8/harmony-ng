@@ -116,6 +116,8 @@ pub struct Setup {
     handset_image: Option<Arc<hng_core::release::stable::Touchscreen>>,
     handset_progress: Option<Arc<Mutex<handset::ProgressState>>>,
     handset_last: Option<handset::LastEvidence>,
+    /// What the last move to Linux 6.18 skipped or found unusual.
+    handset_notes: Vec<String>,
     #[cfg(windows)]
     rndis_busy: bool,
     #[cfg(windows)]
@@ -341,6 +343,7 @@ impl Setup {
             handset_image: None,
             handset_progress: None,
             handset_last: None,
+            handset_notes: Vec::new(),
             #[cfg(windows)]
             rndis_busy: false,
             #[cfg(windows)]
@@ -662,7 +665,7 @@ impl Setup {
         if self.lan_backup.is_some() {
             return false;
         }
-        if self.stock_backup.is_some() {
+        if self.stock_backup.is_some() || self.stock_fw_unsettled() {
             return false;
         }
         #[cfg(target_os = "linux")]
@@ -2136,6 +2139,7 @@ impl Setup {
             stop: None,
             installed: None,
             setup: None,
+            unconfirmed: false,
             doing: doing.clone(),
         };
         let backend = self.backend;
@@ -2631,6 +2635,8 @@ struct InstallStep {
     installed: Option<install::Installed>,
     /// What became of the Logitech setup on the Hub.
     setup: Option<install::SetupDone>,
+    /// The Hub stopped answering, so the result is not known (`install::Ran`).
+    unconfirmed: bool,
     /// The running phase's progress, written from its thread; `None` shows its `doing` line.
     doing: Arc<Mutex<Option<String>>>,
 }

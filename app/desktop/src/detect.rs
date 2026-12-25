@@ -586,6 +586,7 @@ fn direct_hub() -> Option<FoundHub> {
 }
 
 fn look_usb() -> Detection {
+    let _usb = crate::stock_fw_ui::usb_turn();
     match status::over_usb() {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         Ok(found) if matches!(found.system, System::Stock { .. }) && !found.standard_stock_hub() => Detection::Problem {

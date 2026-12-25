@@ -158,6 +158,8 @@ pub struct Ran {
     pub setup: Option<SetupDone>,
     /// Set when `switch_system` rediscovered the Hub at a new LAN IP using its pinned host key.
     pub relocated: Option<(String, std::sync::Arc<tempfile::NamedTempFile>)>,
+    /// The Hub stopped answering before the result could be read: it may still be writing.
+    pub unconfirmed: bool,
 }
 
 impl Ran {
@@ -167,6 +169,7 @@ impl Ran {
             installed: None,
             setup: None,
             relocated: None,
+            unconfirmed: false,
         }
     }
 }
@@ -1579,6 +1582,7 @@ pub(crate) fn check_at(address: &str, deployed: bool) -> Result<Ran, Stop> {
         }),
         setup: None,
         relocated: None,
+        unconfirmed: false,
     })
 }
 
@@ -1682,6 +1686,7 @@ fn simulated(phase: Phase, target: &Target, progress: &mut dyn FnMut(String)) ->
         installed,
         setup,
         relocated: None,
+        unconfirmed: false,
     })
 }
 
@@ -1698,6 +1703,7 @@ pub(crate) fn check_simulated(address: &str) -> Ran {
         }),
         setup: None,
         relocated: None,
+        unconfirmed: false,
     }
 }
 
