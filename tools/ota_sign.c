@@ -6,6 +6,8 @@
  *   ota_sign sign <file>         prints the signature of <file> as 128 hex characters; the
  *                                secret (64 hex characters) comes from $OTA_SIGNING_KEY
  *   ota_sign pubkey              prints the public key of $OTA_SIGNING_KEY
+ *   ota_sign verify <file> <signature-file> <public-key-hex>
+ *                                exit 0 when the signature is that key's (scripts/handover_ota.py)
  *
  * Build: cc -O2 -Ipayload/source -o ota_sign tools/ota_sign.c payload/source/tweetnacl.c
  */
@@ -62,6 +64,43 @@ static void keypair_from_seed(const unsigned char seed[32], unsigned char pk[32]
     g_seed = seed;
     crypto_sign_keypair(pk, sk);
     g_seed = NULL;
+}
+
+static int hex_bytes(const char *text, unsigned char *out, size_t len) {
+    for (size_t i = 0; i < len; i++) {
+        unsigned int v;
+        if (sscanf(text + 2 * i, "%2x", &v) != 1) return -1;
+        out[i] = (unsigned char)v;
+    }
+    return 0;
+}
+
+/* 0 when the signature file (128 hex characters) is that key's signature of the file */
+static int verify_file(const char *path, const char *sig_path, const char *pk_hex) {
+    unsigned char pk[32], sig[64];
+    char sig_hex[129] = "";
+    FILE *f = fopen(sig_path, "rb");
+    if (!f || fread(sig_hex, 1, 128, f) != 128) {
+        fprintf(stderr, "ota_sign: %s: no signature\n", sig_path);
+        if (f) fclose(f);
+        return 1;
+    }
+    fclose(f);
+    if (strlen(pk_hex) != 64 || hex_bytes(pk_hex, pk, 32) != 0 || hex_bytes(sig_hex, sig, 64) != 0) return 1;
+
+    f = fopen(path, "rb");
+    if (!f) {
+        perror(path);
+        return 1;
+    }
+    /* a manifest is a few KB */
+    static unsigned char sm[64 + (1 << 20)], out[sizeof(sm)];
+    size_t len = fread(sm + 64, 1, sizeof(sm) - 64, f);
+    int whole = feof(f);
+    fclose(f);
+    memcpy(sm, sig, 64);
+    unsigned long long out_len = 0;
+    return whole && crypto_sign_open(out, &out_len, sm, len + 64, pk) == 0 ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
@@ -126,6 +165,10 @@ int main(int argc, char **argv) {
         free(msg);
         return 0;
     }
-    fprintf(stderr, "usage: ota_sign keygen | ota_sign pubkey | ota_sign sign <file>\n");
+    if (argc == 5 && strcmp(argv[1], "verify") == 0) {
+        return verify_file(argv[2], argv[3], argv[4]);
+    }
+    fprintf(stderr, "usage: ota_sign keygen | ota_sign pubkey | ota_sign sign <file> | "
+                    "ota_sign verify <file> <signature-file> <public-key-hex>\n");
     return 2;
 }
