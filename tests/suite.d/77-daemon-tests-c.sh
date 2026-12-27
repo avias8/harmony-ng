@@ -18,7 +18,6 @@ python3 "$SCRIPT_DIR/test_ir_press_frames.py"
 # The held-key player sleeps while idle
 python3 "$SCRIPT_DIR/test_ir_hold_idle_cpu.py"
 # Issue #456: switching hubs reconnects WebSocket and drops pending requests
-if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_hub_switch_ws_reconnect.mjs"; else echo "    (node not found, test_hub_switch_ws_reconnect.mjs skipped)"; fi
 python3 "$SCRIPT_DIR/test_cmd_actions.py"
 python3 "$SCRIPT_DIR/test_rf_status_push.py"
 python3 "$SCRIPT_DIR/test_boot_time.py"

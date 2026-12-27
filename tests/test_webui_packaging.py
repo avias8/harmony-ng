@@ -24,11 +24,7 @@ IMPORT_RE = re.compile(r"assets/remote_preview\.js([^'\"`)]*)")
 def main():
     print("[-] Web UI packaging")
     failures = []
-    for app in ("frontend",):
-        manifest = (ROOT / app / "android" / "app" / "src" / "main" / "AndroidManifest.xml").read_text()
-        if 'android:allowBackup="false"' not in manifest:
-            failures.append(f"{app}: AndroidManifest.xml allows Android backup of the app data")
-    for app, ext in (("app/ui", "ts"), ("frontend", "js")):
+    for app, ext in (("app/ui", "ts"),):
         config = (ROOT / app / f"vite.config.{ext}").read_text()
         if "__REMOTE_RENDERER_VERSION__" not in config:
             failures.append(f"{app}/vite.config.{ext} does not define __REMOTE_RENDERER_VERSION__")

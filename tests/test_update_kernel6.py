@@ -1538,7 +1538,7 @@ class DoApplyKernel6(unittest.TestCase):
         download and what waits in RAM at that moment; <root>/no_second_kernel: the kernel image is
         served once; <root>/bad_second_kernel: the second one does not match"""
         r = self.root
-        self.u.write(r / "proc/meminfo", f"MemTotal: {kb} kB\nMemAvailable: 9700 kB\n")
+        self.u.write(r / "proc_meminfo", f"MemTotal: {kb} kB\nMemAvailable: 9700 kB\n")
         hu = self.u.new_files["bin/hub_util"]
         self.u.new_files["bin/hub_util"] = hu.replace("  ota-verify) ", (
             f'  ota-verify) [ -e {r}/bad_second_kernel ] && [ "$(grep -c "^kernel6/.*uImage" {r}/dl)" -ge 2 ] && '

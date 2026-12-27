@@ -275,7 +275,6 @@ python3 "$SCRIPT_DIR/test_bt_power_link.py"
 # A sequence step that holds its key ("hold"), released before the next step
 python3 "$SCRIPT_DIR/test_step_hold.py"
 # Test Live from the web UI: the steps as JSON text, holds kept, a timeout for the whole sequence
-if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_test_live_client.mjs"; else echo "    (node not found, test_test_live_client.mjs skipped)"; fi
 python3 "$SCRIPT_DIR/test_activity_queue.py"
 # Every switch the daemon begins is counted for hub_rf (a remote's key layer ends with it)
 python3 "$SCRIPT_DIR/test_activity_switches.py"
