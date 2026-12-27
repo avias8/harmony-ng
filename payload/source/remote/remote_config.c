@@ -1391,6 +1391,7 @@ void load_settings_conf(void) {
                 g_activity_order = strcmp(sval, "used") == 0 ? ACTIVITY_ORDER_MOST_USED : ACTIVITY_ORDER_YOURS;
             }
             else if (strcmp(key, "activity_pages") == 0) g_activity_pages = strcmp(sval, "1") == 0;
+            else if (strcmp(key, "app_page") == 0) snprintf(g_app_page, sizeof(g_app_page), "%s", rf_plugin_id_valid(sval) ? sval : "");
             else if (strcmp(key, "font_size") == 0) {
                 if (strcmp(sval, "large") == 0 || val == RF_FONT_LARGE) g_font_size = RF_FONT_LARGE;
                 else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
@@ -1474,6 +1475,7 @@ void save_settings_conf(void) {
         "layout=%s\n"
         "order=%s\n"
         "activity_pages=%d\n"
+        "app_page=%s\n"
         "font_size=%d\n"
         "row_size=%d\n"
         "numpad_enabled=%d\n"
@@ -1515,6 +1517,7 @@ void save_settings_conf(void) {
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
         g_activity_pages ? 1 : 0,
+        g_app_page,
         g_font_size,
         g_row_size,
         g_numpad_enabled ? 1 : 0,

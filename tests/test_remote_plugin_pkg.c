@@ -160,6 +160,11 @@ int main(void) {
     CHECK(m.keys == (RPKG_KEY_DPAD | RPKG_KEY_OK | RPKG_KEY_BACK));
     CHECK(m.entries == (RPKG_ENTRY_APPS | RPKG_ENTRY_ACTIVITY) && m.draw == RPKG_DRAW_CANVAS);
     CHECK(m.permission_count == 1 && !strcmp(m.permissions[0], "devices.read"));
+    CHECK(!m.page);
+    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"snake\",\"name\":\"S\",\"version\":\"1.0.0\","
+                              "\"platform\":\"v4-time64\",\"entrypoint\":\"bin/s\",\"page\":true}", &m, err, sizeof(err)) == 0 && m.page);
+    CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"snake\",\"name\":\"S\",\"version\":\"1.0.0\","
+                              "\"platform\":\"v4-time64\",\"entrypoint\":\"bin/s\",\"page\":\"yes\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"snake\",\"name\":\"S\",\"version\":\"1.0.0\","
                               "\"platform\":\"v4-time64\",\"entrypoint\":\"snake\"}", &m, err, sizeof(err)) == RF_PLUGIN_ERR_MANIFEST);
     CHECK(rpkg_parse_manifest("{\"target\":\"remote\",\"type\":\"app\",\"api\":1,\"id\":\"snake\",\"name\":\"S\",\"version\":\"1.0.0\","

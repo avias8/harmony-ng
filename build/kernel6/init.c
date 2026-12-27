@@ -558,7 +558,16 @@ static int usb_storage(void) {
         snprintf(dst, sizeof(dst), "/rom%s", binds[i]);
         umount2(dst, MNT_DETACH);
     }
-    if (pid < 0 || !WIFEXITED(st) || WEXITSTATUS(st) != 0) {
+    if (pid < 0 || !WIFEXITED(st)) {
+        msg("USB storage:", "the stick is not there, rescue boot from the flash", 0);
+        return -1;
+    }
+    if (WEXITSTATUS(st) == 3) {
+        /* usb_storage.sh boot saw a converted U-Boot-NG stick system and removed USB_FLAG */
+        msg("USB storage:", "converted stick system found, booting flash data", 0);
+        return 3;
+    }
+    if (WEXITSTATUS(st) != 0) {
         msg("USB storage:", "the stick is not there, rescue boot from the flash", 0);
         return -1;
     }
@@ -635,7 +644,7 @@ static int root_boot(int root_mtd) {
     if (mnt(dev, "/rom", "squashfs", MS_RDONLY, NULL) != 0) return -1;
     if (access(USB_FLAG, F_OK) == 0) {
         usb = usb_storage();
-        if (usb == 0) {
+        if (usb == 0 || usb == 3) {
             unlink(USB_MISSING);
         } else {
             int fd = open(USB_MISSING, O_WRONLY | O_CREAT, 0644);

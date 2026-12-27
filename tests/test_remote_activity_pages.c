@@ -27,6 +27,9 @@ void handle_navigation_key(int code, int value);
 bool __wrap_fb_can_animate(void) { return true; }
 bool __wrap_fb_present(const uint16_t *frame, bool pace) { (void)frame; (void)pace; return true; }
 
+static bool s_app; /* an app of a remote plugin is in front */
+bool __wrap_remote_plugin_app_foreground(void) { return s_app; }
+
 static int s_failures, s_checks;
 #define CHECK(cond, ...) do { s_checks++; if (!(cond)) { printf("  [FAIL] line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); s_failures++; } } while (0)
 
@@ -208,9 +211,17 @@ int main(void) {
     g_selected_activity = 4;
     execute_settings_action(PAGE_ACTIVITY);
     CHECK(g_activity_pages && g_selected_activity == 0, "the row turns it on");
+    snprintf(g_app_page, sizeof(g_app_page), "weather");
+    save_settings_conf();
     g_activity_pages = false;
+    g_app_page[0] = '\0';
     load_settings_conf();
     CHECK(g_activity_pages, "the choice is read back from the settings file");
+    CHECK(strcmp(g_app_page, "weather") == 0, "and so is the app that is a page (%s)", g_app_page);
+    g_app_page[0] = '\0';
+    save_settings_conf();
+    load_settings_conf();
+    CHECK(g_app_page[0] == '\0', "and that there is none (%s)", g_app_page);
     g_touch_enabled = g_cap_buttons_enabled = true;
     g_key_hint_pending = false;
 
@@ -315,6 +326,15 @@ int main(void) {
     transition_prepare(music);
     CHECK(transition_drag(20) && transition_drag(-20), "Music can be dragged both ways");
     transition_drag(0);
+    g_touch_down_x = 200; g_touch_down_y = 150; g_touch_cur_x = 140; g_touch_cur_y = 150; g_touch_is_down = true;
+    s_app = true;
+    CHECK(!transition_track_swipe(false), "a finger on an app moves no page of the remote");
+    s_app = false;
+    CHECK(transition_track_swipe(false), "without an app the same finger does");
+    g_touch_is_down = false;
+    transition_drag(0);
+    transition_reset();
+    transition_prepare(music);
     g_touch_is_down = false;
     g_current_view = VIEW_DEVICES;
     screen_place_t commands = screen_place();

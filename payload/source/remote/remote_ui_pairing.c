@@ -12,6 +12,7 @@ int pair_opt_count(void) {
 }
 
 void execute_pairing_menu_opt(int idx) {
+    ui_press_drop_tap();
     /* is_remote_paired() also counts the saved pairing: out of range after a boot the Hub's
      * address is not known yet */
     bool is_paired = is_remote_paired();

@@ -417,7 +417,7 @@ The remote's settings menu has six categories (`payload/source/remote/remote_ui_
 
 ```
 [SETTINGS]
-  ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad, activity pages
+  ├── 1. Preferences   --> Switch activity, language, sync with Hub, activity order, number pad, activity pages, app page
   ├── 2. Display       --> Brightness, timeout, key lights, text size, home layout, theme
   ├── 3. Controls      --> Touchscreen, touch keys, sensitivity, key navigation, vibration, Devices key (Home key on the Ultimate and Touch)
   ├── 4. Power         --> Raise to wake, Clean Wake, deep standby, battery level, battery display, suspend
@@ -440,6 +440,7 @@ Tap the page heading, swipe left to right or press Back to return to the categor
 - **`Activity Order`**: `[ YOURS ]` (the Hub's order) or `[ MOST USED ]`.
 - **`Number Pad`**: `[ ON ]` (default) or `[ OFF ]`: the number pad of every activity (an activity can also turn its own off in the web UI, `numpadDisabled`). Kept by the Hub as `numpadEnabled` of the remote settings.
 - **`Activity Pages`**: `[ OFF ]` (default) or `[ ON ]`: the activity list as two pages, **Watch** and **Music**, side by side. A right-to-left swipe goes from Watch to Music, and the next one to the running activity's commands (or the Device Browser). Each page has its own dot in the status bar, scrolls on its own and keeps the order chosen under `Activity Order`. The `Activities` key opens the page of the running activity, Watch when nothing runs. The Hub says which activities are music: those of type `ListenToMusic`. When the type names no kind (`Custom`, which the web UIs give a new activity), the icon decides: one with the Music, Sonos or Hi-Fi icon is on Music. The name counts only with the Custom icon or a picture of your own ("Listen to Music", "Musik hören", "Vinyl"). A new activity starts with the TV icon, so it is on Watch until you choose another one. Every other activity is on Watch. It stays one list when all activities are of one kind, when the Hub's software predates the setting, and in the **Carousel** layout, whose cards already use the sideways swipe (the music cards come last there). A local key of the remote (`activity_pages` in `/data/remote_settings.conf`): the Hub does not keep or push it.
+- **`<App> page`** (for example `Weather page`): `[ OFF ]` (default) or `[ ON ]`. Shown only while an installed app can be a page (`"page": true` in its manifest). Puts that app after the activities as a main page with its own dot: a right-to-left swipe from the last activity page opens it, and a swipe past its last page goes on to the running activity's commands (or the Device Browser). With more than one such app, each tap picks the next one, then off. A local key of the remote (`app_page` in `/data/remote_settings.conf`): the Hub does not keep or push it. See [REMOTE_PLUGINS.md](REMOTE_PLUGINS.md), section 5.
 - **`Row Height`**: `[ NORMAL ]`, `[ LARGE ]` (8 px more) or `[ X-LARGE ]` (16 px more), for the rows of the command and device lists and the screen buttons of an activity, on top of the height Text size gives them. With `[ LARGE ]` or `[ X-LARGE ]`, a favourite or a screen button of a third of the width is a tile at least as tall as it is wide, with a larger icon, and the icons of the device list and of a device's page grow with the row, less next to a long name (neither in the Original themes). Fewer rows then fit on a page. A local key of the remote (`row_size` in `/data/remote_settings.conf`): the Hub does not keep or push it.
 
 ### 2. Display
@@ -717,7 +718,7 @@ The Elite firmware SquashFS filesystem contains about 1,350 official UI icons (a
 ```bash
 python tools/harmony_firmware.py extract-icons --archive build/icons.tar.gz
 ```
-The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is automatically staged to `/cache/icons.tar.gz` during `deploy_hub.py`.
+The resulting `build/icons.tar.gz` (about 2.1 MB, packed by `tools/icon_pack.py` so the Hub reads single icons from flash) is staged to `/cache/icons.tar.gz` by `deploy_hub.py` when the Hub needs it once; the Hub then keeps only the stock icons in use and removes it, unless deployed with `--icon-archive` (docs/API.md 1.8).
 
 ### Non-ASCII device command names
 

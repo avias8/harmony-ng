@@ -21,7 +21,8 @@
 #
 #   usb_root.sh --reset <dir>   only the factory reset of the system in <dir>
 #   usb_root.sh --new <dir>     only the new root file system of the system in <dir> put in place
-#                               (both: tests/test_usb_root_reset.py)
+#   usb_root.sh --convert <dir> only the move of the old data-on-stick mode's data into <dir>
+#                               (all three: tests/test_usb_root_reset.py)
 SYS="$1"
 R=/sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role
 
@@ -70,7 +71,54 @@ new_root() {
     sync
 }
 
+# merge <from> <into>: each entry of <from> moved into <into>, folders merged; what <into> has
+# already stays (kernel module packages put on the system before its first boot: usb_boot.sh
+# packages). <from> goes at the end. Again after a cut: what was moved is not in <from> any more.
+merge() {
+    local e t
+    mkdir -p "$2" || return 1
+    for e in "$1"/* "$1"/.[!.]*; do
+        [ -e "$e" ] || [ -L "$e" ] || continue
+        t=$2/${e##*/}
+        if [ -d "$e" ] && [ ! -L "$e" ] && [ -d "$t" ] && [ ! -L "$t" ]; then
+            merge "$e" "$t" || return 1
+        elif [ ! -e "$t" ] && [ ! -L "$t" ]; then
+            mv "$e" "$t" || return 1
+        fi
+    done
+    rm -rf "$1"
+}
+
+# A stick that held a flash system's data (the old data-on-stick mode, usb_storage.sh), made a
+# system by usb_boot.sh convert: its data/ and cache/ move into the system's folder $1 at the first
+# boot, with what the conversion left in $1/.convert (the flash's kernel module packages, the
+# Bluetooth PSKEY files). Again after a cut, at any point: each step only while its source is there.
+convert() {
+    [ -d "$1/.convert" ] || return 0
+    top=${1%/harmony/*}
+    say "moving the data of the old USB storage into $1"
+    # the flash's packages first: they replace the old mode's cache/kernel6, not what is in $1
+    if [ -d "$1/.convert/kernel6" ]; then
+        rm -rf "$top/cache/kernel6"
+        merge "$1/.convert/kernel6" "$1/cache/kernel6" || die "convert: cannot move the kernel module packages"
+    fi
+    if [ -d "$top/data" ]; then merge "$top/data" "$1/data" || die "convert: cannot move data/"; fi
+    if [ -d "$top/cache" ]; then merge "$top/cache" "$1/cache" || die "convert: cannot move cache/"; fi
+    if [ -d "$1/.convert/firmware" ]; then
+        mkdir -p "$1/data/upper/kernel6/firmware" && cp -a "$1/.convert/firmware/." "$1/data/upper/kernel6/firmware/" ||
+            die "convert: cannot copy the PSKEY files"
+    fi
+    # the old mode's mount points
+    rmdir "$1/data/upper/usb" "$1/data/upper/flash" 2>/dev/null
+    # leftover downloaded images if a conversion was cut before stick-convert cleaned up
+    rm -rf "$top/.hng-convert"
+    sync
+    rm -rf "$1/.convert"
+    sync
+}
+
 case "$1" in
+--convert) convert "$2"; exit ;;
 --reset) factory_reset "$2"; exit ;;
 --new) new_root "$2"; exit ;;
 esac
@@ -109,6 +157,7 @@ done
 say "$SYS on $found"
 
 S=/usb/harmony/$SYS
+convert "$S"
 new_root "$S"
 factory_reset "$S"
 mkdir -p "$S/data/upper" "$S/data/work" "$S/cache/kernel6"

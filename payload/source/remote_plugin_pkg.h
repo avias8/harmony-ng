@@ -63,6 +63,7 @@ typedef struct {
     unsigned memory_kb;
     unsigned entries;                      /* RPKG_ENTRY_* */
     unsigned bt_profiles;                  /* RPKG_BT_*: the pairings a device-page app covers */
+    int page;                              /* "page": true: can be one of the remote's main pages */
     unsigned keys;                         /* RPKG_KEY_* */
     int draw;                              /* RPKG_DRAW_* */
     int permission_count;

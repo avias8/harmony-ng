@@ -4,21 +4,55 @@ A Harmony Hub with U-Boot-NG can run its whole Linux 6.18 system from a USB stic
 file system, data and cache. The flash keeps its own system, untouched, and boots whenever the
 stick is not there. One stick can hold several systems; one of them is the default.
 
-This is more than [data and cache on a USB stick](../build/kernel6/usb_storage.sh), where the
-kernel and the root file system stay on the flash: here nothing of the running system is on the
-flash, so a stick system can be any size, any build, and can be thrown away by pulling the stick.
+This is the only way to keep the Hub's data on a USB stick. The older mode, where the flash system
+kept only its data and cache on a stick, can no longer be set up. A Hub that has it becomes a stick
+system named `main` by itself: at its next healthy boot with U-Boot-NG it fetches the USB kernel of
+the release it runs, puts it and the root file system on the stick, and restarts onto it; the data
+and cache move into `/harmony/main/` at that first boot. A Hub without U-Boot-NG keeps the old mode
+until U-Boot-NG is installed (`tools/install_kernel6.py --uboot-ng`). The flash keeps the copy of
+the data from the old set-up: without the stick, a converted Hub starts the rescue until
+`usb_storage.sh disable` and a restart bring that old copy back (with the programs of that time).
+If the stick system does not start, the Hub boots the flash with the data
+on the stick as before, and Settings › System says so. While `tools/install_kernel6.py` or an
+update runs, the conversion waits; the installer does it as its last step.
+
+A Hub on its own build is not converted by itself: no release has its USB kernel. Convert it by
+hand with that build's files: `sh /usr/lib/kernel6/usb_boot.sh convert main harmony-hub-usb.uImage
+harmony-hub-rootfs.sqfs`, then restart.
 
 ## What you need
 
 - A Hub with U-Boot-NG (`tools/install_kernel6.py --uboot-ng`). A Hub back on the stock firmware
   keeps U-Boot-NG and boots sticks too, but reliably only at the first start after a power cut: the
   stock system never marks a healthy boot (see [How it boots](#how-it-boots)).
-- A USB stick on an **OTG Y cable** or a **powered USB hub** that also powers the Hub: the Hub has
-  one micro-USB port, which is then a USB host. Fastboot over USB needs the port back (unplug the
-  stick, plug in the PC).
+- A USB stick on an **OTG Y cable** or a **powered USB hub** that also powers the Hub (see
+  [Power](#power)): the Hub has one micro-USB port, which is then a USB host. Fastboot over USB
+  needs the port back (unplug the stick, plug in the PC).
 - The images of one build: `harmony-hub-usb.uImage` (`build/build_kernel6.sh` with `BUSYBOX`) and
   `harmony-hub-rootfs.sqfs` (`build/build_rootfs6.sh`), or `kernel6/` of a release bundle, which
   has both and `tools/install_usb_boot.py`.
+
+## Power
+
+The Hub takes its power and its USB devices through the same micro-USB port. In host mode it gives
+no power to the port: something else must power both the Hub and the stick.
+
+- **A powered USB hub, no Y cable.** Many powered hubs also put their 5 V on their upstream
+  port (back-feeding). Such a hub powers the Hub through the same cable that carries the data:
+  Hub micro-USB port, then an OTG adapter or a micro-USB cable to the hub's upstream port, and the
+  hub's own power supply in the wall. The stick, and a USB network or Wi-Fi adapter, go in the
+  hub's other ports. The Hub switches its port to host mode by itself, so the OTG adapter's ID pin
+  does not matter.
+- **How to check a hub**: plug only the hub's power supply and the cable to the Hub in. When the
+  Hub's light comes on, the hub back-feeds and works this way. When it stays dark, the hub
+  follows the USB rule that an upstream port takes no power: use a Y cable with it, or another
+  hub.
+- **An OTG Y cable**: one end in the Hub, one to the Hub's power supply, one for the stick (or a
+  hub). The power supply feeds the Hub and the stick.
+- **Supply**: the hub's or the Y cable's supply powers the Hub, the stick and any adapter at once.
+  Use one of 2 A or more; a weak supply makes the Hub restart when the stick or an adapter draws a
+  peak, which looks like a stick that does not boot.
+- Fastboot over USB needs a PC on the port: the stick and the hub come off for that.
 
 ## Put a system on the stick
 
@@ -39,6 +73,11 @@ built aside and takes the name only when it is complete.
 
 On the Hub the same is `/usr/lib/kernel6/usb_boot.sh` (`format`, `install`, `default`, `off`,
 `list`, `update`).
+
+`install_usb_boot.py` also puts every kernel module package of the build on the system
+(`kpkg/` beside the images: USB Wi-Fi 5, Wi-Fi 6/7 and the others, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)),
+so a stick system has all the drivers from its first boot; updates keep them, except
+`usb-storage`, which a stick system does not use (its data are on the stick already).
 
 ## Updates
 

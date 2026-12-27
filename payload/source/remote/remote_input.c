@@ -517,12 +517,16 @@ void handle_screen_touch_tap(int x, int y) {
             bool changed = false;
             if (g_theme.footer_navigation && g_current_view != VIEW_NOT_PAIRED) {
                 /* Original uses the footer and menu for pages beyond the keypad. */
-                if (g_current_view == VIEW_ACTIVITIES) changed = home_next_page() || ui_open_running_activity();
+                if (g_current_view == VIEW_ACTIVITIES) changed = home_next_page() || app_page_open() || ui_open_running_activity();
+                else if (g_current_view == VIEW_APP) changed = ui_open_running_activity();
                 else if (g_current_view == VIEW_DEVICES) changed = numpad_open();
             } else if (g_current_view == VIEW_ACTIVITIES) {
-                if (!home_next_page() && !ui_open_running_activity()) {
+                if (!home_next_page() && !app_page_open() && !ui_open_running_activity()) {
                     open_device_browser();
                 }
+                changed = true;
+            } else if (g_current_view == VIEW_APP) {
+                if (!ui_open_running_activity()) open_device_browser();
                 changed = true;
             } else if (g_current_view == VIEW_DEVICES) {
                 if (!numpad_open() && !favorites_open()) open_device_browser();
@@ -978,6 +982,7 @@ static void nav_step(int code) {
                 } else if (!favorites_open() && !numpad_open()) {
                     if (remote_activity_running()) {
                         g_current_view = VIEW_DEVICES;
+                    } else if (app_page_open()) {
                     } else if (has_configured_activities()) {
                         g_current_view = VIEW_ACTIVITIES;
                         if (home_has_pages()) home_open_page(VIEW_MUSIC);
@@ -998,9 +1003,13 @@ static void nav_step(int code) {
             } else if (g_current_view == VIEW_NUMPAD || g_current_view == VIEW_GESTURES) {
                 /* the gesture screen is pulled up from the activity's commands: back down to them */
                 g_current_view = VIEW_DEVICES;
+            } else if (g_current_view == VIEW_APP) {
+                ui_go_back();
             } else if (g_current_view == VIEW_DEVICES) {
-                g_current_view = VIEW_ACTIVITIES;
-                if (home_has_pages()) home_open_page(VIEW_MUSIC);
+                if (!app_page_open()) {
+                    g_current_view = VIEW_ACTIVITIES;
+                    if (home_has_pages()) home_open_page(VIEW_MUSIC);
+                }
             } else if (ui_current_page() == VIEW_MUSIC) {
                 home_open_page(VIEW_ACTIVITIES);
             } else if (g_current_view == VIEW_ACTIVITIES) {
@@ -1037,7 +1046,9 @@ static void nav_step(int code) {
                 g_settings_subview = SETTINGS_VIEW_SYSTEM;
                 g_selected_sub_item = 0;
             } else if (g_current_view == VIEW_ACTIVITIES) {
-                if (!home_next_page() && !ui_open_running_activity()) open_device_browser();
+                if (!home_next_page() && !app_page_open() && !ui_open_running_activity()) open_device_browser();
+            } else if (g_current_view == VIEW_APP) {
+                if (!ui_open_running_activity()) open_device_browser();
             } else if (g_current_view == VIEW_DEVICES || g_current_view == VIEW_GESTURES) {
                 if (!numpad_open() && !favorites_open()) open_device_browser();
             } else if (g_current_view == VIEW_NUMPAD) {

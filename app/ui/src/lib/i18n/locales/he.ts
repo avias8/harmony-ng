@@ -378,6 +378,7 @@ const he: Catalog = {
     title: 'נהגים',
     usb_storage: 'אחסון USB',
     usb_wifi: 'מתאם USB Wi-Fi',
+    usb_wifi6: 'מתאם USB Wi-Fi 6/7',
     installing: 'מתקין ממקור העדכון...',
     installed: 'מותקנים',
     restart: 'מותקן: הפעל מחדש את ה-Hub כדי להשתמש במתאם',
@@ -389,6 +390,8 @@ const he: Catalog = {
     install: 'התקנה',
     remove: 'הסרה',
     update: 'עדכן את ה-Hub',
+    usb_bluetooth: 'USB Bluetooth adapter',
+    needed_bt: 'A USB Bluetooth adapter is set up: install its drivers',
   },
   session: {
     title: 'היכנס',
@@ -1851,6 +1854,10 @@ const he: Catalog = {
     debug: 'יומן ניפוי באגים כוח',
     debug_detail: 'נכתב אל /tmp/power_debug.log בשלט',
     saved: 'נשמר. שלט שנמצא במצב שינה מקבל את ההגדרות כשהוא מתעורר.',
+    theme_missing_after_save:
+      'Saved, but the remote does not have the {theme} theme and kept {current}.',
+    theme_missing_after_save_unknown:
+      'Saved, but the remote does not have the {theme} theme and kept the one it had.',
     save_failed: 'ההגדרות לא נשמרו: {error}',
   },
   equipment: {
@@ -3050,9 +3057,11 @@ const he: Catalog = {
     usb_setup_hint:
       'מחשב המחובר ליציאת USB של ה-Hub יכול לקרוא ולהגדיר את רשת ה-Wi-Fi שלו. כבה אותו אם אחרים יכולים לחבר כבל.',
     usb_adapter: 'מתאם USB Wi-Fi',
-    usb_adapter_hint: 'מתאם USB Wi-Fi 5 שמחובר בהתחלה הופך ל-Wi-Fi של Hub, עם רשתות 5 GHz.',
+    usb_adapter_hint:
+      'מתאם USB Wi-Fi 5, 6 או 7 שמחובר בהתחלה הופך ל-Wi-Fi של Hub, עם רשתות 5 GHz. Wi-Fi 6 ו-7 עובדים רק כשהמערכת נמצאת על דיסק USB.',
     usb_adapter_in_use: 'המתאם הוא ה-Wi-Fi של ה-Hub כעת.',
-    usb_adapter_not_found: 'פועל, אך לא נמצא מתאם בהתחלה האחרונה.',
+    usb_adapter_not_found:
+      'פועל, אך לא נלקח מתאם בהתחלה האחרונה. מתאמי Wi-Fi 6 ו-7 עובדים רק כשהמערכת נמצאת על דיסק USB.',
     save_apply: 'שמור והחל',
     save_reboot: 'שמור והפעל מחדש',
     ethernet_saved: 'נשמר: בשימוש מההתחלה הבאה של Hub.',
@@ -3316,6 +3325,39 @@ const he: Catalog = {
     theme_system: 'נושא המערכת',
     theme_dark: 'כהה',
     theme_light: 'אור',
+  },
+  bt_adapters: {
+    title: 'Bluetooth adapters',
+    intro:
+      'With a second adapter (a USB dongle) each job can run on its own radio. Saving restarts Bluetooth.',
+    running: 'Running',
+    stopped: 'Not running',
+    default_label: 'Built-in',
+    label: 'Name',
+    found: 'Plugged in: {hci} ({bus})',
+    add: 'Add',
+    remove: 'Remove',
+    roles: 'Jobs',
+    role_ble_remote: 'Bluetooth remote',
+    role_hid_host: 'Keyboard and mouse for hosts',
+    role_page: 'Console wake',
+    role_adv: 'Advertising for plugins',
+    page_unsupported: 'This adapter cannot change its address: console wake does not work on it.',
+    save: 'Save adapters',
+    saved: 'Adapters saved: Bluetooth restarts.',
+    failed: 'Adapters not saved: {error}',
+    device_adapter: 'Bluetooth adapter',
+    device_adapter_default: 'Default ({name})',
+    device_adapter_hint: 'A paired host moved to another adapter has to pair again.',
+    repair: 'Saved. This device now uses another Bluetooth adapter: pair its host again.',
+    usb: 'USB Bluetooth adapter',
+    usb_hint: 'Set up a USB dongle next to the built-in radio',
+    waiting: 'Waiting for the USB adapter',
+    waiting_help:
+      'Save, let the drivers install, then restart the Hub with the adapter plugged in and add it here. From that restart the USB port stays in host mode: no USB connection to a computer.',
+    hid_host_moved: 'Paired hosts without an adapter of their own move too: pair them again.',
+    saved_restart:
+      'Adapters saved. Restart the Hub when the drivers are installed: the USB adapter works after that.',
   },
   bt: {
     status: 'מצב',
@@ -3643,6 +3685,16 @@ const he: Catalog = {
     copy_failed: 'לא ניתן היה להעתיק את התזמונים',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'The data are on a USB stick of the old kind. Install U-Boot-NG (tools/install_kernel6.py --uboot-ng): the next start makes the stick a system that boots from it.',
+    legacy_pending:
+      'The data are on a USB stick of the old kind: the Hub makes the stick a system and restarts onto it, a few minutes after it starts.',
+    legacy_held:
+      'The data are on a USB stick of the old kind: a tool or an update is running, so the stick becomes a system at the next start.',
+    legacy_failed:
+      'The data are on a USB stick of the old kind: making the stick a system failed (/tmp/stick_convert.log). The next start tries again.',
+    legacy_not_started:
+      'The USB stick system did not start: the Hub runs with the data on the stick as before. See docs/USB_BOOT.md.',
     title: 'Boot from USB',
     running: 'Running from the USB stick: {name}',
     boots_next: 'Boots next',
@@ -3682,29 +3734,6 @@ const he: Catalog = {
     input_renamed: 'הכניסה ”{from}“ הופכת ל-”{to}“',
     input_steps: 'תרחישים שבהם כניסה הופכת לשלב הפעלה: {count}',
     power_steps: 'תרחישים שמקבלים שלבי הפעלה וכיבוי עבור המכשירים האחרים: {count}',
-  },
-  usb: {
-    title: 'אחסון USB',
-    data_on: 'נתונים, אייקונים ותוספים',
-    busy: 'פועלת פעולה ב-Hub...',
-    on_stick: 'במקל USB {device}: {free} ללא {total}',
-    stick_missing: 'הגדר על מקל USB שהיה חסר בהתחלה: ה-Hub פועל במצב הצלה',
-    on_flash: 'על ההבזק של ה-Hub',
-    scan: 'סריקה',
-    scan_title: 'מחפשים מקלות USB?',
-    scan_message: 'יציאת USB עוברת למצב מארח עד ההפעלה מחדש הבאה: רשת USB למחשב נעצרת.',
-    scan_note: 'התקן אחסון המחובר ליציאת ה־USB של ה־Hub דרך מפצל USB יופיע כאן לאחר סריקה.',
-    drivers_missing: 'מנהלי האחסון USB יורדים תחילה.',
-    setup: 'הגדר',
-    setup_title: 'למחוק את {device} ({size})?',
-    setup_message:
-      'הכל בדיסק נמחק. ה-Hub מפסיק את השירותים שלו, מפרמט את הדיסק, מעתיק את הנתונים שלו ומטמון אליו ומפעיל עליו מחדש. ללא המקל בהתחלה, הוא פועל במצב הצלה.',
-    disable: 'השתמש בפלאש',
-    disable_title: 'לחזור לפלאש?',
-    disable_message:
-      'מההפעלה מחדש הבאה ה-Hub משתמש שוב בפלאש שלו, עם הנתונים כפי שהיו בהגדרה. שינויים מאוחרים יותר נשארים על המקל.',
-    load_failed: 'לא ניתן היה לקרוא את האחסון USB: {error}',
-    action_failed: 'ה-Hub סירב: {error}',
   },
   connection: {
     connected: '{name} · מחובר',
@@ -3773,12 +3802,32 @@ const he: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'חפש מותגים או ערוצים…',
     country_all: 'כל המדינות',
-    online_notice:
-      'חיפוש סמלים מקוונים פונה ל-Harmony-NG/icon-catalog ולשרתי סמלים חיצוניים באינטרנט. הלוגואים שייכים לבעליהם החוקיים.',
     online_enable: 'חפש סמלים מקוונים',
     online_loading: 'טוען קטלוג סמלים…',
     online_empty: 'אין סמלים התואמים לחיפוש.',
     online_error: 'לא ניתן היה לטעון את קטלוג הסמלים: {error}',
+    match_open: 'Icons from the catalog',
+    match_subtitle: 'For the ones without a picture of their own',
+    match_title: 'Icons from the catalog',
+    match_intro:
+      'Pictures from the online icon catalog for the items that have none of their own. Each one ticked is uploaded to the Hub and shown in the app and on the remotes.',
+    match_none: 'The catalog has no picture for the items without their own.',
+    match_unreadable: '{name}: could not be read',
+    match_apply: {
+      one: 'Use {count} picture',
+      other: 'Use {count} pictures',
+    },
+    match_failed: {
+      one: '{count} picture was not set: {error}',
+      other: '{count} pictures were not set: {error}',
+    },
+    archive_title: 'Logitech icon archive',
+    archive_installed: 'On the Hub ({size} MB).',
+    archive_absent:
+      'Not on the Hub: the icons in use are kept as files, and new icons come from the online catalog.',
+    archive_keep: 'Keep the archive',
+    archive_keep_hint:
+      'Off, the Hub keeps the icons in use as files and removes the archive to free flash. To put it back, deploy from a PC with deploy_hub.py --icon-archive.',
     upload_file: 'בחר קובץ תמונה',
     upload_url_label: 'כתובת תמונה',
     upload_url_placeholder: 'https://…',

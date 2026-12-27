@@ -20,7 +20,7 @@
   interface Props {
     /** The packages this page shows, in this order. */
     names: string[];
-    http?: HubHttpClient;
+    http?: Pick<HubHttpClient, 'get' | 'post'>;
     /** The app's update: packages that come with a newer system wait for it. */
     update?: Pick<HubUpdate, 'following'>;
     /** Polling interval while an install runs. */
@@ -78,8 +78,12 @@
     wasFollowing = following;
   });
 
-  const titleKey = (name: string): MessageKey =>
-    name === 'usb-storage' ? 'kpkg.usb_storage' : 'kpkg.usb_wifi';
+  const TITLES: Record<string, MessageKey> = {
+    'usb-storage': 'kpkg.usb_storage',
+    'usb-wifi6': 'kpkg.usb_wifi6',
+    'usb-bluetooth': 'kpkg.usb_bluetooth',
+  };
+  const titleKey = (name: string): MessageKey => TITLES[name] ?? 'kpkg.usb_wifi';
 
   function subtitle(pkg: KernelPackage): string {
     const st = status!;
@@ -88,7 +92,8 @@
         return t('kpkg.installing');
       case 'installed':
         // a refused Remove (a driver of it is loaded)
-        return st.failed && st.message.includes(pkg.name)
+        // the whole name: "usb-wifi6" holds "usb-wifi"
+        return st.failed && new RegExp(`\\b${pkg.name}(?![\\w-])`).test(st.message)
           ? t('kpkg.installed') + '. ' + t('kpkg.failed', { message: st.message })
           : t('kpkg.installed');
       case 'restart':
@@ -99,7 +104,7 @@
         let text = pkg.needed
           ? pkg.reason === 'adapter'
             ? t('kpkg.needed_adapter', { driver: pkg.driver ?? '' })
-            : t('kpkg.needed_usb_data')
+            : t(pkg.reason === 'bt-adapter' ? 'kpkg.needed_bt' : 'kpkg.needed_usb_data')
           : t('kpkg.missing');
         if (st.failed && st.message) text += ' ' + t('kpkg.failed', { message: st.message });
         return text;

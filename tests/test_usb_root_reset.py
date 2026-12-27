@@ -131,6 +131,75 @@ class NewRoot(unittest.TestCase):
         self.new()
         self.assertEqual(sorted(p.name for p in self.s.iterdir()), ["rootfs.sqfs", "uImage"])
 
+@unittest.skipUnless(SH, "no sh")
+class Convert(unittest.TestCase):
+    """usb_root.sh --convert: the old data-on-stick mode's data/ and cache/ (at the stick's top)
+    move into the system usb_boot.sh convert made, with the packages and PSKEY files it left in
+    .convert; again after a cut at any point"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.top = pathlib.Path(self.tmp.name)
+        (self.top / "data/upper/etc").mkdir(parents=True)
+        (self.top / "data/upper/etc/devices.json").write_text("{}")
+        (self.top / "data/upper/usb").mkdir()
+        (self.top / "data/work").mkdir()
+        (self.top / "cache/kernel6").mkdir(parents=True)
+        (self.top / "cache/icons").mkdir()
+        self.s = self.top / "harmony/main"
+        (self.s / ".convert/firmware").mkdir(parents=True)
+        (self.s / ".convert/firmware" / PSR).write_bytes(b"pskey")
+        (self.s / ".convert/kernel6/pkg/b/usb-wifi").mkdir(parents=True)
+
+    def convert(self) -> subprocess.CompletedProcess:
+        return subprocess.run([SH, str(SCRIPT), "--convert", str(self.s)], capture_output=True, text=True)
+
+    def assert_converted(self) -> None:
+        self.assertEqual((self.s / "data/upper/etc/devices.json").read_text(), "{}")
+        self.assertEqual((self.s / "data/upper/kernel6/firmware" / PSR).read_bytes(), b"pskey")
+        self.assertTrue((self.s / "data/work").is_dir())
+        self.assertTrue((self.s / "cache/icons").is_dir())
+        self.assertTrue((self.s / "cache/kernel6/pkg/b/usb-wifi").is_dir())
+        self.assertFalse((self.s / "data/upper/usb").exists(), "the old mount point goes")
+        self.assertFalse((self.s / ".convert").exists())
+        self.assertFalse((self.top / "data").exists() or (self.top / "cache").exists())
+
+    def test_convert(self):
+        out = self.convert()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assert_converted()
+
+    def test_again_after_a_cut(self):
+        """cut after data/ moved, before cache/ and the packages"""
+        shutil.move(str(self.top / "data"), str(self.s / "data"))
+        self.assertEqual(self.convert().returncode, 0)
+        self.assert_converted()
+
+    def test_packages_put_on_the_system_before_its_first_boot(self):
+        """usb_boot.sh packages made cache/ in the system already: the old cache/ is merged into it,
+        the new packages stay"""
+        (self.top / "cache/plugins").mkdir()
+        (self.top / "cache/plugins/p.so").write_text("plugin")
+        (self.s / "cache/kernel6/pkg/new/usb-wifi6").mkdir(parents=True)
+        out = self.convert()
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assert_converted()
+        self.assertEqual((self.s / "cache/plugins/p.so").read_text(), "plugin")
+        self.assertTrue((self.s / "cache/kernel6/pkg/new/usb-wifi6").is_dir())
+
+    def test_the_boot_converts_before_anything_else(self):
+        """the first boot moves the data (convert) before the new root and the factory reset"""
+        text = SCRIPT.read_text()
+        main = text[text.index('S=/usb/harmony/$SYS'):]
+        self.assertLess(main.index('convert "$S"'), main.index('new_root "$S"'))
+        self.assertLess(main.index('new_root "$S"'), main.index('factory_reset "$S"'))
+
+    def test_nothing_to_convert(self):
+        shutil.rmtree(self.s / ".convert")
+        self.assertEqual(self.convert().returncode, 0)
+        self.assertTrue((self.top / "data/upper/etc/devices.json").exists(), "an ordinary system: nothing moves")
+
 
 if __name__ == "__main__":
     unittest.main()

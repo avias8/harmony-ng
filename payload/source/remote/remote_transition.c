@@ -1,6 +1,7 @@
 /* The LCD gets one frame per call. The two snapshots are reused even if a
  * navigation key interrupts a slide. No animation work runs on an idle UI. */
 #include "remote_transition.h"
+#include "remote_plugin_app.h"
 #include "remote_fb.h"
 #include "remote_present.h"
 #include "remote_ui.h"
@@ -137,10 +138,11 @@ screen_place_t screen_place(void) {
                 g_key_hint_pending || g_link_panel_open || ui_charging_page_active();
     switch (g_current_view) {
         case VIEW_ACTIVITIES: p.section = SECTION_HOME; p.depth = p.id == VIEW_MUSIC; break;
-        case VIEW_DEVICES:    p.section = SECTION_HOME; p.depth = 2; break;
-        case VIEW_NUMPAD:     p.section = SECTION_HOME; p.depth = 3; break;
-        case VIEW_GESTURES:   p.section = SECTION_HOME; p.depth = 3; break;
-        case VIEW_FAVORITES:  p.section = SECTION_HOME; p.depth = 4; break; /* after the number pad */
+        case VIEW_APP:        p.section = SECTION_HOME; p.depth = 2; break;
+        case VIEW_DEVICES:    p.section = SECTION_HOME; p.depth = 3; break;
+        case VIEW_NUMPAD:     p.section = SECTION_HOME; p.depth = 4; break;
+        case VIEW_GESTURES:   p.section = SECTION_HOME; p.depth = 4; break;
+        case VIEW_FAVORITES:  p.section = SECTION_HOME; p.depth = 5; break; /* after the number pad */
         case VIEW_DEVICE_BROWSER:
             p.section = SECTION_DEVICES;
             /* the device list 0, the Home Assistant groups 1, a group 2; a device one deeper, the
@@ -173,6 +175,8 @@ static bool same_page(screen_place_t a, screen_place_t b) {
     return a.section == b.section && a.depth == b.depth && a.id == b.id &&
            a.menu == b.menu && a.overlay == b.overlay;
 }
+
+bool screen_place_same(screen_place_t a, screen_place_t b) { return same_page(a, b); }
 
 transition_t transition_between(screen_place_t from, screen_place_t to) {
     if (from.overlay || to.overlay || same_page(from, to)) return TRANSITION_NONE;
@@ -268,6 +272,7 @@ bool transition_drag_pad(int dy) { return request_drag(dy, true); }
  * The larger tap/commit thresholds still apply when the finger lifts.
  * Once claimed, the swipe may reverse without a list stealing the touch. */
 bool transition_track_swipe(bool claimed) {
+    if (remote_plugin_app_foreground()) return false; /* the screen is the app's: no page moves under it */
     int dx = g_touch_cur_x - g_touch_down_x, dy = g_touch_cur_y - g_touch_down_y;
     if (!claimed && (g_touch_down_y < UI_CONTENT_Y || abs(dx) <= touch_tap_slop() / 2 ||
                      abs(dx) * 2 < abs(dy) * 3 || screen_btn_held() || ui_scroll_active()))

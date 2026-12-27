@@ -136,19 +136,25 @@ BACKUP_MARK = "/tmp/k6_backup_done"
 # Kernel module packages (docs/KERNEL_PACKAGES.md): /cache/kernel6/pkg/<build>/<name>. The ones a
 # Hub uses, as update.sh kpkg_wanted: installed for the running system (except usb-storage when
 # not on a stick), asked for (/cache/kernel6/kpkg-wanted), usb-storage when the data are on a
-# stick (init needs it at the next boot), usb-wifi while the USB Wi-Fi adapter switch is on,
-# usb-bluetooth while bt_adapters.json names an adapter besides "default"
+# stick (init needs it at the next boot), the adapter's package (usb-wifi, or usb-wifi6 for its
+# driver in kpkg.index) while the USB Wi-Fi adapter switch is on (usb-wifi6 only on a USB stick),
+# and usb-bluetooth while bt_adapters.json names an adapter besides "default"
 KPKG = "/cache/kernel6/pkg"
-KPKG_WANTED_CMD = ("b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
+KPKG_WANTED_CMD = ("{ b=$(cat /usr/lib/kernel6/kpkg.build 2>/dev/null); "
                    "if [ -n \"$b\" ]; then for f in /cache/kernel6/pkg/$b/*/PACKAGE; do "
                    "[ -f \"$f\" ] && { n=$(sed -n 's/^name=//p' \"$f\"); "
                    "[ \"$n\" = usb-storage ] && [ ! -s /cache/kernel6/usb-storage ] || echo \"$n\"; }; done; fi; "
                    "cat /cache/kernel6/kpkg-wanted 2>/dev/null; "
                    "[ -s /cache/kernel6/usb-storage ] && echo usb-storage; "
                    "[ -f /data/harmony/ethernet.conf ] && tr -d '\\r\"' < /data/harmony/ethernet.conf | "
-                   "grep -qx 'USB_WIFI_ADAPTER=1' && echo usb-wifi; "
+                   "grep -qx 'USB_WIFI_ADAPTER=1' && { "
+                   "d=$(cat /tmp/harmony_wifi_adapter /tmp/harmony_usb_wifi_pkg_missing 2>/dev/null | sed -n 1p); p=; "
+                   "[ -n \"$d\" ] && p=$(awk -v m=\"/$d.ko\" "
+                   "'substr($2, length($2) - length(m) + 1) == m { print $1; exit }' /usr/lib/kernel6/kpkg.index 2>/dev/null); "
+                   "echo \"${p:-usb-wifi}\"; }; "
                    "grep -o '\"id\"[[:space:]]*:[[:space:]]*\"[a-z0-9]*\"' /data/harmony/config/bt_adapters.json "
-                   "2>/dev/null | grep -qv '\"default\"' && echo usb-bluetooth; true")
+                   "2>/dev/null | grep -qv '\"default\"' && echo usb-bluetooth; } | "
+                   "{ if grep -q 'harmony\\.usb=' /proc/cmdline; then cat; else grep -vx usb-wifi6; fi; }; true")
 
 
 def package_info(path: pathlib.Path) -> dict[str, str]:
@@ -288,6 +294,14 @@ class _StreamCut(Exception):
     def __init__(self, message: str, said: str):
         super().__init__(message)
         self.message, self.said = message, said
+
+
+# An old data-on-stick Hub (usb_storage.sh) with U-Boot-NG: rc.sh makes the stick a U-Boot-NG
+# system after a healthy boot and restarts the Hub (update.sh stick-convert). Held off while this
+# tool and its deploy work (the mark goes with the restart); Hub.convert_stick runs it at the end.
+HOLD_STICK_CONVERT = "/tmp/harmony_hold_stick_convert"
+OLD_STICK_CMD = ("[ -s /cache/kernel6/usb-storage ] && grep -q '\"u-boot-ng\"' /proc/mtd && "
+                 "! grep -q 'harmony.usb=' /proc/cmdline && grep -q ' /usb ' /proc/mounts && echo old; true")
 
 
 class Hub:
@@ -1089,6 +1103,23 @@ class Installer:
                     return hit
         return None
 
+    def convert_stick(self) -> None:
+        """The last step: an old data-on-stick Hub with U-Boot-NG made a stick system and restarted
+        onto it (update.sh stick-convert, which rc.sh held off while this tool worked)."""
+        if self.hub.run(OLD_STICK_CMD, check=False).strip() != "old":
+            self.hub.run(f"rm -f {HOLD_STICK_CONVERT}", check=False)
+            return
+        print("=== Making the USB stick a U-Boot-NG system (docs/USB_BOOT.md) ===")
+        out = self.hub.run("sh /usr/lib/kernel6/update.sh stick-convert 2>&1; echo rc=$?", check=False, timeout=1800)
+        text, _, rc = out.rstrip().rpartition("rc=")
+        print(text.rstrip())
+        if rc.strip() != "0":
+            print("  the data stay on the stick as before; the next boot tries again")
+            self.hub.run(f"rm -f {HOLD_STICK_CONVERT}", check=False)
+            return
+        print("=== Restarting onto the stick system ===")
+        self.hub.run("(/data/harmony/safe_reboot.sh >/dev/null 2>&1 &); true", check=False)
+
     def wait_back(self) -> None:
         print("=== Waiting for the Hub (the first boot writes the root file system: a few minutes) ===")
         with progress.waiting(20 + 600):   # the pause, then the tries: the first boot's limit
@@ -1113,6 +1144,7 @@ class Installer:
                 mtd = self.hub.run("cat /proc/mtd")
                 if detect_mode(rel, mtd) == CURRENT and self.hub.run("grep -c '^overlay / overlay' /proc/mounts; true").strip() == "1":
                     print(f"  back: {rel}, one data partition, root file system boot")
+                    self.hub.run(f"touch {HOLD_STICK_CONVERT}", check=False)
                     return
                 raise SystemExit(f"Error: the Hub is back but not as expected ({rel}; root file system boot: no). "
                                  "Over SSH: cat /tmp/rc.log, ls /cache/kernel6")
@@ -1136,6 +1168,7 @@ class Installer:
                         )
                     print(f"  back: {rel}, one data partition, root file system boot (Hub moved to {new_ip})")
                     print(f"HUB_RELOCATED_IP={new_ip}")
+                    self.hub.run(f"touch {HOLD_STICK_CONVERT}", check=False)
                     return
             time.sleep(10)
         raise SystemExit("Error: the Hub did not come back within 10 minutes. Check the light; the serial "
@@ -1297,12 +1330,24 @@ class Installer:
             # the root partition holds this image: only the rescue scripts are staged (a different
             # image staged earlier is removed by stage(), prepare_staged counted it as stale)
             self.rootfs_staged = True
-        need = (32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128) + self.plan_packages()
+        rootfs_need = 32 if self.rootfs_staged else self.rootfs.stat().st_size // 1024 + 128
+        pkg_need = self.plan_packages()
+        need = rootfs_need + pkg_need
         free = self.room_kb("/cache/kernel6")
         if free < need:
-            raise SystemExit((f"Error: /cache has {free} KB free, the root file system image needs {need} KB"
-                              if free >= 0 else "Error: the free space of /cache could not be measured")
-                             + ". Nothing was changed.")
+            if free >= 0:
+                root_desc = ("the rescue scripts (32 KB)" if self.rootfs_staged
+                             else f"the root file system image ({rootfs_need} KB)")
+                what = (f"{root_desc} and kernel packages ({pkg_need} KB) need {need} KB"
+                        if pkg_need else f"{root_desc} {'need' if self.rootfs_staged else 'needs'} {need} KB")
+                hint = "\nRemove plugins, custom icons, or /cache/icons.tar.gz and run this again."
+                if self.hub.run("[ -s /cache/kernel6/usb-storage ] && echo 1; true").strip() == "1":
+                    hint = ("\nThe Hub's data are on a USB stick, /cache is on the flash: removing plugins or "
+                            "other files from /data does not help. Remove /cache/icons.tar.gz, or driver "
+                            "packages no device needs (in the web UI), and run this again.")
+                raise SystemExit(
+                    f"Error: /cache has {free} KB free, {what}. Nothing was changed.{hint}")
+            raise SystemExit("Error: the free space of /cache could not be measured. Nothing was changed.")
         print("=== Stopping Harmony-NG ===")
         self.stop_services()
         print("=== Staging the root file system and the rescue scripts ===")
@@ -1422,6 +1467,7 @@ def main() -> None:
     deploy = find_deploy_tool()
     if a.no_deploy or not deploy:
         flag = " --start-fresh" if a.start_fresh else ""
+        inst.convert_stick()
         if a.no_deploy and a.start_fresh:
             print(f"Done. Run build/deploy_hub.py{flag} to install Harmony-NG without the stock setup.")
         elif a.no_deploy:
@@ -1435,7 +1481,10 @@ def main() -> None:
     cmd = [sys.executable, str(deploy), inst.hub.host, "--skip-kernel-check"] + (["--key", inst.hub.key] if inst.hub.key else [])
     if a.start_fresh:
         cmd.append("--start-fresh")
-    sys.exit(subprocess.call(cmd))
+    rc = subprocess.call(cmd)
+    if rc == 0:
+        inst.convert_stick()
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

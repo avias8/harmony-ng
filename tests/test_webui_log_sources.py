@@ -24,14 +24,6 @@ def hub_sources() -> set[str]:
 
 
 class WebUiLogSources(unittest.TestCase):
-    def test_new_ui(self):
-        text = (REPO_DIR / "frontend" / "src" / "views" / "setup" / "system.js").read_text()
-        block = text[text.index("log-source-select"):]
-        block = block[:block.index("]),")]
-        values = re.findall(r"h\('option', \{ value: '([^']+)'", block)
-        self.assertTrue(values, "log source options not found")
-        self.assertEqual(sorted(set(values) - hub_sources()), [], "options the Hub answers with the hub_daemon log")
-
     def test_svelte_ui(self):
         text = (REPO_DIR / "app/ui/src/lib/services/types.ts").read_text()
         block = text.split("export const LOG_SOURCES = [", 1)[1].split("]", 1)[0]

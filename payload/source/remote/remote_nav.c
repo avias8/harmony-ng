@@ -6,6 +6,7 @@
 #include "remote_ui.h"
 #include "remote_rf.h"
 #include "remote_transition.h"
+#include "remote_plugin_app.h"
 
 #include <string.h>
 
@@ -34,12 +35,14 @@ static bool go_back(void) {
     switch (g_current_view) {
         case VIEW_ACTIVITIES:
             return ui_current_page() == VIEW_MUSIC && previous_page();
+        case VIEW_APP:
+            return previous_page();
         case VIEW_DEVICE_BROWSER:
             if (!device_browser_in_sub()) return previous_page();
             device_browser_back();
             return true;
         case VIEW_DEVICES:
-            home_open_page(home_last_page());
+            if (!app_page_open()) home_open_page(home_last_page());
             return true;
         case VIEW_FAVORITES:
             if (!numpad_open()) g_current_view = VIEW_DEVICES;

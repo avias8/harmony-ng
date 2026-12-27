@@ -21,6 +21,19 @@
 #   usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]
 #                                       a new root file system (in place at the next boot: init
 #                                       renames rootfs.sqfs.new) and kernel; its data stay
+#   usb_boot.sh packages <name> <package.tar.gz>...
+#                                       kernel module packages (docs/KERNEL_PACKAGES.md) put
+#                                       on the system, installed as update.sh kpkg-install does
+#                                       (cache/kernel6/pkg/<build>/<package>): a stick has room
+#                                       for all of them, and updates keep the installed ones
+#                                       (not usb-storage, which a stick system does not use)
+#   usb_boot.sh convert <name> <uImage> <rootfs.sqfs>
+#                                       the old data-on-stick mode (usb_storage.sh: the flash
+#                                       system's data and cache on the stick at /usb) made a
+#                                       system on that stick, the default one: its data/ and
+#                                       cache/ move into it at its first boot (usb_root.sh
+#                                       convert), with the flash's kernel module packages and
+#                                       the PSKEY files. Needs U-Boot-NG (update.sh stick-convert)
 #
 # Booted from the stick, it is /usb; booted from the flash, the port goes to host mode
 # (usb_storage.sh scan: the USB device side goes until the next boot) and the stick is mounted on
@@ -34,6 +47,9 @@ MOUNTS=${USB_BOOT_MOUNTS:-/proc/mounts}
 CMDLINE=${USB_BOOT_CMDLINE:-/proc/cmdline}
 USB=${USB_BOOT_USB:-/usb}
 LOCK=${USB_BOOT_LOCK:-/tmp/ota_update.lock}
+PROC_MTD=${USB_BOOT_MTD:-/proc/mtd}
+KPKG=${USB_BOOT_KPKG:-/cache/kernel6/pkg}
+KPKG_BUILD=${USB_BOOT_KPKG_BUILD:-/usr/lib/kernel6/kpkg.build}
 
 die() { echo "$ME: $*" >&2; [ "$MNT" = /tmp/usbboot ] && umount /tmp/usbboot 2>/dev/null; exit 1; }
 # a system name: 1 to 32 letters, digits, . _ -, not starting with a dot (no . or .., and the
@@ -237,6 +253,67 @@ update)
     echo "$ME: $2 updated: in place at its next boot (its data stay)"
     ;;
 
+packages)
+    name_ok "$2"
+    [ -n "$3" ] || die "usage: packages <name> <package.tar.gz>..."
+    sys=$2
+    shift 2
+    stick
+    S=$MNT/harmony/$sys
+    [ -f "$S/uImage" ] || die "no system $sys"
+    for t in "$@"; do
+        [ -f "$t" ] || die "$t not found"
+        T=$S/cache/kernel6/pkg/.new
+        rm -rf "$T"
+        mkdir -p "$T" && tar -xzf "$t" -C "$T" || { rm -rf "$T"; die "cannot unpack $t"; }
+        n=$(sed -n 's/^name=//p' "$T/PACKAGE" 2>/dev/null)
+        b=$(sed -n 's/^build=//p' "$T/PACKAGE" 2>/dev/null)
+        case "$n" in "" | -* | *[!a-z0-9-]*) rm -rf "$T"; die "$t is not a kernel module package" ;; esac
+        case "$b" in "" | *[!0-9a-f]*) rm -rf "$T"; die "$t names no kernel build" ;; esac
+        command -v sha256sum > /dev/null && sha256sum "$t" | cut -d' ' -f1 > "$T/.sha256"
+        D=$S/cache/kernel6/pkg/$b
+        mkdir -p "$D" && rm -rf "$D/$n" && mv "$T" "$D/$n" || { rm -rf "$T"; die "cannot install $n"; }
+        echo "$ME: $n (build $b) on $sys"
+    done
+    sync
+    ;;
+
+convert)
+    name_ok "$2"
+    [ -f "$3" ] && [ -f "$4" ] || die "usage: convert <name> <uImage> <rootfs.sqfs>"
+    grep -q "harmony.usb=" "$CMDLINE" && die "booted from a USB stick system: nothing to convert"
+    grep -q " $USB " "$MOUNTS" && [ -d "$USB/data/upper" ] && [ -d "$USB/cache" ] ||
+        die "no data of the old USB storage mode on a stick at $USB"
+    grep -q '"u-boot-ng"' "$PROC_MTD" || die "U-Boot-NG is not installed (tools/install_kernel6.py --uboot-ng)"
+    MNT=$USB
+    S=$MNT/harmony/$2
+    T=$MNT/harmony/.$2.new
+    # a cut between the rename and boot.env: the complete system only needs its default
+    if [ -d "$S/.convert" ] && [ -f "$S/uImage" ] && [ -f "$S/rootfs.sqfs" ]; then
+        set_default "$2"
+        echo "$ME: $2 is on the stick: its data move into it at its first boot"
+        exit 0
+    fi
+    [ -e "$S" ] && die "$2 is on the stick already"
+    rm -rf "$T"
+    room_for "$3" "$4"
+    # built aside, then renamed: until then the old mode stays as it is
+    mkdir -p "$T/.convert/firmware" || die "cannot write to the stick"
+    cp "$3" "$T/uImage" && cp "$4" "$T/rootfs.sqfs" || { rm -rf "$T"; die "cannot copy the system"; }
+    for f in "$PSKEYS"/csr8811-*.psr; do
+        [ -f "$f" ] && { cp "$f" "$T/.convert/firmware/" || { rm -rf "$T"; die "cannot copy $f"; }; }
+    done
+    kb=$(cat "$KPKG_BUILD" 2>/dev/null)
+    if [ -n "$kb" ] && [ -d "$KPKG/$kb" ]; then
+        mkdir -p "$T/.convert/kernel6/pkg" && cp -a "$KPKG/$kb" "$T/.convert/kernel6/pkg/" ||
+            { rm -rf "$T"; die "cannot copy the kernel module packages"; }
+    fi
+    sync
+    mv "$T" "$S" || { rm -rf "$T"; die "cannot put $2 in place"; }
+    set_default "$2"
+    echo "$ME: $2 is on the stick: its data move into it at its first boot"
+    ;;
+
 default)
     name_ok "$2"
     stick
@@ -265,7 +342,7 @@ list)
     ;;
 
 *)
-    sed -n '8,23p' "$0" >&2
+    sed -n '8,36p' "$0" >&2
     exit 2
     ;;
 esac

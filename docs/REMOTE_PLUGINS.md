@@ -66,6 +66,7 @@ header (at most 240x320), `.faa` fonts by their tables, JSON files must parse (6
 | `entrypoint` | App only: the program, a file in `bin/` |
 | `draw` | App only: `canvas` (frames) or `view` (a screen description, drawn by `remote_ui`) |
 | `entries` | App only: where it shows: `apps` (the Apps screen), `settings` (Settings > Plugins), `device` (an action on a device's page), `activity` (a page of a running activity) |
+| `page` | App only, optional: `true` when the app can also be a main page of the remote (section 5, **As a page**). A key of its own: older firmware refuses an unknown value in `entries` and ignores an unknown key |
 | `keys` | App only: the keys it takes: `dpad`, `ok`, `back`, `digits`, `media`, `colours`, `channel`, `touch`. Every other key still goes to the Hub; Activities and Off always belong to `remote_ui` |
 | `memory_kb` | App only: its address space limit (256 to 16384, default 4096) |
 | `bt_profiles` | App only: what it pairs the Hub as, `keyboard` and/or `ps3` (section 9, the device page) |
@@ -222,7 +223,16 @@ and Back, Light Off and Plug On to go back (the keys these roles fall back to wi
   Back, or the activity's Back navigation key, leaves an app that does not take it; the
   Activities and Devices keys always leave.
   A key held when the app starts is not sent to it; the press that leaves it is not sent on.
-  Touch: an app that lists `touch` gets the lifts; in front, no tap reaches the screen under it.
+  Touch: an app that lists `touch` gets the lifts, each with the place where the finger went down
+  (`x0`, `y0`), so it can tell the direction of a swipe; in front, no tap or swipe reaches the
+  screen under it.
+- **As a page.** With `"page": true` in its manifest, Settings > Preferences offers `<name> page`
+  (off by default, one app at a time; `app_page` in `/data/remote_settings.conf`). The app is then
+  a main page with its own dot, after the activities. It starts when the page shows, with
+  `HNG_ENTRY=page`, and stops when another page shows. It turns its own pages; at its first or last
+  one it exits (`hng_close_to()`): `HNG_EXIT_NEXT` goes to the next main page, anything else back to
+  the activities. A crash, a program that does not start and removing the app also go back to the
+  activities. After a sleep of more than 10 minutes the app starts again on wake.
 - **Screen off.** `PAUSE`, then `SIGSTOP`; on wake `SIGCONT` and `RESUME` (draw a frame). An app
   paused for 10 minutes is stopped.
 - **Heartbeat.** An app silent for 5 s (not paused) is killed and reported as crashed; the SDK
@@ -447,7 +457,7 @@ the apps with the remote's toolchain, packs each plugin, releases it and signs
 | --- | --- |
 | Packages: manifest, tree, versions, bundled names, `assets`, locale size, frame types | `tests/test_remote_plugin_pkg.c` |
 | The remote: install, update, remove, bundled themes, room, list frames, the RF update's theme step, unsafe archives (links, `../`, absolute names), file modes, the work folder's and a request's owner | `tests/test_remote_plugin.c` |
-| The app runtime with a real app: start, fds, keys by class, touch, pause, stop, crash, a `setsid()` child, the uid table, a full filesystem | `tests/test_remote_plugin_app.c` |
+| The app runtime with a real app: start, fds, keys by class, touch, pause, stop, crash, a `setsid()` child, the uid table, a full filesystem, an app as a main page | `tests/test_remote_plugin_app.c` |
 | hub_rf: control requests, the plugin list and the remote's room, app state | `tests/test_rf_plugin.c` |
 | The catalog: signature (catalog or release key; a development key refused), entries, added repositories, official ids, download | `tests/test_remote_plugin_catalog.c` |
 | The Hub routes against a fake hub_rf: install checks, unsafe archives, 507, records, controls, catalog installs (id mismatch, official ids) | `tests/test_remote_plugins_api.py` |

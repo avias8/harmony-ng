@@ -99,14 +99,14 @@ class ApplyKernel6(unittest.TestCase):
             f": > '{r}/first_done'\n"
             "exit ${FLASH_RC:-0}\n")
         hub_util.chmod(0o755)
-        func = "".join(function_text(n) for n in ("flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
+        func = "".join(function_text(n) for n in ("ram_total_kb", "low_ram", "flash_reserve_kb", "flash_free_kb", "flash_bytes", "icons_dest", "drop_icons",
                                                   "icons_gone_note", "icons_to_ram", "ram_free_kb", "flash_holds", "kernel6_same",
                                                   "k6_stick_dir", "k6_tmp_drop", "k6_stick_settle",
                                                   "kernel6_fetch", "kernel6_incomplete", "kernel6_not_written",
                                                   "kernel_retry_early", "kernel6_flash", "kernel6_stick", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
                                                   "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
-                                                  "kpkg_adapter_on", "kpkg_wifi_24_fallback",
+                                                  "kpkg_adapter_on", "kpkg_adapter_pkg", "kpkg_here", "kpkg_is_wifi", "kpkg_wifi_24_fallback",
                                                   "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick",
                                                   "kpkg_platform", "kpkg_required", "kpkg_pre_reboot_required", "kpkg_hint", "kpkg_release_has_build",
                                                   "kpkg_stored", "kpkg_fetch", "kpkg_unpack", "kpkg_plan", "kpkg_drop",
@@ -1533,6 +1533,98 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertIn("not newer", c.stdout)
         self.assertEqual(self.u.version(), newer)
 
+    def low_ram(self, kb: int = 28096, bins=("hub_util", "hub_daemon", "hub_rf", "hub_btstack")) -> None:
+        """A Hub with kb of RAM and a release that lists its programs one by one too. <root>/dl: each
+        download and what waits in RAM at that moment; <root>/no_second_kernel: the kernel image is
+        served once; <root>/bad_second_kernel: the second one does not match"""
+        r = self.root
+        self.u.write(r / "proc_meminfo", f"MemTotal: {kb} kB\nMemAvailable: 9700 kB\n")
+        hu = self.u.new_files["bin/hub_util"]
+        self.u.new_files["bin/hub_util"] = hu.replace("  ota-verify) ", (
+            f'  ota-verify) [ -e {r}/bad_second_kernel ] && [ "$(grep -c "^kernel6/.*uImage" {r}/dl)" -ge 2 ] && '
+            'case "$*" in *kernel6/*uImage=*) exit 1 ;; esac\n              '), 1)
+        files = "".join(f'"bin/mips/{b}": {{}}, ' for b in bins)
+        self.u.write(r / "serve/manifest.json",
+                     f'{{"version": "{tua.NEW_VER}", "files": {{{files}"hub_ota.tar.gz": {{}}, '
+                     '"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}}\n')
+        for b in bins:
+            self.u.write(r / "serve/bin/mips" / b, self.u.new_files[f"bin/{b}"], 0o755)
+        bb = r / "cache/bin/busybox"
+        logged = bb.read_text().replace(
+            '    [ -f "$UPD_SERVE/$rel" ] || exit 1',
+            f'    echo "$rel" $(ls {r}/tmp/ota_update) >> {r}/dl\n'
+            f'    [ -e {r}/no_second_kernel ] && [ "$(grep -c "^kernel6/.*uImage" {r}/dl)" -ge 2 ] && exit 1\n'
+            '    [ -f "$UPD_SERVE/$rel" ] || exit 1')
+        self.u.write(bb, logged, 0o755)
+        self.u.new_files["bin/busybox"] = logged
+        self.u.serve_bundle()
+
+    def downloads(self) -> list[list[str]]:
+        return [line.split() for line in (self.root / "dl").read_text().splitlines()]
+
+    def test_low_ram_keeps_no_kernel_image_beside_the_programs(self):
+        """32 MB (issue #1215): the kernel image is fetched, checked and dropped, and fetched again
+        once the programs are installed; a 64 MB Hub keeps it and takes the package"""
+        for kb, low in ((28096, True), (61000, False)):
+            with self.subTest(kb=kb):
+                self.tearDown()
+                self.setUp()
+                self.low_ram(kb)
+                a = self.apply()
+                self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+                self.assertEqual(self.u.version(), tua.NEW_VER)
+                d = self.downloads()
+                kernels = [i for i, x in enumerate(d) if x[0] == "kernel6/harmony-hub-flash.uImage"]
+                self.assertEqual(len(kernels), 2 if low else 1)
+                bins = [i for i, x in enumerate(d) if x[0].startswith("bin/mips/")]
+                self.assertEqual(bool(bins), low)
+                for i in bins:
+                    self.assertLess(i, kernels[-1])
+                    self.assertNotIn("harmony-hub-flash.uImage", d[i][1:])
+                if low:
+                    self.assertFalse(set(d[kernels[-1]][1:]) & {"hub_daemon", "hub_util", "www.tar.gz"})
+
+    def test_low_ram_installs_the_scripts_too(self):
+        self.low_ram()
+        self.assertEqual(self.apply().returncode, 0)
+        for s in ("update.sh", "network_manager.sh", "rcS.local"):
+            self.assertEqual((self.u.data / s).read_text(), self.u.new_files[f"scripts/{s}"], s)
+        self.assertEqual((self.u.data / "cacert.pem").read_text(), "new ca\n")
+
+    def test_low_ram_takes_a_development_build(self):
+        """docs/DEV_BUILDS.md: such a build has the package and no single programs"""
+        self.low_ram(bins=())
+        a = self.apply()
+        self.assertEqual(a.returncode, 0, a.stdout)
+        self.assertEqual(self.u.version(), tua.NEW_VER)
+
+    def test_low_ram_kernel_not_fetched_again(self):
+        """The update fails, the kernel is not touched, the version is offered again; an earlier
+        update's root, whose kernel is in flash already, still waits for the restart"""
+        for how in ("no_second_kernel", "bad_second_kernel"):
+            with self.subTest(how=how):
+                self.tearDown()
+                self.setUp()
+                self.low_ram()
+                self.assertEqual(self.apply().returncode, 0)
+                root = self.root / "cache/kernel6/rootfs.sqfs"
+                waiting = root.read_bytes()
+                man = self.root / "serve/manifest.json"
+                self.u.write(man, man.read_text().replace(tua.NEW_VER, "2.9.10"))
+                self.u.write(self.root / "serve/kernel6/harmony-hub-rootfs.sqfs", "S" * 4096)
+                (self.root / "dl").unlink()
+                (self.root / how).write_text("")
+                a = self.apply()
+                self.assertNotEqual(a.returncode, 0)
+                self.assertNotIn("kernel written", a.stdout)
+                self.assertIn("can be restarted", a.stdout)
+                self.assertEqual(self.u.version(), tua.NEW_VER)
+                self.assertEqual((self.u.data / "kernel_retry").read_text().strip(), "2.9.10")
+                self.assertFalse(self.mark.exists())
+                self.assertFalse((root.parent / "rootfs.sqfs.new").exists())
+                self.assertTrue(root.exists(), "the root of the kernel in flash stays")
+                self.assertEqual(root.read_bytes(), waiting)
+
     def test_archive_removed_before_room_check_on_crossing(self):
         """On a v4 -> v4-time64 crossing, hub_ota.tar.gz is removed before install_room_check"""
         self.u.write(self.u.data / "bin/hub_util", K6_HUB_UTIL.replace("@ROOT@", str(self.root)), 0o755)
@@ -1749,7 +1841,7 @@ drop_icons 10 100
                 '{"kernel6/harmony-hub-flash.uImage": {}, "kernel6/harmony-hub-rootfs.sqfs": {}}'
             )
             (root / "tmp/harmony-hub-rootfs.sqfs").write_bytes(b"r" * (200 * 1024))
-            funcs = "".join(function_text(n) for n in ("flash_bytes", "icons_dest", "flash_holds", "kernel6_same", "k6_stick_dir", "k6_tmp_drop", "kernel6_fetch"))
+            funcs = "".join(function_text(n) for n in ("ram_total_kb", "low_ram", "flash_bytes", "icons_dest", "flash_holds", "kernel6_same", "k6_stick_dir", "k6_tmp_drop", "kernel6_fetch"))
             funcs = re.sub(r"(?<![\w/.-])/(cache|data|etc|proc)/", lambda m: tmp + m[0], funcs)
             script = f"""
 TMPDIR="{tmp}/tmp"

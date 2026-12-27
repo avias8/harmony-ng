@@ -533,5 +533,18 @@ class Publish(unittest.TestCase):
         self.assertIn("not a build folder", r.stdout)
 
 
+class KernelPackages(unittest.TestCase):
+    def test_every_kernel_package_is_published(self):
+        """each package of packages.list is in ALLOWED: a missing line drops it from dev builds silently"""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("publish_dev_ota", REPO_DIR / "scripts/publish_dev_ota.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        names = {line.split()[0] for line in (REPO_DIR / "build/kernel6/packages.list").read_text().splitlines()
+                 if line.strip() and not line.startswith("#")}
+        published = {n[len("kernel6/pkg/"):-len(".tar.gz")] for n in mod.ALLOWED if n.startswith("kernel6/pkg/")}
+        self.assertEqual(names, published)
+
+
 if __name__ == "__main__":
     unittest.main()

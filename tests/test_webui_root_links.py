@@ -17,7 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 ROOT_TARGET = re.compile(
     r"""(?:location(?:\.href)?\s*=|location\.(?:assign|replace)\(|href\s*=|window\.open\(|"""
     r"""request\(|fetch\()\s*\\?(["'`])(?:\./?|/)(?:[#?][^"'`\\]*)?\\?\1""")
-SOURCES = {"android-app": (".js", ".html"), "app/ui": (".ts", ".svelte", ".html")}
+SOURCES = {"app/ui": (".ts", ".svelte", ".html")}
 
 
 def root_targets(text):

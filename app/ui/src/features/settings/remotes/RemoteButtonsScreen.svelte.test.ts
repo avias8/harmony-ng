@@ -14,6 +14,7 @@ import type {
   ConfigFileName,
   Device,
   RemoteSlotMap,
+  RfRemoteConfig,
   RfStatusEvent,
 } from '../../../lib/services/types';
 import { remoteConfigFixture } from '../../../test/fixtures/rfRemoteConfig';
@@ -272,6 +273,88 @@ describe('RemoteButtonsScreen', () => {
     await userEvent.click(save());
     expect(posts).toHaveLength(2);
     expect(posts[1]!.path).toContain(refused);
+  });
+
+  describe('a theme the remote does not have', () => {
+    const SAVED = 'Saved. A remote that is asleep gets the settings when it wakes.';
+    const LACKS_KNOWN = 'Saved, but the remote does not have the Dark theme and kept Colourful.';
+    const LACKS_UNKNOWN =
+      'Saved, but the remote does not have the Dark theme and kept the one it had.';
+
+    /** Picks Dark, and saves; the settings file then holds what `reported` makes of the POST. */
+    async function saveDark(reported: (sent: RfRemoteConfig) => RfRemoteConfig) {
+      const page = setup({ config: remoteConfigFixture, expanded: true });
+      const get = page.http.get.getMockImplementation()!;
+      const post = page.http.post.getMockImplementation()!;
+      page.http.post.mockImplementation(async (path, body) => {
+        const reply = await post(path, body);
+        page.http.get.mockImplementation(async (asked) =>
+          asked.startsWith('/api/rf/remote-config') ? reported(body as RfRemoteConfig) : get(asked),
+        );
+        return reply;
+      });
+      await ready();
+      await userEvent.click(screen.getByRole('button', { name: /^Theme/ }));
+      const sheet = await screen.findByRole('dialog');
+      await userEvent.click(within(sheet).getByRole('radio', { name: 'Dark' }));
+      await userEvent.click(save());
+      await waitFor(() => expect(page.snackbar.show).toHaveBeenCalled());
+      expect(page.posts[0]?.body).toMatchObject({ theme: 'dark' });
+      return page;
+    }
+
+    it.each([
+      ['the theme it kept', { theme: 'colourful' }, 'Colourful', LACKS_KNOWN],
+      // Original and the catalog themes have no id in the report: the Hub stores no theme.
+      ['a theme without an id', { theme: undefined }, 'Set on remote', LACKS_UNKNOWN],
+    ])('says so when the remote reports %s', async (_, kept, shown, expected) => {
+      const { snackbar } = await saveDark((sent) => ({ ...sent, ...kept }));
+      expect(snackbar.show.mock.calls.map(([message]) => message)).toEqual([expected]);
+      expect(screen.getByRole('button', { name: /^Theme/ })).toHaveTextContent(shown);
+      expect(save()).toBeDisabled();
+    });
+
+    it.each([
+      ['the remote has it, sleeps, or its report is lost', (sent: RfRemoteConfig) => sent],
+      [
+        'the settings cannot be read back',
+        () => {
+          throw new Error('timeout');
+        },
+      ],
+    ])('says nothing of it when %s', async (_, reported) => {
+      const { snackbar } = await saveDark(reported);
+      expect(snackbar.show).toHaveBeenCalledExactlyOnceWith(SAVED);
+      expect(screen.getByRole('button', { name: /^Theme/ })).toHaveTextContent('Dark');
+    });
+
+    it('says nothing of it when no theme was chosen', async () => {
+      const unset = { ...remoteConfigFixture, theme: undefined };
+      const { http, snackbar } = setup({ config: unset, expanded: true });
+      const get = http.get.getMockImplementation()!;
+      await ready();
+      await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+      http.get.mockImplementation(async (path) =>
+        path.startsWith('/api/rf/remote-config') ? remoteConfigFixture : get(path),
+      );
+      await userEvent.click(save());
+      await waitFor(() => expect(snackbar.show).toHaveBeenCalledExactlyOnceWith(SAVED));
+    });
+
+    it('shows a refused save before the settings are read again', async () => {
+      const { http, snackbar } = setup({ config: remoteConfigFixture, expanded: true });
+      await ready();
+      await userEvent.click(screen.getByRole('button', { name: 'Brighter' }));
+      http.post.mockRejectedValueOnce(new Error('Refused'));
+      const release = holdNextCall(http.get);
+      await userEvent.click(save());
+      await waitFor(() =>
+        expect(snackbar.show).toHaveBeenCalledWith(expect.stringContaining('Refused'), {
+          duration: 8000,
+        }),
+      );
+      release();
+    });
   });
 
   it('keeps unsaved settings when the map changes on the Hub, and Revert brings both back', async () => {

@@ -434,8 +434,6 @@ class WebUiText(unittest.TestCase):
                 self.assertIn(f"t('revert.{key}'", dialog)
                 self.assertIn(f"{key}:", block, lang)
             self.assertNotIn("remain safely stored", block)
-            front = (REPO_DIR / "frontend" / "src" / "i18n" / f"{lang}.js").read_text()
-            self.assertNotIn('"configs_are_safe"', front, "no unused promise left in the new UI either")
 
 
 class OneScript(unittest.TestCase):

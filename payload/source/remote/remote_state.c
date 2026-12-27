@@ -181,6 +181,7 @@ bool g_confirm_activity = true;
 int g_home_layout = HOME_LAYOUT_THEME;
 int g_activity_order = ACTIVITY_ORDER_YOURS;
 bool g_activity_pages = false;
+char g_app_page[17] = "";
 int g_font_size = RF_FONT_NORMAL;
 int g_row_size = ROW_SIZE_NORMAL;
 bool g_numpad_enabled = true;

@@ -13,7 +13,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-UI_DIRS = [ROOT / "app" / "ui" / "src", ROOT / "frontend" / "src"]
+UI_DIRS = [ROOT / "app" / "ui" / "src"]
 PATH_RE = re.compile(r"""['"`](/(?:api|ir|bt|wifi|export|import)[A-Za-z0-9_/-]*)""")
 
 

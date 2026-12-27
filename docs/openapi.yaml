@@ -604,7 +604,7 @@ paths:
       tags:
         - Custom Icons
       summary: Download full icon archive (tar.gz)
-      description: Returns the stock icon archive as it is stored on the Hub (also served as /assets/icons.tar.gz). Custom icons are not in it. HEAD is answered too.
+      description: Returns the stock icon archive as it is stored on the Hub (also served as /assets/icons.tar.gz). Custom icons are not in it. HEAD is answered too. 404 when the Hub has none, which is the default; the stock icons in use are then kept as files in /data/harmony/stock_icons (docs/API.md 1.8).
       responses:
         '200':
           description: Icons tarball stream
@@ -1484,6 +1484,9 @@ paths:
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
+                icon_archive_installed: false
+                icon_archive_bytes: 0
+                icon_archive_keep: false
     post:
       tags:
         - System & Status
@@ -1516,6 +1519,7 @@ paths:
                 custom_icon_max_bytes: {type: integer, default: 16384, minimum: 4096, maximum: 262144, description: "Max bytes per uploaded custom icon (0 resets to 16384). Values above 16384 require active USB storage; RF remotes only accept icons up to 16384 bytes."}
                 custom_icon_max_count: {type: integer, default: 128, minimum: 16, maximum: 2048, description: "Max number of uploaded custom icons (0 resets to 128). Values above 128 require active USB storage."}
                 custom_icon_max_total_bytes: {type: integer, default: 524288, minimum: 131072, maximum: 67108864, description: "Max total bytes for uploaded custom icons (0 resets to 524288). Values above 524288 require active USB storage."}
+                icon_archive_keep: {type: boolean, default: false, description: "Keep the Logitech icon archive (writes /data/harmony/icons_keep). false removes the mark and starts the trim at once: the stock icons in use are kept as files in /data/harmony/stock_icons and the archive is removed (docs/API.md 1.8). The replies also report icon_archive_installed and icon_archive_bytes, which a save ignores."}
             example:
               hub_name: Living Room Hub
               dry_run: false
@@ -1554,6 +1558,9 @@ paths:
                 custom_icon_max_bytes: 16384
                 custom_icon_max_count: 128
                 custom_icon_max_total_bytes: 524288
+                icon_archive_installed: false
+                icon_archive_bytes: 0
+                icon_archive_keep: false
         '400':
           description: "Unknown timezone (use a name from the list or a POSIX TZ string), an update_repo that is not a usable URL, or custom icon limits above flash defaults without USB storage (nothing is saved)"
         '500':
@@ -1995,6 +2002,8 @@ paths:
                 transport: {type: string, enum: [ir, bt, http, tcp, mqtt, plugin, macro], description: "Combined devices (API.md 3.10): the command's transport, one the device lists or the command's own while it is off the list (else 400); or 'macro' for a same-device command sequence. Left out, the code decides when it plainly belongs to a listed transport, else the stored command's, else the device's first"}
                 plugin: {type: string, description: "Optional plugin ID for a plugin command on a multi-plugin Combined device"}
                 commandClass: {type: string, enum: [auto, repeatable, fire_once], description: "Hold behavior override (auto uses protocol default)"}
+                holdRepeatMs: {type: integer, description: "HTTP and TCP commands with commandClass repeatable: while the key is held, the Hub sends the command every this many ms (100..5000; a value outside is clamped) instead of once per hold beat. 0 removes it; left out, the stored one is kept"}
+                holdMaxSteps: {type: integer, description: "With holdRepeatMs only: the most requests one hold sends, the first included (1..1000; a higher value is clamped). 0 removes it; left out, the stored one is kept"}
                 icon: {type: [string, "null"], maxLength: 63, pattern: '^$|^(?!\.)(?!.*\.\.)[A-Za-z0-9._-]{1,63}$', description: "Optional stock or uploaded icon name ([A-Za-z0-9._-], no leading '.' or '..'). null or empty removes it; left out, the stored one is kept"}
                 class: {type: [string, "null"], enum: [power_on, power_off, power_toggle, input, wake, toggle, step, action, "", null], description: "What the command does to its device (docs/API.md 3.5): which command powers it, and whether a failed step may send it again. Left out, it follows from the name; null or empty removes it"}
                 macroSteps:
@@ -6003,15 +6012,16 @@ paths:
       description: |
         Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
         downloaded from the update source and checked against the signed release manifest:
-        usb-storage (USB sticks, with mke2fs), usb-wifi (USB Wi-Fi 5 adapters, with firmware) and
+        usb-storage (USB sticks, with mke2fs), usb-wifi (USB Wi-Fi 5 adapters, with firmware),
+        usb-wifi6 (USB Wi-Fi 6/7 adapters, with firmware; only on a system on a USB stick) and
         usb-bluetooth (a USB Bluetooth adapter next to the Hub's own radio, docs/API.md 6.10).
         build is the system's kernel build (empty, and no packages, when the root file system
         has every driver). needed: the Hub uses the package and it is missing, reason usb-data
         (the data are on a USB stick), adapter (a USB Wi-Fi adapter at boot, driver its driver) or
         bt-adapter (bt_adapters.json names a USB Bluetooth adapter);
-        used: the Hub uses it (the data on a stick, the adapter switch on, a USB Bluetooth adapter
-        in bt_adapters.json), so it cannot be removed; restart_needed: installed after the boot
-        found the adapter.
+        used: the Hub uses it (the data on a stick, the adapter switch on and it holds the
+        adapter's driver, a USB Bluetooth adapter in bt_adapters.json), so it cannot be removed;
+        restart_needed: installed after the boot found the adapter.
         update_required: the last install found only a newer system on the update source, whose
         update installs the package.
         The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
@@ -6030,8 +6040,8 @@ paths:
         install downloads the package of the running system (update.sh kpkg-install), checks it
         against the signed manifest and unpacks it to /cache/kernel6/pkg (refused without room in
         RAM or on flash; a newer release on the source: update_required). remove is refused for
-        usb-storage while the data are on a stick, usb-wifi while the adapter switch is on, and a
-        package whose driver is loaded.
+        usb-storage while the data are on a stick, the adapter's package (usb-wifi or usb-wifi6)
+        while the adapter switch is on, and a package whose driver is loaded.
         Runs in the background; GET shows busy until it ends.
       requestBody:
         required: true
@@ -6059,52 +6069,21 @@ paths:
     get:
       tags:
         - System & Status
-      summary: Data and cache on a USB stick
+      summary: Whether the data are on a USB stick
       description: |
-        Linux 6.18 system: an ext4 USB stick (Hub USB port in host mode) holds the Hub's data and
-        cache; the flash keeps the boot state and the data as at the set-up. mode is flash, usb
-        (device, total_kb and free_kb describe the stick) or usb-missing (set up, stick not there
-        at boot: rescue mode, no Harmony-NG). disks lists the USB disks the Hub sees (host mode
-        only, see scan). package: the USB storage drivers installed (kernel module package),
-        missing (scan and setup install it first) or builtin; update_required: a software update
-        installs it.
+        Linux 6.18 system. Stick storage is a system on the stick that U-Boot-NG boots (see
+        /api/usb-boot); the old mode (only the flash system's data and cache on a stick) can no
+        longer be set up and is converted at the next healthy boot with U-Boot-NG. mode is flash,
+        usb (a stick system or the old mode; device, total_kb and free_kb describe the stick) or
+        usb-missing (old mode, stick not there at boot: rescue mode, no Harmony-NG). package: the
+        USB storage drivers installed (kernel module package), missing or builtin. legacy and convert
+        (old mode only): uboot-ng, pending, held, failed or not-started. disks: always empty.
       responses:
         '200':
           description: USB storage state
           content:
             application/json:
-              example: {ok: true, mode: usb, device: /dev/sda1, total_kb: 7800000, free_kb: 7700000, disks: [], busy: false, message: ""}
-    post:
-      tags:
-        - System & Status
-      summary: Run a USB storage action
-      description: |
-        scan (USB host mode, the USB device side goes; lists the disks), setup (device from disks
-        and confirm true: erases that disk, formats it ext4, copies data and cache to it, restarts
-        onto it), disable (the flash again from the next restart, with the data as at the
-        set-up). Runs in the background; GET shows busy until it ends.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [action]
-              properties:
-                action: {type: string, enum: [scan, setup, disable]}
-                device: {type: string, pattern: "^/dev/sd[a-z][1-9]?$", description: "setup: a disk from disks"}
-                confirm: {type: boolean, description: "setup: must be true (the disk is erased)"}
-            example: {action: setup, device: /dev/sda, confirm: true}
-      responses:
-        '202':
-          description: Action started
-          content:
-            application/json:
-              example: {ok: true, status: running, action: setup}
-        '400':
-          description: Unknown action, or setup without a listed disk or without confirm true
-        '409':
-          description: An action is already running
+              example: {ok: true, mode: usb, device: /dev/sda1, total_kb: 7800000, free_kb: 7700000, package: installed, disks: []}
 
   /api/usb-boot:
     get:
@@ -6244,7 +6223,7 @@ paths:
                     description: When the last update check got an answer (Unix time), the Hub's own or a client's; null when none did since the Hub started (kept in RAM, never on flash). Absent from a Hub older than its own daily check (see docs/API.md 2.1, 2.2)
                   kernel_incomplete:
                     type: boolean
-                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot, usb-storage setup) until an update writes it (see docs/API.md 2.1)
+                    description: The last update could not write the Linux 6.18 kernel and the kernel partition holds no bootable kernel; update_available stays true and the routes that reboot answer 409 (system-action reboot and factory_reset, wifi-save with apply reboot) until an update writes it (see docs/API.md 2.1)
                   updating:
                     type: boolean
                     description: true while update_state is running or restarting

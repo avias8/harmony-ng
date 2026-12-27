@@ -391,6 +391,7 @@ const it: Catalog = {
     title: 'Driver',
     usb_storage: 'Archiviazione USB',
     usb_wifi: 'Adattatore Wi-Fi USB',
+    usb_wifi6: 'Adattatore Wi-Fi 6/7 USB',
     installing: 'Installazione dalla sorgente degli aggiornamenti…',
     installed: 'Installato',
     restart: "Installato: riavvia l'Hub per usare l'adattatore",
@@ -403,6 +404,8 @@ const it: Catalog = {
     install: 'Installa',
     remove: 'Rimuovi',
     update: "Aggiorna l'Hub",
+    usb_bluetooth: 'Adattatore Bluetooth USB',
+    needed_bt: 'È configurato un adattatore Bluetooth USB: installa i suoi driver',
   },
   session: {
     title: 'Accedi',
@@ -1917,6 +1920,10 @@ const it: Catalog = {
     debug: 'Registro di debug dell’alimentazione',
     debug_detail: 'Scritto in /tmp/power_debug.log sul telecomando',
     saved: 'Salvato. Un telecomando in sospensione riceve le impostazioni al risveglio.',
+    theme_missing_after_save:
+      'Salvato, ma il telecomando non ha il tema {theme} e ha mantenuto {current}.',
+    theme_missing_after_save_unknown:
+      'Salvato, ma il telecomando non ha il tema {theme} e ha mantenuto quello che aveva.',
     save_failed: 'Le impostazioni non sono state salvate: {error}',
   },
   equipment: {
@@ -3174,9 +3181,10 @@ const it: Catalog = {
       'Un computer collegato alla porta USB dell’Hub può leggere e impostare la sua rete Wi-Fi. Disattivala se altri possono collegare un cavo.',
     usb_adapter: 'Adattatore Wi-Fi USB',
     usb_adapter_hint:
-      'Un adattatore USB Wi-Fi 5 collegato all’avvio diventa il Wi-Fi dell’Hub, con le reti a 5 GHz.',
+      'Un adattatore USB Wi-Fi 5, 6 o 7 collegato all’avvio diventa il Wi-Fi dell’Hub, con le reti a 5 GHz. Wi-Fi 6 e 7 funzionano solo con il sistema su una chiavetta USB.',
     usb_adapter_in_use: 'L’adattatore ora è il Wi-Fi dell’Hub.',
-    usb_adapter_not_found: 'Attivo, ma all’ultimo avvio non è stato trovato nessun adattatore.',
+    usb_adapter_not_found:
+      'Attivo, ma all’ultimo avvio non è stato usato nessun adattatore. Gli adattatori Wi-Fi 6 e 7 funzionano solo quando il sistema è su una chiavetta USB.',
     save_apply: 'Salva e applica',
     save_reboot: 'Salva e riavvia',
     ethernet_saved: 'Salvato: usato dal prossimo avvio dell’Hub.',
@@ -3451,6 +3459,42 @@ const it: Catalog = {
     theme_system: 'Tema di sistema',
     theme_dark: 'Scuro',
     theme_light: 'Chiaro',
+  },
+  bt_adapters: {
+    title: 'Adattatori Bluetooth',
+    intro:
+      'Con un secondo adattatore (una chiavetta USB) ogni compito può usare la propria radio. Il salvataggio riavvia il Bluetooth.',
+    running: 'In funzione',
+    stopped: 'Fermo',
+    default_label: 'Integrato',
+    label: 'Nome',
+    found: 'Collegato: {hci} ({bus})',
+    add: 'Aggiungi',
+    remove: 'Rimuovi',
+    roles: 'Compiti',
+    role_ble_remote: 'Telecomando Bluetooth',
+    role_hid_host: 'Tastiera e mouse per gli host',
+    role_page: 'Risveglio della console',
+    role_adv: 'Annunci per i plugin',
+    page_unsupported:
+      'Questo adattatore non può cambiare indirizzo: il risveglio della console non funziona con esso.',
+    save: 'Salva adattatori',
+    saved: 'Adattatori salvati: il Bluetooth si riavvia.',
+    failed: 'Adattatori non salvati: {error}',
+    device_adapter: 'Adattatore Bluetooth',
+    device_adapter_default: 'Predefinito ({name})',
+    device_adapter_hint: 'Un host associato spostato su un altro adattatore va associato di nuovo.',
+    repair:
+      'Salvato. Questo dispositivo ora usa un altro adattatore Bluetooth: associa di nuovo il suo host.',
+    usb: 'Adattatore Bluetooth USB',
+    usb_hint: 'Configura una chiavetta USB accanto alla radio integrata',
+    waiting: 'In attesa dell’adattatore USB',
+    waiting_help:
+      'Salva, lascia installare i driver, poi riavvia l’Hub con l’adattatore collegato e aggiungilo qui. Da quel riavvio la porta USB resta in modalità host: nessun collegamento USB a un computer.',
+    hid_host_moved:
+      'Anche gli host associati senza un adattatore proprio cambiano: associali di nuovo.',
+    saved_restart:
+      'Adattatori salvati. Riavvia l’Hub quando i driver sono installati: poi l’adattatore USB funzionerà.',
   },
   bt: {
     status: 'Stato',
@@ -3787,6 +3831,16 @@ const it: Catalog = {
     copy_failed: 'Impossibile copiare i tempi',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'I dati sono su una chiavetta USB del vecchio tipo. Installa U-Boot-NG (tools/install_kernel6.py --uboot-ng): il prossimo avvio rende la chiavetta un sistema che si avvia da essa.',
+    legacy_pending:
+      'I dati sono su una chiavetta USB del vecchio tipo: l’Hub rende la chiavetta un sistema e si riavvia da essa qualche minuto dopo l’avvio.',
+    legacy_held:
+      'I dati sono su una chiavetta USB del vecchio tipo: è in corso uno strumento o un aggiornamento, quindi la chiavetta diventa un sistema al prossimo avvio.',
+    legacy_failed:
+      'I dati sono su una chiavetta USB del vecchio tipo: non è stato possibile rendere la chiavetta un sistema (/tmp/stick_convert.log). Il prossimo avvio riprova.',
+    legacy_not_started:
+      'Il sistema sulla chiavetta USB non si è avviato: l’Hub funziona con i dati sulla chiavetta come prima. Vedi docs/USB_BOOT.md.',
     title: 'Avvio da USB',
     running: 'In esecuzione dalla chiavetta USB: {name}',
     boots_next: 'Si avvia al prossimo avvio',
@@ -3829,32 +3883,6 @@ const it: Catalog = {
     input_renamed: 'L’ingresso «{from}» diventa «{to}»',
     input_steps: 'Attività in cui un ingresso diventa un passo di avvio: {count}',
     power_steps: 'Attività i cui passi di accensione e spegnimento cambiano: {count}',
-  },
-  usb: {
-    title: 'Archiviazione USB',
-    data_on: 'Dati, icone e plugin',
-    busy: 'Un’azione è in corso sull’Hub…',
-    on_stick: 'Sulla chiavetta USB {device}: {free} liberi su {total}',
-    stick_missing:
-      'Configurato su una chiavetta USB assente all’avvio: l’Hub funziona in modalità di ripristino',
-    on_flash: 'Sulla memoria flash dell’Hub',
-    scan: 'Cerca',
-    scan_title: 'Cercare chiavette USB?',
-    scan_message:
-      'La porta USB passa in modalità host fino al prossimo riavvio: una rete USB verso un computer si interrompe.',
-    scan_note:
-      'Una chiavetta sulla porta USB dell’Hub, tramite un cavo hub USB, compare qui dopo una ricerca.',
-    drivers_missing: 'I driver di archiviazione USB vengono scaricati prima.',
-    setup: 'Configura',
-    setup_title: 'Cancellare {device} ({size})?',
-    setup_message:
-      'Tutto ciò che è sul disco viene cancellato. L’Hub ferma i suoi servizi, formatta il disco, vi copia dati e cache e si riavvia da esso. Senza la chiavetta all’avvio, funziona in modalità di ripristino.',
-    disable: 'Usa la flash',
-    disable_title: 'Tornare alla memoria flash?',
-    disable_message:
-      'Dal prossimo riavvio l’Hub usa di nuovo la sua memoria flash, con i dati com’erano alla configurazione. Le modifiche successive restano sulla chiavetta.',
-    load_failed: 'Impossibile leggere l’archiviazione USB: {error}',
-    action_failed: 'L’Hub ha rifiutato: {error}',
   },
   connection: {
     connected: '{name} · connesso',
@@ -3922,12 +3950,32 @@ const it: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Cerca marchi o canali…',
     country_all: 'Tutti i paesi',
-    online_notice:
-      'La ricerca online contatta Harmony-NG/icon-catalog e host esterni su Internet. I loghi appartengono ai rispettivi titolari.',
     online_enable: 'Cerca icone online',
     online_loading: 'Caricamento catalogo icone…',
     online_empty: 'Nessuna icona corrisponde alla ricerca.',
     online_error: 'Impossibile caricare il catalogo: {error}',
+    match_open: 'Icone dal catalogo',
+    match_subtitle: 'Immagini per gli elementi senza immagine propria',
+    match_title: 'Icone dal catalogo',
+    match_intro:
+      'Le immagini del catalogo di icone online per gli elementi senza immagine propria. Ogni immagine selezionata viene caricata sull’Hub e mostrata nell’app e sui telecomandi.',
+    match_none: 'Il catalogo non ha immagini per gli elementi senza immagine propria.',
+    match_unreadable: '{name}: impossibile leggerla',
+    match_apply: {
+      one: 'Usa {count} immagine',
+      other: 'Usa {count} immagini',
+    },
+    match_failed: {
+      one: '{count} immagine non è stata impostata: {error}',
+      other: '{count} immagini non sono state impostate: {error}',
+    },
+    archive_title: 'Archivio icone Logitech',
+    archive_installed: 'Sull’Hub ({size} MB).',
+    archive_absent:
+      'Non è sull’Hub: le icone in uso sono conservate come file e le nuove icone arrivano dal catalogo online.',
+    archive_keep: 'Conserva l’archivio',
+    archive_keep_hint:
+      'Disattivato, l’Hub conserva le icone in uso come file e rimuove l’archivio per liberare memoria flash. Per rimetterlo, esegui il deploy da un PC con deploy_hub.py --icon-archive.',
     upload_file: 'Scegli file immagine',
     upload_url_label: 'URL immagine',
     upload_url_placeholder: 'https://…',
