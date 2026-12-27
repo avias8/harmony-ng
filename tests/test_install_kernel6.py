@@ -1004,7 +1004,14 @@ class KernelPackages(unittest.TestCase):
         cmd = (ik.KPKG_WANTED_CMD
                .replace("/usr/lib/kernel6/", f"{box}/usr/lib/kernel6/")
                .replace("/cache/kernel6/", f"{box}/cache/kernel6/")
-               .replace("/data/harmony/", f"{box}/data/harmony/"))
+               .replace("/data/harmony/", f"{box}/data/harmony/")
+               .replace("/proc/cmdline", f"{box}/cmdline"))
+        # usb-wifi6 only for a system on a USB stick
+        (box / "cache/kernel6/kpkg-wanted").write_text("usb-wifi6\n")
+        (box / "cmdline").write_text("console=none harmony.usb=main\n")
+        out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
+        self.assertEqual(sorted(set(out)), ["usb-wifi", "usb-wifi6"])
+        (box / "cmdline").write_text("console=none\n")
         out = subprocess.check_output(["sh", "-c", cmd], text=True).splitlines()
         self.assertEqual(sorted(set(out)), ["usb-wifi"])
         (box / "cache/kernel6/usb-storage").write_text("1234-abcd\n")

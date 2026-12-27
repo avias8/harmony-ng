@@ -355,8 +355,10 @@ Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.
 root file system leaves out, which the Hub downloads from its update source when they are needed,
 checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: what the
 old data-on-stick mode needs until the Hub converts it to a stick system), `usb-wifi` (USB Wi-Fi 5
-adapters, with their firmware) and `usb-bluetooth` (a USB Bluetooth adapter next to the Hub's own
-radio, 6.10). A package fits only the system build it came from: the update source or an official branch must hold the release
+adapters, with their firmware), `usb-wifi6` (USB Wi-Fi 6/7 adapters: MT7921AU, MT7925, RTL8851BU,
+RTL8852BU, with their firmware; only listed and installed on a system on a USB stick, as the flash
+has no room for it) and `usb-bluetooth` (a USB Bluetooth adapter next to the Hub's own radio,
+6.10). A package fits only the system build it came from: the update source or an official branch must hold the release
 the Hub runs (else update first), and an update replaces the installed packages with its own.
 - **Response `200 OK`**:
   ```json
@@ -374,22 +376,23 @@ the Hub runs (else update first), and an update replaces the installed packages 
     names an adapter besides `default`, 6.10) or `adapter` (a USB Wi-Fi adapter
     was plugged in at boot, `driver` its driver: the built-in Wi-Fi stays until the package is
     installed and the Hub restarted).
-  - `used`: the Hub uses it (the data are on a stick, the adapter switch is on, `bt_adapters.json`
-    names a USB Bluetooth adapter): `remove` is refused, and an update always brings it, except
-    `usb-bluetooth`, which never stops an update: when it cannot come, the Hub installs it after the
-    restart and the adapter works from the one after.
-  - `restart_needed` (only when `true`): a restart takes the adapter. `usb-wifi`: installed after
-    the boot found the adapter. `usb-bluetooth`: installed while `bt_adapters.json` names an
-    adapter this boot did not load `btusb` for (the package came after the boot, or the adapter was
-    added to the file later).
+  - `used`: the Hub uses it (the data are on a stick, the adapter switch is on and it holds the
+    adapter's driver, `bt_adapters.json` names a USB Bluetooth adapter): `remove` is refused, and
+    an update always brings it, except `usb-bluetooth`, which never stops an update: when it cannot
+    come, the Hub installs it after the restart and the adapter works from the one after.
+  - `restart_needed` (only when `true`): a restart takes the adapter. `usb-wifi` / `usb-wifi6`:
+    installed after the boot found the adapter. `usb-bluetooth`: installed while `bt_adapters.json`
+    names an adapter this boot did not load `btusb` for (the package came after the boot, or the
+    adapter was added to the file later).
   - `busy`: an install or remove is running; `failed` (only when `true`) and `message` (the last
     output line) describe the last one. `update_required` (only when `true`): the install found only a
     newer system on the update source; the next software update (`POST /api/update-apply`)
     installs the package with that system.
-  - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
-    (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
-    adapter without it; `usb-bluetooth` when the boot finds `bt_adapters.json` naming an adapter
-    besides `default` without it; `usb-storage` when a USB stick is formatted from the flash
+  - The Hub installs packages by itself: the adapter's package when the adapter switch is turned on
+    (`usb-wifi6` when a boot found a Wi-Fi 6/7 adapter without it, else `usb-wifi`;
+    `POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
+    adapter without its package; `usb-bluetooth` when the boot finds `bt_adapters.json` naming an
+    adapter besides `default` without it; `usb-storage` when a USB stick is formatted from the flash
     system. An update brings every package that is `used`, or does not update the system, except
     `usb-bluetooth` (installed after the restart when it cannot come); the other installed ones
     when there is room.
@@ -402,8 +405,10 @@ the Hub runs (else update first), and an update replaces the installed packages 
     `/cache/kernel6/pkg` on flash (refused when RAM or the flash lacks room; only a newer release
     on the source: `update_required`). A USB Wi-Fi adapter is taken at the next restart; the USB stick
     drivers work at once.
-  - `remove`: refused for `usb-storage` while the data are on a stick, for `usb-wifi` while the
-    adapter switch is on, and for a package whose driver is loaded.
+  - `remove`: refused for `usb-storage` while the data are on a stick, for the adapter's package
+    (`usb-wifi` or `usb-wifi6`) while the adapter switch is on, for `usb-bluetooth` while
+    `bt_adapters.json` names an adapter besides `default`, and for a package whose driver is
+    loaded.
 - **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "install", "name": "usb-wifi"}`;
   follow `busy` in `GET /api/kernel-packages`. **`400`**: unknown action, or a name that is not a
   package of this system. **`409`**: an install or remove is running.

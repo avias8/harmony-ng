@@ -18,3 +18,10 @@ usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821cu.ko
 usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8821au.ko
 usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8812au.ko
 usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8822bu.ko
+usb-wifi kernel/drivers/net/wireless/realtek/rtw88/rtw88_8822cu.ko
+# USB Wi-Fi 6 and 7 adapters (host mode, rc.sh; built, not tried on a Hub). The mt76 core they share
+# with usb-wifi stays in the root file system (a module two packages need).
+usb-wifi6 kernel/drivers/net/wireless/mediatek/mt76/mt7921/mt7921u.ko
+usb-wifi6 kernel/drivers/net/wireless/mediatek/mt76/mt7925/mt7925u.ko
+usb-wifi6 kernel/drivers/net/wireless/realtek/rtw89/rtw89_8851bu.ko
+usb-wifi6 kernel/drivers/net/wireless/realtek/rtw89/rtw89_8852bu.ko

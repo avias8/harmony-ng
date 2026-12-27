@@ -53,6 +53,35 @@ class InstallUsbBoot(unittest.TestCase):
         self.assertIn("install main /tmp/usbboot-uImage /tmp/usbboot-rootfs.sqfs --copy-data 2>&1", cmds[0])
         self.assertNotIn("--replace", cmds[0])
 
+    def test_packages_go_on_the_system(self):
+        (self.files / "kpkg").mkdir()
+        for name in ("usb-wifi", "usb-bt"):
+            (self.files / "kpkg" / f"{name}.tar.gz").write_bytes(b"p")
+        (self.files / "kpkg" / "index").write_text("usb-wifi x.ko\n")
+        cmds = self.run_tool("--system", "test")
+        pk = [c for c in cmds if " packages " in c]
+        self.assertEqual(len(pk), 2, cmds)
+        self.assertTrue(all("packages test /tmp/usbboot-pkg.tar.gz" in c for c in pk))
+        self.assertLess(cmds.index(next(c for c in cmds if " install " in c)), cmds.index(pk[0]))
+        self.assertEqual(FakeHub.last.pushed.count("/tmp/usbboot-pkg.tar.gz"), 2)
+        # each package is removed from the Hub's RAM after its install
+        rms = [i for i, c in enumerate(FakeHub.last.commands) if c == "rm -f /tmp/usbboot-pkg.tar.gz"]
+        self.assertEqual(len(rms), 2, FakeHub.last.commands)
+        self.assertGreater(rms[-1], max(i for i, c in enumerate(FakeHub.last.commands) if " packages " in c))
+
+    def test_update_pushes_the_packages_of_the_new_build(self):
+        # a new kernel build needs its own packages: the old build's are not loaded by it
+        (self.files / "kpkg").mkdir()
+        (self.files / "kpkg" / "usb-wifi.tar.gz").write_bytes(b"p")
+        cmds = self.run_tool("--update")
+        self.assertEqual([c for c in cmds if " packages " in c],
+                         [f"sh {iub.REMOTE_SCRIPT} packages main /tmp/usbboot-pkg.tar.gz 2>&1; echo rc=$?"])
+        self.assertLess(cmds.index(next(c for c in cmds if " update " in c)),
+                        cmds.index(next(c for c in cmds if " packages " in c)))
+
+    def test_no_packages_no_command(self):
+        self.assertFalse([c for c in self.run_tool() if " packages " in c])
+
     def test_replace(self):
         cmds = self.run_tool("--system", "test", "--replace")
         self.assertIn("install test /tmp/usbboot-uImage /tmp/usbboot-rootfs.sqfs --replace 2>&1", cmds[0])

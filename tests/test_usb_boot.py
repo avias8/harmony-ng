@@ -106,6 +106,38 @@ class UsbBoot(unittest.TestCase):
     def test_install_without_data_says_so(self):
         self.assertIn("--copy-data", self.install("test").stdout)
 
+    def package(self, name, build="0123456789abcdef"):
+        import io, tarfile
+        path = self.root / f"{name}.tar.gz"
+        with tarfile.open(path, "w:gz") as tar:
+            for member, data in (("PACKAGE", f"name={name}\nbuild={build}\n".encode()),
+                                 ("firmware/x.bin", b"fw")):
+                info = tarfile.TarInfo(member)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return path
+
+    def test_packages_are_installed_on_the_system(self):
+        self.install("test")
+        res = self.run_script("packages", "test", str(self.package("usb-wifi")), str(self.package("usb-bt")))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        d = self.usb / "harmony/test/cache/kernel6/pkg/0123456789abcdef"
+        self.assertEqual(sorted(p.name for p in d.iterdir()), ["usb-bt", "usb-wifi"])
+        self.assertEqual((d / "usb-wifi/firmware/x.bin").read_bytes(), b"fw")
+        # again: the package is replaced (not put inside the old one), nothing left aside
+        self.assertEqual(self.run_script("packages", "test", str(self.package("usb-wifi"))).returncode, 0)
+        self.assertEqual(sorted(p.name for p in d.parent.iterdir()), ["0123456789abcdef"])
+        self.assertEqual(sorted(p.name for p in (d / "usb-wifi").iterdir()), [".sha256", "PACKAGE", "firmware"])
+
+    def test_packages_refusals(self):
+        self.install("test")
+        self.assertNotEqual(self.run_script("packages", "missing", str(self.package("usb-wifi"))).returncode, 0)
+        res = self.run_script("packages", "test", str(self.package("../etc")))
+        self.assertIn("not a kernel module package", res.stderr)
+        res = self.run_script("packages", "test", str(self.package("usb-wifi", build="../x")))
+        self.assertIn("names no kernel build", res.stderr)
+        self.assertFalse((self.usb / "harmony/test/cache/kernel6/pkg/.new").exists())
+
     def old_mode(self):
         """the old data-on-stick mode: a flash boot with the stick's data/ and cache/ on /usb"""
         self.cmdline.write_text("console=none\n")

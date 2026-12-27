@@ -149,6 +149,24 @@ describe('KernelPackagesPanel', () => {
     expect(screen.queryByRole('button', { name: 'Remove USB storage' })).toBeNull();
   });
 
+  it('a failed usb-wifi6 install is not shown on the usb-wifi row', async () => {
+    const { http } = fakeHttp([
+      status({
+        packages: [
+          { name: 'usb-wifi', installed: true, needed: false },
+          { name: 'usb-wifi6', installed: false, needed: false },
+        ],
+        failed: true,
+        message: '[-] The release on x has no usb-wifi6 package.',
+      }),
+    ]);
+    render(KernelPackagesPanel, { names: ['usb-wifi', 'usb-wifi6'], http });
+    await settle();
+    // only on the usb-wifi6 row, which is not installed
+    expect(screen.getAllByText(/Last try failed/)).toHaveLength(1);
+    expect(screen.queryByText(/^Installed\. Last try failed/)).toBeNull();
+  });
+
   it('polls while an install runs', async () => {
     vi.useFakeTimers();
     try {

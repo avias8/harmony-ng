@@ -106,7 +106,7 @@ class ApplyKernel6(unittest.TestCase):
                                                   "kernel_retry_early", "kernel6_flash", "kernel6_stick", "stage_commit",
                                                   "apply_kernel6", "stage_drop", "file_md5", "kpkg_name_ok",
                                                   "kpkg_field", "kpkg_manifest_sha", "kpkg_flash_kb", "kpkg_wanted",
-                                                  "kpkg_adapter_on", "kpkg_wifi_24_fallback",
+                                                  "kpkg_adapter_on", "kpkg_adapter_pkg", "kpkg_here", "kpkg_is_wifi", "kpkg_wifi_24_fallback",
                                                   "kpkg_manifest_kb", "kpkg_tmp_ok", "kpkg_stick",
                                                   "kpkg_platform", "kpkg_required", "kpkg_pre_reboot_required", "kpkg_hint", "kpkg_release_has_build",
                                                   "kpkg_stored", "kpkg_fetch", "kpkg_unpack", "kpkg_plan", "kpkg_drop",

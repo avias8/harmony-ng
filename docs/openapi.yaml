@@ -6012,15 +6012,16 @@ paths:
       description: |
         Linux 6.18 system (docs/KERNEL_PACKAGES.md): drivers the root file system leaves out,
         downloaded from the update source and checked against the signed release manifest:
-        usb-storage (USB sticks, with mke2fs), usb-wifi (USB Wi-Fi 5 adapters, with firmware) and
+        usb-storage (USB sticks, with mke2fs), usb-wifi (USB Wi-Fi 5 adapters, with firmware),
+        usb-wifi6 (USB Wi-Fi 6/7 adapters, with firmware; only on a system on a USB stick) and
         usb-bluetooth (a USB Bluetooth adapter next to the Hub's own radio, docs/API.md 6.10).
         build is the system's kernel build (empty, and no packages, when the root file system
         has every driver). needed: the Hub uses the package and it is missing, reason usb-data
         (the data are on a USB stick), adapter (a USB Wi-Fi adapter at boot, driver its driver) or
         bt-adapter (bt_adapters.json names a USB Bluetooth adapter);
-        used: the Hub uses it (the data on a stick, the adapter switch on, a USB Bluetooth adapter
-        in bt_adapters.json), so it cannot be removed; restart_needed: installed after the boot
-        found the adapter.
+        used: the Hub uses it (the data on a stick, the adapter switch on and it holds the
+        adapter's driver, a USB Bluetooth adapter in bt_adapters.json), so it cannot be removed;
+        restart_needed: installed after the boot found the adapter.
         update_required: the last install found only a newer system on the update source, whose
         update installs the package.
         The Hub installs packages itself (adapter switch on, adapter at boot, USB storage scan or
@@ -6039,8 +6040,8 @@ paths:
         install downloads the package of the running system (update.sh kpkg-install), checks it
         against the signed manifest and unpacks it to /cache/kernel6/pkg (refused without room in
         RAM or on flash; a newer release on the source: update_required). remove is refused for
-        usb-storage while the data are on a stick, usb-wifi while the adapter switch is on, and a
-        package whose driver is loaded.
+        usb-storage while the data are on a stick, the adapter's package (usb-wifi or usb-wifi6)
+        while the adapter switch is on, and a package whose driver is loaded.
         Runs in the background; GET shows busy until it ends.
       requestBody:
         required: true

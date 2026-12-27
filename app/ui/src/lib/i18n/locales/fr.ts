@@ -391,6 +391,7 @@ const fr: Catalog = {
     title: 'Pilotes',
     usb_storage: 'Stockage USB',
     usb_wifi: 'Adaptateur Wi-Fi USB',
+    usb_wifi6: 'Adaptateur Wi-Fi 6/7 USB',
     installing: 'Installation depuis la source de mise à jour…',
     installed: 'Installé',
     restart: "Installé : redémarrez le Hub pour utiliser l'adaptateur",
@@ -3215,9 +3216,10 @@ const fr: Catalog = {
       'Un ordinateur branché sur le port USB du Hub peut lire et changer son réseau Wi-Fi. Désactivez-la si d’autres peuvent y brancher un câble.',
     usb_adapter: 'Adaptateur Wi-Fi USB',
     usb_adapter_hint:
-      'Un adaptateur Wi-Fi 5 USB branché au démarrage devient le Wi-Fi du Hub, avec les réseaux 5 GHz.',
+      'Un adaptateur USB Wi-Fi 5, 6 ou 7 branché au démarrage devient le Wi-Fi du Hub, avec les réseaux 5 GHz. Le Wi-Fi 6 et 7 ne fonctionne que si le système est sur une clé USB.',
     usb_adapter_in_use: 'L’adaptateur est maintenant le Wi-Fi du Hub.',
-    usb_adapter_not_found: 'Activé, mais aucun adaptateur trouvé au dernier démarrage.',
+    usb_adapter_not_found:
+      'Activé, mais aucun adaptateur pris au dernier démarrage. Les adaptateurs Wi-Fi 6 et 7 fonctionnent uniquement quand le système est sur une clé USB.',
     save_apply: 'Enregistrer et appliquer',
     save_reboot: 'Enregistrer et redémarrer',
     ethernet_saved: 'Enregistré : utilisé dès le prochain démarrage du Hub.',

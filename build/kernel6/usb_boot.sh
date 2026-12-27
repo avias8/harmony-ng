@@ -21,6 +21,12 @@
 #   usb_boot.sh update <name> <rootfs.sqfs> [<uImage>]
 #                                       a new root file system (in place at the next boot: init
 #                                       renames rootfs.sqfs.new) and kernel; its data stay
+#   usb_boot.sh packages <name> <package.tar.gz>...
+#                                       kernel module packages (docs/KERNEL_PACKAGES.md) put
+#                                       on the system, installed as update.sh kpkg-install does
+#                                       (cache/kernel6/pkg/<build>/<package>): a stick has room
+#                                       for all of them, and updates keep the installed ones
+#                                       (not usb-storage, which a stick system does not use)
 #   usb_boot.sh convert <name> <uImage> <rootfs.sqfs>
 #                                       the old data-on-stick mode (usb_storage.sh: the flash
 #                                       system's data and cache on the stick at /usb) made a
@@ -247,6 +253,31 @@ update)
     echo "$ME: $2 updated: in place at its next boot (its data stay)"
     ;;
 
+packages)
+    name_ok "$2"
+    [ -n "$3" ] || die "usage: packages <name> <package.tar.gz>..."
+    sys=$2
+    shift 2
+    stick
+    S=$MNT/harmony/$sys
+    [ -f "$S/uImage" ] || die "no system $sys"
+    for t in "$@"; do
+        [ -f "$t" ] || die "$t not found"
+        T=$S/cache/kernel6/pkg/.new
+        rm -rf "$T"
+        mkdir -p "$T" && tar -xzf "$t" -C "$T" || { rm -rf "$T"; die "cannot unpack $t"; }
+        n=$(sed -n 's/^name=//p' "$T/PACKAGE" 2>/dev/null)
+        b=$(sed -n 's/^build=//p' "$T/PACKAGE" 2>/dev/null)
+        case "$n" in "" | -* | *[!a-z0-9-]*) rm -rf "$T"; die "$t is not a kernel module package" ;; esac
+        case "$b" in "" | *[!0-9a-f]*) rm -rf "$T"; die "$t names no kernel build" ;; esac
+        command -v sha256sum > /dev/null && sha256sum "$t" | cut -d' ' -f1 > "$T/.sha256"
+        D=$S/cache/kernel6/pkg/$b
+        mkdir -p "$D" && rm -rf "$D/$n" && mv "$T" "$D/$n" || { rm -rf "$T"; die "cannot install $n"; }
+        echo "$ME: $n (build $b) on $sys"
+    done
+    sync
+    ;;
+
 convert)
     name_ok "$2"
     [ -f "$3" ] && [ -f "$4" ] || die "usage: convert <name> <uImage> <rootfs.sqfs>"
@@ -311,7 +342,7 @@ list)
     ;;
 
 *)
-    sed -n '8,30p' "$0" >&2
+    sed -n '8,36p' "$0" >&2
     exit 2
     ;;
 esac

@@ -118,7 +118,7 @@ usb_wifi_dev() {
   _p=$(cat "$1/idProduct" 2>/dev/null)
   [ -n "$_v" ] && [ -n "$_p" ] || return 1
   grep -i "^alias usb:v${_v}p${_p}d" "/lib/modules/$(uname -r)/modules.alias" 2>/dev/null |
-    grep -q -e ' mt76x[02]u$' -e ' rtw88_88[0-9][0-9][abc]u$'
+    grep -q -e ' mt76x[02]u$' -e ' rtw88_88[0-9][0-9][abc]u$' -e ' mt79[0-9][0-9]u$' -e ' rtw89_88[0-9][0-9][a-z]u$'
 }
 
 # One line per USB device looked at (name, id, speed, class, and why it is taken or skipped), to

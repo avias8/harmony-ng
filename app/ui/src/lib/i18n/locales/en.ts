@@ -397,6 +397,7 @@ const en = {
     title: 'Drivers',
     usb_storage: 'USB storage',
     usb_wifi: 'USB Wi-Fi adapter',
+    usb_wifi6: 'USB Wi-Fi 6/7 adapter',
     installing: 'Installing from the update source…',
     installed: 'Installed',
     restart: 'Installed: restart the Hub to use the adapter',
@@ -3124,9 +3125,10 @@ const en = {
       'A computer plugged into the Hub’s USB port can read and set its Wi-Fi network. Turn it off if others can plug in a cable.',
     usb_adapter: 'USB Wi-Fi adapter',
     usb_adapter_hint:
-      'A USB Wi-Fi 5 adapter plugged in at start becomes the Hub’s Wi-Fi, with 5 GHz networks.',
+      'A USB Wi-Fi 5, 6 or 7 adapter plugged in at start becomes the Hub’s Wi-Fi, with 5 GHz networks. Wi-Fi 6 and 7 work only when the system is on a USB stick.',
     usb_adapter_in_use: 'The adapter is the Hub’s Wi-Fi now.',
-    usb_adapter_not_found: 'On, but no adapter was found at the last start.',
+    usb_adapter_not_found:
+      'On, but no adapter was taken at the last start. Wi-Fi 6 and 7 adapters work only when the system is on a USB stick.',
     save_apply: 'Save and apply',
     save_reboot: 'Save and restart',
     ethernet_saved: 'Saved: used from the next start of the Hub.',
