@@ -2323,32 +2323,21 @@ static void render_tiled_page(void) {
         bool has_icon = c && !confirming &&
                         (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                          resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
+        int icon_size = ui_row_icon_size(20, card_h, r->w), iy = y + (card_h - icon_size) / 2;
         if (has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) &&
-            blit_png_file(r->x + (r->w - 20) / 2, y + (card_h - 20) / 2, 20, 20, dev_icon_path)) continue;
+            blit_png_file(r->x + (r->w - icon_size) / 2, iy, icon_size, icon_size, dev_icon_path)) continue;
         /* An icon must never displace a command name. */
-        int icon_size = 18;
-        int icon_gap = 4;
-        const font_aa_t *cf = &g_font_main;
-        int tw = fb_text_width_aa(label, cf);
-        if (tw > r->w - 12 && g_theme.font_main_base) {
-            cf = g_theme.font_main_base;
-            tw = fb_text_width_aa(label, cf);
-        }
-        /* Fit the glyph to the remaining space before sacrificing type.
-         * A missing or oversized icon must not shrink a readable label. */
-        int available = r->w - 10 - tw;
-        if (available < icon_size + icon_gap) {
-            icon_gap = 3;
-            icon_size = available - icon_gap;
-        }
-        int block = tw + icon_size + icon_gap;
+        int tw = fb_text_width_aa(label, &g_font_main);
+        icon_size = ui_row_icon_size(20, card_h, r->w - 12 - 6 - tw);
+        iy = y + (card_h - icon_size) / 2;
+        int block = tw + icon_size + 6;
         int bx = r->x + (r->w - block) / 2;
         bool rtl = label_is_rtl(label);
-        if (icon_size >= 14 && has_icon &&
-            blit_png_file(rtl ? bx + tw + icon_gap : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(rtl ? bx : bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, text_col, cf);
+        if (has_icon && block <= r->w - 12 &&
+            blit_png_file(rtl ? bx + tw + 6 : bx, iy, icon_size, icon_size, dev_icon_path)) {
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, text_col, &g_font_main);
         } else {
-            ui_label(r->x + 6, y, r->w - 12, card_h, label, cf, text_col, true);
+            ui_label(r->x + 6, y, r->w - 12, card_h, label, &g_font_main, text_col, true);
         }
     }
     fb_clip_reset();

@@ -82,8 +82,11 @@ int main(void) {
     save_radio_default(from_fd, &non_psr_f);
     CHECK(non_psr_f.data == NULL, "non-PSR file should not be saved");
 
-    put_bytes(at(from, "real.psr"), psr_a, sizeof(psr_a) - 1);
-    CHECK(symlink(at(from, "real.psr"), at(from, "link.psr")) == 0, "symlink setup");
+    char real_p[320], link_p[320];
+    snprintf(real_p, sizeof(real_p), "%s/real.psr", from);
+    snprintf(link_p, sizeof(link_p), "%s/link.psr", from);
+    put_bytes(real_p, psr_a, sizeof(psr_a) - 1);
+    CHECK(symlink(real_p, link_p) == 0, "symlink setup");
     struct radio_default link_f = { .name = "link.psr" };
     save_radio_default(from_fd, &link_f);
     CHECK(link_f.data == NULL, "symlink should not be saved");
