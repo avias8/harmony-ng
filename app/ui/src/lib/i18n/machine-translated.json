@@ -24557,6 +24557,7 @@
     "kpkg.usb_bluetooth",
     "kpkg.usb_storage",
     "kpkg.usb_wifi",
+    "kpkg.usb_wifi6",
     "learn_format.auto",
     "learn_format.compact",
     "learn_format.format",

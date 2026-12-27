@@ -378,6 +378,7 @@ const he: Catalog = {
     title: 'נהגים',
     usb_storage: 'אחסון USB',
     usb_wifi: 'מתאם USB Wi-Fi',
+    usb_wifi6: 'מתאם USB Wi-Fi 6/7',
     installing: 'מתקין ממקור העדכון...',
     installed: 'מותקנים',
     restart: 'מותקן: הפעל מחדש את ה-Hub כדי להשתמש במתאם',
@@ -3056,9 +3057,11 @@ const he: Catalog = {
     usb_setup_hint:
       'מחשב המחובר ליציאת USB של ה-Hub יכול לקרוא ולהגדיר את רשת ה-Wi-Fi שלו. כבה אותו אם אחרים יכולים לחבר כבל.',
     usb_adapter: 'מתאם USB Wi-Fi',
-    usb_adapter_hint: 'מתאם USB Wi-Fi 5 שמחובר בהתחלה הופך ל-Wi-Fi של Hub, עם רשתות 5 GHz.',
+    usb_adapter_hint:
+      'מתאם USB Wi-Fi 5, 6 או 7 שמחובר בהתחלה הופך ל-Wi-Fi של Hub, עם רשתות 5 GHz. Wi-Fi 6 ו-7 עובדים רק כשהמערכת נמצאת על דיסק USB.',
     usb_adapter_in_use: 'המתאם הוא ה-Wi-Fi של ה-Hub כעת.',
-    usb_adapter_not_found: 'פועל, אך לא נמצא מתאם בהתחלה האחרונה.',
+    usb_adapter_not_found:
+      'פועל, אך לא נלקח מתאם בהתחלה האחרונה. מתאמי Wi-Fi 6 ו-7 עובדים רק כשהמערכת נמצאת על דיסק USB.',
     save_apply: 'שמור והחל',
     save_reboot: 'שמור והפעל מחדש',
     ethernet_saved: 'נשמר: בשימוש מההתחלה הבאה של Hub.',
