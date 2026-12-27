@@ -986,11 +986,7 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
             open: 'PowerOn',
             menuDelayMs: 600,
           },
-          inputs: [
-            { name: 'TV', command: '' },
-            { name: 'HDMI 1', command: '' },
-            { name: 'HDMI 2', command: '' },
-          ],
+          inputs: [{ name: 'TV' }, { name: 'HDMI 1' }, { name: 'HDMI 2' }],
         }),
       );
       expect(devices[0]?.inputSwitching?.mode).toBe('current');

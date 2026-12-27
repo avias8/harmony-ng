@@ -116,13 +116,11 @@ mod platform {
         pub fn open() -> Result<Self, FastbootError> {
             let found = devices()?;
             let info = match found.as_slice() {
-                [] => {
-                    return Err(FastbootError::NotFound(
-                        "no Hub in fastboot found on USB: connect it with a micro-USB data cable and \
+                [] => return Err(FastbootError::NotFound(
+                    "no Hub in fastboot found on USB: connect it with a micro-USB data cable and \
                          start it with Pair held (the light turns amber)"
-                            .into(),
-                    ))
-                }
+                        .into(),
+                )),
                 [info] => info,
                 _ => {
                     return Err(FastbootError::BadRequest(format!(
@@ -137,7 +135,8 @@ mod platform {
             })?;
             let mut chosen = None;
             for alt in config.interface_alt_settings() {
-                if alt.class() != CLASS || alt.subclass() != SUBCLASS || alt.protocol() != PROTOCOL {
+                if alt.class() != CLASS || alt.subclass() != SUBCLASS || alt.protocol() != PROTOCOL
+                {
                     continue;
                 }
                 let mut input = None;

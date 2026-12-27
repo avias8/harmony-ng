@@ -24,10 +24,11 @@ export function readInputs(device: Pick<Device, 'inputs'>): InputRow[] {
 }
 
 /** What a save sends: names trimmed, rows with neither a name nor a command left out. */
-export function filledInputs(rows: readonly InputRow[]): InputRow[] {
+export function filledInputs(rows: readonly InputRow[]): DeviceInput[] {
   return rows
     .map(({ name, command }) => ({ name: name.trim(), command }))
-    .filter(({ name, command }) => name !== '' || command !== '');
+    .filter(({ name, command }) => name !== '' || command !== '')
+    .map(({ name, command }) => (command ? { name, command } : { name }));
 }
 
 /** Whether the device reaches an input without a command: through its menu (docs/API.md 4.6a). */
