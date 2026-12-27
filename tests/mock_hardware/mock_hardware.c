@@ -293,17 +293,24 @@ static const char *plugin_path(const char *path, char buf[1024]) {
     return buf;
 }
 
+static const char *mock_plugin_path(const char *path, char *buf, size_t len) {
+    const char *on = getenv("HARMONY_MOCK_PLUGINS");
+    int special_type = 0;
+    if (!on || strcmp(on, "1") != 0 || !path || strncmp(path, "/data/harmony/plugins/", 22) != 0) return path;
+    return resolve_mock_path(path, buf, len, &special_type);
+}
+
 int chdir(const char *path) {
     init_real_functions();
     char buf[1024];
-    const char *target = plugin_path(path, buf);
+    const char *target = mock_plugin_root ? plugin_path(path, buf) : mock_plugin_path(path, buf, sizeof(buf));
     return target && real_chdir ? real_chdir(target) : -1;
 }
 
 int execve(const char *path, char *const argv[], char *const envp[]) {
     init_real_functions();
     char buf[1024];
-    const char *target = plugin_path(path, buf);
+    const char *target = mock_plugin_root ? plugin_path(path, buf) : mock_plugin_path(path, buf, sizeof(buf));
     return target && real_execve ? real_execve(target, argv, envp) : -1;
 }
 

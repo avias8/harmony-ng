@@ -43,6 +43,10 @@ void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return -1; }
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
+    if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
+    return hw_device_bt_host(device_id, out, outlen);
+}
 int hw_device_command_send(const char *device_id, const char *command) { (void)device_id; (void)command; return 0; }
 int hw_device_command_send_action(const char *target, int match_mode, const char *command, int action) {
     (void)target; (void)match_mode; (void)command; (void)action; return 0;
@@ -72,6 +76,7 @@ int orch_build_steps(const char *current_id, const char *target_id,
 void orch_build_set_early(const orch_warm_t *early, size_t n) { (void)early; (void)n; }
 void orch_build_set_warm(orch_warm_t *warm, size_t n) { (void)warm; (void)n; }
 size_t orch_build_warm_count(void) { return 0; }
+int orch_build_cut(void) { return 0; }
 int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
     (void)device_id; (void)key; (void)from; (void)steps; (void)max;
     *count = 0;

@@ -63,6 +63,14 @@ start_udhcpc_eth() {
   udhcpc -i "$iface" -p "/var/run/udhcpc.$iface.pid" -b -t 5 -T 3 -x "hostname:$h" >> "$LOG" 2>&1
 }
 
+# A new DHCP client clears the address of its interface before it asks for a lease: with the router
+# off, the Hub would have no address on a Wi-Fi that still works. This one asks once and leaves
+# the interface $1 as it is (-s /bin/true). It gives up by itself (-n) after 6 to 12 seconds; the
+# timeout is for a server that refuses each address it offers (KILL: on TERM udhcpc returns 0).
+dhcp_server_answers() {
+  timeout -s KILL 15 udhcpc -i "$1" -n -q -t 3 -T 2 -s /bin/true >/dev/null 2>&1
+}
+
 # USB port mode. The Hub's one USB port is either a USB device (a computer can set the Wi-Fi
 # over USB: stock usbhid + hub_usbwifi) or a USB host (Ethernet over USB, start_usb_eth.sh); a
 # switch back to device mode needs a restart. The port stays a device for the boot when a
@@ -102,9 +110,12 @@ USB_GADGET_SH=/usr/lib/kernel6/usb_gadget.sh
 # Linux 6.18: a USB Wi-Fi adapter plugged in at boot is the Hub's Wi-Fi (build/kernel6/rc.sh
 # writes its driver here): the port stays in host mode for the boot, never back to a USB device
 WIFI_ADAPTER_FILE=/tmp/harmony_wifi_adapter
+# Linux 6.18: a USB Bluetooth adapter (bt_adapters.json, rc.sh writes btusb here) keeps host mode too
+BT_ADAPTER_FILE=/tmp/harmony_bt_adapter
 
 usb_computer_attached() {
   [ -s "$WIFI_ADAPTER_FILE" ] && return 1
+  [ -s "$BT_ADAPTER_FILE" ] && return 1
   if [ -e "$UDC_STATE" ]; then
     _wait=0
     while [ "$_wait" -lt "$USB_PC_WAIT_IRQ" ]; do
@@ -143,6 +154,7 @@ usb_computer_attached() {
 set_usb_port_mode() {
   _mode="$1"
   [ -s "$WIFI_ADAPTER_FILE" ] && _mode=host
+  [ -s "$BT_ADAPTER_FILE" ] && _mode=host
   [ "$(cat "$USB_MODE_FILE" 2>/dev/null)" = "none" ] && [ "$_mode" = "device" ] && return 0
   echo "$_mode" > "$USB_MODE_FILE" 2>/dev/null || true
   if [ "$_mode" = "host" ] || [ "$_mode" = "none" ]; then
@@ -239,6 +251,13 @@ load_config() {
         ETH_DNS) ETH_DNS="$val"; _seen_any=1 ;;
       esac
     done < "$_conf"
+  fi
+  # "Automatic" keeps the fixed address of before in the file, for the form of the web app. It is not
+  # in use: the monitor would put it on an interface in place of the lease.
+  if [ "$ETH_MODE" != "static" ]; then
+    ETH_IP=""
+    ETH_NETMASK=""
+    ETH_GATEWAY=""
   fi
   if [ ! -s "$CONF" ] || [ "$_seen_any" = 0 ]; then
     log "ethernet.conf missing, empty, or invalid; writing default (ETH_ENABLED=1, dhcp)."
@@ -419,6 +438,8 @@ start_eth() {
         log "USB port stays in host mode (USB stick with data and cache)"
       elif [ -s "$WIFI_ADAPTER_FILE" ]; then
         log "USB port stays in host mode (USB Wi-Fi adapter)"
+      elif [ -s "$BT_ADAPTER_FILE" ]; then
+        log "USB port stays in host mode (USB Bluetooth adapter)"
       elif [ -f "$USB_GADGET_SH" ] && [ -e /sys/bus/platform/devices/1b000000.usb/ci_hdrc.0/role ]; then
         log "USB port back to device mode"
         sh "$USB_GADGET_SH" start >> "$LOG" 2>&1 || log "USB device mode did not start"
@@ -563,6 +584,8 @@ adapter_fallback() {
     log "USB port stays in host mode (a USB device is still plugged in)"
   elif grep -q ' /usb ' /proc/mounts 2>/dev/null; then
     log "USB port stays in host mode (USB stick with data and cache)"
+  elif [ -s "$BT_ADAPTER_FILE" ]; then
+    log "USB port stays in host mode (USB Bluetooth adapter)"
   elif [ -f "$USB_GADGET_SH" ] && [ -e "$USB_ROLE" ]; then
     log "USB port back to device mode"
     sh "$USB_GADGET_SH" start >> "$LOG" 2>&1 || log "USB device mode did not start"
@@ -596,13 +619,19 @@ monitor_wifi() {
   wpa_st=$(echo "$wpa_status" | grep '^wpa_state=' | cut -d= -f2)
   if [ "$wpa_st" != "COMPLETED" ]; then
     wifi_disc_count=$(( ${wifi_disc_count:-0} + 1 ))
-    if [ "$wifi_disc_count" -eq 3 ]; then
+    # Counted in cycles of 3 s (network_monitor.sh). A connection in progress is left alone:
+    # reassociate starts it again from the beginning.
+    case "$wpa_st" in
+      AUTHENTICATING|ASSOCIATING|ASSOCIATED|4WAY_HANDSHAKE|GROUP_HANDSHAKE) _connecting=1 ;;
+      *) _connecting=0 ;;
+    esac
+    if [ "$wifi_disc_count" -eq 10 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 30s, requesting reconnect..."
       wpa_cli -i ath0 reconnect >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -eq 6 ]; then
+    elif [ "$wifi_disc_count" -eq 20 ] && [ "$_connecting" = 0 ]; then
       log "Wi-Fi state is '$wpa_st' for 60s, requesting reassociate..."
       wpa_cli -i ath0 reassociate >/dev/null 2>&1 || true
-    elif [ "$wifi_disc_count" -ge 10 ]; then
+    elif [ "$wifi_disc_count" -ge 34 ]; then
       log "Wi-Fi link stuck for >100s, restarting wpa_supplicant..."
       killall wpa_supplicant 2>/dev/null || true
       sleep 1
@@ -675,7 +704,7 @@ monitor_wifi() {
     *) echo "ath0:wifi:$wifi_ip" > "$STATE_FILE" ;;
   esac
 
-  # 5. Check Default Gateway connectivity every ~30 seconds (every 3rd cycle)
+  # 5. Check Default Gateway connectivity every ~10 seconds (every 3rd cycle)
   ping_check_cycle=$(( ${ping_check_cycle:-0} + 1 ))
   if [ "$ping_check_cycle" -ge 3 ]; then
     ping_check_cycle=0
@@ -697,11 +726,13 @@ monitor_wifi() {
                 if [ "$ETH_MODE" = "static" ]; then
                   log "Gateway unreachable. Static IP mode: preserving IP on ath0..."
                   [ -n "$ETH_GATEWAY" ] && route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-                else
+                elif dhcp_server_answers ath0; then
                   log "Gateway unreachable for 3 checks. Restarting DHCP on ath0..."
                   kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
                   rm -f /var/run/udhcpc.ath0.pid
                   start_udhcpc_wifi
+                else
+                  log "Gateway unreachable for 3 checks and no DHCP server answers: ath0 keeps $wifi_ip"
                 fi
               elif [ "$gw_fail_count" -ge 5 ]; then
                 log "Gateway unreachable for 5 checks. Reassociating Wi-Fi..."
@@ -725,7 +756,8 @@ monitor_wifi() {
             if [ "$ETH_MODE" = "static" ] && [ -n "$ETH_GATEWAY" ]; then
               log "Restoring default gateway $ETH_GATEWAY on ath0..."
               route add default gw "$ETH_GATEWAY" dev ath0 2>/dev/null || true
-            else
+            # a fixed address may have no gateway: a DHCP client would take it off ath0
+            elif [ "$ETH_MODE" != "static" ] || [ -z "$ETH_IP" ]; then
               log "ath0 has IP $wifi_ip but no default gateway. Restarting DHCP..."
               kill -9 $(cat /var/run/udhcpc.ath0.pid 2>/dev/null) 2>/dev/null || killall -9 udhcpc 2>/dev/null || true
               rm -f /var/run/udhcpc.ath0.pid

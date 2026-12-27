@@ -60,8 +60,10 @@ const de: Catalog = {
     retry: 'Wiederholen',
     delete: 'Löschen',
     back: 'Zurück',
+    done: 'Fertig',
     show_password: 'Passwort anzeigen',
     hide_password: 'Passwort ausblenden',
+    reorder: 'Neu anordnen',
   },
   counts: {
     activities: {
@@ -117,6 +119,8 @@ const de: Catalog = {
     command: 'Befehl',
     delay: 'Verzögerung',
     deferred_badge: 'Verzögert',
+    condition: 'Bedingung',
+    condition_row: 'Der Hub prüft ein Gerät und führt eine von zwei Schrittlisten aus',
     device_id: 'Gerät {id}',
   },
   devices: {
@@ -186,13 +190,28 @@ const de: Catalog = {
   ha_value: {
     level: 'Wert (%)',
     level_hint: 'Von 0 bis 100, etwa eine Helligkeit von 60 %, auf ein Zehntel genau.',
+    degrees: 'Wert ({unit})',
+    degrees_hint: 'Von {low} bis {high}, in Schritten von {step}.',
     option: 'Wert',
     none: 'Kein Wert',
     missing: 'Noch kein Wert: Der Hub sendet nichts, bis einer gesetzt ist.',
     range:
       'Ein Prozentwert von 0 bis 100. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    degrees_range:
+      'Eine Zahl von {low} bis {high}. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
     not_an_option:
       '{value} wird gerade nicht angeboten. Der Wert bleibt gespeichert, und der Hub sendet nichts, bis das Gerät ihn wieder anbietet.',
+    way: 'Was ein Tastendruck tut',
+    set: 'Setzen auf',
+    increase: 'Erhöhen um',
+    decrease: 'Verringern um',
+    amount: 'Betrag ({unit})',
+    amount_hint:
+      'In Schritten von {step}, bis {max} {unit}, ausgehend vom Wert, den das Gerät dann hat.',
+    by_range:
+      'Eine Zahl bis {max} {unit}, größer als 0. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
+    no_by:
+      'Home Assistant bietet für diesen Befehl gerade keine Schritte an. Der Hub sendet nichts, bis es das tut.',
   },
   device_new: {
     add: 'Gerät hinzufügen',
@@ -218,6 +237,20 @@ const de: Catalog = {
     setup_question: 'Einrichtung abschließen',
     setup_help:
       'Prüfen Sie den Namen, behalten Sie die gewünschten Übertragungswege und füllen Sie die Felder aus.',
+    commands_question: 'Wie möchten Sie die Befehle hinzufügen?',
+    commands_help:
+      '{name} ist angelegt. Fügen Sie die Befehle jetzt hinzu oder später im Tab „Befehle“.',
+    commands_ways: 'Wege, Befehle hinzuzufügen',
+    commands_learn: 'Von der Fernbedienung lernen',
+    commands_learn_help: 'Drücken Sie jede Taste der Fernbedienung vor dem Hub.',
+    commands_search: 'Datenbanken durchsuchen',
+    commands_search_help: 'Hersteller und Modell suchen, dann die Codes importieren.',
+    commands_paste: 'Code einfügen',
+    commands_paste_help: 'Ein Code oder eine Liste von Codes, die Sie schon haben.',
+    commands_add: 'Befehle über {transport} hinzufügen',
+    commands_net_help: 'Geben Sie die Adresse ein, dann die Befehle.',
+    commands_plugin_help: 'Aus dem Katalog des Plugins oder mit einem eigenen Code.',
+    commands_later: 'Später',
     kinds: 'Gerätetypen',
     chosen: 'Gewählt',
     kind_ir: 'Infrarot',
@@ -524,6 +557,40 @@ const de: Catalog = {
     revoke_message:
       'Was dieses Token nutzt, etwa Home Assistant oder ein Skript, funktioniert nicht mehr.',
     revoked: 'Zugriffstoken {name} widerrufen',
+  },
+  ssh_keys: {
+    title: 'SSH-Schlüssel',
+    intro:
+      'Öffentliche Schlüssel, die sich per SSH als root am Hub anmelden dürfen. Der SSH-Server des Hubs nimmt nur Ed25519-Schlüssel.',
+    need_sign_in:
+      'Schalte die Anmeldung ein, um SSH-Schlüssel hinzuzufügen oder zu entfernen: Ein Schlüssel gibt eine root-Shell auf dem Hub.',
+    load_failed: 'Die SSH-Schlüssel konnten nicht gelesen werden.',
+    none: 'Keine SSH-Schlüssel',
+    not_for_server: 'vom SSH-Server des Hubs nicht angenommen',
+    has_options: 'mit Schlüsseloptionen',
+    add: 'SSH-Schlüssel hinzufügen',
+    add_detail: 'Füge einen öffentlichen Schlüssel ein, etwa die Zeile aus ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wer den privaten Schlüssel zu diesem öffentlichen Schlüssel hat, kann sich als root am Hub anmelden.',
+    add_submit: 'Hinzufügen',
+    key: 'Öffentlicher Schlüssel',
+    key_hint: 'Eine Zeile: ssh-ed25519 AAAA… und ein optionaler Kommentar.',
+    key_required: 'Füge einen öffentlichen Schlüssel ein.',
+    key_one_line: 'Füge einen Schlüssel in einer Zeile ein.',
+    key_type:
+      'Beginne mit dem Schlüsseltyp (ssh-ed25519, ssh-rsa oder ecdsa-sha2-nistp256/384/521), ohne Optionen davor.',
+    added: 'SSH-Schlüssel {name} hinzugefügt',
+    remove: 'Entfernen',
+    remove_named: '{name} entfernen',
+    remove_title: '{name} entfernen?',
+    remove_message:
+      'Computer, die sich mit diesem Schlüssel anmelden, können SSH auf dem Hub nicht mehr nutzen.',
+    removed: 'SSH-Schlüssel {name} entfernt',
+    keep_last: 'Der letzte SSH-Schlüssel bleibt: Füge zuerst einen weiteren hinzu.',
+    keep_last_ed25519:
+      'Der letzte Ed25519-Schlüssel bleibt: Der SSH-Server des Hubs nimmt nur diese. Füge zuerst einen weiteren hinzu.',
+    ed25519_first:
+      'Füge zuerst einen Ed25519-Schlüssel hinzu: Der SSH-Server des Hubs nimmt nur diese, und die Anmeldung mit Passwort endet, sobald die Datei einen Schlüssel enthält.',
   },
   access_check: {
     banner:
@@ -1021,7 +1088,6 @@ const de: Catalog = {
     changed_elsewhere:
       'Die Tastenbelegung wurde auf dem Hub geändert. Neu laden, um die Änderung zu sehen; nicht gespeicherte Änderungen gehen dabei verloren.',
     reload: 'Neu laden',
-    copy: 'Von einem Platz kopieren',
     copy_title: 'In Platz {slot} kopieren',
     copy_message:
       'Der Hub ersetzt die gespeicherte Tastenbelegung dieses Platzes durch die des anderen.',
@@ -1042,6 +1108,27 @@ const de: Catalog = {
     copy_empty:
       'Nichts kopiert. Die Quelle enthält keine für diese Fernbedienung nutzbaren Tastenbelegungen.',
     copy_failed: 'Der Hub hat den Platz nicht kopiert: {error}',
+    copy_web: 'Web-Fernbedienung · {activity}',
+    copy_web_title: 'In die Web-Fernbedienung kopieren',
+    copy_keys_message:
+      'Kopiert die Gerätebefehle der Tasten, die beide Fernbedienungen haben, nur in dieser Aktivität. Vor dem Speichern wird nichts an den Hub gesendet.',
+    copy_keys_none: 'Nichts zu kopieren: Keine Taste würde sich ändern.',
+    copy_keys_changed: {
+      one: '{count} Taste wird geändert: {keys}',
+      other: '{count} Tasten werden geändert: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} Taste sendet bereits dasselbe: {keys}',
+      other: '{count} Tasten senden bereits dasselbe: {keys}',
+    },
+    copy_skipped_source: 'Übersprungen, kein Gerätebefehl in der Quelle: {keys}',
+    copy_skipped_kept: 'Übersprungen, auf dieser Fernbedienung anders verwendet: {keys}',
+    copy_skipped_absent: 'Übersprungen, auf der Web-Fernbedienung nicht angezeigt: {keys}',
+    keys_copied: {
+      one: '{count} Taste kopiert. Zum Behalten speichern.',
+      other: '{count} Tasten kopiert. Zum Behalten speichern.',
+    },
+    copy_web_failed: 'Die Web-Fernbedienung konnte nicht gelesen werden: {error}',
     picture_label: 'Tasten der Fernbedienung',
     live_hint: 'Drücke eine Taste auf der Fernbedienung, um sie hier zu finden.',
     live_last: 'Zuletzt auf der Fernbedienung gedrückt: {key}',
@@ -1421,6 +1508,7 @@ const de: Catalog = {
     updated_build: '{name} für diesen Hub aktualisiert',
     update_build_failed:
       'Aktualisierung aus dem Repository nicht möglich ({error}): im Marktplatz auswählen',
+    state_on_demand: 'Bei Bedarf',
     version: 'Version {version}',
     restarts: {
       one: '{count}-mal neu gestartet',
@@ -1617,6 +1705,61 @@ const de: Catalog = {
     ha_icons: 'Home-Assistant-Symbole',
     btstack_keys: 'Bluetooth-Verbindungsschlüssel',
   },
+  backup_gist: {
+    title: 'Sicherungen auf GitHub (verschlüsselt)',
+    intro:
+      'Der Hub lädt seine Konfiguration samt Passwörtern und Schlüsseln in einen geheimen Gist deines GitHub-Kontos hoch, verschlüsselt mit deiner Passphrase. Nur wer die Passphrase kennt, kann eine Sicherung öffnen.',
+    token: 'GitHub-Token',
+    token_hint:
+      'Ein klassisches Token nur mit dem Bereich gist oder ein feingranulares Token mit Gists Lesen und Schreiben.',
+    token_saved:
+      'Ein Token ist gespeichert (Konto {account}). Gib ein neues ein, um es zu ersetzen.',
+    passphrase: 'Passphrase',
+    passphrase_hint:
+      'Mindestens 8 Zeichen. Ohne sie lassen sich die Sicherungen nicht öffnen, auch nicht vom Hub: bewahre sie sicher auf.',
+    passphrase_saved: 'Eine Passphrase ist gespeichert. Gib eine neue ein, um sie zu ändern.',
+    passphrase_short: 'Die Passphrase braucht mindestens {min} Zeichen.',
+    passphrase_repeat: 'Passphrase wiederholen',
+    passphrase_mismatch: 'Die beiden Passphrasen sind verschieden.',
+    passphrase_change:
+      'Die Sicherungen, die schon im Gist liegen, bleiben mit der alten Passphrase verschlüsselt: Um eine davon wiederherzustellen, gibst du diese Passphrase ein.',
+    auto: 'Automatische Sicherung',
+    auto_hint:
+      'Die neuesten {keep} automatischen Sicherungen bleiben erhalten; eine neue entsteht nur, wenn sich die Konfiguration geändert hat.',
+    schedule: 'Wie oft',
+    daily: 'Jeden Tag',
+    weekly: 'Jede Woche',
+    running: 'Eine Sicherung läuft …',
+    last_ok: 'Letzte Sicherung: {when}',
+    none_yet: 'Noch keine Sicherung.',
+    last_error: 'Die letzte Sicherung ist fehlgeschlagen: {error}',
+    label: 'Name der Sicherung (optional)',
+    manual_count: 'Manuelle Sicherungen: {used} von {max}. Der Hub ersetzt oder löscht sie nie.',
+    back_up_now: 'Jetzt sichern',
+    manual_full:
+      '{max} manuelle Sicherungen sind gespeichert: Lösche eine, bevor du eine weitere anlegst.',
+    open_gist: 'Gist auf GitHub öffnen',
+    kind_manual: 'Manuelle Sicherung',
+    kind_auto: 'Automatische Sicherung',
+    size_kb: '{size} KB',
+    restore: 'Wiederherstellen',
+    delete_title: 'Diese Sicherung löschen?',
+    delete_message:
+      'Sie wird aus dem Gist entfernt. GitHub behält die früheren Versionen des Gists: Lösche den ganzen Gist auf GitHub, um auch sie zu entfernen.',
+    delete_message_last:
+      'Es ist die letzte Sicherung: Der ganze Gist wird auf GitHub gelöscht, mit seinen früheren Versionen. Ein Gist, der auch andere Dateien enthält, bleibt.',
+    forget: 'Token und Passphrase vergessen',
+    forget_title: 'Token und Passphrase vergessen?',
+    forget_message:
+      'Der Hub beendet die automatischen Sicherungen und vergisst die Liste. Der Gist und seine Sicherungen bleiben auf GitHub.',
+    other_passphrase_title: 'Andere Passphrase',
+    other_passphrase_message:
+      'Diese Sicherung wurde mit einer anderen Passphrase erstellt. Gib diese ein, um sie zu öffnen.',
+    wrong_passphrase: 'Falsche Passphrase, oder die Datei wurde verändert.',
+    encrypted_file:
+      'Dies ist eine verschlüsselte Sicherung. Der Hub öffnet sie mit ihrer Passphrase; danach wird sie wie jede andere Datei geprüft.',
+    decrypt: 'Öffnen',
+  },
   rf: {
     service_off:
       'Der RF-Dienst ist aus: Fernbedienungen koppeln sich nicht und ihre Tasten bewirken nichts.',
@@ -1725,6 +1868,15 @@ const de: Catalog = {
     banner_push: 'An Fernbedienung senden',
     push_save_first: 'Speichern Sie zuerst die Änderungen auf dieser Seite.',
     pending_details: 'Ausstehende Änderungen',
+    banner_changes: 'Zu senden: {changes}',
+    pending_device_added: '{name} hinzugefügt',
+    pending_device_changed: '{name} geändert',
+    pending_device_removed: '{name} entfernt',
+    pending_activity_added: 'Aktion {name} hinzugefügt',
+    pending_activity_changed: 'Aktion {name} geändert',
+    pending_activity_removed: 'Aktion {name} entfernt',
+    pending_other_settings: 'andere Einstellungen',
+    pending_more: { one: '{count} weitere Änderung', other: '{count} weitere Änderungen' },
   },
   remote_settings: {
     long_press_shorter: 'Kürzerer langer Tastendruck',
@@ -1898,6 +2050,7 @@ const de: Catalog = {
     keypad_hint:
       'Pfeiltasten bewegen, Eingabe ist OK, Rücktaste ist Zurück; Medientasten spielen, pausieren und spulen.',
     volume_overline: 'Laut',
+    below_arrows: 'Unter den Pfeilen',
     modes: 'Fernbedienungsmodus',
     mode_buttons: 'Tasten',
     mode_keyboard: 'Tastatur',
@@ -2130,26 +2283,16 @@ const de: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Schaltet alles aus',
     turn_off_all: 'Alles ausschalten',
-    edit_power_off: 'Ausschalt-Schritte bearbeiten',
     start_name: '{name} starten',
     turn_off_name: '{name} ausschalten',
     more: 'Mehr zu {name}',
-    edit: 'Bearbeiten',
-    edit_name: '{name} bearbeiten',
-    buttons: 'Tasten',
     buttons_name: 'Tasten von {name}',
-    change_icon: 'Symbol ändern',
     duplicate: 'Duplizieren',
-    duplicate_name: '{name} duplizieren',
-    move_up: 'Nach oben',
     move_up_name: '{name} nach oben verschieben',
-    move_down: 'Nach unten',
     move_down_name: '{name} nach unten verschieben',
     delete_title: '{name} löschen?',
-    delete_name: '{name} löschen',
     delete_message: 'Ihre Schritte werden mitgelöscht; ihre Geräte bleiben.',
     deleted: '{name} gelöscht',
-    icon_saved: 'Symbol von {name} geändert',
     save_failed: 'Die Änderung konnte nicht gespeichert werden: {reason}',
     delete_failed: '{name} konnte nicht gelöscht werden: {reason}',
     save_failed_named: '{name} konnte nicht gespeichert werden: {reason}',
@@ -2319,6 +2462,7 @@ const de: Catalog = {
     bt_delay: 'Warten vor dem Verbinden (s)',
     bt_delay_hint: 'Nach dem Befehl oben. Eine an das Gerät gesendete Taste verbindet sofort.',
     bt_duration: 'Versuchen für (s)',
+    bt_duration_hint: '0: solange die Aktivität läuft.',
     calibrate: 'Verzögerung messen',
     calibrate_intro:
       'Schalten Sie das Gerät aus und starten Sie: Der Hub sendet den Befehl unten und misst, wie lange der Host zum Verbinden braucht.',
@@ -2455,6 +2599,7 @@ const de: Catalog = {
       'Diese Werte haben wir anhand der gewählten Geräte ausgefüllt. {set} von {total} gesetzt.',
     undo: 'Rückgängig',
     no_input: 'Kein Eingangswechsel',
+    input_in_condition: 'Nur unter einer Bedingung',
     no_inputs_at_all: 'Keines dieser Geräte hat Eingänge.',
     without_inputs: 'Ohne Eingänge: {names}',
     sequences: 'Ein- und Ausschaltschritte',
@@ -2483,6 +2628,8 @@ const de: Catalog = {
       'Keine Antwort vom Hub: Er sendet die Schritte vielleicht noch. „Live testen“ ist wieder verfügbar, sobald sie vorbei wären.',
     test_incomplete:
       'Wähle für jeden Schritt einen Befehl, um sie zu testen: Der Hub überspringt einen Schritt ohne Befehl.',
+    test_condition:
+      'Schritte mit einer Bedingung lassen sich nicht testen: Der Hub entscheidet sie nur bei einem Wechsel.',
     step_buttons: 'Tasten',
     buttons_question: 'Welches Gerät steuert jede Tastengruppe?',
     buttons_help:
@@ -2517,6 +2664,7 @@ const de: Catalog = {
     no_steps: 'Keine Schritte.',
     add_command: 'Befehl hinzufügen',
     add_delay: 'Pause hinzufügen',
+    add_condition: 'Bedingung hinzufügen',
     add_switched: 'Switched-Punkt hinzufügen',
     step_kind: 'Schritt {position}',
     step_command: 'Befehl',
@@ -2532,6 +2680,53 @@ const de: Catalog = {
     delay_ms: 'Warten (ms)',
     switched_note:
       'Ab hier gilt die Aktion als gestartet; die folgenden Schritte laufen im Hintergrund.',
+    step_if: 'Schritt {position}: Bedingung',
+    if_note:
+      'Der Hub prüft hier ein Gerät und führt dann eine von zwei Schrittlisten aus. Du kannst sie verschieben oder löschen; zum Bearbeiten ist ein Hub nötig, der Bedingungen ausführt.',
+    if_help:
+      'Der Hub prüft sie, wenn der Wechsel hier ankommt, und sendet dann die Schritte einer der beiden Listen.',
+    condition_mode: 'Sie trifft zu, wenn',
+    condition_all: 'Alle zutreffen',
+    condition_any: 'Eine davon zutrifft',
+    condition_row: 'Bedingung {position}',
+    condition_compare: 'Vergleich',
+    condition_is: 'Ist',
+    condition_is_not: 'Ist nicht',
+    condition_state: 'Zustand',
+    condition_when: 'Wann',
+    condition_at_start: 'Zu Beginn des Wechsels',
+    condition_now: 'Jetzt, bei diesem Schritt',
+    condition_wait: 'Auf bekannten Zustand warten (Sekunden)',
+    condition_wait_hint:
+      'Nach dem Schalten eines Geräts dauert es einen Moment, bis der Hub seinen Zustand kennt.',
+    condition_add: 'Weiteren Zustand prüfen',
+    condition_delete: 'Bedingung {position} löschen',
+    condition_kept:
+      'Diese Bedingung hat Gruppen, die die App nicht bearbeiten kann: Sie bleibt, wie sie ist.',
+    condition_broken:
+      'Sie nennt ein Gerät oder einen Zustand, den es nicht mehr gibt, daher lässt sich die Aktivität so nicht speichern: Lösche diesen Schritt.',
+    condition_branch: 'Schritt {position}: {branch}',
+    condition_unknown: 'Wenn der Zustand nicht bekannt ist',
+    condition_unknown_pick: 'Wähle, was passieren soll',
+    condition_unknown_then: '„Dann“ ausführen',
+    condition_unknown_else: '„Sonst“ ausführen',
+    condition_unknown_hint:
+      'Zum Beispiel, wenn ein Gerät nicht antwortet. Wähle die Liste, die nichts Falsches auslöst.',
+    condition_then: 'Dann',
+    condition_else: 'Sonst',
+    condition_state_refused: 'Das Gerät kann diesen Zustand nicht haben: einen anderen wählen.',
+    condition_never_known:
+      'Der Hub kennt diesen Zustand des Geräts nicht, er gilt also als nicht bekannt. Ändern lässt sich das mit „Woher sein Zustand kommt“ in den Einstellungen des Geräts.',
+    condition_assumed:
+      'Ist der Zustand nicht bekannt, richtet sich der Hub nach den gesendeten Befehlen und kann sich irren.',
+    condition_bt_link:
+      'Dieser Zustand kommt von der Bluetooth-Verbindung: Hat der Hub sie selbst geschlossen, etwa beim Ausschalten des Geräts, weiß er nicht, ob das Gerät an ist.',
+    condition_power:
+      'Der Hub schaltet die Geräte selbst ein und aus, egal welche Liste läuft: einen anderen Befehl wählen.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'nicht ({part})',
+    condition_text_any: 'eine von ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Wann er fertig ist und was bei einem Fehler passiert',
     done_when: 'Der Schritt ist fertig',
     done_sent: 'Sobald der Befehl gesendet ist',
@@ -2552,6 +2747,7 @@ const de: Catalog = {
     state_shows: 'Sein Zustand zeigt',
     state_input: 'Eingang {input}',
     state_link: 'Bluetooth-Verbindung offen',
+    state_available: 'Erreichbar',
     state_never: 'Der Zustand des Geräts zeigt das nach diesem Befehl nie: etwas anderes wählen.',
     state_seconds: 'Höchstens (Sekunden)',
     state_seconds_hint:
@@ -2601,12 +2797,26 @@ const de: Catalog = {
     problem_step_command_missing: '{sequence}, Schritt {step}: wähle einen Befehl.',
     problem_step_command_unknown:
       '{sequence}, Schritt {step}: {device} hat keinen Befehl {command}.',
+    problem_step_value_missing:
+      '{sequence}, Schritt {step}: {command} von {device} hat noch keinen Wert, der Hub sendet also nichts. Im Schritt einen wählen.',
     problem_step_device_outside:
       '{sequence}, Schritt {step}: {device} gehört nicht zu den Geräten der Aktion, der Hub schaltet es also nicht ein.',
     problem_step_unconfirmed:
       '{sequence}, Schritt {step}: Nichts bestätigt {command}. „Sobald der Befehl gesendet ist“ wählen.',
     problem_step_unverified:
       '{sequence}, Schritt {step}: Der Zustand von {device} kann nicht zeigen, worauf der Schritt wartet. Etwas anderes wählen.',
+    problem_condition_device_missing:
+      '{sequence}, Schritt {step}: die Bedingung nennt ein Gerät, das es auf dem Hub nicht mehr gibt.',
+    problem_condition_state_missing:
+      '{sequence}, Schritt {step}: {device} kann den Zustand aus der Bedingung nicht haben.',
+    problem_condition_never_known:
+      '{sequence}, Schritt {step}: der Hub kennt den Zustand von {device} nicht, den die Bedingung prüft.',
+    problem_condition_unknown_missing:
+      '{sequence}, Schritt {step}: wähle, was passieren soll, wenn der Zustand nicht bekannt ist.',
+    problem_condition_empty:
+      '{sequence}, Schritt {step}: füge unter „Dann“ oder „Sonst“ einen Schritt hinzu.',
+    problem_condition_power:
+      '{sequence}, Schritt {step}: {command} schaltet {device} ein oder aus, was ein Schritt unter einer Bedingung nicht darf.',
     problem_input_twice:
       '{sequence}, Schritt {step}: {device} wechselt den Eingang erneut ({command}).',
     problem_switched_twice: '{sequence}, Schritt {step}: nur der erste Switched-Punkt zählt.',
@@ -2641,6 +2851,13 @@ const de: Catalog = {
     led_ack: 'Bei Befehl blinken',
     led_ack_hint:
       'Blinkt die Front-LED bei jedem angenommenen Befehl kurz dunkel (aus, wenn die LED aus ist).',
+    led_night: 'Nachts aus',
+    led_night_hint:
+      'Die Front-LED ist zwischen den Zeiten unten aus, in der Zeitzone des Hubs. Kopplung und Updates nutzen sie weiterhin.',
+    led_night_now: 'Die Front-LED ist jetzt aus: es ist Nacht.',
+    led_night_start: 'Aus ab',
+    led_night_end: 'Wieder an um',
+    led_night_same: 'Wähle eine andere Endzeit als die Startzeit.',
     source: 'Update-Quelle',
     source_address: 'Adresse',
     source_hint:
@@ -3628,6 +3845,17 @@ const de: Catalog = {
     copied: 'Zeiten kopiert',
     copy_failed: 'Die Zeiten konnten nicht kopiert werden',
   },
+  usb_boot: {
+    title: 'Vom USB-Stick starten',
+    running: 'Läuft vom USB-Stick: {name}',
+    boots_next: 'Startet als Nächstes',
+    boot_next: 'Als Nächstes starten',
+    flash: 'Flash-Speicher des Hubs',
+    flash_note: 'Startet, wenn der Stick fehlt oder kein System gewählt ist',
+    use_flash: 'Flash verwenden',
+    note: 'Die Wahl gilt ab dem nächsten Neustart. Startet ein System nicht, startet stattdessen der Flash. Der Stick wird nach dem nächsten erfolgreichen Start des Flash und nach einem Stromausfall wieder versucht.',
+    action_failed: 'Der Hub hat abgelehnt: {error}',
+  },
   combine: {
     intro:
       'Mache aus zwei oder mehr Geräten ein Gerät, das jeden Befehl auf seinem eigenen Weg sendet: Infrarot, Bluetooth, Netzwerk oder Plugin. Aktivitäten, Fernbedienungstasten, Favoriten und Layouts wechseln zu ihm, und die alten Geräte werden gelöscht.',
@@ -3657,7 +3885,7 @@ const de: Catalog = {
       'Der Hub hat nicht geantwortet: {error}. Vielleicht hat er die Geräte schon zusammengelegt: Prüfe die Geräteliste, bevor du es noch einmal versuchst.',
     input_renamed: 'Eingang „{from}“ wird zu „{to}“',
     input_steps: 'Aktivitäten, in denen ein Eingang zu einem Startschritt wird: {count}',
-    power_steps: 'Aktivitäten, die Ein-/Aus-Schritte für die anderen Geräte bekommen: {count}',
+    power_steps: 'Aktivitäten, deren Ein-/Aus-Schritte sich ändern: {count}',
   },
   usb: {
     title: 'USB-Speicher',
@@ -3705,6 +3933,9 @@ const de: Catalog = {
     theme: 'Design',
     theme_system: 'System',
     theme_system_hint: 'Folgt der hellen oder dunklen Einstellung des Geräts.',
+    theme_plugin_hint: 'Ein Theme-Plugin dieses Hubs.',
+    theme_plugin_missing:
+      'Dieser Hub führt dieses Theme gerade nicht. Es kommt zurück, wenn der Hub es wieder hat.',
     about: 'Über',
     version: 'Version',
     licences: 'Lizenzen',
@@ -3850,6 +4081,7 @@ const de: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaplayer',
     scene: 'Szenen und Skripte',
+    climate: 'Thermostate',
     standard: 'Standardsymbol',
     reset: 'Standard',
     use: 'Dieses Symbol verwenden',

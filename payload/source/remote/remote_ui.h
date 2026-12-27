@@ -156,6 +156,11 @@ void ui_page_marks(int x, int y, int pages, int pitch, int position, bool more_l
  * Overlays such as Help and the Sleep Timer suppress the track. */
 int activity_pages(int *current);
 int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx);
+int ui_row_size_extra(void);
+int ui_row_icon_size(int size, int row_h, int room);
+int ui_row_icon_size_beside(int size, int row_h, const char *text, const font_aa_t *font, int w);
+int ui_tile_h(int w, int h);
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour);
 int ui_screen_btn_row_h(void);
 int ui_list_row_h(void);
 int ui_list_row_pitch(void);
@@ -207,13 +212,23 @@ enum { SWITCH_ICON_Y = 46, SWITCH_ICON_SIZE = 70, SWITCH_LABEL_Y = 114, SWITCH_L
 void render_switching_view(void);
 
 void render_activities_screen(void);
+/* A page of the activity list, shown or beside the shown page */
+void render_activities_page(ui_view_t page);
+/* The reported state of the command a button or row sends (RF_MSG_UI_STATE), drawn over the
+ * card at x, y, w, h: on, an amber strip along the left edge, an amber dot in the top right
+ * corner, and the level ("45%") left of the dot when show_level and one is known; off, a hollow
+ * dot; unknown, nothing. Returns the width the mark takes at the right edge (0 for none). */
+int ui_draw_state_mark(int x, int y, int w, int h, uint8_t state, uint8_t level, bool show_level);
 void render_devices_screen(void);
 int screen_btns_hit(int x, int y, int scroll);
 void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
+int screen_btns_nearest_row(int px);
 bool execute_confirmable_btn(uint8_t ctype, int filtered_idx);
 void screen_btn_touch_down(int x, int y, uint64_t now_ms);
 void screen_btn_touch_move(int x, int y);
 bool screen_btn_held(void);
+/* A screen button is held (for at most a minute): as gestures_key_held() */
+bool screen_btn_keeps_awake(void);
 void screen_btn_touch_tick(uint64_t now_ms);
 bool screen_btn_touch_up(void);
 /* A Home Assistant slider's track inside a command row (remote_ui_devices.c). It starts far enough
@@ -223,6 +238,11 @@ bool screen_btn_touch_up(void);
 #define HA_KNOB 28
 #define HA_TRACK_X (HA_BACK_EDGE + HA_KNOB / 2)
 #define HA_TRACK_W (FB_WIDTH - 8 - 12 - HA_TRACK_X)
+/* A thermostat's target has a "-" and a "+" button instead of a track: a touch left or right of its
+ * middle, HA_TEMP_SIDE wide */
+#define HA_TEMP_SIDE 76
+#define HA_TEMP_BTN_W 56
+#define HA_TEMP_BTN_H 46
 /* A drag along a Home Assistant slider (remote_ui_devices.c): down arms it, move returns true once the
  * touch is the slider's (no page swipe or list scroll then), up sends the value and returns true */
 void ha_slider_touch_down(int x, int y);
@@ -237,6 +257,7 @@ void ui_draw_hold_dots(int right_x, int cy, unsigned pulse);
 void render_favorites_screen(void);
 bool favorites_open(void);
 bool favorites_is_for(const char *act_id);
+int favorites_row_pitch(void);
 int favorites_item_at(int x, int y, int scroll);
 void favorites_item_y(int idx, int *top_rel, int *bot_rel, int *total_h);
 void favorites_press(int n);
@@ -305,9 +326,8 @@ bool gestures_touch_active(void);
 /* A swipe's key is held (for at most a minute): the screen stays on and the remote does not
  * suspend, as for a held hard key (remote_power.c remote_suspend_blocked()) */
 bool gestures_key_held(void);
-/* The main loop saw a touch wake the screen: on the gesture screen's pad that touch sends nothing */
-void gestures_touch_woke(void);
-/* The finger lifted while the screen was off: a held swipe key is released, the touch ends */
+/* The finger lifted while the screen was off, or its touch woke the screen: a held swipe key is
+ * released, the touch ends */
 void gestures_screen_off_lift(void);
 
 void render_settings_screen(void);
@@ -318,7 +338,27 @@ void ui_open_pairing_screen(void);
 void render_pairing_screen(void);
 void render_not_paired_screen(void);
 
+/* The page of ui_top_nav_pages() on the screen: g_current_view, or VIEW_MUSIC on the activity list
+ * while its Music page is up */
+ui_view_t ui_current_page(void);
+/* The activity list is two pages, Watch (VIEW_ACTIVITIES) and Music (VIEW_MUSIC): Activity Pages is
+ * on, there are activities of both kinds, and the layout is not the carousel, whose cards already
+ * use the sideways swipe */
+bool home_has_pages(void);
+/* Opens a page of the activity list; without two pages, the list */
+void home_open_page(ui_view_t page);
+/* The page of the activity list next to the running activity's commands and the device list */
+ui_view_t home_last_page(void);
+/* From the Watch page to the Music page; false when there is none to the right */
+bool home_next_page(void);
+/* The activity a page of the list opens on: an index into g_activities */
+int home_page_selection(ui_view_t page);
+/* The activities of a page of the list are g_activities[first .. first + count - 1] */
+void home_page_range(ui_view_t page, int *first, int *count);
+/* The shown page's first activity, how many it has, and the selection's place among them */
+int activity_list_first(void);
 int activity_list_count(void);
+int activity_list_pos(void);
 /* The pending switch's or power off's prompt: "Press <the Select key> to confirm" when a key armed
  * it, else "Tap again to confirm" */
 const char *activity_confirm_prompt(void);

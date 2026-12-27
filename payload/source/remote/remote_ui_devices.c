@@ -8,6 +8,7 @@
 #include "remote_ui_scroll.h"
 #include "remote_command_text.h"
 #include "remote_ha.h"
+#include "remote_plugin_app.h"
 #include "remote_theme.h"
 
 #include <stdio.h>
@@ -31,12 +32,28 @@ typedef struct {
     uint8_t width_enum;
 } screen_btn_rect_t;
 
+/* Height of a third-width button (screen button or favorite) that is h px tall with Row Height
+ * Normal: above Normal it is a tile at least as tall as it is wide */
+int ui_tile_h(int w, int h) {
+    if (g_row_size == ROW_SIZE_NORMAL || g_theme.footer_navigation) return h;
+    int tall = w + ui_row_size_extra();
+    return tall > h ? tall : h;
+}
+
+/* A tile's icon with the caption below it; false when the icon cannot be drawn */
+bool ui_draw_tile(int x, int y, int w, int h, const char *icon, const char *caption, uint16_t colour) {
+    int size = h / 2 > 40 ? 40 : h / 2;
+    if (!blit_png_file(x + (w - size) / 2, y + 4, size, size, icon)) return false;
+    ui_label(x + 2, y + size + 4, w - 4, h - size - 5, caption, &g_font_main, colour, true);
+    return true;
+}
+
 static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_total_h) {
     int total = get_active_btn_count(RF_CTYPE_SCREEN_BTN);
     int row_h = ui_screen_btn_row_h();
-    const int gap = 6, column_gap = 3;
-    const int avail_w = FB_WIDTH - 18; /* 8 px left, 10 px right (clears scrollbar) */
-    int cur_x = 8, cur_y = UI_CONTENT_Y;
+    const int gap = 6;
+    const int avail_w = FB_WIDTH - 20; /* 8 px left, 12 px right (clears scrollbar) */
+    int cur_x = 8, cur_y = UI_CONTENT_Y, line_h = 0;
     bool row_has = false;
     int written = 0;
 
@@ -44,27 +61,31 @@ static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_
         uint8_t w_enum = RF_BTN_WIDTH_FULL;
         get_active_btn_item(RF_CTYPE_SCREEN_BTN, i, NULL, 0, NULL, NULL, NULL, 0, NULL, &w_enum, NULL, NULL);
         int bw = avail_w;
-        if (w_enum == RF_BTN_WIDTH_HALF) bw = (avail_w - column_gap) / 2;
-        else if (w_enum == RF_BTN_WIDTH_THIRD) bw = (avail_w - 2 * column_gap) / 3;
+        if (w_enum == RF_BTN_WIDTH_HALF) bw = (avail_w - gap) / 2;
+        else if (w_enum == RF_BTN_WIDTH_THIRD) bw = (avail_w - 2 * gap) / 3;
+        int bh = w_enum == RF_BTN_WIDTH_THIRD ? ui_tile_h(bw, row_h) : row_h;
 
         if (row_has && (w_enum == RF_BTN_WIDTH_FULL || cur_x + bw > 8 + avail_w + 1)) {
             cur_x = 8;
-            cur_y += row_h + gap;
+            cur_y += line_h + gap;
+            line_h = 0;
             row_has = false;
         }
+        if (bh > line_h) line_h = bh;
         if (rects && written < max) {
-            rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, row_h, w_enum };
+            rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, bh, w_enum };
         }
         written++;
-        cur_x += bw + column_gap;
+        cur_x += bw + gap;
         row_has = true;
         if (w_enum == RF_BTN_WIDTH_FULL) {
             cur_x = 8;
-            cur_y += row_h + gap;
+            cur_y += line_h + gap;
+            line_h = 0;
             row_has = false;
         }
     }
-    if (row_has) cur_y += row_h + gap;
+    if (row_has) cur_y += line_h + gap;
     if (out_total_h) *out_total_h = cur_y > UI_CONTENT_Y ? (cur_y - UI_CONTENT_Y - gap) : 0;
     return total;
 }
@@ -80,6 +101,17 @@ void screen_btns_item_y(int idx, int *top_rel, int *bot_rel, int *total_h) {
         if (top_rel) *top_rel = 0;
         if (bot_rel) *bot_rel = 0;
     }
+}
+
+/* The top of the row of screen buttons nearest to px, both from the top of the first row */
+int screen_btns_nearest_row(int px) {
+    screen_btn_rect_t rects[MAX_RF_BUTTONS];
+    int n = compute_screen_btn_rects(rects, MAX_RF_BUTTONS, NULL), best = 0;
+    for (int i = 0; i < n && i < MAX_RF_BUTTONS; i++) {
+        int top = rects[i].y - UI_CONTENT_Y;
+        if (abs(top - px) <= abs(best - px)) best = top;
+    }
+    return best;
 }
 
 int screen_btns_hit(int x, int y, int scroll) {
@@ -156,6 +188,7 @@ static void ha_group_opened(void);
 static struct {
     bool pending;
     bool hold_sent;
+    bool dead; /* another screen came up under the finger: the rest of the touch does nothing */
     bool is_browser;
     uint8_t ctype;
     uint8_t btn_idx;
@@ -190,14 +223,21 @@ void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse) {
     }
 }
 
+/* Another screen lies over the page with the buttons, or its tables are being replaced */
+static bool page_covered(void) {
+    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
+           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating ||
+           ui_apps_active() || remote_plugin_app_foreground();
+}
+
 void screen_btn_touch_down(int x, int y, uint64_t now_ms) {
     s_touch_btn.pending = false;
     s_touch_btn.hold_sent = false;
+    s_touch_btn.dead = false;
     s_touch_btn.is_browser = false;
     s_touch_btn.ui_idx = -1;
     s_touch_btn.pulse = 0;
-    if (g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open ||
-        g_key_hint_pending || g_charging_page_until_ms || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
+    if (page_covered() || y < UI_CONTENT_Y || y >= FB_HEIGHT) return;
     if (g_current_view == VIEW_DEVICE_BROWSER) {
         if (g_browse_dev < 0) return;
         int idx = list_item_at(x, y);
@@ -250,6 +290,14 @@ bool screen_btn_held(void) {
     return s_touch_btn.pending && s_touch_btn.hold_sent;
 }
 
+/* A button held longer than this no longer keeps the screen on, as a swipe (remote_ui_gestures.c):
+ * something lying on the glass does not empty the battery */
+#define SCREEN_BTN_AWAKE_MAX_MS (60 * 1000)
+
+bool screen_btn_keeps_awake(void) {
+    return screen_btn_held() && ms_since(get_monotonic_ms(), s_touch_btn.down_ms) <= SCREEN_BTN_AWAKE_MAX_MS;
+}
+
 bool screen_btn_is_held(uint8_t ctype, int idx, bool is_browser, unsigned *pulse_out) {
     if (!s_touch_btn.pending || !s_touch_btn.hold_sent) return false;
     if (s_touch_btn.is_browser != is_browser) return false;
@@ -269,6 +317,13 @@ void screen_btn_touch_move(int x, int y) {
 
 void screen_btn_touch_tick(uint64_t now_ms) {
     if (!s_touch_btn.pending) return;
+    if (page_covered()) {
+        /* A press not sent yet stays unsent, a held button is released now. The lift is no tap,
+         * neither on that screen nor, when it has gone by then, on the button. */
+        screen_btn_touch_up();
+        s_touch_btn.dead = true;
+        return;
+    }
     if (!s_touch_btn.hold_sent) {
         if (now_ms >= s_touch_btn.down_ms + 150) {
             s_touch_btn.hold_sent = true;
@@ -297,6 +352,10 @@ void screen_btn_touch_tick(uint64_t now_ms) {
 }
 
 bool screen_btn_touch_up(void) {
+    if (s_touch_btn.dead) {
+        s_touch_btn.dead = false;
+        return true;
+    }
     if (!s_touch_btn.pending) return false;
     bool was_held = s_touch_btn.hold_sent;
     bool was_browser = s_touch_btn.is_browser;
@@ -814,6 +873,13 @@ void render_devices_screen(void) {
 
         const char *disp = confirming ? tr(STR_CONFIRM_QUESTION) : label;
         bool rtl = label_is_rtl(disp);
+        /* The level goes where a full-width row has nothing else at its right edge: no icon (flat
+         * and glass rows) and no chevron (the selected row) */
+        bool icon_right = (g_theme.flat_rows || g_theme.glass_rows) && has_btn_icon;
+        uint8_t ui_level = RF_UI_LEVEL_NONE;
+        uint8_t ui_state = get_active_btn_ui_state(RF_CTYPE_SCREEN_BTN, idx, &ui_level);
+        int mark_w = confirming ? 0 : ui_draw_state_mark(x, y, w, h, ui_state, ui_level,
+                         w_enum == RF_BTN_WIDTH_FULL && !icon_only && !is_sel && !icon_right && !rtl);
         const font_aa_t *f = &g_font_main;
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
@@ -823,12 +889,13 @@ void render_devices_screen(void) {
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);
             fb_draw_text_aa(x+5+pad,y+(h-g_font_title.height)/2,
-                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
+                fb_fit_text_aa(fit,sizeof(fit),disp,&g_font_title,w-40-2*pad-(icon_right ? 0 : mark_w)),confirming?RGB_YELLOW:RGB_WHITE,&g_font_title);
             continue;
         }
         if (!confirming && icon_only && has_btn_icon) {
             int isz = h - 12;
-            if (isz > 28) isz = 28;
+            int max_isz = h >= w ? 48 : 28;
+            if (isz > max_isz) isz = max_isz;
             if (blit_png_file(x + (w - isz) / 2, y + (h - isz) / 2, isz, isz, btn_icon_path)) {
                 continue;
             }
@@ -847,6 +914,7 @@ void render_devices_screen(void) {
                 else if (!strcasecmp(disp, "Skip Fwd") || !strcasecmp(disp, "Skip Forward")) caption = "Skip +";
                 else if (!strcasecmp(disp, "Skip Back") || !strcasecmp(disp, "Skip Backward")) caption = "Skip -";
             }
+            if (h >= w && !confirming && has_btn_icon && ui_draw_tile(x, y, w, h, btn_icon_path, caption, text_col)) continue;
             if (fb_text_width_aa(caption, f) > w - 6 && g_theme.font_main_base) f = g_theme.font_main_base;
             int tw = fb_text_width_aa(caption, f);
             int isz = h >= f->height + 26 ? 20 : 18;
@@ -888,8 +956,8 @@ void render_devices_screen(void) {
                 }
                 icon_drawn = blit_png_file(rtl ? x+w-26 : x+6, y + (h - 18) / 2, 18, 18, btn_icon_path);
             }
-            int tx = icon_drawn ? (x + 28) : (x + 10);
-            int max_tw = (x + w - 8) - tx;
+            int tx = icon_drawn ? (x + 36) : (x + 10);
+            int max_tw = (x + w - 8) - tx - mark_w;
             if (rtl) max_tw -= 2; /* match the mirrored 10px text inset */
             if (w_enum == RF_BTN_WIDTH_FULL && is_sel) max_tw -= 14;
             char fit[RF_BUTTON_LABEL_SIZE];
@@ -1396,27 +1464,34 @@ static void device_confirm_drop(void) {
     show_notice(NULL, 0);
 }
 
+/* The value of a Home Assistant slider or select that waits for its second press, -1: none */
+static long s_confirm_value = -1;
+static uint32_t s_confirm_sync; /* the push the question was asked after: another may change what the value means */
+
 /* Row n of the device page, or of the options of one of its selects, asks "Confirm?" now */
 static bool device_confirm_pending(int n) {
     return g_confirm_pending_btn_ctype == 0xFE && g_confirm_pending_btn_idx == ((g_browse_dev << 8) | n) &&
-           get_monotonic_ms() < g_confirm_pending_btn_deadline_ms;
+           s_confirm_sync == (uint32_t)g_sync_start_ms && get_monotonic_ms() < g_confirm_pending_btn_deadline_ms;
 }
 
-/* The value of a Home Assistant slider or select that waits for its second press, -1: none */
-static long s_confirm_value = -1;
+/* Row n asks "Confirm?" for 4 s, with the value it waits to send */
+static void device_confirm_ask(int n, long value) {
+    s_confirm_value = value;
+    s_confirm_sync = (uint32_t)g_sync_start_ms;
+    g_confirm_pending_btn_ctype = 0xFE;
+    g_confirm_pending_btn_idx = (g_browse_dev << 8) | n;
+    g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+    g_screen_dirty = true;
+}
 
-/* A press of a Confirm entry: true when it is the second one, else the row asks for 4 s */
+/* A press of a Confirm entry: true when it is the second one, else the row asks */
 static bool device_confirm_pass(int n, long value) {
     if (device_confirm_pending(n)) {
         device_confirm_drop();
         return true;
     }
-    s_confirm_value = value;
-    g_confirm_pending_btn_ctype = 0xFE;
-    g_confirm_pending_btn_idx = (g_browse_dev << 8) | n;
-    g_confirm_pending_btn_deadline_ms = get_monotonic_ms() + 4000;
+    device_confirm_ask(n, value);
     show_notice(tr(STR_PRESS_AGAIN_TO_CONFIRM), 3000);
-    g_screen_dirty = true;
     return false;
 }
 
@@ -1558,6 +1633,7 @@ static void device_browser_send_cmd(int n, uint8_t dev_flags) {
     const rf_dev_cmd_t *c = browser_cmd(n);
     if (!c || g_rf_fd < 0) return;
     device_confirm_drop(); /* a tap, hold or OK that sends: no earlier question stays open */
+    remote_ha_command_follows(g_browse_dev);
     uint8_t payload[25] = {0};
     memcpy(payload, g_rf_devices[g_browse_dev].id, strnlen(g_rf_devices[g_browse_dev].id, 4));
     payload[4] = c->cmd_idx;
@@ -1639,12 +1715,6 @@ static long ha_drag_value(int x) {
     return v < 0 ? 0 : (v > RF_HA_SLIDER_SCALE ? RF_HA_SLIDER_SCALE : v);
 }
 
-/* Another screen lies over the device page, or its tables are being replaced */
-static bool ha_page_covered(void) {
-    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
-           g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating;
-}
-
 /* Row idx still is the slider the finger took */
 static bool ha_drag_same(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || g_browse_dev >= g_rf_device_count) return false;
@@ -1662,13 +1732,15 @@ static int ha_slider_shown(int idx, const rf_dev_cmd_t *c) {
 
 void ha_slider_touch_down(int x, int y) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
-    if (ha_page_covered() || g_browse_dev >= g_rf_device_count) return;
+    if (page_covered() || g_browse_dev >= g_rf_device_count) return;
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0 || !remote_ha_is_device(g_browse_dev) ||
         browser_options_cmd() >= 0 || remote_ha_away() || x < HA_BACK_EDGE) return;
     int idx = list_item_at(x, y);
     if (ha_gap_row(idx)) idx--; /* the lower half of the slider's card */
     const rf_dev_cmd_t *c = idx >= 0 ? browser_cmd(idx) : NULL;
-    if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER) return;
+    remote_ha_range_t range;
+    if (!c || remote_ha_kind(g_browse_dev, c->cmd_idx) != RF_HA_KIND_SLIDER ||
+        remote_ha_range(g_browse_dev, c->cmd_idx, &range)) return; /* a thermostat's target has buttons */
     s_ha_drag.armed = true;
     s_ha_drag.volume = remote_ha_field(g_browse_dev, c->cmd_idx) == RF_HA_FIELD_VOLUME;
     s_ha_drag.idx = idx;
@@ -1680,7 +1752,7 @@ void ha_slider_touch_down(int x, int y) {
 
 bool ha_slider_touch_move(int x, int y) {
     if (!s_ha_drag.armed) return false;
-    if (ha_page_covered()) {
+    if (page_covered()) {
         if (!s_ha_drag.active) s_ha_drag.armed = false;
         s_ha_drag.dead = true;
     }
@@ -1704,7 +1776,7 @@ bool ha_slider_touch_move(int x, int y) {
 
 bool ha_slider_touch_up(int x) {
     bool active = s_ha_drag.active;
-    bool send = active && !s_ha_drag.dead && !ha_page_covered() && ha_drag_same();
+    bool send = active && !s_ha_drag.dead && !page_covered() && ha_drag_same();
     int idx = s_ha_drag.idx;
     long value = active ? ha_drag_value(x) : -1;
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
@@ -1722,12 +1794,39 @@ void ha_slider_touch_cancel(void) {
     memset(&s_ha_drag, 0, sizeof(s_ha_drag));
 }
 
+/* Which button of a thermostat's target is at x: -1 the "-", 1 the "+", 0 none */
+static int ha_temp_button(int x) {
+    return x < HA_TEMP_SIDE ? -1 : x >= FB_WIDTH - HA_TEMP_SIDE ? 1 : 0;
+}
+
+/* A press on a thermostat's target: its buttons, or a key as its "+", go a step on from the value
+ * shown, which goes out once no press followed for a second; nothing while it is not known. With
+ * Confirm the value waits, shown, for a press between the buttons or of OK. */
+static void ha_temp_press(const rf_dev_cmd_t *c, int n, int x, const remote_ha_range_t *range) {
+    int dev = g_browse_dev, way = x < 0 ? 1 : ha_temp_button(x);
+    bool asking = device_confirm_pending(n);
+    if (asking && (x < 0 || !way)) {
+        long v = s_confirm_value;
+        device_confirm_drop();
+        if (v >= 0 && !remote_ha_send_value(dev, c->cmd_idx, c->name, RF_HA_KIND_SLIDER, (unsigned)v))
+            show_notice(tr(STR_HA_NOT_SENT), 3000);
+        return;
+    }
+    int shown = ha_slider_shown(n, c);
+    if (!way || shown < 0) return;
+    int v = remote_ha_range_step(range, shown, way);
+    if (v == shown && !asking) return;
+    if (!asking) device_confirm_drop(); /* another entry's question */
+    if (c->flags & RF_BTN_FLAG_CONFIRM) device_confirm_ask(n, v);
+    else remote_ha_send_later(dev, c->cmd_idx, c->name, (unsigned)v);
+}
+
 /* A Home Assistant command of the browsed device (docs/HARMONY_RF_PROTOCOL.md 5.3): a slider takes
  * the value a drag ended at (a tap, x >= 0, sends nothing), or from a key (x < 0) a step more, a
  * volume a small one that ends at full, and nothing while its value is not known (a light's white or
  * colour then starts at 0); a select opens the list of its options, or from a key takes the next
- * one. With Confirm the value waits, shown, for a second press of row n. Returns true when handled
- * here; buttons and switches go on as any command. */
+ * one; a thermostat's target has its own (ha_temp_press). With Confirm the value waits, shown, for a
+ * second press of row n. Returns true when handled here; buttons and switches go on as any command. */
 static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     int dev = g_browse_dev;
     if (!remote_ha_is_device(dev)) return false;
@@ -1737,6 +1836,12 @@ static bool ha_activate(const rf_dev_cmd_t *c, int n, int x) {
     }
     uint8_t kind = remote_ha_kind(dev, c->cmd_idx);
     if (kind == RF_HA_KIND_BUTTON || kind == RF_HA_KIND_SWITCH) return false;
+    remote_ha_range_t range;
+    if (remote_ha_range(dev, c->cmd_idx, &range)) {
+        ha_temp_press(c, n, x, &range);
+        g_screen_dirty = true;
+        return true;
+    }
     int base = remote_ha_key_base(dev, c->cmd_idx);
     long v = -1; /* nothing to send */
     if ((kind == RF_HA_KIND_SLIDER || x < 0) && s_ha_dragged < 0 && device_confirm_pending(n)) {
@@ -1850,9 +1955,7 @@ void device_browser_activate_at(int n, int x) {
  * (and is now sent), whatever the Physical Nav and touch settings (docs/REMOTE.md, Confirm) */
 bool device_browser_ok_confirm(void) {
     if (g_current_view != VIEW_DEVICE_BROWSER || g_browse_dev < 0) return false;
-    if (g_confirm_pending_btn_ctype != 0xFE || g_confirm_pending_btn_idx < 0) return false;
-    if (get_monotonic_ms() >= g_confirm_pending_btn_deadline_ms) return false;
-    if ((g_confirm_pending_btn_idx >> 8) != g_browse_dev) return false;
+    if (g_confirm_pending_btn_idx < 0 || !device_confirm_pending(g_confirm_pending_btn_idx & 0xFF)) return false;
     device_browser_activate(g_confirm_pending_btn_idx & 0xFF);
     return true;
 }
@@ -1885,25 +1988,26 @@ static void device_list_row(int dev, const char *label, const char *row_icon, in
     else if (g_theme.flat_rows) ui_row(BROWSER_X, y, FB_WIDTH - 2 * BROWSER_X, card_h, is_sel, pressed, divider);
     else ui_glass(5, y, FB_WIDTH - 10, card_h, GLASS_ROW, RGB_TEAL, is_sel, pressed);
     bool has_icon = false;
+    if (dev >= 0) label = g_rf_devices[dev].name;
+    int icon_size = ui_row_icon_size_beside(32, card_h, label, ui_device_font(), FB_WIDTH - 22 - 49);
+    int icon_y = y + (card_h - icon_size) / 2;
     if (dev >= 0) {
         char dev_icon_path[128] = {0};
-        int icon_size = 32;
-        label = g_rf_devices[dev].name;
         /* a Home Assistant device the Hub says is off: its icon greyed and faded (5.3) */
         bool off = remote_ha_power(dev) == 0;
         has_icon = resolve_device_icon_ha(g_rf_devices[dev].icon_id, g_rf_devices[dev].icon,
                    label, g_rf_devices[dev].id, remote_ha_group(dev), dev_icon_path, sizeof(dev_icon_path)) &&
-                   (off ? blit_png_file_faded(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)
-                        : blit_png_file(10, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path));
+                   (off ? blit_png_file_faded(10, icon_y, icon_size, icon_size, dev_icon_path)
+                        : blit_png_file(10, icon_y, icon_size, icon_size, dev_icon_path));
     } else if (row_icon && row_icon[0]) {
         /* a Home Assistant level: a group's square icon as a device's; the stock home image
            (108x88) kept in proportion */
         if (strstr(row_icon, "/notification/home.png"))
-            has_icon = blit_png_logo(10, y + (card_h - 32) / 2, 32, 32, row_icon, true, false);
+            has_icon = blit_png_logo(10, icon_y, icon_size, icon_size, row_icon, true, false);
         else
-            has_icon = blit_png_file(10, y + (card_h - 32) / 2, 32, 32, row_icon);
+            has_icon = blit_png_file(10, icon_y, icon_size, icon_size, row_icon);
     }
-    int text_x = has_icon ? 49 : 16;
+    int text_x = has_icon ? 17 + icon_size : 16;
     /* the bridge is away (5.3): its devices and their rows greyed */
     bool greyed = remote_ha_away() && (dev < 0 || remote_ha_is_device(dev));
     int room = FB_WIDTH - 22 - text_x;
@@ -2219,32 +2323,21 @@ static void render_tiled_page(void) {
         bool has_icon = c && !confirming &&
                         (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                          resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
+        int icon_size = ui_row_icon_size(20, card_h, r->w), iy = y + (card_h - icon_size) / 2;
         if (has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) &&
-            blit_png_file(r->x + (r->w - 20) / 2, y + (card_h - 20) / 2, 20, 20, dev_icon_path)) continue;
+            blit_png_file(r->x + (r->w - icon_size) / 2, iy, icon_size, icon_size, dev_icon_path)) continue;
         /* An icon must never displace a command name. */
-        int icon_size = 18;
-        int icon_gap = 4;
-        const font_aa_t *cf = &g_font_main;
-        int tw = fb_text_width_aa(label, cf);
-        if (tw > r->w - 12 && g_theme.font_main_base) {
-            cf = g_theme.font_main_base;
-            tw = fb_text_width_aa(label, cf);
-        }
-        /* Fit the glyph to the remaining space before sacrificing type.
-         * A missing or oversized icon must not shrink a readable label. */
-        int available = r->w - 10 - tw;
-        if (available < icon_size + icon_gap) {
-            icon_gap = 3;
-            icon_size = available - icon_gap;
-        }
-        int block = tw + icon_size + icon_gap;
+        int tw = fb_text_width_aa(label, &g_font_main);
+        icon_size = ui_row_icon_size(20, card_h, r->w - 12 - 6 - tw);
+        iy = y + (card_h - icon_size) / 2;
+        int block = tw + icon_size + 6;
         int bx = r->x + (r->w - block) / 2;
         bool rtl = label_is_rtl(label);
-        if (icon_size >= 14 && has_icon &&
-            blit_png_file(rtl ? bx + tw + icon_gap : bx, y + (card_h - icon_size) / 2, icon_size, icon_size, dev_icon_path)) {
-            fb_draw_text_aa(rtl ? bx : bx + icon_size + icon_gap, y + (card_h - cf->height) / 2, label, text_col, cf);
+        if (has_icon && block <= r->w - 12 &&
+            blit_png_file(rtl ? bx + tw + 6 : bx, iy, icon_size, icon_size, dev_icon_path)) {
+            fb_draw_text_aa(rtl ? bx : bx + icon_size + 6, y + (card_h - g_font_main.height) / 2, label, text_col, &g_font_main);
         } else {
-            ui_label(r->x + 6, y, r->w - 12, card_h, label, cf, text_col, true);
+            ui_label(r->x + 6, y, r->w - 12, card_h, label, &g_font_main, text_col, true);
         }
     }
     fb_clip_reset();
@@ -2275,10 +2368,12 @@ void render_device_browser_view(void) {
 
 /* A command's name in the middle of its row, after its icon (a path, or NULL), or the icon alone */
 static void command_row(int y, int width, int card_h, const char *label, uint16_t col, const char *icon, bool icon_only) {
-    int icon_size = 20, iy = y + (card_h - icon_size) / 2;
+    int icon_size = ui_row_icon_size(20, card_h, width), iy = y + (card_h - icon_size) / 2;
     if (icon && icon_only && blit_png_file(BROWSER_X + (width - icon_size) / 2, iy, icon_size, icon_size, icon)) return;
     /* An icon must never displace a command name. */
     int tw = fb_text_width_aa(label, &g_font_main);
+    icon_size = ui_row_icon_size(20, card_h, width - 12 - 6 - tw);
+    iy = y + (card_h - icon_size) / 2;
     int block = tw + icon_size + 6;
     int bx = BROWSER_X + (width - block) / 2;
     bool rtl = label_is_rtl(label);
@@ -2289,7 +2384,50 @@ static void command_row(int y, int width, int card_h, const char *label, uint16_
     }
 }
 
-/* A Home Assistant device's page: its sliders, then its other commands. preview: drawn behind the options of one of its selects, which
+/* A round-cornered button of a thermostat's target with a "-" or a "+"; way: -1 or 1 */
+static void ha_temp_draw_button(int x, int y, int way, bool on, bool pressed) {
+    int w = HA_TEMP_BTN_W, h = HA_TEMP_BTN_H, arm = 18, bar = 3;
+    uint16_t edge = pressed ? RGB_TEAL : fb_mix(RGB_BG, RGB_TEXT_MUTED, on ? 14 : 8);
+    uint16_t col = on ? RGB_WHITE : RGB_TEXT_MUTED;
+    fb_round(x, y, w, h, 12, edge, edge);
+    if (!pressed) fb_round(x + 2, y + 2, w - 4, h - 4, 10, RGB_CARD, RGB_CARD);
+    fb_fill_rect(x + (w - arm) / 2, y + (h - bar) / 2, arm, bar, col);
+    if (way > 0) fb_fill_rect(x + (w - bar) / 2, y + (h - arm) / 2, bar, arm, col);
+}
+
+/* A thermostat's target in a card row_h high: its name (or "Confirm?") over the "-" button, the
+ * target with the room's temperature under it, and the "+" button */
+static void ha_temp_card(int y, int row_h, const char *title, uint16_t col, const rf_dev_cmd_t *c, int value,
+                         const remote_ha_range_t *range, bool asking, bool preview) {
+    int dev = g_browse_dev, by = y + row_h - HA_TEMP_BTN_H - 8;
+    int mx = HA_TEMP_SIDE, mw = FB_WIDTH - 2 * HA_TEMP_SIDE;
+    ui_label(BROWSER_X + 6, y + 2, FB_WIDTH - 2 * BROWSER_X - 12, by - y - 4, title, &g_font_main, col, true);
+    bool live = !remote_ha_away() && remote_ha_sendable(dev, c->cmd_idx) && value >= 0;
+    for (int way = -1; way <= 1; way += 2) {
+        int x = way < 0 ? HA_TEMP_SIDE - 4 - HA_TEMP_BTN_W : FB_WIDTH - HA_TEMP_SIDE + 4;
+        bool on = live && remote_ha_range_step(range, value, way) != value;
+        ha_temp_draw_button(x, by, way, on,
+                            on && !preview && ui_pressed(way < 0 ? BROWSER_X : FB_WIDTH - HA_TEMP_SIDE, y,
+                                                         HA_TEMP_SIDE - BROWSER_X, row_h));
+    }
+    char text[REMOTE_HA_UNIT_SIZE + 16] = "--", now[16];
+    if (value >= 0) remote_ha_range_text(range, value, text, sizeof(text));
+    bool has_room = remote_ha_room_text(dev, now, sizeof(now));
+    int th = has_room ? HA_TEMP_BTN_H * 3 / 5 : HA_TEMP_BTN_H;
+    ui_label(mx, by, mw, th, text, ui_device_font(), asking ? RGB_YELLOW : live ? RGB_WHITE : RGB_TEXT_MUTED, true);
+    if (!has_room) return;
+    /* two texts, not one: a right-to-left name would turn the unit round. No name where both do not fit. */
+    const font_aa_t *small = g_theme.font_main_base ? g_theme.font_main_base : &g_font_main;
+    const char *name = tr(STR_HA_ROOM);
+    int nw = fb_text_width_aa(name, small) + 4, tw = fb_text_width_aa(now, small);
+    if (nw + tw > mw + 6) nw = 0;
+    int x = mx + (mw - nw - tw) / 2, ry = by + th + (HA_TEMP_BTN_H - th - small->height) / 2;
+    bool rtl = remote_lang_is_rtl();
+    if (nw) fb_draw_text_aa(rtl ? x + tw + 4 : x, ry, name, RGB_TEXT_MUTED, small);
+    if (tw <= mw) fb_draw_text_aa(rtl ? x : x + nw, ry, now, RGB_TEXT_MUTED, small);
+}
+
+/* The browsed device's commands. preview: drawn behind the options of one of its selects, which
  * are the page shown and keep their own scroll. */
 static void render_device_page(bool preview) {
     ui_back_heading(g_rf_devices[g_browse_dev].name, FB_WIDTH);
@@ -2335,6 +2473,9 @@ static void render_device_page(bool preview) {
         }
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
         char dev_icon_path[128] = {0};
+        remote_ha_range_t range;
+        bool temp = c && remote_ha_range(g_browse_dev, c->cmd_idx, &range);
+        if (temp) pressed = false; /* its buttons show it */
         ui_cell(BROWSER_X, y, width, row_h, is_sel || is_held || confirming, pressed);
         if (is_held) ui_draw_hold_feedback(BROWSER_X, y, width, row_h, hold_pulse);
         if (c && remote_ha_is_device(g_browse_dev)) {
@@ -2359,7 +2500,9 @@ static void render_device_page(bool preview) {
             if (confirming) snprintf(text, sizeof(text), "%s", tr(STR_CONFIRM_QUESTION));
             uint16_t col = confirming ? RGB_YELLOW
                          : remote_ha_away() || !remote_ha_sendable(dev, c->cmd_idx) ? RGB_TEXT_MUTED : RGB_WHITE;
-            if (kind == RF_HA_KIND_SLIDER) {
+            if (temp) {
+                ha_temp_card(y, row_h, text, col, c, value, &range, confirming, preview);
+            } else if (kind == RF_HA_KIND_SLIDER) {
                 /* A track as thick as a finger's aim allows, a knob where the value is and the
                  * value in percent left of the track, over the edge that is the page's; the whole
                  * row takes the touch. A light's white has its kelvin there, or its name while the
@@ -2408,8 +2551,10 @@ static void render_device_page(bool preview) {
         }
         bool has_icon = !confirming && c && (resolve_button_icon_id(c->icon_id, dev_icon_path, sizeof(dev_icon_path)) ||
                               resolve_button_icon(NULL, c->name, dev_icon_path, sizeof(dev_icon_path)));
-        command_row(y, width, card_h, label, text_col, has_icon ? dev_icon_path : NULL,
-                    has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0);
+        bool icon_only = has_icon && (c->flags & RF_BTN_FLAG_ICON_ONLY) != 0;
+        /* the label is centred in what the state mark leaves of the row; none while it asks to confirm */
+        int mark_w = c && !confirming ? ui_draw_state_mark(BROWSER_X, y, width, card_h, c->ui_state, c->ui_level, !icon_only) : 0;
+        command_row(y, icon_only ? width : width - mark_w, card_h, label, text_col, has_icon ? dev_icon_path : NULL, icon_only);
     }
     fb_clip_reset();
     render_scroll_thumb(&g, scroll);

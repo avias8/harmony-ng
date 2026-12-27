@@ -58,7 +58,7 @@
   const isAdmin = $derived(session.role === 'admin');
   const noHubPaths = phosphorPaths(hubIcon);
 
-  // The devices line of each card; read again when the devices change on the Hub. The screen
+  // The devices line of each activity; read again when the devices change on the Hub. The screen
   // follows the inventory it opened with: the shell never passes another one. With no Hub there
   // is nothing to read, and the bundle's own origin would answer with an error.
   // svelte-ignore state_referenced_locally
@@ -113,7 +113,7 @@
           canEdit={isAdmin}
         >
           {#snippet timer()}
-            {#if control.sleepTimerSupported}<SleepTimerMenu {control} compact header />{/if}
+            {#if control.sleepTimerSupported}<SleepTimerMenu {control} header />{/if}
           {/snippet}
         </RunningRemote>
       {/key}

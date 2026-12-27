@@ -84,7 +84,7 @@ int settings_category_count(void) {
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return settings_category_count();
-        case SETTINGS_VIEW_ACTIVITIES: return 6;
+        case SETTINGS_VIEW_ACTIVITIES: return 7;
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
         case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
         case SETTINGS_VIEW_THEME_PICKER: return s_preview_count;
@@ -115,13 +115,12 @@ static int settings_cat_h(int n) {
 #define SETTINGS_UPDATE_INFO_H 36
 
 /* Five to seven whole rows. Leave one pixel between neighbours and a little
- * more at the group boundaries. The pages of seven rows (Display, System) have
- * no room for a boundary: each row keeps the height a finger needs. */
+ * more at the group boundaries. Theme has three pairs (choice, colours,
+ * times). System groups pairing, logging and the clock above restart and reset. */
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
-    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_THEME_SCHEDULE ||
-        page == SETTINGS_VIEW_SYSTEM) return 0;
+    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_ACTIVITIES || page == SETTINGS_VIEW_THEME_SCHEDULE || page == SETTINGS_VIEW_SYSTEM) return 0;
     return i / 3;
 }
 
@@ -646,36 +645,40 @@ static void render_settings_view(settings_subview_t page, int selected) {
             render_settings_categories();
             break;
         case SETTINGS_VIEW_ACTIVITIES: {
-            const char *labels[6] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER), tr(STR_NUMPAD_ENABLE), tr(STR_ROW_SIZE) };
+            const char *labels[7] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER), tr(STR_NUMPAD_ENABLE), tr(STR_ROW_SIZE), tr(STR_ACTIVITY_PAGES) };
             const char *row_val = (g_row_size == ROW_SIZE_LARGE) ? tr(STR_FONT_LARGE)
                                 : (g_row_size == ROW_SIZE_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
-            char values[6][32];
+            char values[7][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_confirm_activity ? tr(STR_CONFIRM_PROMPT) : tr(STR_CONFIRM_INSTANT));
             snprintf(values[1], sizeof(values[1]), "%s", remote_lang_name(g_language));
-            snprintf(values[2], sizeof(values[2]), "v%d %s", g_config_version, g_update_config_available ? "NEW" : "OK");
+            snprintf(values[2], sizeof(values[2]), "v%d %s", g_config_version, g_update_config_available ? tr(STR_BADGE_NEW) : tr(STR_BADGE_OK));
             snprintf(values[3], sizeof(values[3]), "%s", g_activity_order == ACTIVITY_ORDER_MOST_USED ? tr(STR_DETAIL_MOST_USED) : tr(STR_DETAIL_YOURS));
             snprintf(values[4], sizeof(values[4]), "%s", g_numpad_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[5], sizeof(values[5]), "%s", row_val);
-            uint16_t cols[6] = {
+            snprintf(values[6], sizeof(values[6]), "%s", g_activity_pages ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            uint16_t cols[7] = {
                 g_confirm_activity ? RGB_GREEN : RGB_TEXT_MUTED,
                 RGB_TEAL,
                 g_update_config_available ? RGB_YELLOW : RGB_TEAL,
                 RGB_TEAL,
                 g_numpad_enabled ? RGB_GREEN : RGB_RED,
-                RGB_TEAL
+                RGB_TEAL,
+                g_activity_pages ? RGB_GREEN : RGB_TEXT_MUTED
             };
-            static const setting_icon_t icons[6] = {
+            static const setting_icon_t icons[7] = {
                 { NULL, "settings/checkmark" },
                 { "settings/language", "footer/settings" },
                 { "settings/sync", "footer/devices" },
                 { "settings/order", "footer/menu" },
                 { "settings/keypad", "footer/menu" },
                 { NULL, "footer/menu" },
+                { NULL, "footer/menu" },
             };
-            const setting_control_t controls[6] = {
-                [4] = toggle(g_numpad_enabled)
+            const setting_control_t controls[7] = {
+                [4] = toggle(g_numpad_enabled),
+                [6] = toggle(g_activity_pages)
             };
-            render_settings_items(page, selected, tr(STR_CAT_CONFIG), 6, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_CONFIG), 7, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_THEME_PICKER:

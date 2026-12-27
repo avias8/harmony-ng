@@ -15,6 +15,11 @@ extern char bt_pair_device[64];
 void bt_pair_scan_complete(uint8_t mask, uint8_t status);
 bool bt_pair_confirmed(void);
 void execute_btstack_cmd(const char *cmd_in);
+/* Set by bt_main.c with more than one adapter (docs/API.md 6.10): plugins send bt_page, adv and
+ * adv_listen to the default socket, and the default instance hands each one it has not the role
+ * for to the instance that has it. Answers 1 when the command went there (not run here). NULL in
+ * the unit tests. */
+extern int (*bt_cmd_forward)(const char *cmd, const char *verb);
 void poll_bthid_fifo(void);
 void init_cmd_socket(void);
 void cleanup_cmd_socket(void);

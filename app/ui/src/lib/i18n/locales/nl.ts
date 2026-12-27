@@ -60,8 +60,10 @@ const nl: Catalog = {
     retry: 'Opnieuw proberen',
     delete: 'Verwijderen',
     back: 'Terug',
+    done: 'Klaar',
     show_password: 'Wachtwoord tonen',
     hide_password: 'Wachtwoord verbergen',
+    reorder: 'Volgorde wijzigen',
   },
   counts: {
     activities: {
@@ -117,6 +119,8 @@ const nl: Catalog = {
     command: 'Opdracht',
     delay: 'Vertraging',
     deferred_badge: 'Uitgesteld',
+    condition: 'Voorwaarde',
+    condition_row: 'De Hub controleert een apparaat en voert een van twee lijsten met stappen uit',
     device_id: 'Apparaat {id}',
   },
   devices: {
@@ -185,13 +189,28 @@ const nl: Catalog = {
   ha_value: {
     level: 'Waarde (%)',
     level_hint: 'Van 0 tot 100, zoals een helderheid van 60 %, op een tiende nauwkeurig.',
+    degrees: 'Waarde ({unit})',
+    degrees_hint: 'Van {low} tot {high}, in stappen van {step}.',
     option: 'Waarde',
     none: 'Geen waarde',
     missing: 'Nog geen waarde: de Hub verstuurt niets tot er een is ingesteld.',
     range:
       'Een percentage van 0 tot 100. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    degrees_range:
+      'Een getal van {low} tot {high}. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
     not_an_option:
       '{value} wordt nu niet aangeboden. De waarde blijft bewaard en de Hub verstuurt niets tot het apparaat haar weer aanbiedt.',
+    way: 'Wat een druk doet',
+    set: 'Instellen op',
+    increase: 'Verhogen met',
+    decrease: 'Verlagen met',
+    amount: 'Hoeveelheid ({unit})',
+    amount_hint:
+      'In stappen van {step}, tot {max} {unit}, vanaf de waarde die het apparaat dan heeft.',
+    by_range:
+      'Een getal tot {max} {unit}, groter dan 0. Tot dan wordt er zonder waarde opgeslagen en verstuurt de Hub niets.',
+    no_by:
+      'Home Assistant biedt nu geen stappen aan voor deze opdracht. De Hub verstuurt niets tot dat wel zo is.',
   },
   device_new: {
     add: 'Apparaat toevoegen',
@@ -215,6 +234,20 @@ const nl: Catalog = {
     template_help: 'Sjablonen komen met hun opdrachten, klaar voor gebruik.',
     setup_question: 'Rond het instellen af',
     setup_help: 'Controleer de naam, houd de gewenste transporten en vul de velden in.',
+    commands_question: 'Hoe wil je de opdrachten toevoegen?',
+    commands_help:
+      '{name} is aangemaakt. Voeg de opdrachten nu toe, of later op het tabblad Opdrachten.',
+    commands_ways: 'Manieren om opdrachten toe te voegen',
+    commands_learn: 'Leren van de afstandsbediening',
+    commands_learn_help: 'Druk op elke toets van de afstandsbediening voor de Hub.',
+    commands_search: 'In de databases zoeken',
+    commands_search_help: 'Zoek merk en model en importeer dan de codes.',
+    commands_paste: 'Een code plakken',
+    commands_paste_help: 'Een code of een lijst met codes die je al hebt.',
+    commands_add: 'Opdrachten via {transport} toevoegen',
+    commands_net_help: 'Vul het adres in en daarna de opdrachten.',
+    commands_plugin_help: 'Uit de catalogus van de plug-in, of met een eigen code.',
+    commands_later: 'Later',
     kinds: 'Apparaattypen',
     chosen: 'Gekozen',
     kind_ir: 'Infrarood',
@@ -515,6 +548,40 @@ const nl: Catalog = {
     revoke_title: '{name} intrekken?',
     revoke_message: 'Wat dit token gebruikt, zoals Home Assistant of een script, werkt niet meer.',
     revoked: 'Toegangstoken {name} ingetrokken',
+  },
+  ssh_keys: {
+    title: 'SSH-sleutels',
+    intro:
+      'Publieke sleutels die via SSH als root op de Hub mogen inloggen. De SSH-server van de Hub neemt alleen Ed25519-sleutels.',
+    need_sign_in:
+      'Zet inloggen aan om SSH-sleutels toe te voegen of te verwijderen: een sleutel geeft een root-shell op de Hub.',
+    load_failed: 'De SSH-sleutels konden niet worden gelezen.',
+    none: 'Geen SSH-sleutels',
+    not_for_server: 'niet aangenomen door de SSH-server van de Hub',
+    has_options: 'met sleutelopties',
+    add: 'SSH-sleutel toevoegen',
+    add_detail: 'Plak een publieke sleutel, zoals de regel in ~/.ssh/id_ed25519.pub',
+    add_message:
+      'Wie de privésleutel van deze publieke sleutel heeft, kan als root op de Hub inloggen.',
+    add_submit: 'Toevoegen',
+    key: 'Publieke sleutel',
+    key_hint: 'Eén regel: ssh-ed25519 AAAA… en een optioneel commentaar.',
+    key_required: 'Plak een publieke sleutel.',
+    key_one_line: 'Plak één sleutel op één regel.',
+    key_type:
+      'Begin met het sleuteltype (ssh-ed25519, ssh-rsa of ecdsa-sha2-nistp256/384/521), zonder opties ervoor.',
+    added: 'SSH-sleutel {name} toegevoegd',
+    remove: 'Verwijderen',
+    remove_named: '{name} verwijderen',
+    remove_title: '{name} verwijderen?',
+    remove_message:
+      'Computers die met deze sleutel inloggen, kunnen SSH op de Hub niet meer gebruiken.',
+    removed: 'SSH-sleutel {name} verwijderd',
+    keep_last: 'De laatste SSH-sleutel blijft: voeg eerst een andere toe.',
+    keep_last_ed25519:
+      'De laatste Ed25519-sleutel blijft: de SSH-server van de Hub neemt alleen die. Voeg eerst een andere toe.',
+    ed25519_first:
+      'Voeg eerst een Ed25519-sleutel toe: de SSH-server van de Hub neemt alleen die, en inloggen met een wachtwoord stopt zodra het bestand een sleutel bevat.',
   },
   access_check: {
     banner:
@@ -1007,7 +1074,6 @@ const nl: Catalog = {
     changed_elsewhere:
       'De toetsindeling is op de Hub gewijzigd. Laad haar opnieuw om de wijziging te zien; je niet-opgeslagen wijzigingen gaan dan verloren.',
     reload: 'Opnieuw laden',
-    copy: 'Kopiëren van een plek',
     copy_title: 'Kopiëren naar plek {slot}',
     copy_message:
       'De Hub vervangt de opgeslagen toetsindeling van deze plek door die van de andere.',
@@ -1028,6 +1094,27 @@ const nl: Catalog = {
     copy_empty:
       'Niets gekopieerd. De bron heeft geen knoptoewijzingen die deze afstandsbediening kan gebruiken.',
     copy_failed: 'De Hub heeft de plek niet gekopieerd: {error}',
+    copy_web: 'Webafstandsbediening · {activity}',
+    copy_web_title: 'Kopiëren naar de webafstandsbediening',
+    copy_keys_message:
+      'Kopieert de apparaatopdrachten van de toetsen die beide afstandsbedieningen hebben, alleen in deze activiteit. Er gaat niets naar de Hub voordat u opslaat.',
+    copy_keys_none: 'Niets te kopiëren: er zou geen toets veranderen.',
+    copy_keys_changed: {
+      one: '{count} toets verandert: {keys}',
+      other: '{count} toetsen veranderen: {keys}',
+    },
+    copy_keys_same: {
+      one: '{count} toets verstuurt al hetzelfde: {keys}',
+      other: '{count} toetsen versturen al hetzelfde: {keys}',
+    },
+    copy_skipped_source: 'Overgeslagen, geen apparaatopdracht in de bron: {keys}',
+    copy_skipped_kept: 'Overgeslagen, op deze afstandsbediening voor iets anders gebruikt: {keys}',
+    copy_skipped_absent: 'Overgeslagen, niet getoond op de webafstandsbediening: {keys}',
+    keys_copied: {
+      one: '{count} toets gekopieerd. Sla op om hem te bewaren.',
+      other: '{count} toetsen gekopieerd. Sla op om ze te bewaren.',
+    },
+    copy_web_failed: 'De webafstandsbediening kon niet worden gelezen: {error}',
     picture_label: 'Toetsen van de afstandsbediening',
     live_hint: 'Druk op een toets van de afstandsbediening om hem hier te vinden.',
     live_last: 'Laatst ingedrukt op de afstandsbediening: {key}',
@@ -1409,6 +1496,7 @@ const nl: Catalog = {
     updated_build: '{name} bijgewerkt voor deze Hub',
     update_build_failed:
       'Bijwerken vanuit de repository lukte niet ({error}): kies hem in de marktplaats',
+    state_on_demand: 'Op aanvraag',
     version: 'Versie {version}',
     restarts: {
       one: '{count} keer herstart',
@@ -1598,6 +1686,61 @@ const nl: Catalog = {
     ha_icons: 'Home Assistant-pictogrammen',
     btstack_keys: 'Bluetooth-koppelingssleutels',
   },
+  backup_gist: {
+    title: 'Back-ups naar GitHub (versleuteld)',
+    intro:
+      'De Hub uploadt zijn configuratie, inclusief wachtwoorden en sleutels, naar een geheime gist van je GitHub-account, versleuteld met je wachtwoordzin. Alleen wie de wachtwoordzin heeft, kan een back-up openen.',
+    token: 'GitHub-token',
+    token_hint:
+      'Een klassiek token met alleen het bereik gist, of een fijnmazig token met Gists lezen en schrijven.',
+    token_saved:
+      'Er is een token opgeslagen (account {account}). Voer een nieuw in om het te vervangen.',
+    passphrase: 'Wachtwoordzin',
+    passphrase_hint:
+      'Minstens 8 tekens. Zonder kunnen de back-ups niet worden geopend, ook niet door de Hub: bewaar hem op een veilige plek.',
+    passphrase_saved: 'Er is een wachtwoordzin opgeslagen. Voer een nieuwe in om hem te wijzigen.',
+    passphrase_short: 'De wachtwoordzin moet minstens {min} tekens hebben.',
+    passphrase_repeat: 'Wachtwoordzin nogmaals',
+    passphrase_mismatch: 'De twee wachtwoordzinnen verschillen.',
+    passphrase_change:
+      'De back-ups die al in de gist staan, blijven versleuteld met de oude wachtwoordzin: om er een terug te zetten, voer je die wachtwoordzin in.',
+    auto: 'Automatische back-up',
+    auto_hint:
+      'De nieuwste {keep} automatische back-ups blijven bewaard; er wordt er alleen een gemaakt als de configuratie veranderd is.',
+    schedule: 'Hoe vaak',
+    daily: 'Elke dag',
+    weekly: 'Elke week',
+    running: 'Er loopt een back-up…',
+    last_ok: 'Laatste back-up: {when}',
+    none_yet: 'Nog geen back-up.',
+    last_error: 'De laatste back-up is mislukt: {error}',
+    label: 'Naam van de back-up (optioneel)',
+    manual_count: 'Handmatige back-ups: {used} van {max}. De Hub vervangt of verwijdert ze nooit.',
+    back_up_now: 'Nu back-up maken',
+    manual_full:
+      'Er zijn {max} handmatige back-ups bewaard: verwijder er een voordat je een nieuwe maakt.',
+    open_gist: 'De gist openen op GitHub',
+    kind_manual: 'Handmatige back-up',
+    kind_auto: 'Automatische back-up',
+    size_kb: '{size} KB',
+    restore: 'Terugzetten',
+    delete_title: 'Deze back-up verwijderen?',
+    delete_message:
+      'Hij wordt uit de gist verwijderd. GitHub bewaart de eerdere versies van de gist: verwijder de hele gist op GitHub om ook die te verwijderen.',
+    delete_message_last:
+      'Het is de laatste back-up: de hele gist wordt op GitHub verwijderd, met de eerdere versies. Een gist waar ook andere bestanden in staan, blijft.',
+    forget: 'Token en wachtwoordzin vergeten',
+    forget_title: 'Token en wachtwoordzin vergeten?',
+    forget_message:
+      'De Hub stopt de automatische back-ups en vergeet de lijst. De gist en zijn back-ups blijven op GitHub.',
+    other_passphrase_title: 'Andere wachtwoordzin',
+    other_passphrase_message:
+      'Deze back-up is gemaakt met een andere wachtwoordzin. Voer die in om hem te openen.',
+    wrong_passphrase: 'Verkeerde wachtwoordzin, of het bestand is gewijzigd.',
+    encrypted_file:
+      'Dit is een versleutelde back-up. De Hub opent hem met zijn wachtwoordzin; daarna wordt hij gecontroleerd zoals elk ander bestand.',
+    decrypt: 'Openen',
+  },
   rf: {
     service_off:
       'De RF-dienst staat uit: afstandsbedieningen koppelen niet en hun toetsen doen niets.',
@@ -1705,6 +1848,15 @@ const nl: Catalog = {
     banner_push: 'Naar afstandsbediening versturen',
     push_save_first: 'Sla eerst de wijzigingen op deze pagina op.',
     pending_details: 'Wijzigingen in afwachting',
+    banner_changes: 'Te versturen: {changes}',
+    pending_device_added: '{name} toegevoegd',
+    pending_device_changed: '{name} gewijzigd',
+    pending_device_removed: '{name} verwijderd',
+    pending_activity_added: 'Activiteit {name} toegevoegd',
+    pending_activity_changed: 'Activiteit {name} gewijzigd',
+    pending_activity_removed: 'Activiteit {name} verwijderd',
+    pending_other_settings: 'andere instellingen',
+    pending_more: { one: 'nog {count} wijziging', other: 'nog {count} wijzigingen' },
   },
   remote_settings: {
     long_press_shorter: 'Kortere lange druk',
@@ -1878,6 +2030,7 @@ const nl: Catalog = {
     keypad_hint:
       'Pijltjestoetsen bewegen, Enter is OK, Backspace is Terug; mediatoetsen spelen, pauzeren en spoelen.',
     volume_overline: 'Vol',
+    below_arrows: 'Onder de pijlen',
     modes: 'Afstandsbedieningsmodus',
     mode_buttons: 'Knoppen',
     mode_keyboard: 'Toetsenbord',
@@ -2110,26 +2263,16 @@ const nl: Catalog = {
     power_off: 'Power Off',
     power_off_detail: 'Schakelt alles uit',
     turn_off_all: 'Alles uitschakelen',
-    edit_power_off: 'Uitschakelstappen bewerken',
     start_name: '{name} starten',
     turn_off_name: '{name} uitschakelen',
     more: 'Meer voor {name}',
-    edit: 'Bewerken',
-    edit_name: '{name} bewerken',
-    buttons: 'Knoppen',
     buttons_name: 'Knoppen van {name}',
-    change_icon: 'Pictogram wijzigen',
     duplicate: 'Dupliceren',
-    duplicate_name: '{name} dupliceren',
-    move_up: 'Omhoog',
     move_up_name: '{name} omhoog verplaatsen',
-    move_down: 'Omlaag',
     move_down_name: '{name} omlaag verplaatsen',
     delete_title: '{name} verwijderen?',
-    delete_name: '{name} verwijderen',
     delete_message: 'De stappen worden mee verwijderd; de apparaten blijven.',
     deleted: '{name} verwijderd',
-    icon_saved: 'Pictogram van {name} gewijzigd',
     save_failed: 'De wijziging kon niet worden opgeslagen: {reason}',
     delete_failed: '{name} kon niet worden verwijderd: {reason}',
     save_failed_named: '{name} kon niet worden opgeslagen: {reason}',
@@ -2301,6 +2444,7 @@ const nl: Catalog = {
     bt_delay: 'Wachten voor verbinden (s)',
     bt_delay_hint: 'Na het commando hierboven. Een toets naar het apparaat verbindt meteen.',
     bt_duration: 'Blijven proberen gedurende (s)',
+    bt_duration_hint: '0: zolang de activiteit loopt.',
     calibrate: 'Vertraging meten',
     calibrate_intro:
       'Zet het apparaat uit en start: de Hub stuurt het commando hieronder en meet hoe lang de host nodig heeft om te verbinden.',
@@ -2438,6 +2582,7 @@ const nl: Catalog = {
       'We hebben deze ingevuld op basis van de gekozen apparaten. {set} van {total} ingesteld.',
     undo: 'Ongedaan maken',
     no_input: 'Geen ingangswissel',
+    input_in_condition: 'Alleen onder een voorwaarde',
     no_inputs_at_all: 'Geen van deze apparaten heeft ingangen.',
     without_inputs: 'Zonder ingangen: {names}',
     sequences: 'In- en uitschakelstappen',
@@ -2466,6 +2611,8 @@ const nl: Catalog = {
       'Geen antwoord van de Hub: hij stuurt de stappen misschien nog. ‘Live testen’ komt terug zodra ze voorbij zouden zijn.',
     test_incomplete:
       'Kies een commando voor elke stap om ze te testen: de Hub slaat een stap zonder commando over.',
+    test_condition:
+      'Stappen met een voorwaarde kun je niet testen: de Hub beslist die alleen tijdens een wissel.',
     step_buttons: 'Knoppen',
     buttons_question: 'Welk apparaat bedient elke groep toetsen?',
     buttons_help:
@@ -2500,6 +2647,7 @@ const nl: Catalog = {
     no_steps: 'Geen stappen.',
     add_command: 'Commando toevoegen',
     add_delay: 'Pauze toevoegen',
+    add_condition: 'Voorwaarde toevoegen',
     add_switched: 'Switched-punt toevoegen',
     step_kind: 'Stap {position}',
     step_command: 'Commando',
@@ -2514,6 +2662,53 @@ const nl: Catalog = {
     wait_after: 'Daarna wachten (ms)',
     delay_ms: 'Wachten (ms)',
     switched_note: 'Hier geldt de activiteit als gestart; de stappen erna lopen op de achtergrond.',
+    step_if: 'Stap {position}: voorwaarde',
+    if_note:
+      'De Hub controleert hier een apparaat en voert dan een van twee lijsten met stappen uit. Je kunt ze verplaatsen of verwijderen; om ze te bewerken is een Hub nodig die voorwaarden uitvoert.',
+    if_help:
+      'De Hub controleert dit als de wissel hier aankomt en verstuurt dan de stappen van een van de twee lijsten.',
+    condition_mode: 'Ze klopt als',
+    condition_all: 'Ze allemaal kloppen',
+    condition_any: 'Een ervan klopt',
+    condition_row: 'Voorwaarde {position}',
+    condition_compare: 'Vergelijking',
+    condition_is: 'Is',
+    condition_is_not: 'Is niet',
+    condition_state: 'Status',
+    condition_when: 'Wanneer',
+    condition_at_start: 'Aan het begin van de wissel',
+    condition_now: 'Nu, bij deze stap',
+    condition_wait: 'Wachten op een bekende status (seconden)',
+    condition_wait_hint:
+      'Na een wissel duurt het even voordat de Hub de status van een apparaat kent.',
+    condition_add: 'Nog een status controleren',
+    condition_delete: 'Voorwaarde {position} verwijderen',
+    condition_kept:
+      'Deze voorwaarde heeft groepen die de app niet kan bewerken: ze blijft zoals ze is.',
+    condition_broken:
+      'Ze noemt een apparaat of een status die er niet meer is, dus de activiteit kan zo niet worden opgeslagen: verwijder deze stap.',
+    condition_branch: 'Stap {position}: {branch}',
+    condition_unknown: 'Als de status niet bekend is',
+    condition_unknown_pick: 'Kies wat er moet gebeuren',
+    condition_unknown_then: '“Dan” uitvoeren',
+    condition_unknown_else: '“Anders” uitvoeren',
+    condition_unknown_hint:
+      'Bijvoorbeeld als een apparaat niet antwoordt. Kies de lijst die geen kwaad kan.',
+    condition_then: 'Dan',
+    condition_else: 'Anders',
+    condition_state_refused: 'Het apparaat kan deze status niet hebben: kies een andere.',
+    condition_never_known:
+      'De Hub kent deze status van het apparaat niet, dus geldt ze als niet bekend. Met “Waar de status vandaan komt” in de instellingen van het apparaat kun je dat veranderen.',
+    condition_assumed:
+      'Als de status niet bekend is, gaat de Hub uit van de verstuurde commando’s, en dat kan fout zijn.',
+    condition_bt_link:
+      'Deze status komt van de Bluetooth-verbinding: als de Hub die zelf heeft gesloten, zoals bij het uitzetten van het apparaat, weet hij niet of het apparaat aan staat.',
+    condition_power:
+      'De Hub zet de apparaten zelf aan en uit, welke lijst er ook loopt: kies een ander commando.',
+    condition_text: '{device}: {state}',
+    condition_text_not: 'niet ({part})',
+    condition_text_any: 'een van ({parts})',
+    condition_text_all: 'alle ({parts})',
     rules: 'Wanneer hij klaar is, en als hij mislukt',
     done_when: 'De stap is klaar',
     done_sent: 'Zodra het commando is verstuurd',
@@ -2534,6 +2729,7 @@ const nl: Catalog = {
     state_shows: 'De status is',
     state_input: 'Ingang {input}',
     state_link: 'Bluetooth-verbinding open',
+    state_available: 'Bereikbaar',
     state_never:
       'De status van het apparaat laat dit nooit zien na dit commando: kies iets anders.',
     state_seconds: 'Hoogstens (seconden)',
@@ -2584,12 +2780,25 @@ const nl: Catalog = {
     problem_step_command_missing: '{sequence}, stap {step}: kies een commando.',
     problem_step_command_unknown:
       '{sequence}, stap {step}: {device} heeft geen commando {command}.',
+    problem_step_value_missing:
+      '{sequence}, stap {step}: {command} van {device} heeft nog geen waarde, dus de Hub verstuurt niets. Kies er een in de stap.',
     problem_step_device_outside:
       '{sequence}, stap {step}: {device} hoort niet bij de apparaten van de activiteit, dus de Hub zet het niet aan.',
     problem_step_unconfirmed:
       '{sequence}, stap {step}: niets bevestigt {command}. Kies “Zodra het commando is verstuurd”.',
     problem_step_unverified:
       '{sequence}, stap {step}: de status van {device} kan niet laten zien waar de stap op wacht. Kies iets anders.',
+    problem_condition_device_missing:
+      '{sequence}, stap {step}: de voorwaarde noemt een apparaat dat niet meer op de Hub staat.',
+    problem_condition_state_missing:
+      '{sequence}, stap {step}: {device} kan de status uit de voorwaarde niet hebben.',
+    problem_condition_never_known:
+      '{sequence}, stap {step}: de Hub kent de status van {device} niet die de voorwaarde controleert.',
+    problem_condition_unknown_missing:
+      '{sequence}, stap {step}: kies wat er moet gebeuren als de status niet bekend is.',
+    problem_condition_empty: '{sequence}, stap {step}: voeg een stap toe onder “Dan” of “Anders”.',
+    problem_condition_power:
+      '{sequence}, stap {step}: {command} zet {device} aan of uit, en dat kan een stap onder een voorwaarde niet.',
     problem_input_twice:
       '{sequence}, stap {step}: {device} wisselt opnieuw van ingang ({command}).',
     problem_switched_twice: '{sequence}, stap {step}: alleen het eerste Switched-punt telt.',
@@ -2624,6 +2833,13 @@ const nl: Catalog = {
     led_ack: 'Knipperen bij opdracht',
     led_ack_hint:
       'Laat het voorlicht kort uitgaan wanneer een opdracht wordt geaccepteerd (niet actief als het licht uit is).',
+    led_night: '’s Nachts uit',
+    led_night_hint:
+      'Het voorlicht is uit tussen de tijden hieronder, in de tijdzone van de Hub. Koppelen en updates gebruiken het nog wel.',
+    led_night_now: 'Het voorlicht is nu uit: het is nacht.',
+    led_night_start: 'Uit vanaf',
+    led_night_end: 'Weer aan om',
+    led_night_same: 'Kies een eindtijd die anders is dan de begintijd.',
     source: 'Updatebron',
     source_address: 'Adres',
     source_hint: 'Leeg: de officiële bron. Een mirror is een http://- of https://-adres.',
@@ -3600,6 +3816,17 @@ const nl: Catalog = {
     copied: 'Tijden gekopieerd',
     copy_failed: 'De tijden konden niet worden gekopieerd',
   },
+  usb_boot: {
+    title: 'Opstarten vanaf USB',
+    running: 'Draait vanaf de USB-stick: {name}',
+    boots_next: 'Start hierna op',
+    boot_next: 'Hierna opstarten',
+    flash: 'Het flashgeheugen van de Hub',
+    flash_note: 'Start op als de stick er niet is of er geen systeem gekozen is',
+    use_flash: 'Flash gebruiken',
+    note: 'De keuze geldt vanaf de volgende herstart. Start een systeem niet op, dan start de flash. De USB-stick wordt opnieuw geprobeerd na de volgende goede start van de flash en na een stroomonderbreking.',
+    action_failed: 'De Hub weigerde: {error}',
+  },
   combine: {
     intro:
       'Maak van twee of meer apparaten één apparaat dat elk commando op zijn eigen manier verstuurt: infrarood, Bluetooth, netwerk of plugin. Activiteiten, afstandsbedieningstoetsen, favorieten en indelingen gaan naar het nieuwe apparaat, en de oude apparaten worden verwijderd.',
@@ -3628,7 +3855,7 @@ const nl: Catalog = {
       'De Hub gaf geen antwoord: {error}. Misschien heeft hij de apparaten al samengevoegd: kijk in de apparatenlijst voordat je het opnieuw probeert.',
     input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
     input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
-    power_steps: 'Activiteiten die aan/uit-stappen voor de andere apparaten krijgen: {count}',
+    power_steps: 'Activiteiten waarvan de aan/uit-stappen veranderen: {count}',
   },
   usb: {
     title: 'USB-opslag',
@@ -3676,6 +3903,9 @@ const nl: Catalog = {
     theme: 'Thema',
     theme_system: 'Systeem',
     theme_system_hint: 'Volgt de lichte of donkere instelling van het apparaat.',
+    theme_plugin_hint: 'Een themaplug-in van deze Hub.',
+    theme_plugin_missing:
+      'Deze Hub heeft dit thema nu niet. Het komt terug als de Hub het weer heeft.',
     about: 'Over',
     version: 'Versie',
     licences: 'Licenties',
@@ -3821,6 +4051,7 @@ const nl: Catalog = {
     fan: 'Ventilatoren',
     media_player: 'Mediaspelers',
     scene: 'Scènes en scripts',
+    climate: 'Thermostaten',
     standard: 'Standaardpictogram',
     reset: 'Standaard',
     use: 'Dit pictogram gebruiken',

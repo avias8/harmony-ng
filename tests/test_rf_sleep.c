@@ -183,6 +183,10 @@ int main(void) {
     raw[3] = RF_MSG_LAST;
     CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_LAST passes the frame check");
     raw[3] = RF_MSG_LAST + 1;
+
+    raw[3] = RF_MSG_UI_STATE;
+    CHECK(rf_is_valid_frame(raw, 30), "RF_MSG_UI_STATE passes the frame check");
+    raw[3] = RF_MSG_UI_STATE + 1;
     CHECK(!rf_is_valid_frame(raw, 30), "the next message type does not");
 
     reset(200, "{\"active\":false,\"activity\":null}");

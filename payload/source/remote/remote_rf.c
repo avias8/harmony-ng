@@ -1,11 +1,13 @@
 #include "remote_rf.h"
 #include "remote_ui.h"
+#include "remote_i18n.h"
 #include "remote_power.h"
 #include "remote_config.h"
 #include "remote_battery.h"
 #include "remote_plugin.h"
 #include "mono_cond.h"
 #include "remote_ir.h"
+#include "remote_ha.h"
 #include <sys/utsname.h>
 
 /* Each start of pairing gets a generation; a worker ends as soon as a newer start exists, so a
@@ -184,7 +186,7 @@ void rf_query_device_info(void) {
 void rf_start_pairing(void) {
     if (g_rf_fd < 0) {
         printf("[-] Cannot start pairing: RF device is not open\n");
-        show_notice("RF device unavailable", 2500);
+        show_notice(tr(STR_NOTICE_RF_UNAVAILABLE), 2500);
         return;
     }
     g_pairing_state = 1;
@@ -382,7 +384,7 @@ static bool s_key_ack_retry = false;
 void remote_rf_note_key_ack(uint8_t seq) {
     bool retry_acked = false;
     pthread_mutex_lock(&s_key_ack_lock);
-    if (s_key_ack_waiting && seq == s_key_ack_seq) {
+    if (s_key_ack_waiting && ((seq ^ s_key_ack_seq) & 0x0F) == 0) { /* a frame carries 4 bits of it */
         s_key_ack_got = true;
         pthread_cond_signal(&s_key_ack_cv);
         if (s_key_ack_retry) {
@@ -398,6 +400,7 @@ void remote_rf_note_key_ack(uint8_t seq) {
 void rf_send_button_event(uint16_t key_code, int value) {
     if (key_code == 0 || g_rf_fd < 0) return;
     if (value < 0 || value > 2) return;
+    if (value == 1) remote_ha_command_follows(-1); /* a hold comes from the repeat thread, after its press */
 
     const char *short_name = rf_short_button_name(key_code);
     uint8_t state = (value == 1) ? 0x01 : ((value == 2) ? 0x02 : 0x00);
@@ -455,7 +458,7 @@ void rf_send_button_event(uint16_t key_code, int value) {
         bool got = s_key_ack_got;
         /* Still waiting for the retry's acknowledgement, without blocking: remote_rf_note_key_ack().
            A retry that is never acknowledged leaves s_key_ack_waiting set until the next key frame
-           resets it; harmless, as only an ACK with this frame's seq matches. */
+           resets it; harmless, as an ACK that matches then only ends the send indicator. */
         s_key_ack_waiting = !got;
         s_key_ack_retry = !got;
         pthread_mutex_unlock(&s_key_ack_lock);
@@ -478,6 +481,7 @@ void rf_send_button_event(uint16_t key_code, int value) {
 
 void rf_send_activity_request(const char *act_id, uint8_t flags) {
     if (g_rf_fd < 0) return;
+    remote_ha_command_follows(-1);
 
     rf_frame_t f;
     uint8_t payload[25] = {0};
@@ -565,6 +569,7 @@ void rf_send_bt_pair_request(uint8_t op, uint8_t profile, const char *dev_id, co
 
 static void send_act_btn_press(const char *act_id, uint8_t btn_idx, const char *label, uint8_t cmd_flags) {
     if (g_rf_fd < 0) return;
+    if (!(cmd_flags & (RF_CMD_FLAG_HOLD | RF_CMD_FLAG_RELEASE))) remote_ha_command_follows(-1);
     rf_frame_t f;
     uint8_t payload[25] = {0};
     strncpy((char *)&payload[0], act_id, 10);
@@ -833,13 +838,15 @@ void send_version_report_rf(void) {
          * library. */
         payload[6] = rf_rootfs_libc_id();
     }
-    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, Home Assistant devices, the
+    /* payload[7]: bits 16 to 23 of the capabilities: navigation keys, the reported state of
+     * commands, Home Assistant devices, the
      * long-press pulse, and IR sending and learning (remote_ir.h, set at run time); payload[9]:
      * RF_CAP9_*; payload[10]: the remote plugin (app) API, payload[11]: the theme package API (0 on
      * the stock kernel).
      * payload[8] belongs to another capability (HARMONY_RF_PROTOCOL.md 5.1) and stays 0. */
-    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
-    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER;
+    payload[7] = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK | remote_ir_caps()) >> 16);
+    payload[9] = RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR |
+                 RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE;
     /* payload[24]: this fork's own capabilities (rf_proto.h) */
     payload[RF_CAP_FORK_BYTE] = rf_fork_caps_byte(RF_CAP_FORK_MASK);
     payload[10] = remote_plugin_api_version();

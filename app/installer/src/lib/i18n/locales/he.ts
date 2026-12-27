@@ -1,8 +1,10 @@
 import type { InstallerCatalog } from './en';
 
-// Machine-assisted translation; review status is tracked in machine-translated.json.
 const he: InstallerCatalog = {
   start: {
+    repair: 'A Hub that no longer starts',
+    repair_hint:
+      'A Hub with USB recovery (U-Boot-NG): write its system again, over USB or, for a Hub Pro 2400, over the network.',
     title: 'מה ברצונך להתקין?',
     intro:
       'Harmony-NG מחליף את התוכנה של Logitech Harmony Hub ושל שלטי המסך שלו. הקבצים המקוריים נשמרים ונבדקים לפני התקנת Harmony-NG.',
@@ -23,6 +25,9 @@ const he: InstallerCatalog = {
     fresh: 'Hub יד שנייה: התחל ללא מכשירים או תרחישים',
     fresh_hint:
       'משאיר את הגדרת Logitech של הבעלים הקודם מחוץ ל-Harmony-NG. בחר אותו לפני ההתקנה הראשונה: לא ניתן לבטל אותו מאפליקציה זו.',
+    uboot_ng: 'Also install USB recovery (U-Boot-NG)',
+    uboot_ng_hint:
+      'Adds a boot loader that lets a Hub that no longer starts be repaired over USB, with no serial cable. Harmony Hub only, not the Pro 2400. Optional: the Hub runs the same without it. With it, the Pair button held at power-on starts USB recovery instead of the factory reset.',
     stopped: 'ההתקנה הופסקה.',
     network: 'רכזות ברשת שלך',
     searching: 'מחפש רכזות ברשת שלך...',
@@ -80,6 +85,7 @@ const he: InstallerCatalog = {
     waited: '{elapsed} מתוך לכל היותר {limit}',
   },
   run: {
+    title_recovery: 'Repairing the Hub',
     title: 'התקנת Harmony-NG',
     writing: 'ה-Hub נכתב: השאר אותו מחובר לחשמל.',
     stopping: 'עוצרים. לשלב הריצה ניתן עד דקה להתנקות; כתיבת מערכת Linux 6.18 לעולם אינה קצרה.',
@@ -122,6 +128,11 @@ const he: InstallerCatalog = {
     confirm_uncut: 'עצור לאחר שלב זה',
   },
   done: {
+    recovery_title: 'The Hub is repaired',
+    recovery_hint:
+      'The Hub runs the Linux 6.18 system of this release, with its settings. A Hub whose install or rollback was cut short needs that tool run again. Its web UI can take a minute to answer.',
+    recovery_remote_title: 'The remote is repaired',
+    recovery_remote_hint: 'The remote runs Harmony-NG again, with its settings.',
     title: 'Harmony-NG הותקן',
     address: 'כתובת Hub',
     open_web_ui: 'פתח את ממשק המשתמש של האינטרנט',
@@ -164,6 +175,24 @@ const he: InstallerCatalog = {
     start: 'התקן בשלט הזה',
     stopped: 'התקנת השלט הופסקה.',
     plug_direct: 'ליציאה של המחשב עצמו: מפצל, תחנת עגינה או מסך עלולים להאט מאוד את הגיבוי',
+  },
+  recovery: {
+    open: 'Repair',
+    title: 'Repair a Hub in USB recovery',
+    intro:
+      'For a Hub with USB recovery (U-Boot-NG) that no longer starts. The Linux 6.18 system of this release is written again; its settings, devices and activities stay.',
+    before: 'Before you start',
+    enter:
+      'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
+    auto: 'A Hub that keeps restarting by itself enters USB recovery on its own after seven tries: its light is amber. A Hub that hangs or was unplugged does not: use Pair.',
+    pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
+    remote:
+      'A screen remote with USB recovery is repaired over USB: connect it to this computer and hold OK and Mute while it starts, until its screen shows the fastboot band. A remote whose system does not start shows it by itself.',
+    steps: 'Steps',
+    kernel6_hint: 'The kernel and the root file system of this release.',
+    verify_hint: 'The Hub starts its system again.',
+    start: 'Repair this Hub',
+    stopped: 'The repair was stopped.',
   },
   failed: {
     title: 'ההתקנה נעצרה',
@@ -273,6 +302,10 @@ const he: InstallerCatalog = {
       speed: 'חיבור: {up} KB/s למעלה, {down} KB/s למטה',
     },
     detect: {
+      recovery_searching: 'Looking for a Hub in USB recovery, on USB and on the network',
+      recovery_usb: 'Found a Hub in USB recovery on USB ({version})',
+      recovery_udp: 'Found a Hub Pro 2400 in recovery at {address} ({version})',
+      recovery_remote: 'Found a remote in USB recovery on USB ({version})',
       looking: 'מחפש את ה-Hub',
       ssh_system: 'ה-Hub ב-{ip} עונה על SSH (מערכת לינוקס 6.18)',
       ssh_ng3: 'ה-Hub ב-{ip} עונה על SSH (הגרעין המקורי, Harmony-NG 3.x)',
@@ -321,12 +354,21 @@ const he: InstallerCatalog = {
       skipped_none: 'דילוג: אין במחשב הזה גיבוי לחזור אליו',
     },
     kernel6: {
+      recovery_writing: 'Writing the Linux 6.18 system of this release',
+      recovery_kernel: 'Writing the kernel',
+      recovery_root: 'Writing the root file system',
+      recovery_linux: 'Writing the kernel of the remote',
+      recovery_remote_done: 'The kernel of the remote is written',
+      recovery_done: 'The kernel and the root file system are written',
       kept: 'ה-Hub שומר על מערכת Linux 6.18 שלו',
       moved: 'ה-Hub מריץ את מערכת Linux 6.18 (עבר מ-{old} ל-{new})',
       switching: 'מעבר למערכת Linux 6.18',
       updating: 'עדכון מערכת Linux 6.18',
       unchanged: 'ל-Hub כבר יש את הליבה ואת מערכת הקבצים הבסיסית הזו',
       done: 'ה-Hub מריץ את מערכת לינוקס 6.18',
+      uboot_ng: 'The Hub runs the Linux 6.18 system, with USB recovery (U-Boot-NG)',
+      uboot_ng_refused:
+        'The Hub runs the Linux 6.18 system; USB recovery (U-Boot-NG) was not installed, nothing was written',
       remote_kept: 'השלט שומר על מערכת Linux 6.18 שלו',
       remote_preparing: 'התקנה של מה שהמתג צריך על הקרנל המקורי',
       remote_done: 'השלט מריץ את מערכת Linux 6.18',
@@ -337,6 +379,10 @@ const he: InstallerCatalog = {
       done: 'Harmony-NG מותקן',
     },
     verify: {
+      recovery_starting: 'Starting the Hub',
+      recovery_done: 'The Hub started its system',
+      recovery_remote_starting: 'Starting the remote',
+      recovery_remote_done: 'The remote started its system',
       checking: 'בדיקת השירותים וממשק המשתמש באינטרנט',
       moved: 'ה-Hub עבר מ-{old} ל-{new} לאחר הפריסה',
       done: 'השירותים פועלים וממשק המשתמש של האינטרנט עונה',
@@ -381,6 +427,16 @@ const he: InstallerCatalog = {
         'השלט מופעל מחדש במערכת Linux 6.18. שמור אותו טעון ועל כבל ה-USB שלו עד שהוא חוזר (כ-20 דקות עם הגיבוי שלו). לְהַמשִׁיך?',
     },
     error: {
+      recovery_not_found: 'No Hub in USB recovery was found within {limit} s.',
+      recovery_several: '{count} Hubs in USB recovery were found.',
+      recovery_images: 'The Linux 6.18 system of this release cannot be used: {detail}',
+      recovery_usb_access: 'The Hub in USB recovery cannot be opened: {detail}',
+      recovery_not_hub:
+        'The device in fastboot mode is not a Hub in USB recovery ({version}): nothing was written.',
+      recovery_device: 'The Hub in USB recovery stopped answering: {detail}',
+      recovery_write: 'Writing the {part} failed: {detail}',
+      recovery_no_start: 'The Hub did not start its system within {limit} s.',
+      recovery_remote_no_start: 'The remote did not start its system within {limit} s.',
       host_key_changed: 'מפתח המארח SSH של {ip} השתנה.',
       unknown_kernel: '{ip} מריץ את הקרנל {release}: לא Harmony Hub.',
       no_address: 'לא ניתנה כתובת Hub.',
@@ -433,8 +489,21 @@ const he: InstallerCatalog = {
       remote_hub_on_usb: 'Harmony Hub נמצא ב-USB, לא בשלט.',
     },
     hint: {
-      remote_driver_manual:
-        'Windows לא הצליח להתקין בעצמו את מנהל ההתקן של רשת ה-USB של השלט. ב-Device Manager, לחץ לחיצה ימנית על השלט (התקן USB טורי או יציאת COM, או התקן עם סימן אזהרה), ואז Update driver > Browse my computer for drivers > Let me pick from a list of available drivers on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device, ואשר. אם אין ברשימה Network adapters, השתמש ב-Have Disk ופתח את C:\\Windows\\INF\\netrndis.inf. לאחר מכן הפעל את ההתקנה שוב.',
+      recovery_not_found:
+        'Hold Pair while you plug in the Hub, until its light turns amber, then start again. A Hub Pro 2400 must be on this network over Ethernet.',
+      recovery_several: 'Connect only the Hub to repair, then start again.',
+      recovery_images: 'Use the installer of a complete Harmony-NG release.',
+      recovery_usb_access:
+        'On Linux, install the udev rule of the release (tools/udev/60-harmony.rules), plug the Hub in again, then start again.',
+      recovery_not_hub: 'Unplug other devices in fastboot mode, such as a phone, and start again.',
+      recovery_device:
+        'Keep the Hub plugged in: it stays in USB recovery until a system is written. Start again; if its light is off, hold Pair while you plug it in.',
+      recovery_write:
+        'Keep the Hub plugged in and start again: it stays in USB recovery until a system is written.',
+      recovery_no_start:
+        'If its light is amber, it is in USB recovery again: start again, and send the exported log if it happens again.',
+      recovery_remote_no_start:
+        'If it shows the logo with the fastboot band, it is in USB recovery again: start again, and send the exported log if it happens again.',
       host_key_changed: 'בדוק ש-{ip} הוא ה-Hub שלך, ואז הפעל שוב את ההתקנה וקבל את המפתח החדש.',
       check_address: 'בדוק את הכתובת של ה-Hub.',
       enter_address: 'הזן את הכתובת של ה-Hub.',
@@ -464,6 +533,8 @@ const he: InstallerCatalog = {
         'קרא את השורות האחרונות של יומן ניפוי הבאגים: כשהם אומרים שכתיבת הקרנל נכשלה, אל תפעיל מחדש את השלט ותפעיל את ההתקנה שוב בבת אחת.',
       remote_resume: 'הפעל את ההתקנה שוב: הוא בודק את השלט ומדלג על השלבים שכבר בוצעו.',
       remote_driver: 'התקן את מנהל ההתקן (Windows מבקש זכויות מנהל), ולאחר מכן הפעל את ההתקנה שוב.',
+      remote_driver_manual:
+        'Windows לא הצליח להתקין בעצמו את מנהל ההתקן של רשת ה-USB של השלט. ב-Device Manager, לחץ לחיצה ימנית על השלט (התקן USB טורי או יציאת COM, או התקן עם סימן אזהרה), ואז Update driver > Browse my computer for drivers > Let me pick from a list of available drivers on my computer > Network adapters > Microsoft > Remote NDIS Compatible Device, ואשר. אם אין ברשימה Network adapters, השתמש ב-Have Disk ופתח את C:\\Windows\\INF\\netrndis.inf. לאחר מכן הפעל את ההתקנה שוב.',
       remote_no_ssh: 'הפעל את ההתקנה במחשב שפתח את השלט הזה: יש לו את מפתח ה-SSH של השלט.',
       remote_address_windows:
         'הפעל שוב את ההתקנה ואשר את השינוי כאשר Windows מבקשת הרשאות מנהל: רק המתאם הזה מקבל כתובת.',

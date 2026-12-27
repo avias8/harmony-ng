@@ -12,11 +12,8 @@ import { isRecord } from '../../../lib/util/guards';
 export const INPUTS_MAX = 32;
 export const INPUT_NAME_MAX_BYTES = 63;
 
-/** An input as edited: '' for no command. */
-export interface InputRow {
-  name: string;
-  command: string;
-}
+/** An input as typed: '' for no name, and for no command. */
+export type InputRow = Required<DeviceInput>;
 
 /** The device's list as the Hub sends it; [] when it has none. */
 export function readInputs(device: Pick<Device, 'inputs'>): InputRow[] {
@@ -29,9 +26,13 @@ export function readInputs(device: Pick<Device, 'inputs'>): InputRow[] {
 /** What a save sends: names trimmed, rows with neither a name nor a command left out. */
 export function filledInputs(rows: readonly InputRow[]): DeviceInput[] {
   return rows
-    .map(({ name, command }) => ({ name: name.trim(), ...(command !== '' && { command }) }))
-    .filter(({ name, command }) => name !== '' || command !== undefined);
+    .map(({ name, command }) => ({ name: name.trim(), command }))
+    .filter(({ name, command }) => name !== '' || command !== '')
+    .map(({ name, command }) => (command ? { name, command } : { name }));
 }
+
+/** Whether the device reaches an input without a command: through its menu (docs/API.md 4.6a). */
+export const hasInputMenu = (device: Device): boolean => isRecord(device.inputSwitching);
 
 /** The commands an input can name: the device's own, each name once. */
 export function inputCommands(device: Device): string[] {
@@ -59,14 +60,14 @@ export interface InputProblems {
 
 /**
  * The Hub's rules (docs/API.md 3.2), row by row: a name of 1 to 63 bytes without control
- * characters, used once (A to Z without case), and a command of the device, which a device with
- * input switching (`switching`) can do without. An empty row is left out of the save, and so out of
+ * characters, used once (A to Z without case), and a command of the device, which only a device
+ * with an input menu (`menu`) can do without. An empty row is left out of the save, and so out of
  * the checks.
  */
 export function inputProblems(
   rows: readonly InputRow[],
   commands: readonly string[],
-  switching = false,
+  menu = false,
 ): InputProblems {
   const problems: InputProblems = { rows: {} };
   const filled = rows.filter(({ name, command }) => name.trim() !== '' || command !== '');
@@ -84,7 +85,7 @@ export function inputProblems(
     else if (seen.has(fold(name))) row.name = t('device_inputs.name_taken');
     seen.add(fold(name));
     if (command === '') {
-      if (!switching) row.command = t('device_inputs.command_required');
+      if (!menu) row.command = t('device_inputs.command_required');
     } else if (!known.has(fold(command))) row.command = t('device_inputs.command_missing');
     if (row.name || row.command) problems.rows[index] = row;
   });

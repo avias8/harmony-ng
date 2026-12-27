@@ -174,8 +174,19 @@ elif [ -n "$net_dev" ] && [ -f "$net_dev/idVendor" ]; then
       load_mod r8152.ko
       ;;
     0b95:1790|0b95:178a)
-      echo "[USB_ETH] Loading ASIX AX88179 driver..."
-      load_mod ax88179_178a.ko
+      _cdc=0
+      for _if in "$net_dev"/*:*; do
+        [ "$(cat "$_if/bInterfaceClass" 2>/dev/null)" = "02" ] && _cdc=1
+      done
+      if [ "$_cdc" = 1 ]; then
+        echo "[USB_ETH] Loading ASIX AX88179A/B CDC-NCM driver..."
+        load_mod usbnet.ko
+        load_mod cdc_ether.ko
+        load_mod cdc_ncm.ko
+      else
+        echo "[USB_ETH] Loading ASIX AX88179 driver..."
+        load_mod ax88179_178a.ko
+      fi
       ;;
     0b95:*|077b:2226|0846:1040)
       echo "[USB_ETH] Loading ASIX driver..."

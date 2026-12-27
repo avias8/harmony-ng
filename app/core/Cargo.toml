@@ -59,7 +59,8 @@ windows-sys.workspace = true
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 hidapi.workspace = true
 
-[target.'cfg(target_os = "linux")'.dependencies]
+# USB: fastboot (bulk) on desktop systems; the Hub's HID protocol on Linux (usb/device/linux.rs)
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 nusb.workspace = true
 
 [dev-dependencies]

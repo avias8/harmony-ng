@@ -1,6 +1,6 @@
 //! The plugin library of the Harmony-NG apps: the setup app on a computer and the phone app use
 //! this crate, so both offer the same plugins, check them the same way and say the same things.
-//! The spec is `docs/PLUGIN_LIBRARY.md`.
+//! The spec is `docs/PLUGIN_LIBRARY.md` of the harmony-ng-apps repository.
 //!
 //! - [`built_in`]: the catalog built into the apps (`plugins.json`: pinned download URLs and
 //!   SHA-256s, the Matter bridge first).

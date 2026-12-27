@@ -74,6 +74,28 @@ const cJSON *config_store_devices_acquire(cfg_snap_t **snap) { *snap = NULL; ret
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 
+/* bt_route.c: read g_bt_status when the test has written it */
+cJSON *bt_route_status_merged(int *missing) {
+    FILE *f = fopen(g_bt_status, "rb");
+    if (!f) {
+        if (missing) *missing = 1;
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = n > 0 ? malloc((size_t)n + 1) : NULL;
+    cJSON *r = NULL;
+    if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
+        buf[n] = '\0';
+        r = cJSON_Parse(buf);
+    }
+    free(buf);
+    fclose(f);
+    if (missing) *missing = (r == NULL);
+    return r;
+}
+
 int bt_pairing_request(const cJSON *in, cJSON **out) {
     cJSON_Delete(s_bt_in);
     s_bt_in = cJSON_Duplicate(in, 1);
@@ -225,6 +247,8 @@ static void test_devices_and_bt(void) {
     CHECK(call("{\"id\":1,\"call\":\"devices.list\",\"args\":{\"device\":\"9\"}}") == 404);
     CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"5\",\"command\":\"PowerOn\",\"transport\":\"ip\"}}") == 200);
     CHECK(!cJSON_GetObjectItemCaseSensitive(s_last_req, "transport"));
+    CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"5\",\"command\":\"Level\",\"by\":-5}}") == 200);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(s_last_req, "by")) == -5);
     CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"huge\",\"command\":\"x\"}}") == 413);
     CHECK(call("{\"id\":1,\"call\":\"bt.pair.start\",\"args\":{\"deviceId\":\"5\",\"enable\":false}}") == 200);
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s_bt_in, "enable")));

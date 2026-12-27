@@ -4,6 +4,20 @@ use super::{hex, local, valid_id, Access, App, Error, Secret, Target};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 
+#[cfg(any(
+    windows,
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android"
+))]
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub(super) unit: String,
@@ -21,13 +35,12 @@ impl Profile {
     // Only this opaque key goes in searchable keyring attributes.
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
     pub fn storage_key(&self) -> Result<String, Error> {
-        use sha2::{Digest, Sha256};
         if !self.valid() {
             return Err(Error::Storage);
         }
         let bytes = serde_json::to_vec(&(&self.unit, self.address, &self.username, &self.id))
             .map_err(|_| Error::Storage)?;
-        Ok(format!("{:x}", Sha256::digest(bytes)))
+        Ok(sha256_hex(&bytes))
     }
     fn valid(&self) -> bool {
         valid_id(&self.unit)
@@ -117,7 +130,6 @@ impl Vault for SystemVault {
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use sha2::{Digest, Sha256};
     use std::ptr;
     use windows_sys::Win32::{
         Foundation::{GetLastError, ERROR_NOT_FOUND},
@@ -143,7 +155,7 @@ mod windows {
             // Include the token ID so stale cleanup cannot remove a newer login.
             let bytes = serde_json::to_vec(&(&p.unit, p.address, &p.username, &p.id))
                 .expect("strings and IP");
-            format!("{}{:x}", self.prefix(app), Sha256::digest(bytes))
+            format!("{}{}", self.prefix(app), sha256_hex(&bytes))
         }
     }
 

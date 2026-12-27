@@ -38,6 +38,27 @@ describe('HaValueField', () => {
     expect(field).toHaveAccessibleDescription(/From 0 to 100/);
   });
 
+  it('takes a thermostat’s target in its degrees', async () => {
+    const onchange = vi.fn();
+    const spec: HaValueSpec = {
+      kind: 'slider',
+      range: { low: 15, high: 32, step: 0.5, unit: '°C' },
+    };
+    render(HaValueField, { spec, value: '22.5', onchange });
+    const field = screen.getByRole('spinbutton', { name: 'Value (°C)' });
+    expect(field).toHaveValue(22.5);
+    expect(field).toHaveAttribute('min', '15');
+    expect(field).toHaveAttribute('max', '32');
+    expect(field).toHaveAttribute('step', '0.5');
+    expect(field).toHaveAccessibleDescription(/From 15 to 32, in steps of 0\.5\./);
+
+    await userEvent.clear(field);
+    await userEvent.type(field, '60');
+    expect(onchange).toHaveBeenLastCalledWith('60');
+    expect(field).toHaveAccessibleDescription(/15.*32/);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('offers a select’s options, and shows a value the catalog does not offer now', async () => {
     const onchange = vi.fn();
     render(HaValueField, { spec: select, value: 'Radio', onchange });
@@ -73,6 +94,53 @@ describe('HaValueField', () => {
   });
 });
 
+describe('HaValueField: a slider changed by a step', () => {
+  const level: HaValueSpec = { kind: 'slider', by: { unit: '%', step: 1, max: 100 } };
+  const way = () => screen.getByRole('combobox', { name: 'What a press does' });
+
+  it('increases or decreases it, or sets it', async () => {
+    const onchange = vi.fn();
+    render(HaValueField, { spec: level, value: '40', onchange });
+    expect(way()).toHaveDisplayValue('Set to');
+
+    await userEvent.selectOptions(way(), 'Increase by');
+    const amount = screen.getByRole('spinbutton', { name: 'Amount (%)' });
+    expect(amount).toHaveValue(null);
+    expect(amount).toHaveAccessibleDescription(/No value yet/);
+    await userEvent.type(amount, '5');
+    expect(onchange).toHaveBeenLastCalledWith('by +5');
+    expect(amount).toHaveAccessibleDescription(/In steps of 1, up to 100 %/);
+
+    await userEvent.selectOptions(way(), 'Decrease by');
+    expect(onchange).toHaveBeenLastCalledWith('by -5');
+    await userEvent.selectOptions(way(), 'Set to');
+    expect(onchange).toHaveBeenLastCalledWith('');
+    expect(screen.getByRole('spinbutton', { name: 'Value (%)' })).toHaveValue(null);
+  });
+
+  it('says when the amount would not be sent', async () => {
+    render(HaValueField, { spec: level, value: 'by +500' });
+    expect(screen.getByRole('spinbutton', { name: 'Amount (%)' })).toHaveAccessibleDescription(
+      /A number up to 100 %, more than 0/,
+    );
+  });
+
+  it('shows a stored step the catalog does not offer now', () => {
+    render(HaValueField, { spec: slider, value: 'by -5' });
+    expect(way()).toHaveDisplayValue('Decrease by');
+    expect(screen.getByRole('spinbutton', { name: 'Value' })).toHaveValue(5);
+    expect(screen.getByRole('spinbutton')).toHaveAccessibleDescription(/does not offer steps/);
+  });
+
+  it('only sets a slider without steps, and one in an activity step', () => {
+    const { unmount } = render(HaValueField, { spec: slider, value: '' });
+    expect(screen.queryByRole('combobox')).toBeNull();
+    unmount();
+    render(HaValueField, { spec: level, value: '', changes: false });
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+});
+
 describe('a step of a sequence', () => {
   const lounge: Device = {
     id: '21',
@@ -102,6 +170,31 @@ describe('a step of a sequence', () => {
 
     await userEvent.type(field, '60');
     expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 0.6 });
+  });
+
+  it('stores a thermostat’s target as a part of its range', async () => {
+    // The editor gives the row the step it made, also between two digits.
+    const onchange = vi.fn((next: ActivityStep): void => void rerender(shown(next)));
+    const heating: Device = {
+      ...lounge,
+      commands: [
+        {
+          name: 'Temperature',
+          kind: 'slider',
+          range: [15, 32],
+          step: 0.5,
+          unit: '°C',
+          ha: { key: 'temperature' },
+        },
+      ],
+    };
+    const step = { type: 'Command', deviceId: '21', command: 'Temperature' };
+    const shown = (of: ActivityStep) => ({ ...props(of, onchange), devices: [heating] });
+    const { rerender } = render(StepRow, shown(step));
+    const field = screen.getByRole('spinbutton', { name: 'Value (°C)' });
+    await userEvent.type(field, '22.5');
+    expect(onchange).toHaveBeenLastCalledWith({ ...step, value: 0.441176 });
+    expect(field).toHaveValue(22.5);
   });
 
   it('keeps a stored value it shows, and drops it with the field emptied', async () => {
@@ -150,6 +243,17 @@ describe('a step of a sequence', () => {
     // The rows are kept by place: another step moved into this one shows its own value.
     await rerender(props({ ...step, value: 0.75 }));
     expect(screen.getByRole('spinbutton', { name: 'Value (%)' })).toHaveValue(75);
+  });
+
+  it('sets a slider to a value only, also one a key may change by a step', () => {
+    const marked: Device = {
+      ...lounge,
+      commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+    };
+    const step = { type: 'Command', deviceId: '21', command: 'Brightness' };
+    render(StepRow, { ...props(step), devices: [marked] });
+    expect(screen.getByRole('spinbutton', { name: 'Value (%)' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'What a press does' })).toBeNull();
   });
 
   it('offers no value for a command that takes none', () => {

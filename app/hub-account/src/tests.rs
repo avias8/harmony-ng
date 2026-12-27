@@ -894,6 +894,27 @@ fn watch_and_tv_grants_are_selected_by_verified_id_even_if_names_match() {
     assert_eq!(a.profiles().unwrap().len(), 1);
 }
 
+/// The labels depend on the system the test runs on: CI runs it on Linux, macOS and Windows.
+#[test]
+fn every_app_s_own_token_label_shows_under_other_devices() {
+    let hub = Fake::new();
+    let vault = Memory::default();
+    let a = hub.client(&vault);
+    let own = hub.save(&vault);
+    let labels = [App::Setup, App::Companion, App::Shell].map(crate::vault::token_label);
+    for (i, label) in labels.iter().enumerate() {
+        hub.labels.borrow_mut().push((
+            format!("tok_{:08x}", i + 2),
+            label.clone(),
+            "admin".into(),
+            "admin".into(),
+        ));
+    }
+    let devices = a.other_devices(&own).unwrap();
+    let names: Vec<_> = devices.iter().map(|d| d.name.clone()).collect();
+    assert_eq!(names, labels);
+}
+
 #[test]
 fn revoke_only_a_confirmed_sibling_app_for_the_same_owner_on_this_hub() {
     let hub = Fake::new();
@@ -1130,4 +1151,23 @@ fn email_username_setup_and_macos_vision_pro_grants_and_legacy_limit() {
         Ok(_) => panic!("expected LegacyUsernameLimit"),
     };
     assert_eq!(err, Error::LegacyUsernameLimit);
+}
+
+/// The apps save a login under this key: another value would lose the saved ones.
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+#[test]
+fn the_storage_key_of_a_saved_login_does_not_change() {
+    let profile = Profile {
+        unit: "unit-a".into(),
+        address: "192.168.1.2".parse().unwrap(),
+        name: "Living room".into(),
+        username: "admin".into(),
+        role: "admin".into(),
+        id: "tok_00000001".into(),
+        label: "Laptop".into(),
+    };
+    assert_eq!(
+        profile.storage_key().unwrap(),
+        "520527499eff5b7aa4ae7fe44305668949a4a49bd632e331c841e792341591c4"
+    );
 }

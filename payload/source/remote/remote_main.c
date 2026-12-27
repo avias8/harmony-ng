@@ -1,4 +1,5 @@
 #include "remote_ir.h"
+#include "remote_system.h"
 #include "remote_blob.h"
 #include "remote_state.h"
 #include "remote_fb.h"
@@ -297,8 +298,9 @@ static int touch_scale(int v, int max, int out) {
     return scaled;
 }
 
-/* A touch that began while the screen faded to sleep only keeps it on: the whole touch, down to
- * the lift, goes to nothing else (no button, swipe, scroll or tap) */
+/* A touch that began while the screen faded to sleep only keeps it on, and one on the dark screen
+ * only wakes it: the whole touch, down to the lift, goes to nothing else (no button, swipe, scroll
+ * or tap) */
 static bool s_touch_swallowed = false;
 static bool s_page_drag;
 
@@ -706,6 +708,7 @@ int main(int argc, char **argv) {
     pthread_t th_power, th_repeat;
     start_thread(&th_power, power_manager, "power manager"); /* without it: no blank, no suspend */
     start_thread(&th_repeat, key_repeat_thread, "key repeat"); /* without it: held keys do not repeat */
+    remote_system_init();
     remote_ir_init(); /* the IR config the Hub sent before, and the IR worker */
 
     if (!is_remote_paired() && g_current_view != VIEW_PAIRING) {
@@ -903,6 +906,7 @@ int main(int argc, char **argv) {
         ui_btpair_tick(now_ms);
         remote_stream_tick(now_ms);
         remote_blob_tick(now_ms);
+        remote_system_tick(now_ms);
         remote_ir_tick(now_ms);
         ui_ir_learn_tick(now_ms);
         if (g_touch_is_down) screen_btn_touch_tick(now_ms);
@@ -1214,17 +1218,31 @@ int main(int argc, char **argv) {
                     if (should_wake) {
                         log_power_debug("[*] Touch / Cap button wake event: type=%d, code=%d, val=%d\n",
                                         ev.type, ev.code, ev.value);
-                        if (!(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) gestures_touch_woke();
                         reset_idle_timer();
+                        if (g_screen_on && !(ev.type == EV_KEY && (ev.code == 102 || ev.code == 364))) {
+                            /* The touch only wakes: what it held since before the blank goes up, and
+                             * the rest of it, to its lift, goes to nothing */
+                            ui_press_cancel();
+                            ha_slider_touch_cancel();
+                            home_scroll_cancel();
+                            list_scroll_cancel();
+                            screen_btn_touch_up();
+                            gestures_screen_off_lift();
+                            g_touch_is_down = true;
+                            g_touch_need_down_latch = false;
+                            s_touch_swallowed = true;
+                        }
                     }
                     /* A lift with the screen off still ends the touch: a swipe's key it held goes
-                     * up (the gesture screen), whatever blanked the screen under the finger */
+                     * up (the gesture screen), or a screen button, whatever blanked the screen
+                     * under the finger */
                     if ((ev.type == EV_KEY && ev.code == 330 && ev.value == 0) ||
                         (ev.type == EV_ABS && ev.code == ABS_PRESSURE && ev.value == 0)) {
                         g_touch_is_down = false;
                         g_touch_need_down_latch = false;
                         ui_press_cancel();
                         ha_slider_touch_cancel();
+                        screen_btn_touch_up();
                         s_touch_swallowed = false;
                         gestures_screen_off_lift();
                     }
@@ -1282,6 +1300,7 @@ int main(int argc, char **argv) {
                         g_touch_need_down_latch = false;
                         printf("[*] Touch DOWN latched on SYN at (%d, %d)\n", g_touch_down_x, g_touch_down_y);
                         ui_press_begin();
+                        screen_btn_touch_up(); /* a plugin app may have taken the last touch's lift */
                         /* The gesture screen and the activity screen's handle take their touches
                          * whole: no list or page scrolls under them */
                         if (!gestures_touch_down(g_touch_down_x, g_touch_down_y)) {

@@ -33,6 +33,29 @@
 #include "bt_cmd.h"
 #include "bt_instance.h"
 
+/* bt_cmd_forward of the default instance (bt_cmd.h): bt_page to the instance with the page role,
+ * adv and adv_listen to the one with adv. Only the default one forwards, and only to another:
+ * a command never goes round. */
+static int forward_role_cmd(const char *cmd, const char *verb) {
+    bt_role_t role = strcmp(verb, "bt_page") == 0 ? BT_ROLE_PAGE : BT_ROLE_ADV;
+    if (bt_instance_has_role(role)) return 0;
+    const char *to = bt_adapters_role_id(bt_instance_config(), role);
+    char path[108];
+    if (bt_instance_is_default(to) || bt_instance_path(path, sizeof(path), to, HUB_BTSTACK_SOCK) != 0) return 0;
+    int fd = socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) return 0;
+    struct sockaddr_un sun;
+    memset(&sun, 0, sizeof(sun));
+    sun.sun_family = AF_UNIX;
+    snprintf(sun.sun_path, sizeof(sun.sun_path), "%s", path);
+    int sent = sendto(fd, cmd, strlen(cmd), MSG_DONTWAIT, (struct sockaddr *)&sun, sizeof(sun)) == (ssize_t)strlen(cmd);
+    close(fd);
+    char msg[160];
+    snprintf(msg, sizeof(msg), "%s %s instance %s (its role)", verb, sent ? "handed to" : "could not reach", to);
+    log_msg(msg);
+    return 1; /* not run here either way: this adapter has not the role */
+}
+
 /* ---- What the Hub pairs as: the keyboard (with the chosen HID pages, bt_pages.h), or the BD
  * Remote for a PS3 (bt_ps3.h) ----
  * A host reads the SDP records while it pairs and usually keeps its copy. The records are the
@@ -150,7 +173,7 @@ static uint32_t s_gap_cod = 0xffffffff;
 static void gap_identity(const char *name, uint32_t cod) {
     if (strcmp(name, s_gap_name) != 0) {
         snprintf(s_gap_name, sizeof(s_gap_name), "%s", name);
-        gap_set_local_name(name);
+        gap_set_local_name(s_gap_name);
     }
     if (cod != s_gap_cod) {
         s_gap_cod = cod;
@@ -467,6 +490,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             char msg[128];
             snprintf(msg, sizeof(msg), "Classic BT: Connection Complete: %s handle=0x%04x status=0x%02x", bd_addr_to_str(conn_addr), handle, status);
             log_msg(msg);
+            host_page_ended(conn_addr);
             /* Generic bt_page: restore spoof, disconnect if needed */
             bt_page_on_complete(conn_addr, status, handle);
             if (status == 0) {
@@ -533,23 +557,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    /* No auto-reconnect in pairing mode: the reconnecting host would end it (any HID open
-                     * clears g_host_pairing) and take the pending device link. pair_host_off reconnects. */
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host idle disconnect during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                 }
+                host_link_lost(disconn_handle, disconn_reason);
             }
             break;
         }
@@ -809,20 +819,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     g_host_hid_cid = get_target_host_hid_cid();
                     update_status(app_state == APP_READY ? "ready" : "standby");
                     update_bthid_status();
-
-                    char cur_act[64] = "-1";
-                    read_current_activity(cur_act, sizeof(cur_act));
-                    if (!g_host_pairing && cur_act[0] && strcmp(cur_act, "-1") != 0 && strcasecmp(cur_act, "poweroff") != 0) {
-                        bd_addr_t tgt;
-                        if (get_reconnect_target(tgt) && !host_manual_disconnect(tgt)) {
-                            if (!g_host_reconnect_active) {
-                                char bmsg[128];
-                                snprintf(bmsg, sizeof(bmsg), "Host HID closed during active activity (%s), auto-reconnecting to %s", cur_act, bd_addr_to_str(tgt));
-                                log_msg(bmsg);
-                                start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
-                            }
-                        }
-                    }
+                    host_closed_reconnect();
                     break;
                 }
                 default:
@@ -1065,6 +1062,7 @@ int main(int argc, const char *argv[]) {
     if (inst_err[0]) log_msg(inst_err); /* a bt_adapters.json that is not valid: one adapter */
     if (bt_instance_multi()) {
         bt_reply_instance = bt_instance_id(); /* " inst=<id>" on HELLO and link events */
+        if (bt_instance_is_default(bt_instance_id())) bt_cmd_forward = forward_role_cmd;
         char roles[64], imsg[160];
         bt_instance_roles(roles, sizeof(roles));
         snprintf(imsg, sizeof(imsg), "Instance %s, roles: %s", bt_instance_id(), roles[0] ? roles : "none");

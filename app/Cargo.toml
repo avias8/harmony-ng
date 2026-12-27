@@ -33,6 +33,9 @@ base64 = "0.22"
 # Release verification: the Ed25519 signature of sha256sums.txt (no dependencies of its own),
 # plus SHA-256 and MD5 (shared with the ssh module).
 ed25519-compact = { version = "2.1", default-features = false, features = ["std", "random"] }
+
+# Draws the Matter QR code (no dependencies of its own).
+qrcodegen = "1.8"
 getrandom = "0.4"
 md-5 = "0.11"
 sha2 = "0.11"
@@ -41,7 +44,8 @@ zeroize = "1"
 
 # USB: the HID API of Windows and macOS through hidapi (its pure-Rust Windows
 # backend); on Linux, usbfs through nusb, since the kernel ignores the Harmony
-# HID range and gives these devices no hidraw node.
+# HID range and gives these devices no hidraw node. nusb also carries fastboot
+# (bulk endpoints) on every system.
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 nusb = "0.2"
 

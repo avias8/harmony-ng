@@ -713,7 +713,7 @@ pub fn not_offered(official_listed: bool) -> &'static str {
 pub fn add_repository_offer() -> Message {
     Message::new(
         "Add the official plugin repository?",
-        "These plugins come from iranl/harmony-ng-plugins, the Hub's usual plugin source, but \
+        "These plugins come from Harmony-NG/harmony-ng-plugins, the Hub's usual plugin source, but \
          its list does not have it. Adding it changes only that list; nothing is installed.",
     )
 }

@@ -83,6 +83,25 @@ class StartUsbEthKernel6(unittest.TestCase):
         self.assertIn("modprobe ax88179_178a", calls)
         self.assertNotIn("modprobe cdc_ether", calls)
 
+    def test_ax88179a_cdc_ncm_loads_cdc_ncm(self):
+        # AX88179A/B (0b95:1790) defaults to configuration 2 (CDC-NCM, bInterfaceClass 02)
+        devs = self.root / "sys/bus/usb/devices"
+        (devs / "1-1").rename(devs / "old-1-1")
+        d = devs / "1-1.1"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "idVendor").write_text("0b95\n")
+        (d / "idProduct").write_text("1790\n")
+        (d / "speed").write_text("480\n")
+        (d / "bDeviceClass").write_text("00\n")
+        (d / "1-1.1:2.0").mkdir(exist_ok=True)
+        (d / "1-1.1:2.0" / "bInterfaceClass").write_text("02\n")
+        subprocess.run(["sh", str(self.script)], env=self.env, capture_output=True, text=True, timeout=120)
+        calls = self.log.read_text().splitlines()
+        self.assertIn("modprobe usbnet", calls)
+        self.assertIn("modprobe cdc_ether", calls)
+        self.assertIn("modprobe cdc_ncm", calls)
+        self.assertNotIn("modprobe ax88179_178a", calls)
+
 
     def test_usb_wifi_adapter_is_not_an_ethernet_adapter(self):
         # the TP-Link 802.11ac adapter (rtw88_8822bu) behind a USB hub: no Ethernet driver for it

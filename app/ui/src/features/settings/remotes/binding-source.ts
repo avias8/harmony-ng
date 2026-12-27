@@ -25,8 +25,8 @@ export const FAVORITES_OPTIONS = {
 export type StartPage = 'commands' | 'numpad' | 'favorites';
 
 /**
- * An activity's own fields, which the Hub sends for each entry: its lists, the grid's switches and
- * the page it opens on.
+ * An activity's own fields, which the Hub sends for each entry: its lists, the grid's switches, the
+ * page it opens on, its navigation keys and the order of its devices.
  */
 const OWN_FIELDS = [
   'screen_buttons',
@@ -35,6 +35,7 @@ const OWN_FIELDS = [
   'startPage',
   'numpadFirst',
   'navKeys',
+  'deviceOrder',
 ];
 
 /** The activities' "Off / idle" entry, which the editor's Off context shows. */
@@ -95,12 +96,23 @@ function withExplicitFallback(activities: Activities): Activities {
   return { ...activities, [OFF_ID]: JSON.parse(JSON.stringify(keys)) as Entry };
 }
 
+/** The number pad's fields, which the Hub reads together from one entry (numpadDeviceOf()). */
+const NUMPAD_FIELDS = ['numpadDevice', 'numpadDisabled'];
+
+/** The fallback entry's number pad fields, for an activity that gets its first field of its own. */
+function inheritedNumpad(activities: Activities): Entry {
+  const fallback = fallbackEntry(activities) ?? {};
+  return Object.fromEntries(
+    NUMPAD_FIELDS.flatMap((field) => (field in fallback ? [[field, fallback[field]]] : [])),
+  );
+}
+
 /**
  * Sets (or, with null, removes) a field of an activity's entry: a key's binding, or an option
  * such as `numpadDevice`. The Off context edits the fallback entry. When the edit would change
  * which entry is the fallback (an activity left empty, a second one filled, Off bound in a map
  * without `-1`), the fallback is first made explicit, so the keys of the other activities keep
- * resolving as they did.
+ * resolving as they did. An activity that took its number pad from the fallback keeps it.
  */
 export function withActivityKey(
   map: RemoteSlotMap,
@@ -111,9 +123,13 @@ export function withActivityKey(
   const edit = (activities: Activities): Activities => {
     const id = fallbackId(activities);
     const target = activityId === OFF_ID && explicitFallback(id) ? id! : activityId;
-    const entry: Entry = { ...activities[target] };
+    const own = activities[target];
+    const inherits = !NUMPAD_FIELDS.includes(key) && (!isEntry(own) || navOnly(own));
+    let entry: Entry = { ...own };
     if (value === null) delete entry[key];
     else entry[key] = value;
+    if (inherits && Object.keys(entry).length > 0 && !navOnly(entry))
+      entry = { ...inheritedNumpad(activities), ...entry };
     const next = { ...activities, [target]: entry };
     if (Object.keys(entry).length === 0 && !explicitFallback(target)) delete next[target];
     return next;
@@ -246,14 +262,15 @@ function onDevicePage(
   return binding && binding.confirm !== true ? { source: 'default', binding } : found;
 }
 
-/** An entry holding only its navigation keys binds nothing of its own (rf_map_entry_nav_only()). */
+/** An entry holding only its navigation keys or the order of its devices binds nothing of its own
+ * (rf_map_entry_nav_only()). */
 function navOnly(entry: Entry): boolean {
   const keys = Object.keys(entry);
-  return keys.length > 0 && keys.every((k) => k === 'navKeys');
+  return keys.length > 0 && keys.every((k) => k === 'navKeys' || k === 'deviceOrder');
 }
 
 /** The activity's number pad device, as hub_rf finds it: its own entry, or the fallback's when it has
- * none or one with only navigation keys. */
+ * none or one that binds nothing. */
 function numpadDeviceOf(activities: Activities, activityId: string): string | null {
   const own = activities[activityId];
   const entry = isEntry(own) && !navOnly(own) ? own : fallbackEntry(activities);

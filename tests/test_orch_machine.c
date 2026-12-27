@@ -34,6 +34,9 @@
  *     (orch_power_off_ex), the discrete power offs go out again, stopping then idle, no switch
  *     counted; with none to send, the empty transition
  *
+ * 12. no step is copied onto itself (Help and a restart shorten their lists in place): memcpy() does here
+ *     what the one on the Hub does with such a copy, it loses the middle of the step (__wrap_memcpy)
+ *
  * The test includes orchestrator.c to reach its queue. The plans come from a stand-in for
  * orch_build_steps() (orchestrator_queue.c builds them from the configuration; other tests check
  * that), the sends are recorded with their time. The scenarios run twice: on the machine's own thread
@@ -57,6 +60,19 @@ __thread ha_send_ctx_t *g_ha_ctx;
 __thread int g_macro_step;
 __thread int g_timed_hold;
 
+/* The memcpy() of the Hub's uClibc clears the cache lines 128 to 191 bytes ahead of its writes, while 288 bytes
+ * or more are left. With the source at the same place it has not read them yet. The suite links this one, and
+ * has gcc call it for a large struct too (tests/suite.d/26-unit-tests-b.sh). */
+static int s_self_copies;
+void *__real_memcpy(void *dst, const void *src, size_t n);
+void *__wrap_memcpy(void *dst, const void *src, size_t n);
+void *__wrap_memcpy(void *dst, const void *src, size_t n) {
+    if (dst != src || n < 288) return __real_memcpy(dst, src, n);
+    __atomic_add_fetch(&s_self_copies, 1, __ATOMIC_RELAXED);
+    memset((char *)dst + 128, 0, n - 128 - 96);
+    return dst;
+}
+
 /* the activities that exist (activity_lookup) */
 static cJSON *s_acts;
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) {
@@ -73,6 +89,10 @@ void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
+int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
+    if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
+    return hw_device_bt_host(device_id, out, outlen);
+}
 int hw_device_command_is_bt(const char *target, int match_mode, const char *command) {
     (void)target; (void)match_mode; (void)command;
     return 0;
@@ -171,12 +191,13 @@ int hw_device_command_send_ref(const char *target, int match_mode, const char *c
 void hub_events_emit(hub_event_type_t type, cJSON *payload) {
     if (type == HUB_EV_ACTIVITY_STATE) {
         const cJSON *q = cJSON_GetObjectItemCaseSensitive(payload, "queued");
-        rec("state %s %s busy=%d sending=%d queued=%s",
+        const char *to = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "target"));
+        rec("state %s %s busy=%d sending=%d queued=%s%s%s",
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "stateName")),
             cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(payload, "activity")),
             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "busy")),
             cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(payload, "sending")),
-            cJSON_IsString(q) ? q->valuestring : "null");
+            cJSON_IsString(q) ? q->valuestring : "null", to ? " to=" : "", to ? to : "");
     }
     cJSON_Delete(payload);
 }
@@ -192,6 +213,7 @@ static void on_progress(const char *activity_id, orch_state_t state, int current
 static int s_rec_warm;
 void orch_build_set_takeover(const orch_takeover_t *t) { (void)t; }
 size_t orch_build_warm_count(void) { return 0; }
+int orch_build_cut(void) { return 0; }
 int orch_build_input(const char *device_id, uint32_t key, const char *from, orch_step_t *steps, size_t max, size_t *count) {
     (void)device_id; (void)key; (void)from; (void)steps; (void)max;
     *count = 0;
@@ -467,7 +489,7 @@ static void scenario_start(void) {
               "send tv/PowerOn | send av/PowerOn | send tv/InputHdmi1 | send tv/Missing | send av/Input | send tv/Menu",
               "the commands, in order (the start tail after the main steps)");
     check_seq("state",
-              "state starting -1 busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+              "state starting -1 busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
               "state running A busy=0 sending=0 queued=null",
               "activity_state: starting, running at the Switched point (tail still to send), then sending false");
     check_seq("progress",
@@ -515,7 +537,7 @@ static void scenario_stop_tail(void) {
     check_at("send box/Home", 400);
     check_at("send box/Input", 500);
     check_seq("state",
-              "state starting A busy=1 sending=1 queued=null | state running B busy=0 sending=1 queued=null | "
+              "state starting A busy=1 sending=1 queued=null to=B | state running B busy=0 sending=1 queued=null | "
               "state running B busy=0 sending=0 queued=null",
               "activity_state: starting, running at Switched, sending false after the tail");
     check(strcmp(orch_get_current_activity(), "B") == 0, "B is running");
@@ -541,9 +563,9 @@ static void scenario_takeover(void) {
     check(strcmp(orch_get_current_activity(), "A") == 0, "A is running");
     check_seq("send", "send box/Off | send tv/Start", "C's command that went out, then A's: the rest of C is dropped");
     check_seq("state",
-              "state starting B busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
-              "state running A busy=0 sending=0 queued=null",
-              "activity_state: one start, that ends in A");
+              "state starting B busy=1 sending=1 queued=null to=C | state starting B busy=1 sending=1 queued=null to=A | "
+              "state running A busy=0 sending=1 queued=null | state running A busy=0 sending=0 queued=null",
+              "activity_state: the start again with the new target, then A runs");
     check_seq("progress C running", "", "C never completes");
     check_seq("progress A starting 0/", "progress A starting 0/2 'Starting switch...' error=0 failed=-1",
               "A's first frame, counted from its own steps");
@@ -566,7 +588,7 @@ static void scenario_power_off_during_start(void) {
     check_seq("send", "send av/Stop | send box/PowerOn | send box/PowerOff",
               "B's start ends where it was (its stop tail too), then the power off");
     check_seq("state",
-              "state starting A busy=1 sending=1 queued=null | state stopping A busy=1 sending=1 queued=null | "
+              "state starting A busy=1 sending=1 queued=null to=B | state stopping A busy=1 sending=1 queued=null to=-1 | "
               "state idle -1 busy=0 sending=1 queued=null | state idle -1 busy=0 sending=0 queued=null",
               "activity_state: starting, stopping, idle");
     check_gap("send box/PowerOn", "send box/PowerOff", 0);
@@ -613,7 +635,7 @@ static void scenario_help(void) {
     check_seq("send", "send tv/Menu | send repair tv/PowerOn | send repair tv/InputHdmi1 | send repair tv/Missing | "
                       "send repair av/Input | send repair tv/Menu",
               "the waiting tail (tv/Menu) first, then Help's steps with origin repair, the toggle left out");
-    check_seq("state", "state starting A busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+    check_seq("state", "state starting A busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
                        "state running A busy=0 sending=0 queued=null",
               "activity_state: starting, running at Switched, sending false");
     check_seq("progress A starting 0/", "progress A starting 0/7 'Help: re-sending the activity's commands' error=0 failed=-1",
@@ -668,7 +690,7 @@ static void scenario_device_job(void) {
               "no frames for the job; the switch's frames start when it takes over");
     if (rc == 1)
         check_seq("state", "state idle -1 busy=0 sending=1 queued=null | state idle -1 busy=0 sending=1 queued=A | "
-                       "state starting -1 busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+                       "state starting -1 busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
                        "state running A busy=0 sending=0 queued=null",
               "activity_state: sending for the job, the queued switch, then the switch");
     s_rec_warm = 0;
@@ -762,7 +784,7 @@ static void scenario_restart(void) {
     pump_until(idle_now, NULL, 3000);
     check_seq("send", "send tv/PowerOn | send tv/InputHdmi1 | send tv/Missing | send av/Input | send tv/Menu",
               "no stop step; the discrete power on goes out, the toggle without a state does not");
-    check_seq("state", "state starting A busy=1 sending=1 queued=null | state running A busy=0 sending=1 queued=null | "
+    check_seq("state", "state starting A busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
                        "state running A busy=0 sending=0 queued=null",
               "activity_state: starting A, running at Switched, sending false");
     check_seq("progress A starting 0/",
@@ -810,7 +832,7 @@ static void scenario_off_resend(void) {
     check(orch_power_off(0, NULL, 0) == 0, "a plain power off while off is accepted");
     pump_for(500);
     check(count_prefix("send") == 0, "without the request nothing is sent");
-    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null | state idle -1 busy=0 sending=0 queued=null",
+    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null to=-1 | state idle -1 busy=0 sending=0 queued=null",
               "the empty transition's events, as before");
     check(switches() == before, "the switch count stays");
     rec_clear();
@@ -819,7 +841,7 @@ static void scenario_off_resend(void) {
     pump_until(idle_now, NULL, 3000);
     check_seq("send", "send tv/PowerOff | send box/PowerOff", "the discrete power offs go out again");
     check_gap("send tv/PowerOff", "send box/PowerOff", 100 + 200);
-    check_seq("state", "state stopping -1 busy=1 sending=1 queued=null | state idle -1 busy=0 sending=0 queued=null",
+    check_seq("state", "state stopping -1 busy=1 sending=1 queued=null to=-1 | state idle -1 busy=0 sending=0 queued=null",
               "activity_state: stopping, then idle");
     check_seq("progress", "progress -1 stopping 0/3 'Power off again: re-sending the discrete power offs' error=0 failed=-1 | "
                           "progress -1 stopping 1/3 'tv PowerOff' error=0 failed=-1 | "
@@ -835,7 +857,7 @@ static void scenario_off_resend(void) {
     check(orch_power_off_ex(0, 1, NULL, 0) == 0, "asked, with nothing to send again the power off is accepted");
     pump_for(500);
     check(count_prefix("send") == 0, "nothing is sent");
-    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null | state idle -1 busy=0 sending=0 queued=null",
+    check_seq("state", "state stopping -1 busy=1 sending=0 queued=null to=-1 | state idle -1 busy=0 sending=0 queued=null",
               "the empty transition's events, as before");
     check(switches() == before, "the switch count stays");
 
@@ -939,6 +961,11 @@ int main(void) {
     s_real_clock = 0;
     run_all();
     reset_to("-1");
+    check(s_self_copies == 0, "no step is copied onto itself");
+    static orch_step_t one;
+    orch_step_t *volatile to = &one, *volatile from = &one;
+    *to = *from;
+    check(s_self_copies == 1, "and such a copy would have been seen");
     check(sandbox_remove(), "every file the orchestrator wrote was in the test's own folder, under a known name");
     cJSON_Delete(s_acts);
     if (g_fails) {
