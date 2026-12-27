@@ -12,7 +12,13 @@
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { Device } from '../../../lib/services/types';
   import type { DeviceForm, DeviceKinds } from './device-form';
-  import { inputCommands, inputProblems, INPUTS_MAX, INPUT_NAME_MAX_BYTES } from './device-inputs';
+  import {
+    hasInputMenu,
+    inputCommands,
+    inputProblems,
+    INPUTS_MAX,
+    INPUT_NAME_MAX_BYTES,
+  } from './device-inputs';
 
   /**
    * A device's inputs (docs/API.md 3.2, docs/ACTIVITY_FSM_DESIGN.md section 5, legacy
@@ -30,8 +36,7 @@
   let { device, kinds, form = $bindable(), refusal = null }: Props = $props();
 
   const commands = $derived(inputCommands(device));
-  /** The Hub walks to an input without a command (docs/API.md 4.6a). */
-  const switching = $derived(Boolean(device.inputSwitching));
+  const switching = $derived(hasInputMenu(device));
   const problems = $derived(inputProblems(form.inputs, commands, switching));
   const trashPaths = phosphorPaths(trashIcon);
 

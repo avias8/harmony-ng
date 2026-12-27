@@ -7,6 +7,7 @@
     chosenInput,
     draftDevices,
     inputChoices,
+    inputInCondition,
     inputTarget,
     listedInputs,
     MAX_INPUT_TARGETS,
@@ -47,7 +48,14 @@
         label={device.name}
         value={chosenInput(draft, device) ?? NONE}
         options={[
-          { value: NONE, label: t('activity_editor.no_input') },
+          {
+            value: NONE,
+            label: t(
+              inputInCondition(draft, device)
+                ? 'activity_editor.input_in_condition'
+                : 'activity_editor.no_input',
+            ),
+          },
           ...inputChoices(draft, device).map((input) => ({
             value: input,
             label: input,

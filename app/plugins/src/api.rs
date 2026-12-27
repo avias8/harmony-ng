@@ -99,9 +99,10 @@ pub fn turn_on(username: &str, password: &str) -> Call {
     )
 }
 
-/// A personal access token of role admin, for a client that cannot sign in itself (Home
-/// Assistant, a script). The Hub makes one only with its sign-in on (`409` otherwise) and shows
-/// the key only in this answer: it keeps its SHA-256. Read with [`read_new_token`].
+/// A personal access token, for a client that cannot sign in itself (Home Assistant, a script).
+/// It asks for role admin; an operator gets one of role user, and [`NewToken::role`] says which.
+/// The Hub makes one only with its sign-in on (`409` otherwise) and shows the key only in this
+/// answer: it keeps its SHA-256. Read with [`read_new_token`].
 pub fn create_token(name: &str) -> Call {
     post(
         "/api/auth/tokens",
@@ -159,7 +160,9 @@ pub fn read_activity_names(status: u16, body: &[u8]) -> Result<Vec<String>, Prob
     Ok(list.activities.into_iter().map(|a| a.name).collect())
 }
 
-/// What the Hub has, and its free space. Read with [`read::<OnHub>`](read).
+/// What the Hub has, and its free space. Read with [`read::<serde_json::Value>`](read), then
+/// [`OnHub::inventory`](crate::OnHub::inventory): `read::<OnHub>` would leave out what the space
+/// checks and the updates need.
 pub fn on_hub() -> Call {
     get("/api/plugins")
 }
@@ -205,7 +208,8 @@ pub fn install(offer: &Offer) -> Call {
     }
 }
 
-/// The firmware supplies this profile locally, with no download URL or dev mode.
+/// The firmware supplies this profile locally, with no download URL or dev mode. For a plugin the
+/// Hub lists in `bundled`: a Hub without that list refuses the restore (`400`).
 pub fn activate_bundled(id: &str, action: crate::BundledAction) -> Call {
     match action {
         crate::BundledAction::Restore => post("/api/plugins/install", json!({ "bundled": id })),
@@ -282,7 +286,7 @@ pub fn hub_error(status: u16, body: &[u8]) -> String {
 /// The answer's JSON, or why not: `401` means a session is needed.
 pub fn read<T: DeserializeOwned>(status: u16, body: &[u8]) -> Result<T, Problem> {
     match status {
-        200 => serde_json::from_slice(body).map_err(|e| Problem::BadAnswer(e.to_string())),
+        200 | 201 => serde_json::from_slice(body).map_err(|e| Problem::BadAnswer(e.to_string())),
         401 => Err(Problem::SignInNeeded),
         status => Err(Problem::Refused {
             status,
@@ -417,7 +421,7 @@ mod tests {
             .contains(r#""name":"Home Assistant""#));
         assert!(call.body.as_deref().unwrap().contains(r#""role":"admin""#));
         let body = br#"{"ok":true,"id":"tok_1","name":"Home Assistant","role":"admin","token":"pat_made-up"}"#;
-        let token = read_new_token(200, body).unwrap();
+        let token = read_new_token(201, body).unwrap();
         assert_eq!(token.token, "pat_made-up");
         assert!(!format!("{token:?}").contains("pat_"));
         let off = read_new_token(

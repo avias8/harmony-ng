@@ -1,5 +1,6 @@
 #include "http_api_network.h"
 #include "platform.h"
+#include "bt_route.h"
 #include "hub_network_util.h"
 #include "http_util.h"
 #include "config_store.h"
@@ -8,6 +9,7 @@
 #include "wifi_config.h"
 #include "http_api_ota.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -198,6 +200,79 @@ static int bg_job_state(const char *tag, int *rc) {
     return 0;
 }
 
+/* Systems on a USB stick that U-Boot-NG boots (docs/USB_BOOT.md, build/kernel6/usb_boot.sh) */
+static const char *usb_boot_script(void) {
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_USB_BOOT_SH");
+    if (t && t[0]) return t;
+#endif
+    return "/usr/lib/kernel6/usb_boot.sh";
+}
+
+/* a system name usb_boot.sh accepts (name_ok): 1 to 32 letters, digits, . _ -, not starting with a
+ * dot (no . or .., nor the folders install builds in) */
+static int usb_boot_name_ok(const char *s) {
+    size_t n = s ? strlen(s) : 0;
+    if (n == 0 || n > 32 || s[0] == '.') return 0;
+    for (size_t i = 0; i < n; i++)
+        if (!isalnum((unsigned char)s[i]) && s[i] != '.' && s[i] != '_' && s[i] != '-') return 0;
+    return 1;
+}
+
+/* the stick system this boot runs (harmony.usb=<name> from U-Boot-NG), or "" on a flash boot */
+static void usb_boot_running(char *out, size_t len) {
+    const char *path = "/proc/cmdline";
+#ifdef TEST_HARNESS
+    const char *t = getenv("HARMONY_PROC_CMDLINE");
+    if (t && t[0]) path = t;
+#endif
+    char line[1024] = "";
+    out[0] = '\0';
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(line, sizeof(line), f)) line[0] = '\0';
+    fclose(f);
+    for (char *p = line; (p = strstr(p, "harmony.usb=")); p++) {
+        if (p != line && p[-1] != ' ') continue;
+        p += strlen("harmony.usb=");
+        size_t n = strcspn(p, " \r\n");
+        snprintf(out, len, "%.*s", (int)n, p);
+        if (!usb_boot_name_ok(out)) out[0] = '\0';
+        return;
+    }
+}
+
+/* GET /api/usb-boot: running (the stick system this boot runs, "" on a flash boot) and, on a stick
+ * boot, the systems on the stick (name, size_kb) and the one U-Boot-NG boots (default, "" for the
+ * flash). On a flash boot the stick is not read: that takes the USB port to host mode. */
+static cJSON *usb_boot_json(void) {
+    char running[40], cmd[320], line[256];
+    cJSON *o = cJSON_CreateObject();
+    cJSON_AddBoolToObject(o, "ok", 1);
+    usb_boot_running(running, sizeof(running));
+    cJSON_AddStringToObject(o, "running", running);
+    cJSON *systems = cJSON_CreateArray();
+    char def[40] = "";
+    if (running[0]) {
+        snprintf(cmd, sizeof(cmd), "sh %s list 2>/dev/null", usb_boot_script());
+        FILE *f = popen(cmd, "r");
+        while (f && fgets(line, sizeof(line), f)) {
+            char mark, name[40];
+            long kb;
+            if (sscanf(line, "%c %39s %ld", &mark, name, &kb) != 3 || !usb_boot_name_ok(name)) continue;
+            cJSON *e = cJSON_CreateObject();
+            cJSON_AddStringToObject(e, "name", name);
+            cJSON_AddNumberToObject(e, "size_kb", (double)kb);
+            cJSON_AddItemToArray(systems, e);
+            if (mark == '*') snprintf(def, sizeof(def), "%s", name);
+        }
+        if (f) pclose(f);
+    }
+    cJSON_AddItemToObject(o, "systems", systems);
+    cJSON_AddStringToObject(o, "default", def);
+    return o;
+}
+
 /* /dev/sdX or /dev/sdXN: a USB disk name usb_storage.sh setup accepts */
 static int usb_disk_name_ok(const char *s) {
     size_t n = s ? strlen(s) : 0;
@@ -373,6 +448,11 @@ static cJSON *kpkg_json(void) {
     struct stat sb;
     int usb_data = slash && stat(path, &sb) == 0 && sb.st_size > 0;
     int adapter_on = wifi_usb_adapter_setting(config_store_path("ethernet.conf"));
+    /* an adapter besides the Hub's own radio in bt_adapters.json; bt_taken: this boot loaded btusb
+     * for it (rc.sh), else the adapter comes with the next restart (package missing at boot, or
+     * the adapter added to the file later) */
+    int bt_on = bt_route_multi();
+    int bt_taken = access(job_path(path, sizeof(path), "harmony_bt_adapter"), F_OK) == 0;
     cJSON *arr = cJSON_CreateArray();
     for (int i = 0; i < n; i++) {
         cJSON *p = cJSON_CreateObject();
@@ -382,14 +462,17 @@ static cJSON *kpkg_json(void) {
         const char *why = NULL;
         if (!inst && strcmp(names[i], "usb-storage") == 0 && usb_data) why = "usb-data";
         if (!inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) why = "adapter";
+        int is_bt = strcmp(names[i], "usb-bluetooth") == 0;
+        if (!inst && is_bt && bt_on) why = "bt-adapter";
         cJSON_AddBoolToObject(p, "needed", why != NULL);
-        /* the Hub cannot do without it (update.sh kpkg_required): not removable */
+        /* in use: not removable (update.sh do_kpkg_remove) */
         cJSON_AddBoolToObject(p, "used", (strcmp(names[i], "usb-storage") == 0 && usb_data) ||
-                                         (strcmp(names[i], "usb-wifi") == 0 && adapter_on));
+                                         (strcmp(names[i], "usb-wifi") == 0 && adapter_on) || (is_bt && bt_on));
         if (why) cJSON_AddStringToObject(p, "reason", why);
         if (why && strcmp(why, "adapter") == 0) cJSON_AddStringToObject(p, "driver", adapter);
-        /* installed after the boot found the adapter without it: taken at the next restart */
-        if (inst && strcmp(names[i], "usb-wifi") == 0 && adapter[0]) cJSON_AddBoolToObject(p, "restart_needed", 1);
+        /* installed, and the adapter is taken at the next restart: usb-wifi after the boot found the
+         * adapter without it, usb-bluetooth while this boot did not load btusb for the file */
+        if (inst && ((strcmp(names[i], "usb-wifi") == 0 && adapter[0]) || (is_bt && bt_on && !bt_taken))) cJSON_AddBoolToObject(p, "restart_needed", 1);
         cJSON_AddItemToArray(arr, p);
     }
     cJSON_AddItemToObject(o, "packages", arr);
@@ -840,6 +923,58 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
     /* Route: GET /api/usb-storage: data and cache on a USB stick (Linux 6.18 system) */
     if (strcmp(clean_path, "/api/usb-storage") == 0 && strcmp(method, "GET") == 0) {
         cJSON *st = usb_storage_json();
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: GET /api/usb-boot: the systems on the USB stick U-Boot-NG boots (docs/USB_BOOT.md) */
+    if (strcmp(clean_path, "/api/usb-boot") == 0 && strcmp(method, "GET") == 0) {
+        cJSON *st = usb_boot_json();
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/usb-boot {action: "default", system} | {action: "off"}: the system U-Boot-NG
+     * boots from the stick from the next start, or the flash. Only on a stick boot (the stick is
+     * mounted; a flash boot would take the USB port to host mode). */
+    if (strcmp(clean_path, "/api/usb-boot") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItemCaseSensitive(params, "action") : NULL;
+        cJSON *js = params ? cJSON_GetObjectItemCaseSensitive(params, "system") : NULL;
+        char action[16] = "", sys[40] = "", running[40], args[400];
+        if (cJSON_IsString(ja) && (strcmp(ja->valuestring, "default") == 0 || strcmp(ja->valuestring, "off") == 0))
+            snprintf(action, sizeof(action), "%s", ja->valuestring);
+        if (cJSON_IsString(js) && usb_boot_name_ok(js->valuestring))
+            snprintf(sys, sizeof(sys), "%s", js->valuestring);
+        cJSON_Delete(params);
+        usb_boot_running(running, sizeof(running));
+        if (!action[0] || (strcmp(action, "default") == 0 && !sys[0])) {
+            send_json_error(client_fd, 400, "action must be default (with system) or off");
+            close(client_fd);
+            return 1;
+        }
+        if (!running[0]) {
+            send_json_error(client_fd, 409, "The Hub runs from its flash: pick the stick's system with tools/install_usb_boot.py --use");
+            close(client_fd);
+            return 1;
+        }
+        /* action is a fixed word, sys checked (letters, digits, . _ -) */
+        if (strcmp(action, "default") == 0)
+            snprintf(args, sizeof(args), "sh %s default %s >/dev/null 2>&1", usb_boot_script(), sys);
+        else
+            snprintf(args, sizeof(args), "sh %s off >/dev/null 2>&1", usb_boot_script());
+        int rc = system(args);
+        if (rc != 0) {
+            send_json_error(client_fd, 400, strcmp(action, "default") == 0 ? "No such system on the stick" :
+                            "The stick could not be written");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *st = usb_boot_json();
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
         close(client_fd);

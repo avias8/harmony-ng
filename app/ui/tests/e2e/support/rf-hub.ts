@@ -70,6 +70,21 @@ export const empty = (slot: number) => ({
   config_version: 0,
 });
 
+/** What a Hub with changes to push lists (docs/API.md 7.1), in the Hub's order. */
+export const pendingChanges = [
+  { kind: 'device', action: 'changed', id: '1', name: 'Living Room TV' },
+  { kind: 'device', action: 'added', id: '3', name: 'Projector' },
+  { kind: 'activity', action: 'added', id: '101', name: 'Movie' },
+  { kind: 'activity', action: 'removed', id: '102', name: 'Radio' },
+  {
+    kind: 'remote_settings',
+    action: 'changed',
+    slot: 1,
+    fields: ['brightness', 'timeout', 'theme', 'language'],
+  },
+  { kind: 'remote_buttons', action: 'changed', slot: 1 },
+];
+
 export type RfStatus = Record<string, unknown>;
 
 export function rfStatus(extra: RfStatus = {}): RfStatus {
@@ -178,7 +193,14 @@ export async function fakeHub(
     maps = {} as Record<string, unknown>,
     preview = false,
     status: initial = rfStatus(),
-  }: { maps?: Record<string, unknown>; preview?: boolean; status?: RfStatus } = {},
+    layouts: stored = {} as Record<string, unknown>,
+  }: {
+    maps?: Record<string, unknown>;
+    preview?: boolean;
+    status?: RfStatus;
+    /** The web remotes, by name (docs/API.md 7.6). */
+    layouts?: Record<string, unknown>;
+  } = {},
 ): Promise<FakeHub> {
   let status = initial;
   let config: Record<string, unknown> = remoteConfig;
@@ -257,6 +279,13 @@ export async function fakeHub(
       return route.fulfill({ json: { ok: true, copiedMappings: true, copiedSettings: false } });
     },
   );
+  let layouts: unknown = { layouts: stored };
+  await page.route('**/api/ui-remote-layout', (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: layouts });
+    layouts = route.request().postDataJSON() as unknown;
+    posts.push({ path: '/api/ui-remote-layout', body: layouts });
+    return route.fulfill({ json: { ok: true } });
+  });
   await page.route('**/assets/remote_preview.js*', (route) => {
     previews.push(route.request().url());
     return preview

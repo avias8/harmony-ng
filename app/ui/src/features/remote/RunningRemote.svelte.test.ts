@@ -12,8 +12,10 @@ import { createRouter } from '../../lib/router/router.svelte';
 import type { HubHttpClient } from '../../lib/services/http';
 import { InventoryStore, type InventoryHttp } from '../../lib/services/inventory.svelte';
 import type { RemoteLayouts } from '../../lib/services/remote-layouts';
-import type { Device, RemoteSlotMap, UserRole } from '../../lib/services/types';
+import type { Device, RemoteSlotMap, RfStatusEvent, UserRole } from '../../lib/services/types';
 import { deviceStateOnFixture, deviceStateUnknownFixture } from '../../test/fixtures/deviceState';
+import { rfStatusFixture } from '../../test/fixtures/rfStatus';
+import { sleepTimerStartedFixture } from '../../test/fixtures/sleepTimer';
 import { snapshotFixture } from '../../test/fixtures/snapshot';
 import {
   lamp,
@@ -32,6 +34,12 @@ import RemoteScreen from './RemoteScreen.svelte';
 
 const stops: (() => void)[] = [];
 
+/** A Hub with the single fixes of Fix it. */
+const fixSnapshot = {
+  ...snapshotFixture,
+  hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix', 'activity_restart'] },
+};
+
 /** The Remote tab with "Watch a Movie" running on the living room devices. */
 function setup({
   layouts = { ok: true, layouts: {} },
@@ -39,6 +47,7 @@ function setup({
   devices = remoteDevicesFixture,
   admin = true,
   session = { role: admin ? 'admin' : 'user' },
+  rfStatus = null,
 }: {
   /** The Hub's layouts, or the error its read fails with; a save replaces them. */
   layouts?: RemoteLayouts | Error;
@@ -47,6 +56,8 @@ function setup({
   devices?: Device[];
   admin?: boolean;
   session?: { role: UserRole | null };
+  /** The Harmony remotes paired. */
+  rfStatus?: RfStatusEvent | null;
 } = {}) {
   const harness = activityHarness({ state: activityState(movieActivity.id, 2) });
   stops.push(harness.stop);
@@ -73,7 +84,7 @@ function setup({
   render(RemoteScreen, {
     props: {
       control: harness.control,
-      hub: harness.hub,
+      hub: Object.assign(harness.hub, { rfStatus }),
       inventory,
       session,
       noHub: false,
@@ -111,6 +122,29 @@ describe('RunningRemote', () => {
     for (const stop of stops.splice(0)) stop();
   });
 
+  it('has the volume above the arrows and three keys below', async () => {
+    const order = (names: string[]) => {
+      const buttons = screen.getAllByRole('button');
+      return names.map((name) => buttons.indexOf(screen.getByRole('button', { name })));
+    };
+    const { user, sends } = setup();
+    await findKeypad();
+    const keys = order(['Volume down', 'Mute', 'Volume up', 'Up', 'OK', 'Home', 'Back', 'Exit']);
+    expect(keys).toEqual([...keys].sort((a, b) => a - b));
+    const below = screen.getByRole('group', { name: 'Below the arrows' });
+    expect(within(below).getAllByRole('button')).toHaveLength(3);
+    await user.click(within(below).getByRole('button', { name: 'Exit' }));
+    expect(sends()).toEqual([expect.objectContaining({ command: 'Exit' })]);
+  });
+
+  it('shows no row below the arrows when its places are empty', async () => {
+    const record = { sections: [{ keys: [{ key: 'back' }] }] };
+    setup({ layouts: { layouts: { web_activity_1101: record } } });
+    await findKeypad();
+    expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled();
+    expect(screen.queryByRole('group', { name: 'Below the arrows' })).toBeNull();
+  });
+
   it('remembers the layout from App settings, and keeps volume and mute on both pages', async () => {
     const settings = render(AppSettingsScreen);
     const choice = await screen.findByRole('combobox', { name: 'Control layout' });
@@ -122,13 +156,16 @@ describe('RunningRemote', () => {
     const keypad = within(await findKeypad());
     expect(screen.queryByRole('combobox', { name: 'Control layout' })).toBeNull();
     expect(keypad.getByRole('tabpanel', { name: 'Navigation' })).toBeVisible();
-    expect(keypad.queryByRole('button', { name: 'Exit' })).toBeNull();
+    // The places below the arrows are on their page.
+    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Menu' })).toBeNull();
     const volume = keypad.getByRole('group', { name: 'Vol' });
     expect(within(volume).getByRole('button', { name: 'Volume up' })).toBeEnabled();
     await user.click(keypad.getByRole('tab', { name: 'Other keys' }));
     expect(keypad.getByRole('tabpanel', { name: 'Other keys' })).toBeVisible();
     expect(keypad.queryByRole('button', { name: 'OK' })).toBeNull();
-    expect(keypad.getByRole('button', { name: 'Exit' })).toBeEnabled();
+    expect(keypad.queryByRole('button', { name: 'Exit' })).toBeNull();
+    expect(keypad.getByRole('button', { name: 'Menu' })).toBeEnabled();
     expect(within(volume).getByRole('button', { name: 'Volume down' })).toBeEnabled();
     await user.click(within(volume).getByRole('button', { name: 'Mute' }));
     expect(sends().at(-1)?.command).toBe('Mute');
@@ -296,6 +333,29 @@ describe('RunningRemote', () => {
     expect(http.post).toHaveBeenCalledWith('/api/activity-stop', {});
   });
 
+  it('has the sleep timer of the Hub in the header, with the minutes left', async () => {
+    const { http, push, user } = setup();
+    await screen.findByRole('heading', { name: 'Watch a Movie' });
+    expect(screen.queryByRole('button', { name: 'Sleep timer' })).toBeNull();
+
+    const { hub } = snapshotFixture;
+    push({ snapshot: { ...snapshotFixture, hub: { ...hub, capabilities: ['sleep_timer'] } } });
+    const timer = await screen.findByRole('button', { name: 'Sleep timer' });
+    await user.click(timer);
+    await user.click(screen.getByRole('menuitem', { name: '1 hour' }));
+    expect(http.post).toHaveBeenCalledWith('/api/sleep-timer', {
+      minutes: 60,
+      activity: movieActivity.id,
+    });
+
+    push({
+      sleepTimer: { ...sleepTimerStartedFixture, activity: movieActivity.id, remainingS: 1500 },
+    });
+    // The fork's full header displays the time left beside the timer icon.
+    await vi.waitFor(() => expect(timer).toHaveAccessibleName('Off in 25 minutes'));
+    expect(timer).toHaveTextContent('Off in 25 minutes');
+  });
+
   it('switches to another activity from the activity name', async () => {
     const { http, user } = setup();
 
@@ -345,11 +405,46 @@ describe('RunningRemote', () => {
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     });
 
-    it('has Edit next to More keys', async () => {
-      windowWidth(840);
-      setup();
-      const more = within(await findKeypad()).getByRole('button', { name: 'More keys' });
-      expect(more.nextElementSibling).toBe(edit());
+    it.each([600, 1100])(
+      'has the remote actions available at %i px in the fork header layout',
+      async (width) => {
+        windowWidth(width);
+        const { push } = setup({ rfStatus: rfStatusFixture as RfStatusEvent });
+        push({ snapshot: fixSnapshot });
+        await findKeypad();
+
+        expect(screen.getByRole('button', { name: 'More keys' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Edit web remote' })).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Edit remotes' })).toHaveAttribute(
+          'href',
+          `#/settings/remotes/1/buttons/${movieActivity.id}`,
+        );
+        expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Fix it' })).toBeInTheDocument();
+      },
+    );
+
+    it('has only More keys, Restart and Fix it for a user', async () => {
+      windowWidth(1100);
+      const { push } = setup({ admin: false, rfStatus: rfStatusFixture as RfStatusEvent });
+      push({ snapshot: fixSnapshot });
+      await findKeypad();
+      expect(screen.getByRole('button', { name: 'More keys' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Restart' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Fix it' })).toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: 'Edit web remote' })).toBeNull();
+      expect(screen.queryByRole('link', { name: 'Edit remotes' })).toBeNull();
+    });
+
+    it('opens More keys, and gives the focus back to its button', async () => {
+      windowWidth(1100);
+      const { user } = setup();
+      await findKeypad();
+      const more = screen.getByRole('button', { name: 'More keys' });
+      await user.click(more);
+      expect(screen.getByRole('dialog', { name: 'More keys' })).toBeInTheDocument();
+      await user.keyboard('{Escape}');
+      expect(more).toHaveFocus();
     });
 
     it('offers it to admins only, once the session says so', async () => {
@@ -369,17 +464,13 @@ describe('RunningRemote', () => {
 
   describe('Fix it', () => {
     const fix = () => screen.queryByRole('button', { name: 'Fix it' });
-    const supported = {
-      ...snapshotFixture,
-      hub: { ...snapshotFixture.hub, capabilities: ['activity_help_fix'] },
-    };
 
     it('shows once the Hub has the single fixes, for every role, and opens the sheet', async () => {
       const { push, user } = setup({ admin: false });
       await findKeypad();
       expect(fix()).toBeNull();
 
-      push({ snapshot: supported });
+      push({ snapshot: fixSnapshot });
       await user.click(fix()!);
       expect(screen.getByRole('dialog', { name: 'Something not right?' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /^Resend everything/ })).toBeNull();
@@ -388,14 +479,14 @@ describe('RunningRemote', () => {
     it('is in the header on every window', async () => {
       windowWidth(1100);
       const { push } = setup();
-      push({ snapshot: supported });
+      push({ snapshot: fixSnapshot });
       expect(await screen.findByRole('button', { name: 'Fix it' })).toBeEnabled();
       expect(await findKeypad()).not.toContainElement(fix());
 
       windowWidth(839);
       document.body.innerHTML = '';
       const narrow = setup();
-      narrow.push({ snapshot: supported });
+      narrow.push({ snapshot: fixSnapshot });
       expect(await findKeypad()).not.toContainElement(fix());
       expect(fix()).toBeInTheDocument();
     });
@@ -534,6 +625,56 @@ describe('RunningRemote', () => {
         { deviceId: tv.id, command: 'VolumeUp', live: true },
         { deviceId: marantz.id, command: 'VolumeDown', live: true },
       ]);
+    });
+
+    it('sends the step of a key the map gives a slider, clicked, held and from the keyboard', async () => {
+      const dimmer: Device = {
+        id: '3009',
+        name: 'Dimmer',
+        type: 'HomeAssistant',
+        commands: [{ name: 'Brightness', kind: 'slider', by: true, ha: { key: 'brightness' } }],
+      };
+      const step = (by: number) => ({
+        action: 'device_cmd',
+        deviceId: dimmer.id,
+        command: 'Brightness',
+        by,
+      });
+      const { sends, user } = setup({
+        devices: [marantz, streamer, tvWithVolume, dimmer],
+        maps: {
+          1: { activities: { [movieActivity.id]: { VolumeUp: step(5), DirectionUp: step(-5) } } },
+        },
+      });
+      const keypad = await findKeypad();
+      const volumeUp = within(keypad).getByRole('button', { name: 'Volume up' });
+      const sent = { deviceId: dimmer.id, command: 'Brightness', live: true };
+
+      await user.click(volumeUp);
+      expect(sends()).toEqual([{ ...sent, by: 5 }]);
+      // Enter on the key, or a screen reader's press: a click without a pointer.
+      await fireEvent.click(volumeUp, { detail: 0 });
+      expect(sends()).toEqual([
+        { ...sent, by: 5 },
+        { ...sent, by: 5 },
+      ]);
+
+      vi.useFakeTimers();
+      await fireEvent.pointerDown(volumeUp, { button: 0 });
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      await fireEvent.pointerUp(volumeUp, { button: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      await fireEvent.keyDown(keypad, { key: 'ArrowUp' });
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + HOLD_BEAT_MS);
+      await fireEvent.keyUp(keypad, { key: 'ArrowUp' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sends().slice(2)).toEqual(
+        [5, -5].flatMap((by) =>
+          ['press', 'hold', 'release'].map((action) =>
+            expect.objectContaining({ ...sent, action, by }),
+          ),
+        ),
+      );
     });
 
     it('sends a key saved in the layout over the step’s choice', async () => {

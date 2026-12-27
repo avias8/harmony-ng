@@ -349,7 +349,7 @@ bool resolve_device_icon(uint16_t icon_id, const char *icon_key, const char *dev
 }
 
 /* A Home Assistant device the user gave no icon: the icon of its kind (light, switch, cover,
-   fan, media player, scenes), the theme's own where it has one, else the stock image (5.3) */
+   fan, media player, scenes, thermostat), the theme's own where it has one, else the stock image (5.3) */
 bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
     if (!group || !group[0] || !out_path || max_len == 0) return false;
     static const struct { const char *group, *keyword, *stock; } kinds[] = {
@@ -360,6 +360,7 @@ bool resolve_ha_type_icon(const char *group, char *out_path, size_t max_len) {
         { "fan",           "fan",   "/opt/luadraws/appscommon/asset/juniperHomeAutomation/9CCF9A96-B984-4AEB-9227-9B565FF74E06_on.png" },
         { "media_player",  "music", "/opt/luadraws/appscommon/asset/juniperactivity/72D0AAB4-2ED8-4644-84D2-0031BDAE356E_small.png" },
         { "scene",         "power", "/opt/luadraws/appscommon/asset/juniperHomeAutomation/power_on.png" },
+        { "climate",       NULL,    "/opt/luadraws/appscommon/asset/juniperHomeAutomation/thermostat_on.png" },
     };
     /* the icon chosen on the Hub for this kind wins (RF_MSG_HA_BRIDGE) */
     int idx = rf_ha_icon_index(group);
@@ -617,6 +618,7 @@ void load_activities(void) {
                 const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
                 resolve_activity_icon_for_id(id, 0, img_key, name, g_activities[g_activity_count].icon_path,
                                              sizeof(g_activities[0].icon_path));
+                g_activities[g_activity_count].music = false;
                 g_activity_count++;
             }
         }
@@ -773,6 +775,12 @@ void save_rf_config(void) {
         }
         if (g_rf_buttons[i].confirm) {
             cJSON_AddNumberToObject(b, "confirm", g_rf_buttons[i].confirm);
+        }
+        if (g_rf_buttons[i].has_long) {
+            cJSON_AddNumberToObject(b, "long", g_rf_buttons[i].has_long);
+        }
+        if (g_rf_buttons[i].has_double) {
+            cJSON_AddNumberToObject(b, "double", g_rf_buttons[i].has_double);
         }
         cJSON_AddItemToArray(btns, b);
     }
@@ -1024,9 +1032,15 @@ void load_rf_config(void) {
                 cJSON *jw = cJSON_GetObjectItem(b, "width");
                 cJSON *jio = cJSON_GetObjectItem(b, "icon_only");
                 cJSON *jcf = cJSON_GetObjectItem(b, "confirm");
+                cJSON *jlg = cJSON_GetObjectItem(b, "long"); /* neither in a file saved before they were kept */
+                cJSON *jdb = cJSON_GetObjectItem(b, "double");
                 g_rf_buttons[g_rf_button_count].width = (jw && cJSON_IsNumber(jw)) ? (uint8_t)(jw->valueint & RF_BTN_WIDTH_MASK) : 0;
                 g_rf_buttons[g_rf_button_count].icon_only = (jio && (cJSON_IsTrue(jio) || (cJSON_IsNumber(jio) && jio->valueint != 0))) ? 1 : 0;
                 g_rf_buttons[g_rf_button_count].confirm = (jcf && (cJSON_IsTrue(jcf) || (cJSON_IsNumber(jcf) && jcf->valueint != 0))) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].ui_state = RF_UI_STATE_UNKNOWN; /* the Hub sends it again */
+                g_rf_buttons[g_rf_button_count].ui_level = RF_UI_LEVEL_NONE;
+                g_rf_buttons[g_rf_button_count].has_long = (jlg && cJSON_IsNumber(jlg) && jlg->valueint != 0) ? 1 : 0;
+                g_rf_buttons[g_rf_button_count].has_double = (jdb && cJSON_IsNumber(jdb) && jdb->valueint != 0) ? 1 : 0;
                 add_act_trigger(&g_rf_buttons[g_rf_button_count]);
                 g_rf_button_count++;
             }
@@ -1110,6 +1124,7 @@ void build_activity_list(void) {
                                      g_rf_activities[i].icon, g_rf_activities[i].name,
                                      g_activities[g_activity_count].icon_path,
                                      sizeof(g_activities[0].icon_path));
+        g_activities[g_activity_count].music = (g_rf_activities[i].ui_flags & RF_ACT_FLAG_MUSIC) != 0;
         g_activity_count++;
     }
     sort_activity_list();
@@ -1153,14 +1168,20 @@ void load_activity_usage(void) {
     fclose(f);
 }
 
-/* Most used first when that order is chosen; equal counts keep the web UI's order */
+/* Whether a belongs before b, which the Hub sent first. With Activity Pages on, music comes last,
+ * so each page is one run of the list; in it (or in the one list) the most used come first when
+ * that order is chosen. */
+static bool activity_before(const activity_item_t *a, const activity_item_t *b) {
+    if (g_activity_pages && a->music != b->music) return b->music;
+    return g_activity_order == ACTIVITY_ORDER_MOST_USED && activity_uses(a->id) > activity_uses(b->id);
+}
+
+/* Activities neither of which belongs before the other keep the web UI's order */
 static void sort_activity_list(void) {
-    if (g_activity_order != ACTIVITY_ORDER_MOST_USED) return;
     for (int i = 1; i < g_activity_count; i++) {
         activity_item_t item = g_activities[i];
-        unsigned uses = activity_uses(item.id);
         int j = i - 1;
-        while (j >= 0 && activity_uses(g_activities[j].id) < uses) {
+        while (j >= 0 && activity_before(&item, &g_activities[j])) {
             g_activities[j + 1] = g_activities[j];
             j--;
         }
@@ -1369,6 +1390,7 @@ void load_settings_conf(void) {
             else if (strcmp(key, "order") == 0) {
                 g_activity_order = strcmp(sval, "used") == 0 ? ACTIVITY_ORDER_MOST_USED : ACTIVITY_ORDER_YOURS;
             }
+            else if (strcmp(key, "activity_pages") == 0) g_activity_pages = strcmp(sval, "1") == 0;
             else if (strcmp(key, "font_size") == 0) {
                 if (strcmp(sval, "large") == 0 || val == RF_FONT_LARGE) g_font_size = RF_FONT_LARGE;
                 else if (strcmp(sval, "xlarge") == 0 || val == RF_FONT_XLARGE) g_font_size = RF_FONT_XLARGE;
@@ -1451,6 +1473,7 @@ void save_settings_conf(void) {
         "theme_night=%s\n"
         "layout=%s\n"
         "order=%s\n"
+        "activity_pages=%d\n"
         "font_size=%d\n"
         "row_size=%d\n"
         "numpad_enabled=%d\n"
@@ -1491,6 +1514,7 @@ void save_settings_conf(void) {
         g_home_layout == HOME_LAYOUT_GRID ? "grid" : g_home_layout == HOME_LAYOUT_LIST ? "list"
                                  : g_home_layout == HOME_LAYOUT_CAROUSEL ? "carousel" : "theme",
         g_activity_order == ACTIVITY_ORDER_MOST_USED ? "used" : "yours",
+        g_activity_pages ? 1 : 0,
         g_font_size,
         g_row_size,
         g_numpad_enabled ? 1 : 0,

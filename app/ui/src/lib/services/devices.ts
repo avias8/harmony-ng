@@ -194,20 +194,29 @@ export function commandSlot({ id, transport, plugin }: DeviceCommand): {
 }
 
 /**
- * Which of a device's commands a binding names: by its stable id, else by its name and transport,
- * else by its name (the first of that name), else by either without letter case, as the Hub
- * compares names (device_cmd_find.h); -1 when none matches.
+ * Which of a device's commands a binding names: by its stable id, else by its name, transport and
+ * plugin, else by its name and transport, else by its name (the first of that name), else by those
+ * without letter case, as the Hub compares names (device_cmd_find.h); -1 when none matches.
  */
 export function commandIndex(
   commands: readonly DeviceCommand[],
-  { command, commandId, transport }: { command?: string; commandId?: string; transport?: string },
+  {
+    command,
+    commandId,
+    transport,
+    plugin,
+  }: { command?: string; commandId?: string; transport?: string; plugin?: string },
 ): number {
   const exact = (each: DeviceCommand) => each.name === command;
   const folded = (each: DeviceCommand) => each.name.toLowerCase() === command?.toLowerCase();
+  const inTransport = (named: typeof exact, each: DeviceCommand) =>
+    Boolean(transport) && named(each) && each.transport === transport;
   const tries = [
     (each: DeviceCommand) => commandId !== undefined && String(each.id) === commandId,
     ...[exact, folded].flatMap((named) => [
-      (each: DeviceCommand) => Boolean(transport) && named(each) && each.transport === transport,
+      (each: DeviceCommand) =>
+        Boolean(plugin) && inTransport(named, each) && each.plugin === plugin,
+      (each: DeviceCommand) => inTransport(named, each),
       named,
     ]),
   ];
@@ -251,16 +260,25 @@ export function sendDeviceCommand(
     live = true,
     action = 'tap',
     value,
+    by,
   }: {
     live?: boolean;
     action?: KeyAction;
     /** A fixed value the command takes (docs/API.md 5.1, 12.4). */
     value?: number | string;
+    /** Instead of `value`: how much a Home Assistant slider changes by. */
+    by?: number;
   } = {},
 ): Promise<unknown> {
   const named = typeof command.transport === 'string' && command.transport !== '';
   const slot = named || !live ? commandSlot(command) : {};
-  const body = { deviceId, command: command.name, ...slot, ...(value !== undefined && { value }) };
+  const body = {
+    deviceId,
+    command: command.name,
+    ...slot,
+    ...(value !== undefined && { value }),
+    ...(by !== undefined && { by }),
+  };
   if (!live) return http.post('/api/ir-send', body, { timeoutMs: QUEUED_SEND_TIMEOUT_MS });
   // A tap is the route's default: its body stays as it was.
   const key = { ...body, ...(action !== 'tap' && { action }), live: true };

@@ -560,6 +560,9 @@ if [ -n "$_net_mgr" ]; then
   fi
 fi
 
+# No Hub service starts in either case below: the light flashes red slowly (hub_led.h
+# HUB_LED_FAILED, docs/HUB_LED.md) instead of the green of a Hub that is starting
+[ -n "$PLATFORM_MISMATCH$SWITCH_UNFINISHED" ] && echo 3 > /sys/class/input/input0/led 2>/dev/null
 # Programs of another platform (4b): none of them is started
 [ -n "$PLATFORM_MISMATCH" ] && exit 0
 # Nor new and old ones together
@@ -740,6 +743,101 @@ cap_log() {
     fi
 
     # 6.3 BTstack Bluetooth Engine
+    # One hub_btstack per Bluetooth adapter (bt_adapters.json, docs/API.md 6.10): "default" in 6.3
+    # as always (the CSR chip on the UART), each other id ($_bt_named, from hub_btstack
+    # --list-instances) by bt_named_tick with its state in _pid_bt_<id>, _started_bt_<id>, ...
+    # With no other id everything below is as with one adapter.
+    # state set once; the functions are (re)defined each pass, which costs nothing
+    [ -n "${_bt_init:-}" ] || { _bt_sig=""; _bt_listed=0; _bt_named=""; _bt_init=1; }
+    # hciN of the Hub's own radio, the one on the UART: a USB adapter plugged in at boot comes
+    # before hciattach and may be hci0. "hci99", a number no Hub has, when none is on a serial port
+    # (not attached): hciconfig reads the digits after "hci", and a name without any is hci0 to it.
+    # hci0 with one adapter and no dongle kept from this boot (/tmp/harmony_bt_adapter: btusb stays
+    # loaded until the next restart), and when nothing says (no class folder, no device links, no readlink)
+    bt_uart_hci() {
+      { [ -n "$_bt_named" ] || [ -e /tmp/harmony_bt_adapter ]; } && [ -d /sys/class/bluetooth ] || { echo hci0; return; }
+      _u=""; _any=0; _links=0
+      for _h in /sys/class/bluetooth/hci*; do
+        [ -e "$_h" ] || continue
+        _any=1
+        _hd=$(readlink -f "$_h/device" 2>/dev/null)
+        [ -n "$_hd" ] && [ -e "$_h/device" ] || continue
+        _links=1
+        case "$_hd" in *serial*|*/tty/*) _u=${_h##*/}; break ;; esac
+      done
+      if [ -n "$_u" ]; then echo "$_u"
+      elif [ "$_any" = 1 ] && [ "$_links" = 0 ]; then echo hci0
+      else echo hci99; fi
+    }
+    _bt_uh=$(bt_uart_hci)
+    # the default instance runs (with other instances pidof cannot tell which one it is)
+    bt_default_alive() {
+      [ -z "$_bt_named" ] && { pidof hub_btstack >/dev/null 2>&1; return; }
+      _bp=$(cat /tmp/hub_btstack.pid 2>/dev/null)
+      [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null
+    }
+    bt_kill_default() {
+      if [ -z "$_bt_named" ]; then killall -9 hub_btstack 2>/dev/null; return 0; fi
+      _bp=$(cat /tmp/hub_btstack.pid 2>/dev/null)
+      [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null && kill -9 "$_bp" 2>/dev/null
+      [ -n "$_pid_btstack" ] && kill -9 "$_pid_btstack" 2>/dev/null
+      return 0
+    }
+    # one supervisor pass for instance $1: started when not running, with the same backoff as 6.3.
+    # A USB adapter that is not plugged in makes it exit at once (code 3): retried at the backoff,
+    # and logged once, or a dongle left out would push the boot out of the log.
+    bt_named_tick() {
+      _bi=$1
+      eval "_np=\${_pid_bt_$_bi:-}; _ns=\${_started_bt_$_bi:-0}; _nd=\${_delay_bt_$_bi:-0}; _nb=\${_backoff_bt_$_bi:-5}; _nm=\${_miss_bt_$_bi:-0}"
+      _alive=0
+      if [ -n "$_np" ] && [ "/proc/$_np/exe" -ef "$_bt_bin" ]; then
+        _alive=1
+      else
+        _bp=$(cat "/tmp/hub_btstack-$_bi.pid" 2>/dev/null)
+        [ -n "$_bp" ] && grep -q hub_btstack "/proc/$_bp/cmdline" 2>/dev/null && _alive=1
+      fi
+      if [ "$_alive" = 1 ]; then
+        if [ "$_ns" -gt 0 ]; then
+          if [ $(( _now - _ns )) -ge 60 ] 2>/dev/null; then
+            [ "$_nm" = 1 ] && echo "$(date) BTstack ($_bi): its adapter is plugged in now, running" >> "$LOG"
+            _nb=5; _nm=0
+          fi
+        else
+          _ns=$_now
+        fi
+        _nd=0
+      else
+        if [ "$_ns" -gt 0 ]; then
+          [ $(( _now - _ns )) -ge 60 ] 2>/dev/null && _nb=5
+          _nd=$(( _now + _nb ))
+          # its exit code, only once it is surely gone: wait must never hold the supervisor
+          _nx=0
+          if [ -n "$_np" ] && { [ ! -d "/proc/$_np" ] || grep -q '^State:.*Z' "/proc/$_np/status" 2>/dev/null; }; then
+            wait "$_np" 2>/dev/null
+            _nx=$?
+          fi
+          if [ "$_nx" != 3 ]; then
+            _nm=0
+            echo "$(date) BTstack ($_bi) exited, retry in ${_nb}s" >> "$LOG"
+          elif [ "$_nm" = 0 ]; then
+            _nm=1
+            echo "$(date) BTstack ($_bi): its adapter is not plugged in, looking for it every 80 s at most (not logged again)" >> "$LOG"
+          fi
+          [ "$_nb" -lt 60 ] && _nb=$(( _nb + _nb ))
+          _ns=0
+          _np=""
+        fi
+        if [ "$_now" -ge "$_nd" ]; then
+          _no=$LOG
+          if [ "$_nm" = 1 ]; then _no=/dev/null; else echo "$(date) Starting BTstack backend ($_bi)..." >> "$LOG"; fi
+          "$_bt_bin" --instance "$_bi" >> "$_no" 2>&1 &
+          _np=$!
+          _ns=$_now
+          _nd=0
+        fi
+      fi
+      eval "_pid_bt_$_bi=\$_np; _started_bt_$_bi=\$_ns; _delay_bt_$_bi=\$_nd; _backoff_bt_$_bi=\$_nb; _miss_bt_$_bi=\$_nm"
+    }
     _bt_bin=""
     [ -x /data/harmony/bin/hub_btstack ] && _bt_bin=/data/harmony/bin/hub_btstack
     if [ -f /data/harmony/bt_disabled.conf ]; then
@@ -747,16 +845,42 @@ cap_log() {
         echo "$(date) BT disabled flag detected, stopping BTstack..." >> "$LOG"
         killall -9 hub_btstack 2>/dev/null || true
         [ -n "$_pid_btstack" ] && kill -9 "$_pid_btstack" 2>/dev/null || true
-        hciconfig hci0 down 2>/dev/null || true
+        hciconfig "$_bt_uh" down 2>/dev/null || true
       fi
       _started_btstack=0
       _delay_btstack=0
       _pid_btstack=""
+      for _bi in $_bt_named; do eval "_pid_bt_$_bi=''; _started_bt_$_bi=0; _delay_bt_$_bi=0"; done
     else
+      # bt_adapters.json read again when it changed: the instances it lists, and every running
+      # hub_btstack restarted (each reads its roles once, at its start)
+      _bt_sig_now=""
+      [ -f /data/harmony/config/bt_adapters.json ] && _bt_sig_now=$(md5sum < /data/harmony/config/bt_adapters.json 2>/dev/null)
+      if [ -n "$_bt_bin" ] && { [ "$_bt_listed" = 0 ] || [ "$_bt_sig_now" != "$_bt_sig" ]; }; then
+        # without the file there is only the default instance: hub_btstack not run to say so
+        _bt_all=default
+        [ -n "$_bt_sig_now" ] && _bt_all=$("$_bt_bin" --list-instances 2>/dev/null)
+        # an answer always has "default": without it the call failed, asked again at the next pass
+        if echo "$_bt_all" | grep -qx default; then
+          _bt_new=$(echo "$_bt_all" | grep -vx default | grep -v '[^a-z0-9]' | tr '\n' ' ')
+          if [ "$_bt_listed" = 1 ]; then
+            echo "$(date) bt_adapters.json changed (adapters: default $_bt_new), restarting hub_btstack" >> "$LOG"
+            # -9 for one that does not stop: left running, it would count as the default instance
+            killall hub_btstack 2>/dev/null && { sleep 1; killall -9 hub_btstack 2>/dev/null; }
+            # the default starts again at once too, not after its backoff
+            _delay_btstack=0; _backoff_btstack=5; _started_btstack=0; _pid_btstack=""
+          fi
+          _bt_named=$_bt_new
+          for _bi in $_bt_named; do eval "_pid_bt_$_bi=''; _started_bt_$_bi=0; _delay_bt_$_bi=0; _backoff_bt_$_bi=5; _miss_bt_$_bi=0"; done
+          _bt_uh=$(bt_uart_hci)
+          _bt_sig=$_bt_sig_now
+          _bt_listed=1
+        fi
+      fi
       if [ -f /tmp/hub_btstack.lock ]; then
         _delay_btstack=0
         _backoff_btstack=5
-        if ! pidof hub_btstack >/dev/null 2>&1 && { [ -z "$_pid_btstack" ] || [ ! -d "/proc/$_pid_btstack" ]; }; then
+        if ! bt_default_alive && { [ -z "$_pid_btstack" ] || [ ! -d "/proc/$_pid_btstack" ]; }; then
           _started_btstack=0
           _pid_btstack=""
         fi
@@ -771,7 +895,7 @@ cap_log() {
       fi
 
       if [ -n "$_bt_bin" ] && [ ! -f /tmp/hub_btstack.lock ]; then
-        if { [ -n "$_pid_btstack" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || pidof hub_btstack >/dev/null 2>&1; then
+        if { [ -n "$_pid_btstack" ] && [ "/proc/$_pid_btstack/exe" -ef "$_bt_bin" ]; } || bt_default_alive; then
           if [ "$_started_btstack" -gt 0 ]; then
             _ran=$(( _now - _started_btstack ))
             [ "$_ran" -ge 60 ] 2>/dev/null && _backoff_btstack=5
@@ -792,23 +916,78 @@ cap_log() {
           if [ "$_now" -ge "$_delay_btstack" ]; then
             _up=$(cut -d. -f1 /proc/uptime 2>/dev/null)
             if [ "${_up:-0}" -ge 60 ] 2>/dev/null && ! pidof bccmd >/dev/null 2>&1 && \
-               { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig hci0 >/dev/null 2>&1; }; then
-              echo "$(date) Bluetooth radio not attached (hciattach/hci0 missing), re-attaching..." >> "$LOG"
-              killall -9 hub_btstack 2>/dev/null || true
+               { ! pidof hciattach >/dev/null 2>&1 || ! hciconfig "$_bt_uh" >/dev/null 2>&1; }; then
+              echo "$(date) Bluetooth radio not attached (hciattach/$_bt_uh missing), re-attaching..." >> "$LOG"
+              bt_kill_default
               killall -9 hciattach 2>/dev/null || true
               sleep 1
 
-              bt_attach >> "$LOG" 2>&1
-            fi
-
-            if bt_available; then
-              if hciconfig hci0 >/dev/null 2>&1 && ! hciconfig hci0 2>/dev/null | grep -q 'UP'; then
-                hciconfig hci0 up 2>> "$LOG" || echo "$(date) Bluetooth hci0 up failed" >> "$LOG"
-                hciconfig hci0 sspmode 1 2>/dev/null || true
+              _bcsp="-t bcsp -b 115200"
+              if [ ! -f /tmp/pskeys.psr ]; then
+                _mfg=/dev/$(grep mfg /proc/mtd 2>/dev/null | cut -d: -f1)
+                _hw_ver=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' "$_mfg" 2>/dev/null)
+                _bcsp="-t bcsp"
+                _bname=$(bccmd $_bcsp buildname 2>/dev/null) || {
+                  _bcsp="-t bcsp -b 115200"
+                  _bname=$(bccmd $_bcsp buildname 2>/dev/null)
+                }
+                case "$_bname" in
+                  *A06*) _pskeys=csr8811-a06.psr ;;
+                  *A08*) case "$_hw_ver" in
+                    00.40) _pskeys=csr8811-a08-pb1.psr ;;
+                    *)     _pskeys=csr8811-a08.psr ;;
+                  esac ;;
+                  *) _pskeys="" ;;
+                esac
+                if [ -n "$_pskeys" ]; then
+                  if [ -f "/lib/firmware/$_pskeys" ]; then
+                    cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
+                  else
+                    # The stock file is gone (a factory reset by the kernel of v4.0.0 erased it, #602):
+                    # its board settings alone (26 MHz clock, BCSP, 115200 baud, sleep, clock request,
+                    # TX power, crystal trim) are enough to attach; CSR's ROM patches are missing
+                    echo "$(date) Bluetooth: /lib/firmware/$_pskeys (stock firmware) is missing, starting with the basic settings, without the chip's patches (docs/FIRST_INSTALL_HUB.md)" >> "$LOG"
+                    case "$_pskeys" in
+                      *-a08.psr)     _keys="0x0021=0x0004 0x0017=0x0004 0x01f6=0x0019" ;;
+                      *-a08-pb1.psr) _keys="0x0021=0x0014 0x01f6=0x0035" ;;
+                      *)             _keys="0x0021=0x0014" ;;
+                    esac
+                    echo "&0x01ea = 0x0001 0xc200" > /tmp/pskeys.psr.new
+                    for _k in 0x01fe=0x6590 0x01f9=0x0001 0x2578=0x0008 0x0246=0x0000 $_keys; do
+                      echo "&${_k%=*} = ${_k#*=}" >> /tmp/pskeys.psr.new
+                    done
+                  fi
+                  for _i in 1 2 3 4 5; do
+                    [ -f /sys/class/net/ath0/address ] && break
+                    sleep 1
+                  done
+                  cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
+                  mv /tmp/pskeys.psr.new /tmp/pskeys.psr
+                elif [ -n "$_bname" ]; then
+                  echo "$(date) Bluetooth cannot start: no key file is known for this chip ($_bname)" >> "$LOG"
+                else
+                  echo "$(date) The Bluetooth chip does not answer (bccmd buildname)" >> "$LOG"
+                fi
+              fi
+              if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then
+                bccmd $_bcsp psload -r /tmp/pskeys.psr 2>/dev/null || \
+                  { [ "$_bcsp" != "-t bcsp" ] && bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null; } || true
                 sleep 1
               fi
 
-              if bt_available && hciconfig hci0 >/dev/null 2>&1; then
+              [ -f /tmp/hub_btstack.lock ] || hciconfig "$_bt_uh" >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
+              _bt_uh=$(bt_uart_hci) # hciattach just made it
+              sleep 1
+            fi
+
+            if [ ! -f /tmp/hub_btstack.lock ]; then
+              if ! hciconfig "$_bt_uh" 2>/dev/null | grep -q 'UP'; then
+                hciconfig "$_bt_uh" up 2>/dev/null || true
+                hciconfig "$_bt_uh" sspmode 1 2>/dev/null || true
+                sleep 1
+              fi
+
+              if hciconfig "$_bt_uh" >/dev/null 2>&1; then
                 echo "$(date) Starting BTstack backend..." >> "$LOG"
                 _started_btstack=$_now
                 _delay_btstack=0
@@ -828,6 +1007,10 @@ cap_log() {
             fi
           fi
         fi
+      fi
+      # the other adapters' instances (not while the lock holds hub_btstack back)
+      if [ -n "$_bt_bin" ] && [ -n "$_bt_named" ] && [ ! -f /tmp/hub_btstack.lock ]; then
+        for _bi in $_bt_named; do bt_named_tick "$_bi"; done
       fi
     fi
 

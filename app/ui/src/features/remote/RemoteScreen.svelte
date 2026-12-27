@@ -28,6 +28,7 @@
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
+  import { activityBarWindow } from './wide-window.svelte';
 
   interface Props {
     control?: ActivityControl;
@@ -58,7 +59,7 @@
   const isAdmin = $derived(session.role === 'admin');
   const noHubPaths = phosphorPaths(hubIcon);
 
-  // The devices line of each card; read again when the devices change on the Hub. The screen
+  // The devices line of each activity; read again when the devices change on the Hub. The screen
   // follows the inventory it opened with: the shell never passes another one. With no Hub there
   // is nothing to read, and the bundle's own origin would answer with an error.
   // svelte-ignore state_referenced_locally
@@ -233,6 +234,8 @@
     <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
+
+{#snippet editRemotes()}<EditRemotes status={hub.rfStatus} iconOnly />{/snippet}
 
 {#snippet manageHubs()}
   <Button href="#/settings/hubs">{t('remote.manage_hubs')}</Button>

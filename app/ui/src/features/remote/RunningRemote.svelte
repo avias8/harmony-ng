@@ -1,5 +1,6 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
+  import moreIcon from '@phosphor-icons/core/assets/regular/numpad.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import restartIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
@@ -23,13 +24,14 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
+  import SleepTimerMenu from '../shell/SleepTimerMenu.svelte';
   import ActivityStates from './ActivityStates.svelte';
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
-  import { activityKeys, readRemoteMaps } from './mapped-keys';
+  import { activityKeys, readRemotes } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { expandedWindow } from './wide-window.svelte';
+  import { activityBarWindow, expandedWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
@@ -39,7 +41,15 @@
   interface Props {
     control: Pick<
       ActivityControl,
-      'activities' | 'currentId' | 'startActivity' | 'powerOff' | 'dismissFailure' | 'restart'
+      | 'activities'
+      | 'currentId'
+      | 'startActivity'
+      | 'powerOff'
+      | 'dismissFailure'
+      | 'hub'
+      | 'setSleepTimer'
+      | 'sleepTimerSupported'
+      | 'restart'
     >;
     activity: Activity;
     /** Every device of the Hub: an on-screen button may send to one outside the activity. */
@@ -56,6 +66,8 @@
     sender?: CommandSender;
     /** From 840 px (section 6.1): the grid of keys beside the block. */
     expanded?: { readonly current: boolean };
+    /** Under the activity bar (section 6.2): a header without what the bar has. */
+    barred?: { readonly current: boolean };
     /**
      * Editing the remote and sending the whole start sequence again are for admins (API.md 11.5).
      */
@@ -73,12 +85,14 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     expanded = expandedWindow(),
+    barred = activityBarWindow(),
     canEdit = false,
   }: Props = $props();
 
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const editPaths = phosphorPaths(editIcon);
+  const morePaths = phosphorPaths(moreIcon);
   const fixPaths = phosphorPaths(fixIcon);
   const restartPaths = phosphorPaths(restartIcon);
   const uid = $props.id();
@@ -87,13 +101,15 @@
   // 7.4) over the devices' guess, which is all there is when they cannot be read.
   let maps = $state.raw<readonly RemoteSlotMap[] | null>(null);
   async function loadMaps(): Promise<void> {
-    maps = await readRemoteMaps(http);
+    maps = (await readRemotes(http)).map(({ map }) => map);
   }
   void loadMaps();
   const keys = $derived(activityKeys(activity, inventory, maps ?? []));
   const visibleDevices = $derived(keys.own.filter((d) => !d.hideInDevicesTab));
   let switchOpen = $state(false);
   let fixOpen = $state(false);
+  let moreOpen = $state(false);
+  const editHref = $derived('#' + fillPattern('/remote/edit/:id', { id: activity.id }));
   const canFix = $derived(hub.snapshot?.hub.capabilities.includes('activity_help_fix') ?? false);
   // Restart: the activity's start sequence again, without its stop (docs/API.md 4.3b). Starting
   // and stopping are for every role, and so is this.
@@ -156,6 +172,8 @@
     {sender}
     wide={expanded}
     {moreActions}
+    moreButton={true}
+    bind:moreOpen
   />
   {#if visibleDevices.length}
     <div class="access" role="group" aria-label={t('nav.devices')}>
@@ -166,7 +184,9 @@
       {/each}
     </div>
   {/if}
-  {#if !expanded.current}{@render editRemotes()}{/if}
+  {#if canEdit}
+    <EditRemotes status={hub.rfStatus} activityId={activity.id} />
+  {/if}
 </div>
 
 <SwitchActivitySheet
@@ -196,13 +216,8 @@
 />
 
 {#snippet moreActions()}
-  {#if expanded.current}{@render editRemotes()}{/if}
   {#if canEdit}
-    <Button
-      variant="tonal"
-      size="small"
-      href={'#' + fillPattern('/remote/edit/:id', { id: activity.id })}
-    >
+    <Button variant="tonal" size="small" href={editHref}>
       <Icon paths={editPaths} size={20} />{t('remote_edit.title')}
     </Button>
   {/if}
@@ -218,10 +233,6 @@
   />
 {/snippet}
 
-{#snippet editRemotes()}
-  {#if canEdit}<EditRemotes status={hub.rfStatus} activityId={activity.id} />{/if}
-{/snippet}
-
 {#snippet fix()}
   <IconButton
     aria-label={t('terms.fix_it')}
@@ -233,6 +244,8 @@
 {/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
+{#snippet moreGlyph()}<Icon paths={morePaths} />{/snippet}
+{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 {#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
 {#snippet restartGlyph()}<Icon paths={restartPaths} />{/snippet}
 
@@ -301,10 +314,6 @@
     font-size: var(--size-remote-title);
     font-weight: 650;
     letter-spacing: -0.025em;
-  }
-
-  .title:focus {
-    outline: none;
   }
 
   .switch {

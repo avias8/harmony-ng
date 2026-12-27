@@ -1,11 +1,14 @@
 #define _GNU_SOURCE
 #include "rf_sync.h"
+#include "rf_config_push.h"
 #include "rf_sleep.h"
 #include "rf_receiver.h"
+#include "rf_cmdstate.h"
 #include "rf_step_state.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_pending.h"
 #include "timezone_db.h"
 #include "harmony_version.h"
 #include "ota_channel.h"
@@ -219,6 +222,7 @@ void save_remote_config_backup(uint8_t slot, const uint8_t *p) {
             }
         }
         free(txt);
+        rf_pending_settings_sent(slot);
     }
 }
 
@@ -529,14 +533,26 @@ void rf_sync_cache_invalidate(void) {
     s_ota_cache_epoch = 0;
 }
 
+/* "<version> <RF_PUSH_REVISION>". An older hub_rf reads the first number and writes only that one. */
 void rf_config_version_bump(void) {
     g_config_version++;
     if (g_config_version == 0) g_config_version = 1;
     char vline[16];
-    snprintf(vline, sizeof(vline), "%d\n", g_config_version);
+    snprintf(vline, sizeof(vline), "%d %d\n", g_config_version, RF_PUSH_REVISION);
     if (atomic_file_write_str("/data/harmony/config_version", vline) != 0) {
         fprintf(stderr, "[-] Could not save /data/harmony/config_version\n");
     }
+}
+
+void rf_config_version_load(void) {
+    int version = 0, revision = 0;
+    FILE *vf = fopen("/data/harmony/config_version", "r");
+    if (vf) {
+        if (fscanf(vf, "%d %d", &version, &revision) < 1 || version < 0) version = 0;
+        fclose(vf);
+    }
+    g_config_version = (uint8_t)version;
+    if (g_config_version == 0 || revision != RF_PUSH_REVISION) rf_config_version_bump();
 }
 
 static void get_cached_tz_prefix(uint32_t now, char *out_prefix, uint8_t *out_len) {
@@ -912,6 +928,7 @@ void *activity_sync_worker(void *arg) {
             }
             rf_sleep_poll(); /* the sleep timer icon on the remotes */
             rf_receiver_poll(); /* the volume and sound mode on the remotes */
+            rf_cmdstate_poll(); /* the reported state of commands on the remotes' buttons */
         }
         usleep(200000);
     }

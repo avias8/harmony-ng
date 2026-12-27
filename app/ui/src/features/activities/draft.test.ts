@@ -9,6 +9,8 @@ import {
   inputChoices,
   hasNewWarning,
   inputCommands,
+  inputCount,
+  inputInCondition,
   isInputCommand,
   newDraft,
   nextOrder,
@@ -17,7 +19,6 @@ import {
   proposeInputs,
   replacedPower,
   saveRequest,
-  inputCount,
   inputTarget,
   withDeviceInput,
   withInput,
@@ -54,6 +55,48 @@ const lamp: Device = {
   commands: [{ name: 'On' }, { name: 'Scene', class: 'input' }],
 };
 const devices = [tv, receiver, console_, streamer, lamp];
+
+/** A Home Assistant media player: its sources are the options of one command (docs/API.md 12.2). */
+const player: Device = {
+  id: '8',
+  name: 'Player',
+  type: 'HomeAssistant',
+  commands: [
+    { name: 'Play', kind: 'button', ha: { key: 'media_player.play' } },
+    {
+      name: 'Source',
+      kind: 'select',
+      class: 'input',
+      options: ['Game', 'Radio'],
+      ha: { key: 'media_player.source' },
+    },
+    { name: 'Volume', kind: 'slider', ha: { key: 'media_player.volume' } },
+  ],
+};
+/** A Combined device whose input goes out through that media player (docs/API.md 3.10). */
+const combined: Device = {
+  id: '9',
+  name: 'Stereo',
+  type: 'Combined',
+  transports: ['ir', 'ha'],
+  commands: [
+    { name: 'PowerOn', transport: 'ir' },
+    {
+      name: 'InputSource',
+      transport: 'ha',
+      ha: { device: '8', key: 'media_player.source' },
+    },
+  ],
+};
+
+/** An If step with nothing wrong but its branches, which are empty. */
+const condition = {
+  type: 'If',
+  when: { deviceId: '3', is: 'on', assumed: true },
+  on_unknown: 'else',
+  then: [],
+  else: [],
+};
 
 const stored: Activity = {
   id: '7',
@@ -170,11 +213,51 @@ describe('inputs', () => {
   });
 
   it('are proposed when a device has one, or one named after another device', () => {
-    expect(proposedInput(lamp, [])).toBe('Scene');
-    expect(proposedInput(receiver, [console_])).toBe('InputGame');
-    expect(proposedInput(receiver, [streamer])).toBe('InputBluetooth');
-    expect(proposedInput(receiver, [tv])).toBe('InputTVAudio');
-    expect(proposedInput(tv, [receiver, console_])).toBeNull();
+    expect(proposedInput(lamp, [], devices)).toBe('Scene');
+    expect(proposedInput(receiver, [console_], devices)).toBe('InputGame');
+    expect(proposedInput(receiver, [streamer], devices)).toBe('InputBluetooth');
+    expect(proposedInput(receiver, [tv], devices)).toBe('InputTVAudio');
+    expect(proposedInput(tv, [receiver, console_], devices)).toBeNull();
+  });
+
+  it('are not proposed when the command needs a value, which the user has to choose', () => {
+    expect(inputCommands(player)).toEqual(['Source']);
+    expect(proposedInput(player, [console_], devices)).toBeNull();
+    const draft = { ...newDraft([]), deviceIds: ['8', '9', '6'] };
+    // The Combined device's command is judged by the Home Assistant device it points at, which
+    // need not be in the activity.
+    for (const deviceIds of [draft.deviceIds, ['9', '6']]) {
+      const { startSequence, proposed } = proposeInputs({ ...draft, deviceIds }, [
+        ...devices,
+        player,
+        combined,
+      ]);
+      expect([...proposed]).toEqual([['6', 'Scene']]);
+      expect(startSequence).toEqual([commandStep('6', 'Scene')]);
+    }
+  });
+
+  it('are not guessed from what is left beside a command that needs a value', () => {
+    const commands = [...player.commands, { name: 'InputGame' }, { name: 'InputRadio' }];
+
+    // InputRadio alone would not be the only input: the source list is there too.
+    expect(
+      proposedInput({ ...player, commands: [...commands.slice(0, 3), commands[4]] }, [], devices),
+    ).toBe(null);
+    expect(proposedInput({ ...player, commands }, [console_], devices)).toBe('InputGame');
+  });
+
+  it('are not proposed by name either when the command needs a value', () => {
+    const named = {
+      ...combined,
+      commands: [
+        { name: 'InputTv', transport: 'ir' },
+        { name: 'InputGame', transport: 'ha', ha: { device: '8', key: 'media_player.source' } },
+      ],
+    };
+
+    expect(proposedInput(named, [console_], [...devices, player])).toBeNull();
+    expect(proposedInput(named, [tv], [...devices, player])).toBe('InputTv');
   });
 
   it('are proposed only for the devices that have none yet', () => {
@@ -185,6 +268,27 @@ describe('inputs', () => {
 
     expect([...proposed]).toEqual([['1', 'InputGame']]);
     expect(startSequence).toEqual([commandStep('6', 'Scene'), commandStep('1', 'InputGame')]);
+  });
+
+  it('are not proposed beside one under a condition, which that would defeat', () => {
+    const condition: ActivityStep = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [],
+      else: [commandStep('1', 'InputGame')],
+    };
+    const draft = { ...newDraft([]), deviceIds: ['1', '5', '6'], startSequence: [condition] };
+    expect(inputInCondition(draft, receiver)).toBe(true);
+    expect(inputInCondition(draft, lamp)).toBe(false);
+    expect(inputCount(draft, devices)).toEqual({ set: 1, total: 2 });
+
+    const { startSequence, proposed } = proposeInputs(draft, devices);
+    expect([...proposed]).toEqual([['6', 'Scene']]);
+    expect(startSequence).toEqual([condition, commandStep('6', 'Scene')]);
+    // One that is sent whatever the condition says is the activity's input.
+    const both = { ...draft, startSequence: [condition, commandStep('1', 'InputBluetooth')] };
+    expect(inputInCondition(both, receiver)).toBe(false);
   });
 
   it('are taken back without the steps added since, nor an input changed since', () => {
@@ -338,7 +442,7 @@ describe('a device the Hub lists without a type', () => {
   it('still names the input it is plugged into', () => {
     const box = { id: '9', name: 'Game box', commands: ['Home'] } as unknown as Device;
 
-    expect(proposedInput(receiver, [box])).toBe('InputGame');
+    expect(proposedInput(receiver, [box], devices)).toBe('InputGame');
   });
 });
 
@@ -479,6 +583,98 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('warns of a step without the value its command needs, in a branch too', () => {
+    const draft = { ...newDraft([]), name: 'Radio', deviceIds: ['8', '9'] };
+    const missing = (sequence: string, step: number, device: string, command: string) => ({
+      level: 'warning',
+      code: 'step_value_missing',
+      sequence,
+      step,
+      device,
+      command,
+    });
+    draft.startSequence = [
+      commandStep('8', 'Play'),
+      commandStep('8', 'source'),
+      { ...condition, then: [commandStep('8', 'Volume')] },
+      commandStep('9', 'InputSource'),
+    ];
+    draft.stopSequence = [
+      { ...commandStep('8', 'Volume'), value: null },
+      { ...commandStep('8', 'Source'), value: '' },
+    ];
+    const all = [...devices, player, combined];
+
+    expect(checkDraft(draft, all)).toEqual([
+      missing('start', 2, 'Player', 'source'),
+      missing('start', 3, 'Player', 'Volume'),
+      missing('start', 4, 'Stereo', 'InputSource'),
+      missing('stop', 1, 'Player', 'Volume'),
+      missing('stop', 2, 'Player', 'Source'),
+    ]);
+
+    // 0 is a value: a slider at its low end.
+    draft.startSequence = [
+      { ...commandStep('8', 'Source'), value: 'Radio' },
+      { ...condition, then: [{ ...commandStep('8', 'Volume'), value: 0 }] },
+      { ...commandStep('9', 'InputSource'), value: 'Game' },
+    ];
+    draft.stopSequence = [{ ...commandStep('8', 'Volume'), value: 0 }];
+    expect(checkDraft(draft, all)).toEqual([]);
+  });
+
+  it('looks at the command a step picks by its id or transport, among two of one name', () => {
+    const twice = {
+      ...combined,
+      commands: [
+        { id: 'c1', name: 'InputTv', transport: 'ir' },
+        {
+          id: 'c2',
+          name: 'InputTv',
+          transport: 'ha',
+          ha: { device: '8', key: 'media_player.source' },
+        },
+      ],
+    };
+    const codes = (picked: Partial<ActivityStep>) => {
+      const draft = { ...newDraft([]), name: 'TV', deviceIds: ['9'] };
+      draft.startSequence = [{ ...commandStep('9', 'InputTv'), ...picked }];
+      return checkDraft(draft, [player, twice]).map(({ code }) => code);
+    };
+
+    expect(codes({})).toEqual([]);
+    expect(codes({ commandId: 'c1' })).toEqual([]);
+    expect(codes({ commandId: 'c2' })).toEqual(['step_value_missing']);
+    expect(codes({ transport: 'ha' })).toEqual(['step_value_missing']);
+  });
+
+  it('checks the steps in the branches of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const nested = { ...condition, then: [commandStep('9', 'Play')] };
+    draft.startSequence = [
+      delayStep(),
+      { ...condition, then: [commandStep('3', 'InputHdmi1')], else: [nested, delayStep()] },
+      { ...condition, then: [commandStep('6', 'Scene')] },
+    ];
+
+    expect(checkDraft(draft, devices)).toEqual([
+      {
+        level: 'error',
+        code: 'step_device_missing',
+        sequence: 'start',
+        step: 2,
+        command: 'Play',
+      },
+      {
+        level: 'warning',
+        code: 'step_device_outside',
+        sequence: 'start',
+        step: 3,
+        device: 'Lamp',
+      },
+    ]);
+  });
+
   it('finds a wait that nothing ends, on a Hub that runs the rules', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
     draft.stopSequence = [delayStep(), { ...commandStep('3', 'InputHdmi1'), complete: 'acked' }];
@@ -495,6 +691,69 @@ describe('checkDraft', () => {
     ]);
   });
 
+  it('finds such a wait in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const wait = { ...commandStep('3', 'InputHdmi1'), complete: 'acked' };
+    draft.startSequence = [{ ...condition, else: [wait] }];
+
+    expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      {
+        level: 'warning',
+        code: 'step_unconfirmed',
+        sequence: 'start',
+        step: 1,
+        command: 'InputHdmi1',
+      },
+    ]);
+  });
+
+  it('finds what the Hub refuses in a condition, each problem once', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3', '5'] };
+    const gone = { deviceId: '99', is: 'on' };
+    const noInput = { deviceId: '3', is: 'input', value: 'HDMI 9' };
+    draft.startSequence = [
+      delayStep(),
+      { type: 'If', when: { all: [gone, { not: gone }, noInput] }, then: [], else: [] },
+      {
+        ...condition,
+        then: [commandStep('3', ''), commandStep('5', 'PowerToggle')],
+        else: [{ ...condition, else: [commandStep('5', '')] }],
+      },
+    ];
+
+    const at = { level: 'error', sequence: 'start' };
+    expect(checkDraft(draft, devices)).toEqual([
+      { ...at, code: 'condition_device_missing', step: 2 },
+      { ...at, code: 'condition_state_missing', step: 2, device: 'TV' },
+      { ...at, code: 'condition_unknown_missing', step: 2 },
+      { ...at, code: 'condition_empty', step: 2 },
+      { ...at, code: 'step_command_missing', step: 3 },
+      { ...at, code: 'condition_power', step: 3, device: 'Console', command: 'PowerToggle' },
+    ]);
+    // Without the devices, only what the step itself says.
+    expect(checkDraft(draft, null).map(({ code }) => code)).toEqual([
+      'condition_unknown_missing',
+      'condition_empty',
+      'step_command_missing',
+    ]);
+  });
+
+  it('warns of a condition on a state that the Hub never knows', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const when = { deviceId: '3', is: 'on' };
+    const step = { ...condition, when, then: [delayStep()] };
+    draft.stopSequence = [step];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
+    expect(checkDraft(draft, seen)).toEqual([]);
+    expect(checkDraft(draft, devices)).toEqual([
+      { level: 'warning', code: 'condition_never_known', sequence: 'stop', step: 1, device: 'TV' },
+    ]);
+    draft.stopSequence = [{ ...step, when: { ...when, assumed: true } }];
+    expect(checkDraft(draft, devices)).toEqual([]);
+  });
+
   it('finds a wait for a state that its device cannot show', () => {
     const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
     draft.startSequence = [
@@ -503,6 +762,22 @@ describe('checkDraft', () => {
     const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
 
     expect(checkDraft(draft, devices)).toEqual([]);
+    expect(checkDraft(draft, seen, true)).toEqual([]);
+    expect(checkDraft(draft, devices, true)).toEqual([
+      { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
+    ]);
+  });
+
+  it('finds such a state in a branch of an If step, at the step', () => {
+    const draft = { ...newDraft([]), name: 'TV', deviceIds: ['3'] };
+    const verified = {
+      ...commandStep('3', 'InputHdmi1'),
+      complete: 'verified',
+      verify: { condition: 'on' },
+    };
+    draft.startSequence = [{ ...condition, then: [verified] }];
+    const seen = devices.map((device) => ({ ...device, stateSource: 'probe' as const }));
+
     expect(checkDraft(draft, seen, true)).toEqual([]);
     expect(checkDraft(draft, devices, true)).toEqual([
       { level: 'warning', code: 'step_unverified', sequence: 'start', step: 1, device: 'TV' },
@@ -525,6 +800,19 @@ describe('hasNewWarning', () => {
     expect(hasNewWarning(saved, saved, devices)).toBe(false);
     const moved = { ...saved, startSequence: [...saved.startSequence].reverse() };
     expect(hasNewWarning(moved, saved, devices)).toBe(false);
+  });
+
+  it('tells the same command of two devices apart', () => {
+    const other = { ...player, id: '10', name: 'Kitchen' };
+    const all = [...devices, player, other];
+    const saved = { ...newDraft([]), name: 'Radio', deviceIds: ['8', '10'] };
+    saved.startSequence = [commandStep('8', 'Source')];
+    const steps = [commandStep('8', 'Source'), commandStep('10', 'Source')];
+
+    expect(hasNewWarning({ ...saved, startSequence: steps }, saved, all)).toBe(true);
+    // In one If step, each is said.
+    const branch = { ...saved, startSequence: [{ ...condition, then: steps }] };
+    expect(checkDraft(branch, all).map(({ device }) => device)).toEqual(['Player', 'Kitchen']);
   });
 
   it('finds the one a change brought, and leaves errors to checkDraft', () => {

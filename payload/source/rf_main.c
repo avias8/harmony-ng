@@ -12,8 +12,10 @@
 #include "rf_sleep.h"
 #include "rf_receiver.h"
 #include "rf_btpair.h"
+#include "rf_cmdstate.h"
 #include "rf_ha.h"
 #include "rf_fix.h"
+#include "rf_pending.h"
 #include "rf_push_queue.h"
 #include "rf_ir_push.h"
 #include "rf_blob.h"
@@ -198,7 +200,10 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             if (!rf_key_note_event_dedup(slot, f->payload[RF_KEY_COUNTER_OFF], key_code, state, name)) {
                 enqueue_remote_button(slot, name, action, dev_id);
             }
-            if (!is_ota_busy()) rf_sleep_remote_heard(slot, 0);
+            if (!is_ota_busy()) {
+                rf_sleep_remote_heard(slot, 0);
+                rf_cmdstate_remote_heard(slot, 0);
+            }
             rf_receiver_remote_heard(slot, 0);
             rf_ha_heard(slot); /* awake: the Home Assistant states it missed */
 
@@ -291,13 +296,9 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                             cJSON *jcid = cJSON_GetObjectItem(item, "commandId");
                             cJSON *jtr = cJSON_GetObjectItem(item, "transport");
                             cJSON *jplug = cJSON_GetObjectItem(item, "plugin");
-                            /* the button's fixed value (12.4), as JSON text */
-                            cJSON *jval = cJSON_GetObjectItem(item, "value");
-                            char *val_txt = (jval && (cJSON_IsNumber(jval) || cJSON_IsString(jval))) ? cJSON_PrintUnformatted(jval) : NULL;
-                            if (val_txt && strlen(val_txt) >= RF_VALUE_MAX) {
-                                free(val_txt);
-                                val_txt = NULL;
-                            }
+                            /* the button's fixed value or "by" (12.4), as JSON text */
+                            char val_txt[RF_VALUE_MAX];
+                            rf_binding_value(item, val_txt, sizeof(val_txt));
                             if (jdev && jcmd && jdev->valuestring && jcmd->valuestring) {
                                 RF_LOG(LOG_LEVEL_DEV, "[*] Direct Screen button dispatch: slot=%d page=%s idx=%d -> dev=%s cmd=%s\n",
                                        slot, page_key, btn_idx, jdev->valuestring, jcmd->valuestring);
@@ -308,7 +309,6 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                                                                val_txt);
                                 handled = true;
                             }
-                            free(val_txt);
                         }
                     }
                     cJSON_Delete(dmap);
@@ -370,6 +370,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             rf_send_hub_activity_query_reply(f->seq, slot);
             rf_sleep_remote_heard(slot, 0);
             rf_receiver_remote_heard(slot, 0);
+            rf_cmdstate_remote_heard(slot, 0);
             rf_ha_heard(slot & 0x0F); /* awake: the Home Assistant states it missed */
 
             if (req_type == 0x02) {
@@ -442,7 +443,8 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                before: its pairing pushes anyway. */
             bool caps_changed = (g_remote_versions[idx].caps != caps ||
                                  ((g_remote_versions[idx].caps9 ^ caps9) &
-                                  (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER))) &&
+                                  (RF_CAP9_DEVICE_ICONS | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER |
+                                   RF_CAP9_HA_CLIMATE))) &&
                                 strcmp(g_remote_versions[idx].sw_version, "unknown") != 0;
             /* A remote changed over USB (another version, or the Linux 6.18 bit now set) is not
              * the one a failed update was refused for: its error ("does not report the Linux
@@ -473,6 +475,8 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
                    g_remote_versions[idx].sw_version, cfg_ver, (unsigned)caps, caps9, g_remote_versions[idx].libc);
             if (!is_ota_busy()) rf_sleep_remote_heard(slot, 1);
             rf_receiver_remote_heard(slot, 1);
+            /* also while another remote is updated: it draws nothing now, and the hold sends after that */
+            rf_cmdstate_remote_heard(slot, 1);
             if (caps_changed && cfg_ver == g_config_version) {
                 printf("[*] Slot %d capabilities changed: new config version for a push\n", slot);
                 rf_config_version_bump();
@@ -521,6 +525,7 @@ static void handle_rf_frame_body(const rf_frame_t *f) {
             if (get_monotonic_ms() - g_remote_versions[slot - 1].last_report_ms > 5000) {
                 rf_ha_states_lost(slot); /* it was: remote_ui may have started */
                 rf_ha_heard(slot);
+                rf_cmdstate_remote_heard(slot, 1);
             }
             rf_frame_t ack;
             rf_build_ack(&ack, slot, f->seq, 0x00);
@@ -594,6 +599,17 @@ bool rf_restart_due(void) {
            !g_pairing_mode;
 }
 
+/* A transfer the remotes wait for: the reported states wait for its end (rf_cmdstate.h) */
+static bool cmdstate_hold(void) {
+    return rf_config_push_active() || is_ota_busy() || rf_plugin_busy() || rf_blob_busy();
+}
+
+/* What rf_cmdstate.c takes from the rest of hub_rf; a function of its own for the tests, which run no main() */
+void hub_rf_wire_cmdstate(void) {
+    g_rf_slot_forget_hook = rf_cmdstate_forget;
+    rf_cmdstate_set_hold(cmdstate_hold);
+}
+
 static void sig_handler(int sig) {
     (void)sig;
     g_running = false;
@@ -645,17 +661,7 @@ int main(int argc, char **argv) {
     }
     printf("[+] Opened %s (fd=%d)\n", rf_spi_dev(), g_rf_fd);
 
-    FILE *vf = fopen("/data/harmony/config_version", "r");
-    if (vf) {
-        int v = 1;
-        if (fscanf(vf, "%d", &v) == 1 && v > 0) g_config_version = (uint8_t)v;
-        fclose(vf);
-    } else {
-        g_config_version = 1;
-        if (atomic_file_write_str("/data/harmony/config_version", "1\n") != 0) {
-            fprintf(stderr, "[-] Could not save /data/harmony/config_version\n");
-        }
-    }
+    rf_config_version_load();
     printf("[+] Hub RF config version: %d\n", g_config_version);
 
     /* Files of builds before the elite -> remote rename: per-slot version and config, and an
@@ -665,6 +671,7 @@ int main(int argc, char **argv) {
     /* The old Physical Button Nav switch of the remote settings becomes navigation keys per
      * activity in the remote map; a new config version gives the remotes the keys */
     rf_nav_migrate_at_start();
+    rf_pending_start();
 
     /* Load last known remote software and config versions (and unit id) from disk */
     for (int slot = 1; slot <= MAX_PAIRED_REMOTES; slot++) {
@@ -693,6 +700,9 @@ int main(int argc, char **argv) {
     rf_write_cmd(pkt_power, sizeof(pkt_power));
     usleep(50000);
 
+    /* Before the first frame is read: it names a pipe, and without the table another slot takes it */
+    rf_slot_map_load();
+
     pthread_t rx_th;
     if (rf_create_thread(&rx_th, 64 * 1024, rx_worker, NULL) != 0) {
         perror("pthread_create rx_worker");
@@ -708,6 +718,9 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    /* before the threads that send and forget them */
+    hub_rf_wire_cmdstate();
+
     pthread_t sync_th;
     if (rf_create_thread(&sync_th, 64 * 1024, activity_sync_worker, NULL) != 0) {
         perror("pthread_create activity_sync_worker");
@@ -719,8 +732,8 @@ int main(int argc, char **argv) {
     rf_query_fw_version();
     usleep(50000);
 
-    rf_slot_map_load();
     g_rf_push_starter = rf_request_config_push; /* a pipe moved to a chosen slot pushes again */
+    g_rf_pending_settle = rf_pending_settle;
     query_paired_devices();
 
     /* Start local REST API thread and Hub button listener */
@@ -766,6 +779,12 @@ int main(int argc, char **argv) {
         if (g_fw_version == 0 && fw_retries < 5) {
             rf_query_fw_version();
             fw_retries++;
+        } else if (g_radio_silent == g_radio_heard) {
+            /* seen after a short power cut: /dev/rfspi opens and takes writes, but nothing comes */
+            g_radio_silent = !g_radio_heard;
+            printf(g_radio_silent ? "[-] The CC2544 radio does not answer: no remote can reach the Hub. "
+                                    "Unplug the Hub for a minute (a restart does not help)\n"
+                                  : "[+] The CC2544 radio answers now\n");
         }
         if (rf_restart_due()) {
             /* the same way out as SIGTERM: /dev/rfspi is closed below, init.sh starts hub_rf again */
@@ -777,10 +796,10 @@ int main(int argc, char **argv) {
         rf_config_push_retry_skipped();
         rf_ha_tick();
         rf_battery_fix_times(); /* a report from before the clock was set gets its reported_at */
-        char key[8192]; /* 6 slots */
+        char key[RF_STATUS_JSON_MAX];
         if (rf_build_status_json(key, sizeof(key), RF_STATUS_STABLE_ONLY) < 0) continue;
         if (last_key && strcmp(last_key, key) == 0) continue;
-        char body[8192];
+        char body[RF_STATUS_JSON_MAX];
         int blen = rf_build_status_json(body, sizeof(body), 0);
         if (blen <= 0) continue;
         char resp[128];

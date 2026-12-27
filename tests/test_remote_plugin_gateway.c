@@ -74,6 +74,12 @@ const cJSON *config_store_devices_acquire(cfg_snap_t **snap) { *snap = NULL; ret
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 
+/* bt_route.c: no hub_btstack status here */
+cJSON *bt_route_status_merged(int *missing) {
+    if (missing) *missing = 1;
+    return NULL;
+}
+
 int bt_pairing_request(const cJSON *in, cJSON **out) {
     cJSON_Delete(s_bt_in);
     s_bt_in = cJSON_Duplicate(in, 1);
@@ -225,6 +231,8 @@ static void test_devices_and_bt(void) {
     CHECK(call("{\"id\":1,\"call\":\"devices.list\",\"args\":{\"device\":\"9\"}}") == 404);
     CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"5\",\"command\":\"PowerOn\",\"transport\":\"ip\"}}") == 200);
     CHECK(!cJSON_GetObjectItemCaseSensitive(s_last_req, "transport"));
+    CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"5\",\"command\":\"Level\",\"by\":-5}}") == 200);
+    CHECK(cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(s_last_req, "by")) == -5);
     CHECK(call("{\"id\":1,\"call\":\"devices.command\",\"args\":{\"deviceId\":\"huge\",\"command\":\"x\"}}") == 413);
     CHECK(call("{\"id\":1,\"call\":\"bt.pair.start\",\"args\":{\"deviceId\":\"5\",\"enable\":false}}") == 200);
     CHECK(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(s_bt_in, "enable")));

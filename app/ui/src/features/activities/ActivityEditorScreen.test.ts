@@ -18,7 +18,7 @@ import { rfStatusFixture, rfStatusStoppedFixture } from '../../test/fixtures/rfS
 import { snapshotWith } from '../../test/fixtures/snapshot';
 import { configHub } from '../../test/harness/config-hub.svelte';
 import { holdNextCall } from '../../test/mock-hub-http';
-import ActivityEditorScreen from './ActivityEditorScreen.svelte';
+import ActivityEditorHost from '../../test/harness/ActivityEditorHost.svelte';
 import { appHubHttp } from '../../lib/services/app-hub';
 import { LiveTest } from './editor/live-test.svelte';
 
@@ -134,7 +134,7 @@ function open(
   const http = hub.http as unknown as HubHttpClient;
   const store = configHub();
   store.rfStatus = rfStatus;
-  const { rerender, unmount } = render(ActivityEditorScreen, {
+  const { rerender, unmount } = render(ActivityEditorHost, {
     context: routerContext(router),
     props: {
       params,
@@ -153,6 +153,12 @@ function open(
 
 const next = (name: RegExp | string = /^Next/) =>
   userEvent.click(screen.getByRole('button', { name }));
+
+/** Picks an entry of the top bar's menu, what is done with Music as a whole. */
+async function pick(entry: string) {
+  await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: entry }));
+}
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -523,6 +529,158 @@ describe('ActivityEditorScreen, an existing activity', () => {
     ]);
   });
 
+  it('only shows an If step while the Hub does not run them, and saves it as it came', async () => {
+    const condition = {
+      type: 'If',
+      when: { any: [{ deviceId: '3', is: 'on', assumed: true, wait_ms: 500 }] },
+      on_unknown: 'else',
+      then: [],
+      else: [{ type: 'Command', deviceId: '3', command: 'InputHdmi1', delay: 700 }],
+      later: { a: [1] },
+    };
+    const start = [{ type: 'Command', deviceId: '1', command: 'InputCd' }, condition];
+    const { saves } = open(
+      { id: '2' },
+      fakeHub([{ ...music, deviceIds: ['1', '3'], startSequence: start }]),
+    );
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+
+    const [command, line] = within(screen.getByRole('list', { name: 'Turn on' })).getAllByRole(
+      'listitem',
+    );
+    expect(line).toHaveTextContent('Step 2: condition');
+    expect(within(line!).queryByRole('combobox')).toBeNull();
+    // Not offered for another step, and not in a test: the Hub decides it only during a switch.
+    const kinds = within(command!).getByRole('combobox', { name: 'Step 1' });
+    expect(
+      within(kinds)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Command', 'Delay', 'Switched']);
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }));
+    await userEvent.click(screen.getByRole('button', { name: 'More: Wait after (ms)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    await next('Save changes');
+
+    expect(saves[0]!.startSequence).toEqual([
+      condition,
+      { type: 'Command', deviceId: '1', command: 'InputCd', delay: 50 },
+    ]);
+  });
+
+  it('makes a condition with a step in a branch, on a Hub that runs them', async () => {
+    const { saves, store } = open({ id: '2' });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    expect(screen.queryByRole('button', { name: 'Add a condition' })).toBeNull();
+    store.snapshot = snapshotWith('step_conditions');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add a condition' }));
+    expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn off' }));
+    expect(screen.getByRole('button', { name: 'Add a condition' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Turn on' }));
+
+    // Save goes to what is still to choose, in the step's own order.
+    await next('Save changes');
+    const unknown = screen.getByRole('combobox', { name: 'If the state is not known' });
+    await waitFor(() => expect(unknown).toHaveFocus());
+    await userEvent.selectOptions(unknown, 'else');
+    await next('Save changes');
+    const then = within(screen.getByRole('region', { name: 'Step 4: Then' }));
+    const add = then.getByRole('button', { name: 'Add a command' });
+    await waitFor(() => expect(add).toHaveFocus());
+    await userEvent.click(add);
+    await next('Save changes');
+    const command = then.getByRole('combobox', { name: 'Command' });
+    await waitFor(() => expect(command).toHaveFocus());
+    await userEvent.selectOptions(command, 'Mute');
+    expect(saves).toEqual([]);
+
+    // The receiver has no state source: Review says so before the save.
+    await next('Save changes');
+    expect(
+      await screen.findByText(/^Turn on, step 4: the Hub does not know the state of Receiver/),
+    ).toBeInTheDocument();
+    await next('Save changes');
+    expect((saves[0]!.startSequence as unknown[])[3]).toEqual({
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [{ type: 'Command', deviceId: '1', command: 'Mute' }],
+      else: [],
+    });
+  });
+
+  it('goes to the condition it can only show as text when that names a deleted device', async () => {
+    const groups = {
+      all: [{ deviceId: '1', is: 'on' }, { not: { any: [{ deviceId: '77', is: 'on' }] } }],
+    };
+    const step = {
+      type: 'If',
+      when: groups,
+      on_unknown: 'else',
+      then: [{ type: 'Delay', delay: 100 }],
+      else: [],
+    };
+    const { store, saves } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [step] }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await userEvent.type(await screen.findByDisplayValue('Music'), '!');
+    await next('Save changes');
+    await waitFor(() => expect(screen.getByText(/delete this step/)).toHaveFocus());
+    expect(saves).toEqual([]);
+  });
+
+  it('adds no input beside one under a condition, and says where it is', async () => {
+    const step = {
+      type: 'If',
+      when: { deviceId: '1', is: 'on', at: 'start' },
+      on_unknown: 'else',
+      then: [],
+      else: [{ type: 'Command', deviceId: '1', command: 'InputCd' }],
+    };
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: [step] }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Inputs' }));
+    expect(await screen.findByRole('radio', { name: 'Only under a condition' })).toBeChecked();
+    expect(screen.queryByText(/^We filled these in/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+    expect(await screen.findByText('Receiver: Only under a condition')).toBeInTheDocument();
+  });
+
+  it('goes to the field a problem names, in a branch or after it', async () => {
+    const steps = [
+      {
+        type: 'If',
+        when: { deviceId: '3', is: 'on', assumed: true },
+        on_unknown: 'else',
+        then: [
+          { type: 'Delay', delay: 100 },
+          { type: 'Command', deviceId: '1', command: 'InputCd' },
+        ],
+        else: [],
+      },
+      { type: 'Command', deviceId: '1', command: 'InputCd' },
+    ];
+    const { store } = open({ id: '2' }, fakeHub([{ ...music, startSequence: steps }]));
+    store.snapshot = snapshotWith('step_conditions');
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'Steps' }));
+    const devices = await screen.findAllByRole('combobox', { name: 'Device' });
+    // The condition's, that of step 1.2 and that of step 2; the last two lose their command.
+    await userEvent.selectOptions(devices[2]!, '3');
+    await next('Save changes');
+    const commands = screen.getAllByRole('combobox', { name: 'Command' });
+    await waitFor(() => expect(commands[1]).toHaveFocus());
+    await userEvent.selectOptions(commands[1]!, 'Mute');
+    await userEvent.selectOptions(devices[1]!, '3');
+    await next('Save changes');
+    await waitFor(() => expect(commands[0]).toHaveFocus());
+  });
+
   it('offers when a step is done and what its failure does only on a Hub that has it', async () => {
     const { saves, store } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
@@ -759,12 +917,41 @@ describe('ActivityEditorScreen, an existing activity', () => {
     expect(saves).toEqual([]);
   });
 
+  it('opens a copy and the keys of the paired remote from its menu', async () => {
+    const { router } = open({ id: '2' });
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue();
+    await screen.findByDisplayValue('Music');
+
+    await pick('Duplicate');
+    await pick('Button map');
+
+    expect(navigate.mock.calls.map(([path]) => path)).toEqual([
+      '/activities/new/2',
+      '/settings/remotes/1/buttons/2',
+    ]);
+  });
+
+  it('has no Button map in its menu without a remote, and no menu for a copy or Power Off', async () => {
+    const { rerender } = open({ id: '2' }, fakeHub([music]), { rfStatus: null });
+    await screen.findByDisplayValue('Music');
+    await userEvent.click(screen.getByRole('button', { name: 'More for Music' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent?.trim())).toEqual([
+      'Duplicate',
+      'Delete',
+    ]);
+
+    await rerender({ params: { from: '2' } });
+    await screen.findByDisplayValue('Music (copy)');
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+    await rerender({ params: { id: '-1' } });
+    await screen.findByText('Step 1 of 2');
+    expect(screen.queryByRole('button', { name: /^More for/ })).toBeNull();
+  });
+
   it('deletes the activity once confirmed', async () => {
     const { posts, back } = open({ id: '2' });
     await screen.findByDisplayValue('Music');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await pick('Delete');
     await userEvent.click(
       within(screen.getByRole('alertdialog', { name: 'Delete Music?' })).getByRole('button', {
         name: 'Delete',
@@ -897,7 +1084,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     if (action === 'save') {
       await next('Save changes');
     } else {
-      await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      await pick('Delete');
       // The Hub has Music: the rename is not saved.
       const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
       await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
@@ -915,8 +1102,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
     const { back } = open({ id: '2' }, fakeHub([music], { refuse: true }));
     // A rename not saved yet: the banner still names the activity the Hub has.
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await pick('Delete');
     const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
@@ -930,8 +1116,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('names the activity as the Hub stored it when deleting it with an unsaved rename', async () => {
     const { snackbar } = open({ id: '2' });
     await userEvent.type(await screen.findByDisplayValue('Music'), ' room');
-    await userEvent.click(screen.getByRole('button', { name: 'Review' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await pick('Delete');
     const confirm = screen.getByRole('alertdialog', { name: 'Delete Music?' });
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
@@ -1181,6 +1366,49 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
 
     expect(await screen.findByRole('combobox', { name: 'Device' })).toHaveFocus();
     expect(saves).toEqual([]);
+  });
+
+  it('leaves a source list to the user, and says when its step has no value', async () => {
+    const player = {
+      id: '8',
+      name: 'Player',
+      type: 'HomeAssistant',
+      commands: [
+        {
+          name: 'Source',
+          kind: 'select',
+          class: 'input',
+          options: ['Game', 'Radio'],
+          ha: { key: 'media_player.source' },
+        },
+      ],
+    };
+    const hub = fakeHub([{ ...music, deviceIds: ['8'], startSequence: [], stopSequence: [] }]);
+    const get = hub.http.get.getMockImplementation()!;
+    hub.http.get.mockImplementation(async (path: string) =>
+      path === '/api/inventory' ? { devices: [...inventory.devices, player] } : get(path),
+    );
+    const { saves } = open({ id: '2' }, hub);
+    await openStep('Inputs');
+    const inputs = await screen.findByRole('radiogroup', { name: 'Player' });
+    expect(within(inputs).getByRole('radio', { name: 'No input change' })).toBeChecked();
+    expect(screen.queryByText(/^We filled these in/)).toBeNull();
+
+    await userEvent.click(within(inputs).getByRole('radio', { name: 'Source' }));
+    await userEvent.click(save());
+    expect(
+      await screen.findByText(
+        'Turn on, step 1: Source of Player has no value yet, so the Hub sends nothing. Choose one in the step.',
+      ),
+    ).toBeInTheDocument();
+    expect(saves).toEqual([]);
+
+    await openStep('Steps');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Value' }), 'Radio');
+    await userEvent.click(save());
+    expect(saves[0]).toMatchObject({
+      startSequence: [{ deviceId: '8', command: 'Source', value: 'Radio' }],
+    });
   });
 
   it('shows Review first when the change brought a warning, and saves from there', async () => {
