@@ -89,7 +89,7 @@ describe('device inputs', () => {
     const menu = {
       ...tv,
       inputs: [{ name: 'HDMI 1', command: 'InputHdmi1' }, { name: 'HDMI 2' }],
-      inputSwitching: { mode: 'current', open: 'Source', next: 'DirectionDown' },
+      inputSwitching: { mode: 'current' as const, open: 'Source', next: 'DirectionDown' },
     };
     const rows = readInputs(menu);
     expect(rows).toEqual([row('HDMI 1'), row('HDMI 2', '')]);

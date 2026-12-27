@@ -25,8 +25,6 @@ ed25519-compact.workspace = true
 getrandom.workspace = true
 hng-remotes.workspace = true
 mdns-sd.workspace = true
-# USB: fastboot (bulk) on every system; the Hub's HID protocol on Linux (usb/device/linux.rs)
-nusb.workspace = true
 ring.workspace = true
 serde.workspace = true
 # `preserve_order` keeps the fields of an event and of a journal line in the
@@ -60,6 +58,10 @@ windows-sys.workspace = true
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 hidapi.workspace = true
+
+# USB: fastboot (bulk) on desktop systems; the Hub's HID protocol on Linux (usb/device/linux.rs)
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
+nusb.workspace = true
 
 [dev-dependencies]
 # The fake device of tests/ssh.rs runs each command with the local shell.

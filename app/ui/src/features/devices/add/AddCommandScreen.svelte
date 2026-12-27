@@ -69,7 +69,6 @@
     creatableChoices,
     irViewOf,
     newCommandFields,
-    type IrView,
   } from './add-command';
   import BtCustomCommand from './BtCustomCommand.svelte';
   import BtKeyCatalog from './BtKeyCatalog.svelte';

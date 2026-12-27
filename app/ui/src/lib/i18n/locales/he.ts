@@ -1,6 +1,6 @@
-import type { Messages } from './en';
+import type { Catalog } from './en';
 
-const he: Messages = {
+const he: Catalog = {
   terms: {
     activity: 'תרחיש',
     device: 'מכשיר',

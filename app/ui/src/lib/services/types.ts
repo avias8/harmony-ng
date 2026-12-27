@@ -975,8 +975,6 @@ export interface Device {
   type: string;
   /** Its inputs, when it has a list (capability `device_inputs`). */
   inputs?: DeviceInput[];
-  /** How the inputs without a command are reached: the device's menu (docs/API.md 4.6a). */
-  inputSwitching?: Record<string, unknown> | null;
   manufacturer?: string;
   model?: string;
   icon?: string;

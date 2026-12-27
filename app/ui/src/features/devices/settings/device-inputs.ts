@@ -16,7 +16,7 @@ export const INPUT_NAME_MAX_BYTES = 63;
 export type InputRow = Required<DeviceInput>;
 
 /** The device's list as the Hub sends it; [] when it has none. */
-export function readInputs(device: Device): InputRow[] {
+export function readInputs(device: Pick<Device, 'inputs'>): InputRow[] {
   return (Array.isArray(device.inputs) ? device.inputs : []).filter(isRecord).map((entry) => ({
     name: typeof entry.name === 'string' ? entry.name : '',
     command: typeof entry.command === 'string' ? entry.command : '',

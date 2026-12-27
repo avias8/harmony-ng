@@ -1,6 +1,5 @@
 <script lang="ts">
   import chevronIcon from '@phosphor-icons/core/assets/regular/caret-down.svg?raw';
-  import moreIcon from '@phosphor-icons/core/assets/regular/numpad.svg?raw';
   import editIcon from '@phosphor-icons/core/assets/regular/pencil-simple.svg?raw';
   import powerIcon from '@phosphor-icons/core/assets/regular/power.svg?raw';
   import restartIcon from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg?raw';
@@ -24,14 +23,13 @@
   import { layoutKey } from '../../lib/services/remote-layouts';
   import type { Activity, Device, RemoteSlotMap } from '../../lib/services/types';
   import { CommandSender } from '../devices/command-sender.svelte';
-  import SleepTimerMenu from '../shell/SleepTimerMenu.svelte';
   import ActivityStates from './ActivityStates.svelte';
   import EditRemotes from './EditRemotes.svelte';
   import FixIt from './FixIt.svelte';
   import { activityKeys, readRemotes } from './mapped-keys';
   import RemoteControls from './RemoteControls.svelte';
   import SwitchActivitySheet from './SwitchActivitySheet.svelte';
-  import { activityBarWindow, expandedWindow } from './wide-window.svelte';
+  import { expandedWindow } from './wide-window.svelte';
 
   /**
    * The running activity's remote (docs/UI_DESIGN.md 7.3): its name, which opens Switch
@@ -66,8 +64,6 @@
     sender?: CommandSender;
     /** From 840 px (section 6.1): the grid of keys beside the block. */
     expanded?: { readonly current: boolean };
-    /** Under the activity bar (section 6.2): a header without what the bar has. */
-    barred?: { readonly current: boolean };
     /**
      * Editing the remote and sending the whole start sequence again are for admins (API.md 11.5).
      */
@@ -85,14 +81,12 @@
     http = appHubHttp,
     sender = new CommandSender(http),
     expanded = expandedWindow(),
-    barred = activityBarWindow(),
     canEdit = false,
   }: Props = $props();
 
   const chevronPaths = phosphorPaths(chevronIcon);
   const powerPaths = phosphorPaths(powerIcon);
   const editPaths = phosphorPaths(editIcon);
-  const morePaths = phosphorPaths(moreIcon);
   const fixPaths = phosphorPaths(fixIcon);
   const restartPaths = phosphorPaths(restartIcon);
   const uid = $props.id();
@@ -244,8 +238,6 @@
 {/snippet}
 
 {#snippet powerGlyph()}<Icon paths={powerPaths} />{/snippet}
-{#snippet moreGlyph()}<Icon paths={morePaths} />{/snippet}
-{#snippet editGlyph()}<Icon paths={editPaths} />{/snippet}
 {#snippet fixGlyph()}<Icon paths={fixPaths} />{/snippet}
 {#snippet restartGlyph()}<Icon paths={restartPaths} />{/snippet}
 

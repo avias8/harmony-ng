@@ -13,8 +13,6 @@
 
   interface Props {
     control: Pick<ActivityControl, 'hub' | 'setSleepTimer'>;
-    /** A small button, an icon alone while no timer runs: a running one says the time left. */
-    compact?: boolean;
     /** In the running remote's header: as large and as filled as Edit and Turn off beside it. */
     header?: boolean;
     /**
@@ -24,7 +22,7 @@
     look?: 'small' | 'round';
   }
 
-  let { control, compact = false, header = false, look }: Props = $props();
+  let { control, header = false, look }: Props = $props();
 
   const timerPaths = phosphorPaths(timerIcon);
   const timer = $derived(control.hub.sleepTimer?.active ? control.hub.sleepTimer : null);

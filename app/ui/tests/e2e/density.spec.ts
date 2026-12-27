@@ -186,24 +186,10 @@ for (const [width, height] of [
   test(`has the sleep timer and one power button in the header, and no bar, at ${width}×${height}`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 840, height: 900 });
-    const hub = await fakeHub(page, activityState('1001', 2));
-    const name = 'Watch a film with the projector, the big speakers and the lights turned down';
-    const activity = { id: '1001', name, type: 'WatchTV', order: 1, deviceIds: [] };
-    await page.route('**/api/activities', (route) =>
-      route.fulfill({ json: { activities: [activity], currentId: '1001', state: 2 } }),
-    );
-    await page.goto('/#/devices');
-    await page.addStyleTag({ content: `html { font-size: ${textSize}; }` });
-    hub.send({
-      type: 'sleep_timer',
-      active: true,
-      activity: '1001',
-      minutes: 240,
-      remainingS: 14340,
-    });
-    const timer = page.getByRole('button', { name: 'Off in 239 minutes' });
-    await expect(timer).toBeVisible();
+    await page.setViewportSize({ width, height });
+    await runningWithTimer(page);
+    await expect(page.getByRole('region', { name: 'Activities' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Turn off|Power Off)$/ })).toHaveCount(1);
 
     // The round button has the minutes under its icon, and keeps its size.
     const timer = page.getByRole('button', { name: 'Off in 25 minutes' });

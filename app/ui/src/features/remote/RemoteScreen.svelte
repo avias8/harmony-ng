@@ -28,7 +28,6 @@
   import { transitionTitle } from './transition';
   import RunningRemote from './RunningRemote.svelte';
   import TransitionCard from './TransitionCard.svelte';
-  import { activityBarWindow } from './wide-window.svelte';
 
   interface Props {
     control?: ActivityControl;
@@ -114,7 +113,7 @@
           canEdit={isAdmin}
         >
           {#snippet timer()}
-            {#if control.sleepTimerSupported}<SleepTimerMenu {control} compact header />{/if}
+            {#if control.sleepTimerSupported}<SleepTimerMenu {control} header />{/if}
           {/snippet}
         </RunningRemote>
       {/key}
@@ -234,8 +233,6 @@
     <FailureCard {control} failure={control.failure} canRepair={isAdmin} />
   {/if}
 {/snippet}
-
-{#snippet editRemotes()}<EditRemotes status={hub.rfStatus} iconOnly />{/snippet}
 
 {#snippet manageHubs()}
   <Button href="#/settings/hubs">{t('remote.manage_hubs')}</Button>

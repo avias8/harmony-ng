@@ -371,87 +371,87 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_NETPAIR_HINT */
     { "Press OK to pair", "OK zum Koppeln", "OK pour associer", "OK om te koppelen", "OK para vincular", "OK per associare", "לחצו על OK לצימוד" },
     /* STR_BT_PAIRING */
-    { "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "Bluetooth Pairing", "צימוד Bluetooth" },
+    { "Bluetooth Pairing", "Bluetooth-Kopplung", "Appairage Bluetooth", "Bluetooth koppelen", "Vinculacion Bluetooth", "Abbinamento Bluetooth", "צימוד Bluetooth" },
     /* STR_BTP_PAIR_AS */
-    { "What to pair:", "What to pair:", "What to pair:", "What to pair:", "What to pair:", "What to pair:", "מה לצמד?" },
+    { "What to pair:", "Was koppeln:", "Quoi appairer :", "Wat koppelen:", "Que vincular:", "Cosa abbinare:", "מה לצמד?" },
     /* STR_BTP_PS3 */
-    { "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "Hub as PS3 BD Remote", "הרכזת כשלט BD ל־PS3" },
+    { "Hub as PS3 BD Remote", "Hub als PS3-BD-Fernb.", "Hub en telec. BD PS3", "Hub als PS3 BD-remote", "Hub como mando BD PS3", "Hub come telec. BD PS3", "הרכזת כשלט BD ל־PS3" },
     /* STR_BTP_KEYBOARD */
-    { "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "Hub as keyboard", "הרכזת כמקלדת" },
+    { "Hub as keyboard", "Hub als Tastatur", "Hub en clavier", "Hub als toetsenbord", "Hub como teclado", "Hub come tastiera", "הרכזת כמקלדת" },
     /* STR_BTP_FOR_DEVICE */
-    { "For which device?", "For which device?", "For which device?", "For which device?", "For which device?", "For which device?", "לאיזה מכשיר?" },
+    { "For which device?", "Fuer welches Geraet?", "Pour quel appareil ?", "Voor welk apparaat?", "Para que dispositivo?", "Per quale dispositivo?", "לאיזה מכשיר?" },
     /* STR_BTP_NO_DEVICES */
-    { "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "No devices synced to this remote", "אין מכשירים מסונכרנים עם השלט" },
+    { "No devices synced to this remote", "Keine Geraete synchronisiert", "Aucun appareil synchronise", "Geen apparaten gesynchroniseerd", "Sin dispositivos sincronizados", "Nessun dispositivo sincronizzato", "אין מכשירים מסונכרנים עם השלט" },
     /* STR_BTP_STARTING */
-    { "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "Asking the Hub...", "פונה לרכזת..." },
+    { "Asking the Hub...", "Frage Hub an...", "Demande au Hub...", "Hub vragen...", "Preguntando al Hub...", "Richiesta all'Hub...", "פונה לרכזת..." },
     /* STR_BTP_OPEN_LEFT */
-    { "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "Pairing open, %d:%02d left", "הצימוד פתוח לעוד %d:%02d" },
+    { "Pairing open, %d:%02d left", "Kopplung offen, %d:%02d uebrig", "Appairage ouvert, %d:%02d rest.", "Koppelen open, nog %d:%02d", "Vinculacion abierta, %d:%02d", "Abbinamento aperto, %d:%02d", "הצימוד פתוח לעוד %d:%02d" },
     /* STR_BTP_PS3_HINT1 */
-    { "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "On the PS3: Settings >", "ב־PS3 בחרו הגדרות >" },
+    { "On the PS3: Settings >", "Auf PS3: Einstellungen >", "Sur PS3 : Parametres >", "Op PS3: Instellingen >", "En PS3: Ajustes >", "Su PS3: Impostazioni >", "ב־PS3 בחרו הגדרות >" },
     /* STR_BTP_PS3_HINT2 */
-    { "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "Accessory Settings >", "הגדרות אביזרים >" },
+    { "Accessory Settings >", "Peripherie-Einstellungen >", "Parametres accessoires >", "Accessoire-instellingen >", "Ajustes de accesorios >", "Impostazioni accessori >", "הגדרות אביזרים >" },
     /* STR_BTP_PS3_HINT3 */
-    { "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "Register BD Remote Control", "רישום שלט BD" },
+    { "Register BD Remote Control", "BD-Fernbed. registrieren", "Enregistrer telec. BD", "BD-afstandsbed. registreren", "Registrar mando BD", "Registra telecomando BD", "רישום שלט BD" },
     /* STR_BTP_KBD_HINT1 */
-    { "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a", "On the host, add a", "במכשיר הוסיפו" },
+    { "On the host, add a", "Am Host ein neues", "Sur l'hote, ajoutez un", "Voeg op de host een", "En el equipo, anada un", "Sull'host, aggiungi un", "במכשיר הוסיפו" },
     /* STR_BTP_KBD_HINT2 */
-    { "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "Bluetooth device and pick", "מכשיר Bluetooth ובחרו" },
+    { "Bluetooth device and pick", "Bluetooth-Geraet waehlen:", "appareil Bluetooth :", "Bluetooth-apparaat toe:", "dispositivo Bluetooth:", "dispositivo Bluetooth:", "מכשיר Bluetooth ובחרו" },
     /* STR_BTP_KBD_HINT3 */
-    { "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "the Harmony Hub", "ברכזת Harmony" },
+    { "the Harmony Hub", "den Harmony Hub", "le Harmony Hub", "de Harmony Hub", "el Harmony Hub", "Harmony Hub", "ברכזת Harmony" },
     /* STR_BTP_STOP */
-    { "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing", "Stop pairing", "הפסקת הצימוד" },
+    { "Stop pairing", "Kopplung stoppen", "Arreter l'appairage", "Stop koppelen", "Detener vinculacion", "Ferma abbinamento", "הפסקת הצימוד" },
     /* STR_BTP_PIN_ASK */
-    { "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s asks for a code", "%s מבקש קוד" },
+    { "%s asks for a code", "%s fragt nach Code", "%s demande un code", "%s vraagt om een code", "%s pide un codigo", "%s chiede un codice", "%s מבקש קוד" },
     /* STR_BTP_PIN_TYPE */
-    { "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "Type the code it shows:", "הזינו את הקוד המוצג" },
+    { "Type the code it shows:", "Angezeigten Code eingeben:", "Entrez le code affiche :", "Voer de getoonde code in:", "Escriba el codigo:", "Inserisci il codice:", "הזינו את הקוד המוצג" },
     /* STR_BTP_SEND */
-    { "Send", "Send", "Send", "Send", "Send", "Send", "שליחה" },
+    { "Send", "Senden", "Envoyer", "Verstuur", "Enviar", "Invia", "שליחה" },
     /* STR_BTP_CLEAR */
-    { "Clear", "Clear", "Clear", "Clear", "Clear", "Clear", "ניקוי" },
+    { "Clear", "Loeschen", "Effacer", "Wissen", "Borrar", "Cancella", "ניקוי" },
     /* STR_BTP_PAIRED */
-    { "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s", "Paired with %s", "הצימוד עם %s הצליח" },
+    { "Paired with %s", "Gekoppelt mit %s", "Appaire avec %s", "Gekoppeld met %s", "Vinculado con %s", "Abbinato con %s", "הצימוד עם %s הצליח" },
     /* STR_BTP_DONE */
-    { "Done", "Done", "Done", "Done", "Done", "Done", "סיום" },
+    { "Done", "Fertig", "Termine", "Klaar", "Listo", "Fatto", "סיום" },
     /* STR_BTP_ENDED */
-    { "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended", "Pairing ended", "הצימוד הסתיים" },
+    { "Pairing ended", "Kopplung beendet", "Appairage termine", "Koppelen beeindigd", "Vinculacion terminada", "Abbinamento terminato", "הצימוד הסתיים" },
     /* STR_BTP_NO_BT */
-    { "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth is off on the Hub", "Bluetooth כבוי ברכזת" },
+    { "Bluetooth is off on the Hub", "Bluetooth ist am Hub aus", "Bluetooth desactive sur le Hub", "Bluetooth staat uit op Hub", "Bluetooth apagado en el Hub", "Bluetooth spento sull'Hub", "Bluetooth כבוי ברכזת" },
     /* STR_BTP_FAILED */
-    { "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "The Hub could not pair", "הרכזת לא הצליחה לבצע צימוד" },
+    { "The Hub could not pair", "Hub konnte nicht koppeln", "Le Hub n'a pas pu appairer", "De Hub kon niet koppelen", "El Hub no pudo vincular", "Impossibile abbinare", "הרכזת לא הצליחה לבצע צימוד" },
     /* STR_BTP_RETRY */
-    { "Try again", "Try again", "Try again", "Try again", "Try again", "Try again", "ניסיון נוסף" },
+    { "Try again", "Erneut versuchen", "Reessayer", "Opnieuw", "Reintentar", "Riprova", "ניסיון נוסף" },
     /* STR_BTP_BDR */
-    { "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "Sony BD Remote to Hub", "שלט BD של Sony לרכזת" },
+    { "Sony BD Remote to Hub", "Sony-BD-Fernb. an Hub", "Telec. BD Sony vers Hub", "Sony BD-remote naar Hub", "Mando BD Sony al Hub", "Telec. BD Sony su Hub", "שלט BD של Sony לרכזת" },
     /* STR_BTP_BDR_HINT1 */
-    { "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "Hold START + ENTER on the", "לחצו על START + ENTER" },
+    { "Hold START + ENTER on the", "START + ENTER auf der", "Maintenez START + ENTER", "Houd START + ENTER op", "Mantenga START + ENTER", "Tieni START + ENTER sul", "לחצו על START + ENTER" },
     /* STR_BTP_BDR_HINT2 */
-    { "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "Sony BD Remote and keep", "בשלט BD של Sony" },
+    { "Sony BD Remote and keep", "Sony-BD-Fernb. gedrueckt", "sur la telec. BD Sony", "de Sony BD-remote vast", "en el mando BD Sony", "telec. BD Sony mentre", "בשלט BD של Sony" },
     /* STR_BTP_BDR_HINT3 */
-    { "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "holding while the Hub looks", "והחזיקו בזמן החיפוש" },
+    { "holding while the Hub looks", "halten waehrend Hub sucht", "pendant la recherche", "tijdens het zoeken", "mientras el Hub busca", "l'Hub cerca il mando", "והחזיקו בזמן החיפוש" },
     /* STR_BTP_BDR_SEARCH */
-    { "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "Looking, %d s left", "מחפש, נותרו %d שניות" },
+    { "Looking, %d s left", "Suche, %d s uebrig", "Recherche, %d s rest.", "Zoeken, nog %d s", "Buscando, %d s rest.", "Ricerca, %d s rim.", "מחפש, נותרו %d שניות" },
     /* STR_BTP_BDR_PAIRED */
-    { "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered", "BD Remote registered", "שלט BD נרשם" },
+    { "BD Remote registered", "BD-Fernbed. registriert", "Telec. BD enregistree", "BD-remote geregistreerd", "Mando BD registrado", "Telec. BD registrato", "שלט BD נרשם" },
     /* STR_BTP_BDR_KEYS */
-    { "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "Its keys now go to the PS3", "המקשים שולטים כעת ב־PS3" },
+    { "Its keys now go to the PS3", "Tasten gehen an die PS3", "Touches envoyees a la PS3", "Toetsen gaan naar de PS3", "Sus teclas van a la PS3", "I tasti vanno alla PS3", "המקשים שולטים כעת ב־PS3" },
     /* STR_BTP_BDR_NONE */
-    { "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found", "No BD Remote found", "לא נמצא שלט BD" },
+    { "No BD Remote found", "Keine BD-Fernb. gefunden", "Aucune telec. BD trouvee", "Geen BD-remote gevonden", "Mando BD no encontrado", "Nessun telec. BD trovato", "לא נמצא שלט BD" },
     /* STR_BTP_PROMPT1 */
-    { "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired", "%s is not paired", "אין צימוד עם %s" },
+    { "%s is not paired", "%s ist nicht gekoppelt", "%s n'est pas appaire", "%s is niet gekoppeld", "%s no esta vinculado", "%s non e abbinato", "אין צימוד עם %s" },
     /* STR_BTP_PROMPT2 */
-    { "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "The Hub controls it only", "הרכזת שולטת במכשיר רק" },
+    { "The Hub controls it only", "Hub steuert es nur", "Le Hub le controle", "De Hub bedient dit", "El Hub lo controla solo", "L'Hub lo controlla solo", "הרכזת שולטת במכשיר רק" },
     /* STR_BTP_PROMPT3 */
-    { "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "over Bluetooth. Pair now?", "דרך Bluetooth. לצמד עכשיו?" },
+    { "over Bluetooth. Pair now?", "ueber Bluetooth. Koppeln?", "par Bluetooth. Appairer ?", "via Bluetooth. Koppelen?", "por Bluetooth. Vincular?", "via Bluetooth. Abbinare?", "דרך Bluetooth. לצמד עכשיו?" },
     /* STR_BTP_PAIR_NOW */
-    { "Pair now", "Pair now", "Pair now", "Pair now", "Pair now", "Pair now", "צימוד כעת" },
+    { "Pair now", "Jetzt koppeln", "Appairer", "Nu koppelen", "Vincular ahora", "Abbina ora", "צימוד כעת" },
     /* STR_BTP_NOT_NOW */
-    { "Not now", "Not now", "Not now", "Not now", "Not now", "Not now", "לא עכשיו" },
+    { "Not now", "Spaeter", "Plus tard", "Niet nu", "Ahora no", "Non ora", "לא עכשיו" },
     /* STR_BTP_PROMPT_USER */
-    { "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "Pair %s with the Hub", "צימוד %s לרכזת" },
+    { "Pair %s with the Hub", "%s mit Hub koppeln", "Appairer %s au Hub", "%s koppelen met Hub", "Vincular %s con el Hub", "Abbina %s con l'Hub", "צימוד %s לרכזת" },
     /* STR_BTP_DEV_BT */
-    { "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "Controlled over Bluetooth", "שליטה דרך Bluetooth" },
+    { "Controlled over Bluetooth", "Gesteuert ueber Bluetooth", "Controle par Bluetooth", "Bediening via Bluetooth", "Controlado por Bluetooth", "Controllo via Bluetooth", "שליטה דרך Bluetooth" },
     /* STR_BTP_DEV_PAIR */
-    { "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair", "Press OK to pair", "לחצו על OK לצימוד" },
+    { "Press OK to pair", "OK zum Koppeln", "OK pour appairer", "OK om te koppelen", "OK para vincular", "OK per abbinare", "לחצו על OK לצימוד" },
     /* STR_DETAIL_BUSY_SUSPEND_AFTER_THE_TRANSFER */
     { "Busy: suspend after the transfer", "Belegt: Schlaf nach Transfer", "Occupe: veille apres transfert", "Bezig: slaap na overdracht", "Ocupado: suspender al terminar", "Occupato: sospendi a fine trasfer.", "עסוק: שינה לאחר ההעברה" },
     /* STR_DETAIL_UNPLUG_USB_FIRST */
