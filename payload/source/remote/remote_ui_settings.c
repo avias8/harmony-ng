@@ -120,8 +120,7 @@ static int settings_cat_h(int n) {
 #define SETTINGS_GROUP_GAP 6
 
 static int settings_group(settings_subview_t page, int i) {
-    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_ACTIVITIES || page == SETTINGS_VIEW_THEME_SCHEDULE) return 0;
-    if (page == SETTINGS_VIEW_SYSTEM) return i >= SETTINGS_SYSTEM_REBOOT;
+    if (page == SETTINGS_VIEW_DISPLAY || page == SETTINGS_VIEW_ACTIVITIES || page == SETTINGS_VIEW_THEME_SCHEDULE || page == SETTINGS_VIEW_SYSTEM) return 0;
     return i / 3;
 }
 

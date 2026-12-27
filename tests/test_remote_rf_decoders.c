@@ -761,7 +761,7 @@ int main(void) {
         ssize_t n;
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; fork = r[7 + RF_CAP_FORK_BYTE]; }
-        CHECK(caps9 >= 0 && caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER), "version report payload[9] 0x%02X: every bit this remote knows", caps9);
+        CHECK(caps9 >= 0 && caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE), "version report payload[9] 0x%02X: every bit this remote knows", caps9);
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
         CHECK(fork == rf_fork_caps_byte(RF_CAP_FORK_MASK), "payload[24] 0x%02X: the fork's own capabilities", fork);
     }

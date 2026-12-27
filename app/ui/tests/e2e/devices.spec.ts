@@ -595,7 +595,7 @@ for (const locale of ['en-US', 'fr-FR', 'de-DE']) {
       await fakeHub(page, () => inventory);
       await page.goto('/#/devices/2001/commands/add/ir');
       const tabs = page.getByRole('main').getByRole('tab');
-      await expect(tabs).toHaveCount(4);
+      await expect(tabs).toHaveCount(5);
 
       const cut = await tabs.evaluateAll((all) =>
         all.flatMap((tab) => {

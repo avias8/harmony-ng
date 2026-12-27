@@ -174,7 +174,7 @@ class Workflow(unittest.TestCase):
             push = on.get("push") if isinstance(on, dict) else None
             if push and "main" in push.get("branches", []):
                 on_main.add(path.stem)
-        self.assertEqual(on_main - {"pages"}, set(CHECKS))   # pages.yml publishes the web page of docs/
+        self.assertEqual(on_main - {"pages", "app-tvos", "android-companion", "app-shell", "linux-companion", "linux-desktop", "windows-setup"}, set(CHECKS))   # pages.yml publishes docs/; exclude fork-only main workflows
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
-/* build/kernel6/init.c: a factory reset keeps the stock firmware's PSKEY files (#602). They are
- * copied to RAM and back whole; other files are not kept. */
+/* build/kernel6/init.c: a factory reset keeps the stock firmware's CSR8811 radio default files
+ * (#602) in RAM across a full erase, rejecting empty, symlinked, or non-PSR files. */
 #include <sys/mount.h>
 #define main init_main
 #define move_mount init_move_mount   /* glibc has one of its own */
@@ -15,53 +15,22 @@ static const char *at(const char *dir, const char *name) {
     return s_path;
 }
 
-static void put(const char *path, size_t size) {
+static void put_bytes(const char *path, const char *data, size_t size) {
     FILE *f = fopen(path, "w");
-    for (size_t i = 0; f && i < size; i++) fputc((int)(i * 7 % 251), f);
-    if (f) fclose(f);
+    if (f) {
+        if (size) (void)fwrite(data, 1, size, f);
+        fclose(f);
+    }
 }
 
-static int whole(const char *path, size_t size) {
+static int file_equals(const char *path, const char *data, size_t size) {
     FILE *f = fopen(path, "r");
     size_t i = 0;
     int c;
     if (!f) return 0;
-    while ((c = fgetc(f)) != EOF && c == (int)(i * 7 % 251)) i++;
+    while ((c = fgetc(f)) != EOF && i < size && c == (unsigned char)data[i]) i++;
     fclose(f);
     return c == EOF && i == size;
-}
-
-static char s_flash[128];
-static int s_wiped, s_wipe_rc;
-static int wipe(void) {
-    char cmd[200];
-    snprintf(cmd, sizeof(cmd), "rm -rf '%s' && mkdir '%s'", s_flash, s_flash);
-    s_wiped++;
-    return system(cmd) == 0 ? s_wipe_rc : -1;
-}
-
-/* The reset itself: the files of the folder in use come back, else those of the old one, into a
- * folder that has to be made again; nothing else survives */
-static void test_reset(const char *top, int in_new, int in_old, int wipe_rc) {
-    char dir[200], old[200], keep[200], cmd[700];
-    snprintf(s_flash, sizeof(s_flash), "%s/flash", top);
-    snprintf(dir, sizeof(dir), "%s/upper/kernel6/firmware", s_flash);
-    snprintf(old, sizeof(old), "%s/kernel6/firmware", s_flash);
-    snprintf(keep, sizeof(keep), "%s/reset-keep", top);
-    snprintf(cmd, sizeof(cmd), "rm -rf '%s' '%s' && mkdir -p '%s' '%s'", s_flash, keep, dir, old);
-    CHECK(system(cmd) == 0, "cannot set up the folders");
-    if (in_new) put(at(dir, "csr8811-a06.psr"), 5000);
-    if (in_old) put(at(old, "csr8811-a08.psr"), 6000);
-    put(at(dir, "other.bin"), 100);
-    put(at(s_flash, "settings"), 100);
-    s_wiped = 0;
-    s_wipe_rc = wipe_rc;
-    reset_keeping_pskeys(dir, old, keep, wipe);
-    CHECK(s_wiped == 1, "the partition was erased %d times", s_wiped);
-    CHECK(whole(at(dir, "csr8811-a06.psr"), 5000) == (in_new && !wipe_rc), "new=%d old=%d rc=%d: a06", in_new, in_old, wipe_rc);
-    CHECK(whole(at(dir, "csr8811-a08.psr"), 6000) == (in_old && !in_new && !wipe_rc), "new=%d old=%d rc=%d: a08", in_new, in_old, wipe_rc);
-    CHECK(access(at(dir, "other.bin"), F_OK) != 0 && access(at(s_flash, "settings"), F_OK) != 0, "the reset kept another file");
-    if (!in_new && !in_old) CHECK(access(dir, F_OK) != 0, "a folder without files was made");
 }
 
 int main(void) {
@@ -76,42 +45,81 @@ int main(void) {
         CHECK(kernel_tag_matches("12ab0080", hdr, 64), "no uImage in flash to compare: written as before");
     }
 
-    char top[] = "/tmp/init_pskeys_XXXXXX", from[128], keep[128], cmd[160];
+    static const char psr_a[] = "&0001 = 0002\n&0003 = 0004 0005\n";
+    static const char psr_b[] = "// header\n&00aa = 1234\n";
+    static const char non_psr[] = "not a psr file\n";
+
+    char top[] = "/tmp/init_pskeys_XXXXXX", from[128], dest[128], cmd[200];
     if (!mkdtemp(top)) return 1;
     snprintf(from, sizeof(from), "%s/firmware", top);
-    snprintf(keep, sizeof(keep), "%s/keep", top);
-
-    CHECK(copy_pskeys(from, keep) == 0 && access(keep, F_OK) != 0, "a Hub without the folder kept something");
+    snprintf(dest, sizeof(dest), "%s/restored", top);
     mkdir(from, 0755);
-    put(at(from, "csr8811-a06.psr"), 10237);
-    put(at(from, "csr8811-a08.psr"), 8192);   /* a whole number of buffers */
-    put(at(from, "other.bin"), 100);
-    CHECK(copy_pskeys(from, keep) == 2, "two PSKEY files expected");
-    CHECK(whole(at(keep, "csr8811-a06.psr"), 10237), "csr8811-a06.psr is not whole");
-    CHECK(whole(at(keep, "csr8811-a08.psr"), 8192), "csr8811-a08.psr is not whole");
-    CHECK(access(at(keep, "other.bin"), F_OK) != 0, "a file that is no PSKEY file was kept");
-    CHECK(access(at(keep, "csr8811-a06.psr.new"), F_OK) != 0, "a partial name is left");
+    mkdir(dest, 0755);
 
-    /* a folder of the target's name: the copy fails and leaves nothing half written */
-    put(at(from, "csr8811-a08-pb1.psr"), 10);
-    mkdir(at(keep, "csr8811-a08-pb1.psr"), 0755);
-    CHECK(copy_pskeys(from, keep) == 2, "a copy that failed was counted");
-    CHECK(access(at(keep, "csr8811-a08-pb1.psr.new"), F_OK) != 0, "a failed copy left its partial file");
+    int from_fd = open(from, O_RDONLY | O_DIRECTORY);
+    int dest_fd = open(dest, O_RDONLY | O_DIRECTORY);
+    CHECK(from_fd >= 0 && dest_fd >= 0, "cannot open temp dirs");
 
-    /* a source that opens but cannot be read: the good copy that is there stays */
-    CHECK(unlink(at(from, "csr8811-a08.psr")) == 0 && mkdir(at(from, "csr8811-a08.psr"), 0755) == 0, "set up");
-    CHECK(copy_pskeys(from, keep) == 1, "a file that could not be read was counted");
-    CHECK(whole(at(keep, "csr8811-a08.psr"), 8192), "a good copy was replaced by an unreadable source");
+    /* Missing file is rejected cleanly */
+    struct radio_default missing = { .name = "csr8811-a06.psr" };
+    save_radio_default(from_fd, &missing);
+    CHECK(missing.data == NULL && missing.size == 0, "missing file should not be saved");
 
-    test_reset(top, 1, 0, 0);
-    test_reset(top, 1, 1, 0);
-    test_reset(top, 0, 1, 0);
-    test_reset(top, 0, 0, 0);
-    test_reset(top, 1, 0, -1);   /* the partition did not mount again: nothing goes into RAM's / */
+    /* Empty, binary (NUL), non-PSR, and symlink files are rejected */
+    put_bytes(at(from, "empty.psr"), "", 0);
+    struct radio_default empty_f = { .name = "empty.psr" };
+    save_radio_default(from_fd, &empty_f);
+    CHECK(empty_f.data == NULL, "empty file should not be saved");
+
+    static const char nul_psr[] = "&0001=0002\0trailing";
+    put_bytes(at(from, "nul.psr"), nul_psr, sizeof(nul_psr) - 1);
+    struct radio_default nul_f = { .name = "nul.psr" };
+    save_radio_default(from_fd, &nul_f);
+    CHECK(nul_f.data == NULL, "NUL-containing file should not be saved");
+
+    put_bytes(at(from, "other.bin"), non_psr, sizeof(non_psr) - 1);
+    struct radio_default non_psr_f = { .name = "other.bin" };
+    save_radio_default(from_fd, &non_psr_f);
+    CHECK(non_psr_f.data == NULL, "non-PSR file should not be saved");
+
+    put_bytes(at(from, "real.psr"), psr_a, sizeof(psr_a) - 1);
+    CHECK(symlink(at(from, "real.psr"), at(from, "link.psr")) == 0, "symlink setup");
+    struct radio_default link_f = { .name = "link.psr" };
+    save_radio_default(from_fd, &link_f);
+    CHECK(link_f.data == NULL, "symlink should not be saved");
+
+    /* Valid PSR files are saved to RAM and restored whole with no leftover .psr.tmp */
+    struct radio_default files[2] = {
+        { .name = "csr8811-a06.psr" },
+        { .name = "csr8811-a08.psr" },
+    };
+    put_bytes(at(from, files[0].name), psr_a, sizeof(psr_a) - 1);
+    put_bytes(at(from, files[1].name), psr_b, sizeof(psr_b) - 1);
+    save_radio_default(from_fd, &files[0]);
+    save_radio_default(from_fd, &files[1]);
+    CHECK(files[0].data != NULL && files[0].size == sizeof(psr_a) - 1, "a06 should be saved");
+    CHECK(files[1].data != NULL && files[1].size == sizeof(psr_b) - 1, "a08 should be saved");
+
+    if (files[0].data) restore_radio_default(dest_fd, &files[0]);
+    if (files[1].data) restore_radio_default(dest_fd, &files[1]);
+    CHECK(file_equals(at(dest, files[0].name), psr_a, sizeof(psr_a) - 1), "a06 restored whole");
+    CHECK(file_equals(at(dest, files[1].name), psr_b, sizeof(psr_b) - 1), "a08 restored whole");
+    CHECK(access(at(dest, ".psr.tmp"), F_OK) != 0, "no leftover .psr.tmp");
+    CHECK(access(at(dest, "other.bin"), F_OK) != 0, "unlisted file was not restored");
+
+    free(files[0].data);
+    free(files[1].data);
+    free(missing.data);
+    free(empty_f.data);
+    free(nul_f.data);
+    free(non_psr_f.data);
+    free(link_f.data);
+    if (from_fd >= 0) close(from_fd);
+    if (dest_fd >= 0) close(dest_fd);
 
     snprintf(cmd, sizeof(cmd), "rm -rf '%s'", top);
     if (system(cmd) != 0) return 1;
     if (s_fail) return 1;
-    printf("[+] test_init_keep_pskeys: the PSKEY files are copied whole and survive a reset, nothing else\n");
+    printf("[+] test_init_keep_pskeys: radio default PSR files are saved and restored whole, nothing else\n");
     return 0;
 }

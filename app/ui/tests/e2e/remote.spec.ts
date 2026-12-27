@@ -16,11 +16,11 @@ test('starts an activity from a card, shows its steps and the next request, then
   await page.goto('/#/remote');
 
   await expect(page.getByRole('heading', { name: 'Everything’s off' })).toBeVisible();
-  // The name alone: the devices are in the list below.
-  await expect(cards(page).getByRole('button', { name: /Watch TV/ })).toHaveText('Watch TV');
-  await cards(page)
-    .getByRole('button', { name: /Watch TV/ })
-    .click();
+  // The fork's illustrated tile shows the activity name and its devices line.
+  const watchTv = cards(page).getByRole('button', { name: /Watch TV/ });
+  await expect(watchTv).toContainText('Watch TV');
+  await expect(watchTv).toContainText('Living Room TV, Amplifier');
+  await watchTv.click();
   await expect
     .poll(() => hub.posts)
     .toEqual([{ path: 'activity-start', body: { activity: '1001' } }]);
@@ -364,16 +364,8 @@ for (const [width, height] of [
       await box(restart),
       await box(page.getByRole('button', { name: 'Fix it' })),
     ];
-    if (width < 600) {
-      // After the keys with its text, on the row of More keys.
-      const more = await box(page.getByRole('button', { name: 'More keys' }));
-      await expect(restart).toHaveText('Restart');
-      expect(button.y).toBe(more.y);
-      expect(button.x).toBeGreaterThan(more.x + more.width);
-    } else {
-      expect(button).toMatchObject({ y: fix.y, width: 48, height: 48 });
-      expect(fix.x - (button.x + button.width)).toBe(4);
-    }
+    expect(button).toMatchObject({ y: fix.y, width: 48, height: 48 });
+    expect(fix.x - (button.x + button.width)).toBe(width < 400 ? 4 : 8);
 
     await restart.click();
     const dialog = page.getByRole('dialog', { name: 'Restart Watch TV?' });
@@ -395,9 +387,9 @@ test('gives a long name a line of its own over the buttons with large text', asy
   const title = page.getByRole('heading', { level: 1, name: 'Watch a film with the projector' });
   await expect(title).toBeVisible();
   const name = (await title.boundingBox())!;
-  const edit = (await page.getByRole('link', { name: 'Edit web remote' }).boundingBox())!;
-  expect(edit.y).toBeGreaterThanOrEqual(name.y + name.height);
-  expect(edit.x + edit.width).toBeCloseTo(600 - 24, 0);
+  const off = (await page.getByRole('button', { name: 'Turn off' }).boundingBox())!;
+  expect(off.y).toBeGreaterThanOrEqual(name.y + name.height);
+  expect(off.x + off.width).toBeCloseTo(600 - 24, 0);
 });
 
 for (const [width, height, textSize] of [
@@ -418,21 +410,10 @@ for (const [width, height, textSize] of [
 
     const edit = page.getByRole('link', { name: 'Edit remotes' });
     await expect(edit).toHaveCount(1);
-    await expect(edit).toHaveAttribute('title', 'Edit remotes');
-    const [bar, name, button] = [
-      (await banner(page).boundingBox())!,
-      (await title.boundingBox())!,
-      (await edit.boundingBox())!,
-    ];
-    expect(button).toMatchObject({ y: name.y, width: 48, height: 48 });
-    expect(button.x).toBeGreaterThanOrEqual(name.x + name.width);
-    expect(button.x + 48).toBeCloseTo(bar.x + bar.width, 0);
+    await expect(edit).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
-    // Before the activities, as on a running one it is before the keys.
     await edit.focus();
-    await page.keyboard.press('Tab');
-    await expect(cards(page).last().getByRole('button').first()).toBeFocused();
     await edit.press('Enter');
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused();
   });

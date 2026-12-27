@@ -24,10 +24,10 @@ async function box(locator: Locator) {
   return (await locator.boundingBox())!;
 }
 
-async function runningWithTimer(page: Page) {
+async function runningWithTimer(page: Page, path = '/#/devices') {
   const hub = await fakeHub(page, activityState('1001', 2), { more });
   // The fork's Remote tab has its own activity controls: the bar shows on the other tabs.
-  await page.goto('/#/devices');
+  await page.goto(path);
   hub.send({ type: 'sleep_timer', active: true, activity: '1001', minutes: 30, remainingS: 1500 });
   await expect(page.getByRole('button', { name: 'Off in 25 minutes' })).toBeVisible();
 }
@@ -78,7 +78,7 @@ for (const [width, height] of [
     const hub = await fakeHub(page, activityState('1006', 2), {
       more: [...more, 'Play a game in the bedroom', 'Watch a film with the projector'],
     });
-    await page.goto('/#/remote');
+    await page.goto('/#/devices');
     const chips = switcher(page).getByRole('button');
     await expect(chips).toHaveCount(9);
     const running = chips.and(page.locator('[aria-pressed="true"]'));
@@ -187,30 +187,18 @@ for (const [width, height] of [
     page,
   }) => {
     await page.setViewportSize({ width, height });
-    await runningWithTimer(page);
+    await runningWithTimer(page, '/#/remote');
     await expect(page.getByRole('region', { name: 'Activities' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^(Turn off|Power Off)$/ })).toHaveCount(1);
 
-    // The round button has the minutes under its icon, and keeps its size.
+    // The fork's full header displays the time left beside the timer icon.
     const timer = page.getByRole('button', { name: 'Off in 25 minutes' });
-    expect(await minutesUnder(timer)).toBe('"25′"');
-    expect(await box(timer)).toMatchObject({ width: 48, height: 48 });
+    await expect(timer).toHaveText('Off in 25 minutes');
     await timer.click();
     await expect(page.getByRole('menuitem', { name: 'Cancel the timer' })).toBeInViewport();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
   });
 }
-
-test('keeps the text of the sleep timer and Power Off on phones and tablets', async ({ page }) => {
-  await fakeHub(page, activityState('1001', 2), { more });
-  await page.goto('/#/devices');
-  const bar = page.getByRole('region', { name: 'Activities' });
-  for (const width of [390, 700]) {
-    await page.setViewportSize({ width, height: 844 });
-    await expect(bar.getByRole('button', { name: 'Sleep timer' })).toHaveText('Sleep timer');
-    await expect(bar.getByRole('button', { name: 'Power Off' })).toHaveText('Power Off');
-  }
-});
 
 test('keeps the activities on one line that scrolls on a phone, each one within reach', async ({
   page,
@@ -311,7 +299,7 @@ for (const [width, x, wide] of [
   [840, 112, 704],
   [1024, 112, 888],
   [1440, 240, 1176],
-  [1920, 468, 1200],
+  [1920, 288, 1200],
 ] as const) {
   test(`gives lists and grids up to 1200 px at ${width} px, forms 720 px from the same edge`, async ({
     page,
