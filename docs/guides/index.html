@@ -259,18 +259,24 @@
     <div class="guide-head"><span class="num">Guide 7</span><span class="pill">Backups &amp; recovery</span></div>
     <h2>Backups, recovery &amp; testing on a spare Hub</h2>
     <p class="what">You can clone your main Logitech Hub's setup onto a spare Hub without waiting for MyHarmony cloud login — and without changing your main Hub — or restore any Harmony-NG backup.</p>
-    <div class="guide-body single">
+    <div class="guide-body">
       <div>
         <h3>Try your main Hub's Logitech setup on a spare Hub (no MyHarmony needed)</h3>
         <p>Your main Hub stays on stock Logitech firmware the entire time.</p>
         <ol class="steps">
-          <li><strong>Save a verified backup of your main Hub without converting it.</strong> Connect your working main Hub by micro-USB, open <strong>Harmony-NG Setup</strong>, click <strong>Set up Hub</strong>, confirm Wi-Fi, choose <strong>Keep my devices and activities</strong>, and click <strong>Back up settings</strong>. Wait for the <strong>backup confirmation checkpoint</strong> showing the saved <code>.tar</code> path, click <strong>Copy path</strong>, and <strong>close Setup right there without clicking Continue installation</strong>. Unplug your main Hub and put it back — its stock firmware and setup are untouched.</li>
+          <li><strong>Save a verified backup of your main Hub without converting it.</strong> Connect your working main Hub by micro-USB, open <strong>Harmony-NG Setup</strong>, click <strong>Set up Hub</strong>, confirm Wi-Fi, choose <strong>Keep my devices and activities</strong>, and click <strong>Back up settings</strong>. Wait for the <strong>backup confirmation checkpoint</strong> showing the saved <code>.tar</code> path, click <strong>Copy path</strong>, and click the blue <strong>Stop here</strong> button (bottom-right) without clicking <strong>Continue installation</strong>. Unplug your main Hub and put it back — its stock firmware and setup are untouched.</li>
           <li><strong>Put that Logitech setup onto your spare stock Hub.</strong> Connect your spare stock Hub by micro-USB. From your extracted Setup folder, run <code>restore_stock.py</code> (requires Python 3.13+, or use <code>hng hub restore-stock</code> after USB root) pointing <code>--backup</code> at the <code>.tar</code> file you saved from your main Hub:<br>
             <code>python "Hub files/tools/restore_stock.py" --backup "&lt;path-to-main-hub-backup.tar&gt;"</code><br>
             Add <code>--wifi-ssid "Your2.4GHzWiFi"</code> if the spare Hub isn't on Wi-Fi yet. The tool enables SSH over USB, writes your main Hub's <code>/data</code> and <code>/cache</code> onto the spare Hub, and restarts it into Logitech firmware carrying your devices and activities.</li>
           <li><strong>Install Harmony-NG on the spare Hub.</strong> Open <strong>Harmony-NG Setup</strong>, choose <strong>Set up Hub</strong> on the spare Hub, keep <strong>Keep my devices and activities</strong> selected, and finish the guided install. Your spare Hub now runs Harmony-NG with an imported copy of your setup, while your main Hub never left stock firmware.</li>
         </ol>
-
+      </div>
+      <div>
+        <figure><img src="../images/setup/04b-backup-checkpoint.png" width="920" height="799" loading="lazy" alt="Harmony-NG Setup backup checkpoint showing Copy path and the blue Stop here button"><figcaption>The backup checkpoint: click <strong>Copy path</strong>, then <strong>Stop here</strong> (reads <strong>Backup complete</strong> on a real Hub).</figcaption></figure>
+      </div>
+    </div>
+    <div class="guide-body single">
+      <div>
         <h3>Which backup &amp; restore option to use on Harmony-NG</h3>
         <ul>
           <li><strong>In any browser (<code>http://&lt;hub-ip&gt;:8089</code> → Settings → Backup):</strong> Download or restore JSON backups (devices, activities, remotes, settings, or the complete backup bundle). This also copies a Harmony-NG setup from one Harmony-NG Hub to another with no command line.</li>

@@ -93,6 +93,8 @@ Click **Back up settings** (it reads **Back up Hub settings** when a remote you 
 
 ![Step 3 — Choose migration and back up stock settings](images/setup/04-install-choice.png)
 
+![Step 4 — Backup checkpoint: Copy path and Stop here before firmware changes](images/setup/04b-backup-checkpoint.png)
+
 ---
 
 ### More than one owner key
