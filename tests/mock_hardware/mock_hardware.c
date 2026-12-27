@@ -293,17 +293,24 @@ static const char *plugin_path(const char *path, char buf[1024]) {
     return buf;
 }
 
+static const char *mock_plugin_path(const char *path, char *buf, size_t len) {
+    const char *on = getenv("HARMONY_MOCK_PLUGINS");
+    int special_type = 0;
+    if (!on || strcmp(on, "1") != 0 || !path || strncmp(path, "/data/harmony/plugins/", 22) != 0) return path;
+    return resolve_mock_path(path, buf, len, &special_type);
+}
+
 int chdir(const char *path) {
     init_real_functions();
     char buf[1024];
-    const char *target = plugin_path(path, buf);
+    const char *target = mock_plugin_root ? plugin_path(path, buf) : mock_plugin_path(path, buf, sizeof(buf));
     return target && real_chdir ? real_chdir(target) : -1;
 }
 
 int execve(const char *path, char *const argv[], char *const envp[]) {
     init_real_functions();
     char buf[1024];
-    const char *target = plugin_path(path, buf);
+    const char *target = mock_plugin_root ? plugin_path(path, buf) : mock_plugin_path(path, buf, sizeof(buf));
     return target && real_execve ? real_execve(target, argv, envp) : -1;
 }
 
@@ -403,28 +410,6 @@ int rmdir(const char *pathname) {
     return real_rmdir ? real_rmdir(target) : -1;
 }
 
-
-/* A test that lets hub_daemon run plugins (HARMONY_MOCK_PLUGINS=1): their folder is under the mock root.
- * Not for every test: most play the plugin themselves, and a start removes its socket. */
-static const char *mock_plugin_path(const char *path, char *buf, size_t len) {
-    const char *on = getenv("HARMONY_MOCK_PLUGINS");
-    int special_type = 0;
-    if (!on || strcmp(on, "1") != 0 || !path || strncmp(path, "/data/harmony/plugins/", 22) != 0) return path;
-    return resolve_mock_path(path, buf, len, &special_type);
-}
-
-int chdir(const char *path) {
-    char resolved[512];
-    int (*real_chdir)(const char *) = (int (*)(const char *))dlsym(RTLD_NEXT, "chdir");
-    return real_chdir(mock_plugin_path(path, resolved, sizeof(resolved)));
-}
-
-int execve(const char *path, char *const argv[], char *const envp[]) {
-    char resolved[512];
-    int (*real_execve)(const char *, char *const[], char *const[]) =
-        (int (*)(const char *, char *const[], char *const[]))dlsym(RTLD_NEXT, "execve");
-    return real_execve(mock_plugin_path(path, resolved, sizeof(resolved)), argv, envp);
-}
 
 int access(const char *pathname, int mode) {
     init_real_functions();

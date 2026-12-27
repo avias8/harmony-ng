@@ -848,6 +848,7 @@ static void parse_sound_text(const cJSON *it, const char *key, char *out, size_t
     if (!s || !s[0] || strlen(s) > max || !utf8_text_ok(s)) return;
     memcpy(out, s, strlen(s) + 1);
     f->set |= bit;
+}
 
 /* The "commands" of a report entry (13.4): an object of command names, each "on", "off" or
  * "unknown", or {"power": ..., "level": 0..1 or null}. Optional, at most DS_CMD_PER_DEV. They never

@@ -128,9 +128,8 @@ class DeployHubRestart(unittest.TestCase):
         # the deploy would delete the staged files of the update and start hub_rf during its kernel write
         import build_webui
         for when in ("before the deploy", "during the backup"):
-            with self.subTest(when), mock.patch.object(build_webui, "build_ui", return_value=True), \
-                 mock.patch.object(build_webui, "build_app", return_value=True):
-                d = self.make(ui="legacy")
+            with self.subTest(when), mock.patch.object(build_webui, "build_ui", return_value=True):
+                d = self.make()
                 updating = when == "before the deploy"
                 hub = d.run_ssh
 

@@ -76,7 +76,7 @@ static int compute_screen_btn_rects(screen_btn_rect_t *rects, int max, int *out_
             rects[written] = (screen_btn_rect_t){ cur_x, cur_y, bw, bh, w_enum };
         }
         written++;
-        cur_x += bw + column_gap;
+        cur_x += bw + gap;
         row_has = true;
         if (w_enum == RF_BTN_WIDTH_FULL) {
             cur_x = 8;
