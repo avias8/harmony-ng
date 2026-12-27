@@ -273,72 +273,45 @@ static cJSON *usb_boot_json(void) {
     return o;
 }
 
-/* /dev/sdX or /dev/sdXN: a USB disk name usb_storage.sh setup accepts */
-static int usb_disk_name_ok(const char *s) {
-    size_t n = s ? strlen(s) : 0;
-    if ((n != 8 && n != 9) || strncmp(s, "/dev/sd", 7) != 0 || s[7] < 'a' || s[7] > 'z') return 0;
-    return n == 8 || (s[8] >= '1' && s[8] <= '9');
-}
-
-/* GET /api/usb-storage: usb_storage.sh status (mode flash, usb or usb-missing; the stick and its
- * space; package: the usb-storage kernel module package installed, missing or builtin) and devices (the USB disks, in host mode), the job running, and the last line the last
- * job printed (its result or why it failed) */
+/* GET /api/usb-storage: usb_storage.sh status: mode flash, usb (the data on a USB stick: a stick
+ * system U-Boot-NG booted, or the old data-on-stick mode until rc.sh converts it) or usb-missing;
+ * the stick and its space; package: the usb-storage kernel module package installed, missing or
+ * builtin; legacy and convert: the old mode and what rc.sh does with it; disks: always empty */
 static cJSON *usb_storage_json(void) {
-    char path[256], line[256], cmd[320];
+    char line[256], cmd[320];
     cJSON *o = cJSON_CreateObject();
     cJSON_AddBoolToObject(o, "ok", 1);
     cJSON_AddStringToObject(o, "mode", "flash");
-    cJSON *disks = cJSON_CreateArray();
-    snprintf(cmd, sizeof(cmd), "sh %s status 2>/dev/null; sh %s devices 2>/dev/null",
-             usb_storage_script(), usb_storage_script());
+    snprintf(cmd, sizeof(cmd), "sh %s status 2>/dev/null", usb_storage_script());
     FILE *f = popen(cmd, "r");
     while (f && fgets(line, sizeof(line), f)) {
         line[strcspn(line, "\r\n")] = '\0';
         char *v = strchr(line, '=');
-        if (v) {
-            *v++ = '\0';
-            if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0 || strcmp(line, "package") == 0) &&
-                is_safe_param(v, "/")) {
-                cJSON_DeleteItemFromObjectCaseSensitive(o, line);
-                cJSON_AddStringToObject(o, line, v);
-            } else if ((strcmp(line, "total_kb") == 0 || strcmp(line, "free_kb") == 0) && v[0]) {
-                cJSON_AddNumberToObject(o, line, (double)atol(v));
-            }
-            continue;
-        }
-        char dev[16];
-        long kb;
-        if (sscanf(line, "%15s %ld", dev, &kb) == 2 && usb_disk_name_ok(dev)) {
-            cJSON *d = cJSON_CreateObject();
-            cJSON_AddStringToObject(d, "device", dev);
-            cJSON_AddNumberToObject(d, "size_kb", (double)kb);
-            cJSON_AddItemToArray(disks, d);
+        if (!v) continue;
+        *v++ = '\0';
+        if ((strcmp(line, "mode") == 0 || strcmp(line, "device") == 0 || strcmp(line, "package") == 0) &&
+            is_safe_param(v, "/")) {
+            cJSON_DeleteItemFromObjectCaseSensitive(o, line);
+            cJSON_AddStringToObject(o, line, v);
+        } else if ((strcmp(line, "total_kb") == 0 || strcmp(line, "free_kb") == 0) && v[0]) {
+            cJSON_AddNumberToObject(o, line, (double)atol(v));
+        } else if (strcmp(line, "legacy") == 0 && strcmp(v, "1") == 0) {
+            cJSON_AddBoolToObject(o, "legacy", 1);
         }
     }
     if (f) pclose(f);
-    cJSON_AddItemToObject(o, "disks", disks);
-    int rc, busy = bg_job_state("usb_storage", &rc);
-    cJSON_AddBoolToObject(o, "busy", busy);
-    char last[256] = "";
-    f = fopen(job_path(path, sizeof(path), "usb_storage.log"), "r");
-    if (f) {
-        while (fgets(line, sizeof(line), f)) {
-            line[strcspn(line, "\r\n")] = '\0';
-            if (line[0]) snprintf(last, sizeof(last), "%s", line);
+    /* the old mode: what rc.sh does with it (uboot-ng, pending, held, failed, not-started) */
+    if (cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(o, "legacy"))) {
+        char path[256], state[24] = "";
+        FILE *sf = fopen(job_path(path, sizeof(path), "harmony_stick_convert"), "r");
+        if (sf) {
+            if (fgets(state, sizeof(state), sf)) state[strcspn(state, "\r\n")] = '\0';
+            fclose(sf);
         }
-        fclose(f);
+        if (state[0] && is_safe_param(state, "-")) cJSON_AddStringToObject(o, "convert", state);
     }
-    cJSON_AddStringToObject(o, "message", last);
-    /* update_required: the package came with a newer system (usb_storage.sh, update.sh
-     * kpkg-install exit 4). That failure is over once the package is there, installed another way
-     * since (POST /api/kernel-packages) */
-    const char *pkg = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "package"));
-    int wants_update = strstr(last, "update_required") != NULL;
-    int missing = pkg && strcmp(pkg, "missing") == 0;
-    if (!busy && rc > 0 && (!wants_update || missing)) {
-        cJSON_AddBoolToObject(o, "failed", 1);
-        if (wants_update) cJSON_AddBoolToObject(o, "update_required", 1);
-    }
+    /* apps from before the set-up was removed read disks in flash mode */
+    cJSON_AddItemToObject(o, "disks", cJSON_CreateArray());
     return o;
 }
 
@@ -920,7 +893,7 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Route: GET /api/usb-storage: data and cache on a USB stick (Linux 6.18 system) */
+    /* Route: GET /api/usb-storage: whether the data are on a USB stick (Linux 6.18 system) */
     if (strcmp(clean_path, "/api/usb-storage") == 0 && strcmp(method, "GET") == 0) {
         cJSON *st = usb_storage_json();
         send_cjson_resp(client_fd, 200, st);
@@ -981,73 +954,6 @@ int http_api_network_handle(int client_fd, const char *method, const char *clean
         return 1;
     }
 
-    /* Route: POST /api/usb-storage {action}: scan (USB host mode, the USB disks: the USB
-     * device side goes), setup {device, confirm: true} (erases that disk, copies data and cache
-     * to it, reboots onto it), disable (the flash again from the next boot, as it was at the
-     * setup). Runs usb_storage.sh in the background; GET shows busy until it ends. */
-    if (strcmp(clean_path, "/api/usb-storage") == 0 && strcmp(method, "POST") == 0) {
-        cJSON *params = parse_request_params(body);
-        cJSON *ja = params ? cJSON_GetObjectItemCaseSensitive(params, "action") : NULL;
-        cJSON *jd = params ? cJSON_GetObjectItemCaseSensitive(params, "device") : NULL;
-        int confirm = params && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(params, "confirm"));
-        char action[16] = "", device[16] = "";
-        if (cJSON_IsString(ja) && (strcmp(ja->valuestring, "scan") == 0 ||
-                                   strcmp(ja->valuestring, "setup") == 0 ||
-                                   strcmp(ja->valuestring, "disable") == 0))
-            snprintf(action, sizeof(action), "%s", ja->valuestring);
-        if (cJSON_IsString(jd) && usb_disk_name_ok(jd->valuestring))
-            snprintf(device, sizeof(device), "%s", jd->valuestring);
-        cJSON_Delete(params);
-        if (!action[0]) {
-            send_json_error(client_fd, 400, "action must be scan, setup or disable");
-            close(client_fd);
-            return 1;
-        }
-        if (strcmp(action, "setup") == 0 && ota_kernel_incomplete()) {
-            /* the setup ends in a reboot, and the kernel partition is incomplete */
-            send_json_error(client_fd, 409, "The last update could not write the kernel: the Hub would not start. "
-                            "Run the update again first. Nothing was changed.");
-            close(client_fd);
-            return 1;
-        }
-        if (strcmp(action, "setup") == 0) {
-            /* only a disk the Hub lists, and only with the erase confirmed */
-            int listed = 0;
-            cJSON *st = usb_storage_json();
-            cJSON *d;
-            cJSON_ArrayForEach(d, cJSON_GetObjectItemCaseSensitive(st, "disks")) {
-                cJSON *dv = cJSON_GetObjectItemCaseSensitive(d, "device");
-                if (cJSON_IsString(dv) && strcmp(dv->valuestring, device) == 0) listed = 1;
-            }
-            cJSON_Delete(st);
-            if (!listed || !confirm) {
-                send_json_error(client_fd, 400, "setup needs a listed USB disk and confirm: true (the disk is erased)");
-                close(client_fd);
-                return 1;
-            }
-        }
-        int rc;
-        if (bg_job_state("usb_storage", &rc)) {
-            send_json_error(client_fd, 409, "A USB storage action is already running");
-            close(client_fd);
-            return 1;
-        }
-        char args[400];
-        /* action is a fixed word and device /dev/sd[a-z][1-9] (checked above) */
-        if (strcmp(action, "setup") == 0)
-            snprintf(args, sizeof(args), "%s setup %s --yes", usb_storage_script(), device);
-        else
-            snprintf(args, sizeof(args), "%s %s", usb_storage_script(), action);
-        start_bg_job("usb_storage", args);
-        cJSON *resp = cJSON_CreateObject();
-        cJSON_AddBoolToObject(resp, "ok", 1);
-        cJSON_AddStringToObject(resp, "status", "running");
-        cJSON_AddStringToObject(resp, "action", action);
-        send_cjson_resp(client_fd, 202, resp);
-        cJSON_Delete(resp);
-        close(client_fd);
-        return 1;
-    }
 
     /* Route: GET /api/kernel-packages: the drivers the Hub downloads on demand (USB storage, USB
      * Wi-Fi), installed or not */

@@ -190,6 +190,23 @@ describe('inputs', () => {
     expect(isInputCommand('Input')).toBe(false);
   });
 
+  it('include commands listed in device.inputs even without the Input prefix (#1239)', () => {
+    const webos = {
+      id: '9',
+      name: 'LG TV',
+      type: 'plugin:lg-webos',
+      commands: ['PowerOn', 'HDMI 1', 'HDMI 2', 'Netflix', 'InputHdmi3'],
+      inputs: [
+        { name: 'HDMI 1', command: 'HDMI 1' },
+        { name: 'HDMI 2', command: 'HDMI 2' },
+        { name: 'HDMI 3', command: 'InputHdmi3' },
+        { name: 'Duplicate', command: 'hdmi 1' },
+        { name: 'TV' },
+      ],
+    };
+    expect(inputCommands(webos)).toEqual(['InputHdmi3', 'HDMI 1', 'HDMI 2']);
+  });
+
   it('change in place, keeping the delay and hold of the step', () => {
     const steps = [commandStep('2', 'Home'), { ...commandStep('3', 'InputHdmi1'), delay: 400 }];
 
@@ -258,6 +275,26 @@ describe('inputs', () => {
 
     expect(proposedInput(named, [console_], [...devices, player])).toBeNull();
     expect(proposedInput(named, [tv], [...devices, player])).toBe('InputTv');
+  });
+
+  it('proposes inputs without the Input prefix using exact or entry names (#1239)', () => {
+    const soundbar: Device = {
+      id: '20',
+      name: 'Soundbar',
+      type: 'Audio',
+      commands: ['TV', 'Apple TV', 'Bluetooth', 'Xbox', 'HDMI 1'],
+      inputs: [
+        { name: 'TV', command: 'TV' },
+        { name: 'Apple TV', command: 'Apple TV' },
+        { name: 'PlayStation', command: 'HDMI 1' },
+        { name: 'Xbox', command: 'Xbox' },
+      ],
+    };
+    const xbox: Device = { id: '21', name: 'Xbox', type: 'Game', commands: ['PowerOn'] };
+    const ps5: Device = { id: '22', name: 'PlayStation', type: 'Game', commands: ['PowerOn'] };
+    expect(proposedInput(soundbar, [tv], [soundbar, tv])).toBe('TV');
+    expect(proposedInput(soundbar, [xbox], [soundbar, xbox])).toBe('Xbox');
+    expect(proposedInput(soundbar, [ps5], [soundbar, ps5])).toBe('HDMI 1');
   });
 
   it('are proposed only for the devices that have none yet', () => {

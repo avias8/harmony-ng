@@ -400,6 +400,8 @@ const es: Catalog = {
     install: 'Instalar',
     remove: 'Quitar',
     update: 'Actualizar el Hub',
+    usb_bluetooth: 'Adaptador Bluetooth USB',
+    needed_bt: 'Hay un adaptador Bluetooth USB configurado: instale sus controladores',
   },
   session: {
     title: 'Iniciar sesión',
@@ -1915,6 +1917,10 @@ const es: Catalog = {
     debug: 'Registro de depuración de energía',
     debug_detail: 'Se escribe en /tmp/power_debug.log en el mando',
     saved: 'Guardado. Un mando suspendido recibe los ajustes al despertar.',
+    theme_missing_after_save:
+      'Guardado, pero el mando no tiene el tema {theme} y mantuvo {current}.',
+    theme_missing_after_save_unknown:
+      'Guardado, pero el mando no tiene el tema {theme} y mantuvo el que tenía.',
     save_failed: 'Los ajustes no se han guardado: {error}',
   },
   equipment: {
@@ -3450,6 +3456,42 @@ const es: Catalog = {
     theme_dark: 'Oscuro',
     theme_light: 'Claro',
   },
+  bt_adapters: {
+    title: 'Adaptadores Bluetooth',
+    intro:
+      'Con un segundo adaptador (una llave USB) cada tarea puede usar su propia radio. Guardar reinicia Bluetooth.',
+    running: 'En marcha',
+    stopped: 'Detenido',
+    default_label: 'Integrado',
+    label: 'Nombre',
+    found: 'Conectado: {hci} ({bus})',
+    add: 'Añadir',
+    remove: 'Quitar',
+    roles: 'Tareas',
+    role_ble_remote: 'Mando Bluetooth',
+    role_hid_host: 'Teclado y ratón para hosts',
+    role_page: 'Activar la consola',
+    role_adv: 'Anuncios para plugins',
+    page_unsupported:
+      'Este adaptador no puede cambiar su dirección: activar la consola no funciona con él.',
+    save: 'Guardar adaptadores',
+    saved: 'Adaptadores guardados: Bluetooth se reinicia.',
+    failed: 'Adaptadores no guardados: {error}',
+    device_adapter: 'Adaptador Bluetooth',
+    device_adapter_default: 'Predeterminado ({name})',
+    device_adapter_hint: 'Un host emparejado que pasa a otro adaptador debe emparejarse de nuevo.',
+    repair:
+      'Guardado. Este dispositivo usa ahora otro adaptador Bluetooth: vuelva a emparejar su host.',
+    usb: 'Adaptador Bluetooth USB',
+    usb_hint: 'Configurar una llave USB junto a la radio integrada',
+    waiting: 'Esperando el adaptador USB',
+    waiting_help:
+      'Guarde, deje que se instalen los controladores, reinicie el Hub con el adaptador conectado y añádalo aquí. Desde ese reinicio el puerto USB queda en modo host: sin conexión USB a un ordenador.',
+    hid_host_moved:
+      'Los hosts emparejados sin adaptador propio también cambian: vuelva a emparejarlos.',
+    saved_restart:
+      'Adaptadores guardados. Reinicie el Hub cuando los controladores estén instalados: después funcionará el adaptador USB.',
+  },
   bt: {
     status: 'Estado',
     service: 'Servicio Bluetooth',
@@ -3787,6 +3829,16 @@ const es: Catalog = {
     copy_failed: 'No se pudieron copiar los tiempos',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'Los datos están en una memoria USB del tipo antiguo. Instale U-Boot-NG (tools/install_kernel6.py --uboot-ng): el próximo arranque convierte la memoria en un sistema que arranca desde ella.',
+    legacy_pending:
+      'Los datos están en una memoria USB del tipo antiguo: el Hub convierte la memoria en un sistema y reinicia desde ella unos minutos después de arrancar.',
+    legacy_held:
+      'Los datos están en una memoria USB del tipo antiguo: hay una herramienta o una actualización en curso, así que la memoria será un sistema en el próximo arranque.',
+    legacy_failed:
+      'Los datos están en una memoria USB del tipo antiguo: no se pudo convertir la memoria en un sistema (/tmp/stick_convert.log). El próximo arranque lo intenta de nuevo.',
+    legacy_not_started:
+      'El sistema de la memoria USB no arrancó: el Hub funciona con los datos en la memoria como antes. Consulte docs/USB_BOOT.md.',
     title: 'Arrancar desde USB',
     running: 'Funcionando desde la memoria USB: {name}',
     boots_next: 'Arranca a continuación',
@@ -3829,32 +3881,6 @@ const es: Catalog = {
     input_renamed: 'La entrada «{from}» pasa a ser «{to}»',
     input_steps: 'Actividades en las que una entrada pasa a ser un paso de inicio: {count}',
     power_steps: 'Actividades cuyos pasos de encendido y apagado cambian: {count}',
-  },
-  usb: {
-    title: 'Almacenamiento USB',
-    data_on: 'Datos, iconos y plugins',
-    busy: 'Hay una acción en curso en el Hub…',
-    on_stick: 'En la memoria USB {device}: {free} libres de {total}',
-    stick_missing:
-      'Configurado en una memoria USB que faltaba al arrancar: el Hub funciona en modo de rescate',
-    on_flash: 'En la memoria flash del Hub',
-    scan: 'Buscar',
-    scan_title: '¿Buscar memorias USB?',
-    scan_message:
-      'El puerto USB pasa a modo host hasta el próximo reinicio: una red USB con un ordenador se detiene.',
-    scan_note:
-      'Una memoria en el puerto USB del Hub, mediante un cable concentrador USB, aparece aquí tras una búsqueda.',
-    drivers_missing: 'Primero se descargan los controladores de almacenamiento USB.',
-    setup: 'Configurar',
-    setup_title: '¿Borrar {device} ({size})?',
-    setup_message:
-      'Todo lo que hay en el disco se borra. El Hub detiene sus servicios, formatea el disco, copia en él sus datos y su caché y se reinicia desde él. Sin la memoria al arrancar, funciona en modo de rescate.',
-    disable: 'Usar la flash',
-    disable_title: '¿Volver a la memoria flash?',
-    disable_message:
-      'Desde el próximo reinicio el Hub vuelve a usar su memoria flash, con los datos tal como estaban al configurarlo. Los cambios posteriores quedan en la memoria USB.',
-    load_failed: 'No se pudo leer el almacenamiento USB: {error}',
-    action_failed: 'El Hub lo rechazó: {error}',
   },
   connection: {
     connected: '{name} · conectado',
@@ -3923,12 +3949,32 @@ const es: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Buscar marcas o canales…',
     country_all: 'Todos los países',
-    online_notice:
-      'La búsqueda en línea se conecta a Harmony-NG/icon-catalog y servidores externos. Los logotipos pertenecen a sus respectivos propietarios.',
     online_enable: 'Buscar iconos en línea',
     online_loading: 'Cargando catálogo de iconos…',
     online_empty: 'Ningún icono coincide con la búsqueda.',
     online_error: 'No se pudo cargar el catálogo: {error}',
+    match_open: 'Iconos del catálogo',
+    match_subtitle: 'Imágenes para los elementos sin imagen propia',
+    match_title: 'Iconos del catálogo',
+    match_intro:
+      'Las imágenes del catálogo de iconos en línea para los elementos sin imagen propia. Cada una marcada se sube al Hub y se muestra en la app y en los mandos.',
+    match_none: 'El catálogo no tiene imagen para los elementos sin imagen propia.',
+    match_unreadable: '{name}: no se pudo leer',
+    match_apply: {
+      one: 'Usar {count} imagen',
+      other: 'Usar {count} imágenes',
+    },
+    match_failed: {
+      one: '{count} imagen no se estableció: {error}',
+      other: '{count} imágenes no se establecieron: {error}',
+    },
+    archive_title: 'Archivo de iconos de Logitech',
+    archive_installed: 'En el Hub ({size} MB).',
+    archive_absent:
+      'No está en el Hub: los iconos en uso se guardan como archivos y los nuevos iconos vienen del catálogo en línea.',
+    archive_keep: 'Conservar el archivo',
+    archive_keep_hint:
+      'Desactivado, el Hub guarda los iconos en uso como archivos y elimina el archivo para liberar memoria flash. Para volver a ponerlo, despliegue desde un PC con deploy_hub.py --icon-archive.',
     upload_file: 'Elegir archivo de imagen',
     upload_url_label: 'URL de la imagen',
     upload_url_placeholder: 'https://…',

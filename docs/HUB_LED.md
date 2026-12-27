@@ -83,7 +83,9 @@ entity to its device.
 Open the Hub over SSH (`ssh root@<hub address>`) and read `/tmp/harmony.log` and the end of
 `dmesg`. Then:
 
-- **USB stick missing**: plug the stick with the Hub's data back in and restart the Hub.
+- **USB stick missing**: plug the stick with the Hub's data back in and restart the Hub. If that
+  stick is lost or dead, run `sh /usr/lib/kernel6/usb_storage.sh disable` over SSH and restart:
+  the Hub starts with the copy of the data in its flash.
 - **The last update was not fully installed**: restart the Hub, which tries again, or deploy a
   release from a PC (`build/deploy_hub.py`).
 - **Programs of another platform**: install the matching release with

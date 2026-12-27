@@ -408,6 +408,8 @@ const en = {
     install: 'Install',
     remove: 'Remove',
     update: 'Update the Hub',
+    usb_bluetooth: 'USB Bluetooth adapter',
+    needed_bt: 'A USB Bluetooth adapter is set up: install its drivers',
   },
   session: {
     title: 'Sign in',
@@ -1888,6 +1890,10 @@ const en = {
     debug: 'Power debug log',
     debug_detail: 'Written to /tmp/power_debug.log on the remote',
     saved: 'Saved. A remote that is asleep gets the settings when it wakes.',
+    theme_missing_after_save:
+      'Saved, but the remote does not have the {theme} theme and kept {current}.',
+    theme_missing_after_save_unknown:
+      'Saved, but the remote does not have the {theme} theme and kept the one it had.',
     save_failed: 'The settings were not saved: {error}',
   },
   equipment: {
@@ -3390,6 +3396,39 @@ const en = {
     theme_dark: 'Dark',
     theme_light: 'Light',
   },
+  bt_adapters: {
+    title: 'Bluetooth adapters',
+    intro:
+      'With a second adapter (a USB dongle) each job can run on its own radio. Saving restarts Bluetooth.',
+    running: 'Running',
+    stopped: 'Not running',
+    default_label: 'Built-in',
+    label: 'Name',
+    found: 'Plugged in: {hci} ({bus})',
+    add: 'Add',
+    remove: 'Remove',
+    roles: 'Jobs',
+    role_ble_remote: 'Bluetooth remote',
+    role_hid_host: 'Keyboard and mouse for hosts',
+    role_page: 'Console wake',
+    role_adv: 'Advertising for plugins',
+    page_unsupported: 'This adapter cannot change its address: console wake does not work on it.',
+    save: 'Save adapters',
+    saved: 'Adapters saved: Bluetooth restarts.',
+    failed: 'Adapters not saved: {error}',
+    device_adapter: 'Bluetooth adapter',
+    device_adapter_default: 'Default ({name})',
+    device_adapter_hint: 'A paired host moved to another adapter has to pair again.',
+    repair: 'Saved. This device now uses another Bluetooth adapter: pair its host again.',
+    usb: 'USB Bluetooth adapter',
+    usb_hint: 'Set up a USB dongle next to the built-in radio',
+    waiting: 'Waiting for the USB adapter',
+    waiting_help:
+      'Save, let the drivers install, then restart the Hub with the adapter plugged in and add it here. From that restart the USB port stays in host mode: no USB connection to a computer.',
+    hid_host_moved: 'Paired hosts without an adapter of their own move too: pair them again.',
+    saved_restart:
+      'Adapters saved. Restart the Hub when the drivers are installed: the USB adapter works after that.',
+  },
   bt: {
     status: 'Status',
     service: 'Bluetooth service',
@@ -3719,6 +3758,16 @@ const en = {
     copy_failed: 'Could not copy the timings',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'The data are on a USB stick of the old kind. Install U-Boot-NG (tools/install_kernel6.py --uboot-ng): the next start makes the stick a system that boots from it.',
+    legacy_pending:
+      'The data are on a USB stick of the old kind: the Hub makes the stick a system and restarts onto it, a few minutes after it starts.',
+    legacy_held:
+      'The data are on a USB stick of the old kind: a tool or an update is running, so the stick becomes a system at the next start.',
+    legacy_failed:
+      'The data are on a USB stick of the old kind: making the stick a system failed (/tmp/stick_convert.log). The next start tries again.',
+    legacy_not_started:
+      'The USB stick system did not start: the Hub runs with the data on the stick as before. See docs/USB_BOOT.md.',
     title: 'Boot from USB',
     running: 'Running from the USB stick: {name}',
     boots_next: 'Boots next',
@@ -3757,30 +3806,6 @@ const en = {
     input_renamed: 'Input “{from}” becomes “{to}”',
     input_steps: 'Activities where an input becomes a start step: {count}',
     power_steps: 'Activities whose power steps change: {count}',
-  },
-  usb: {
-    title: 'USB storage',
-    data_on: 'Data, icons and plugins',
-    busy: 'An action is running on the Hub…',
-    on_stick: 'On the USB stick {device}: {free} free of {total}',
-    stick_missing: 'Set up on a USB stick that was missing at start: the Hub runs in rescue mode',
-    on_flash: "On the Hub's flash",
-    scan: 'Scan',
-    scan_title: 'Look for USB sticks?',
-    scan_message:
-      'The USB port switches to host mode until the next restart: a USB network to a computer stops.',
-    scan_note: "A stick on the Hub's USB port, through a USB hub cable, shows here after a scan.",
-    drivers_missing: 'The USB storage drivers are downloaded first.',
-    setup: 'Set up',
-    setup_title: 'Erase {device} ({size})?',
-    setup_message:
-      'Everything on the disk is erased. The Hub stops its services, formats the disk, copies its data and cache onto it and restarts on it. Without the stick at start, it runs in rescue mode.',
-    disable: 'Use the flash',
-    disable_title: 'Go back to the flash?',
-    disable_message:
-      'From the next restart the Hub uses its flash again, with the data as they were at the set-up. Later changes stay on the stick.',
-    load_failed: 'Could not read the USB storage: {error}',
-    action_failed: 'The Hub refused: {error}',
   },
   connection: {
     connected: '{name} · connected',
@@ -3849,12 +3874,32 @@ const en = {
     source_picons: 'Picons',
     search_placeholder: 'Search brands or channels…',
     country_all: 'All countries',
-    online_notice:
-      'Searching online icons contacts Harmony-NG/icon-catalog and external icon hosts over the internet. Logos belong to their respective trademark owners.',
     online_enable: 'Search online icons',
     online_loading: 'Loading icon catalog…',
     online_empty: 'No icons match your search.',
     online_error: 'Could not load icon catalog: {error}',
+    match_open: 'Icons from the catalog',
+    match_subtitle: 'For the ones without a picture of their own',
+    match_title: 'Icons from the catalog',
+    match_intro:
+      'Pictures from the online icon catalog for the items that have none of their own. Each one ticked is uploaded to the Hub and shown in the app and on the remotes.',
+    match_none: 'The catalog has no picture for the items without their own.',
+    match_unreadable: '{name}: could not be read',
+    match_apply: {
+      one: 'Use {count} picture',
+      other: 'Use {count} pictures',
+    },
+    match_failed: {
+      one: '{count} picture was not set: {error}',
+      other: '{count} pictures were not set: {error}',
+    },
+    archive_title: 'Logitech icon archive',
+    archive_installed: 'On the Hub ({size} MB).',
+    archive_absent:
+      'Not on the Hub: the icons in use are kept as files, and new icons come from the online catalog.',
+    archive_keep: 'Keep the archive',
+    archive_keep_hint:
+      'Off, the Hub keeps the icons in use as files and removes the archive to free flash. To put it back, deploy from a PC with deploy_hub.py --icon-archive.',
     upload_file: 'Choose image file',
     upload_url_label: 'Image URL',
     upload_url_placeholder: 'https://…',

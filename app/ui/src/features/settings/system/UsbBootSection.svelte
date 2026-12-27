@@ -6,8 +6,8 @@
   import SectionLabel from '../../../lib/components/SectionLabel.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import type { HubHttpClient } from '../../../lib/services/http';
-  import { getUsbBoot, usbBootAction } from '../../../lib/services/system';
-  import type { UsbBootStatus } from '../../../lib/services/types';
+  import { getUsbBoot, getUsbStorage, usbBootAction } from '../../../lib/services/system';
+  import type { UsbBootStatus, UsbStorageStatus } from '../../../lib/services/types';
   import { errorMessage } from '../../../lib/util/errors';
   import { formatMegabytes } from './format';
 
@@ -15,6 +15,7 @@
    * Boot from a USB stick (docs/USB_BOOT.md): on a Hub running a system from the stick, the stick's
    * systems and the flash, and which one U-Boot-NG boots next. A Hub running from its flash, or one
    * without the route, shows nothing: reading the stick there takes the USB port to host mode.
+   * A flash Hub with its data on a stick of the old kind says what happens to it.
    */
   interface Props {
     http: Pick<HubHttpClient, 'get' | 'post'>;
@@ -23,6 +24,7 @@
   let { http }: Props = $props();
 
   let status = $state.raw<UsbBootStatus | null>(null);
+  let storage = $state.raw<UsbStorageStatus | null>(null);
   let failure = $state('');
   let acting = $state(false);
 
@@ -47,8 +49,34 @@
     acting = false;
   }
 
-  onMount(() => void load());
+  async function loadStorage(): Promise<void> {
+    storage = await getUsbStorage(http).catch(() => null);
+  }
+
+  const legacyKey = $derived(
+    storage?.legacy
+      ? ((
+          {
+            'uboot-ng': 'usb_boot.legacy_uboot_ng',
+            pending: 'usb_boot.legacy_pending',
+            held: 'usb_boot.legacy_held',
+            failed: 'usb_boot.legacy_failed',
+            'not-started': 'usb_boot.legacy_not_started',
+          } as const
+        )[storage.convert ?? 'pending'] ?? 'usb_boot.legacy_pending')
+      : null,
+  );
+
+  onMount(() => {
+    void load();
+    void loadStorage();
+  });
 </script>
+
+{#if legacyKey && !status?.running}
+  <SectionLabel label={t('usb_boot.title')} id="usb-boot-legacy-label" />
+  <p class="note">{t(legacyKey)}</p>
+{/if}
 
 {#if status?.running}
   <SectionLabel label={t('usb_boot.title')} id="usb-boot-label" />

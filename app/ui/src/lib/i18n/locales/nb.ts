@@ -400,6 +400,8 @@ const nb: Catalog = {
     install: 'Installer',
     remove: 'Fjern',
     update: 'Oppdater huben',
+    usb_bluetooth: 'USB Bluetooth-adapter',
+    needed_bt: 'En USB Bluetooth-adapter er satt opp: installer driverne',
   },
   session: {
     title: 'Logg på',
@@ -1907,6 +1909,10 @@ const nb: Catalog = {
     debug: 'Feilsøkingslogg for strøm',
     debug_detail: 'Skrives til /tmp/power_debug.log på fjernkontrollen',
     saved: 'Lagret. En fjernkontroll som sover, får innstillingene når den våkner.',
+    theme_missing_after_save:
+      'Lagret, men fjernkontrollen har ikke temaet {theme} og beholdt {current}.',
+    theme_missing_after_save_unknown:
+      'Lagret, men fjernkontrollen har ikke temaet {theme} og beholdt det den hadde.',
     save_failed: 'Innstillingene ble ikke lagret: {error}',
   },
   equipment: {
@@ -3432,6 +3438,40 @@ const nb: Catalog = {
     theme_dark: 'Mørkt',
     theme_light: 'Lyst',
   },
+  bt_adapters: {
+    title: 'Bluetooth-adaptere',
+    intro:
+      'Med en ekstra adapter (en USB-dongle) kan hver oppgave bruke sin egen radio. Lagring starter Bluetooth på nytt.',
+    running: 'Kjører',
+    stopped: 'Kjører ikke',
+    default_label: 'Innebygd',
+    label: 'Navn',
+    found: 'Koblet til: {hci} ({bus})',
+    add: 'Legg til',
+    remove: 'Fjern',
+    roles: 'Oppgaver',
+    role_ble_remote: 'Bluetooth-fjernkontroll',
+    role_hid_host: 'Tastatur og mus for verter',
+    role_page: 'Vekk konsollen',
+    role_adv: 'Annonsering for programtillegg',
+    page_unsupported:
+      'Denne adapteren kan ikke endre adressen sin: vekking av konsollen virker ikke med den.',
+    save: 'Lagre adaptere',
+    saved: 'Adaptere lagret: Bluetooth starter på nytt.',
+    failed: 'Adaptere ikke lagret: {error}',
+    device_adapter: 'Bluetooth-adapter',
+    device_adapter_default: 'Standard ({name})',
+    device_adapter_hint: 'En paret vert som flyttes til en annen adapter, må pares på nytt.',
+    repair: 'Lagret. Denne enheten bruker nå en annen Bluetooth-adapter: par verten på nytt.',
+    usb: 'USB Bluetooth-adapter',
+    usb_hint: 'Sett opp en USB-dongle ved siden av den innebygde radioen',
+    waiting: 'Venter på USB-adapteren',
+    waiting_help:
+      'Lagre, la driverne bli installert, start så huben på nytt med adapteren tilkoblet og legg den til her. Fra den omstarten blir USB-porten i vertsmodus: ingen USB-forbindelse til en datamaskin.',
+    hid_host_moved: 'Parede verter uten egen adapter flyttes også: par dem på nytt.',
+    saved_restart:
+      'Adaptere lagret. Start huben på nytt når driverne er installert: deretter virker USB-adapteren.',
+  },
   bt: {
     status: 'Status',
     service: 'Bluetooth-tjeneste',
@@ -3766,6 +3806,16 @@ const nb: Catalog = {
     copy_failed: 'Kunne ikke kopiere tidsverdiene',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'Dataene ligger på en USB-pinne av den gamle typen. Installer U-Boot-NG (tools/install_kernel6.py --uboot-ng): neste oppstart gjør pinnen til et system som starter fra den.',
+    legacy_pending:
+      'Dataene ligger på en USB-pinne av den gamle typen: huben gjør pinnen til et system og starter på nytt fra den noen minutter etter oppstart.',
+    legacy_held:
+      'Dataene ligger på en USB-pinne av den gamle typen: et verktøy eller en oppdatering kjører, så pinnen blir et system ved neste oppstart.',
+    legacy_failed:
+      'Dataene ligger på en USB-pinne av den gamle typen: det mislyktes å gjøre pinnen til et system (/tmp/stick_convert.log). Neste oppstart prøver igjen.',
+    legacy_not_started:
+      'Systemet på USB-pinnen startet ikke: huben kjører med dataene på pinnen som før. Se docs/USB_BOOT.md.',
     title: 'Start fra USB',
     running: 'Kjører fra USB-pinnen: {name}',
     boots_next: 'Starter neste gang',
@@ -3805,31 +3855,6 @@ const nb: Catalog = {
     input_renamed: 'Inngangen «{from}» blir «{to}»',
     input_steps: 'Aktiviteter der en inngang blir et startsteg: {count}',
     power_steps: 'Aktiviteter der av/på-stegene endres: {count}',
-  },
-  usb: {
-    title: 'USB-lagring',
-    data_on: 'Data, ikoner og utvidelser',
-    busy: 'En handling kjører på huben…',
-    on_stick: 'På USB-pinnen {device}: {free} ledig av {total}',
-    stick_missing:
-      'Satt opp på en USB-pinne som manglet ved oppstart: huben kjører i redningsmodus',
-    on_flash: 'På hubens flashminne',
-    scan: 'Søk',
-    scan_title: 'Lete etter USB-pinner?',
-    scan_message:
-      'USB-porten bytter til vertsmodus til neste omstart: et USB-nettverk til en datamaskin stopper.',
-    scan_note: 'En pinne i hubens USB-port, gjennom en USB-hubkabel, vises her etter et søk.',
-    drivers_missing: 'Driverne for USB-lagring lastes ned først.',
-    setup: 'Sett opp',
-    setup_title: 'Slette {device} ({size})?',
-    setup_message:
-      'Alt på disken slettes. Huben stopper tjenestene sine, formaterer disken, kopierer data og hurtigbuffer over på den og starter på nytt fra den. Uten pinnen ved oppstart kjører den i redningsmodus.',
-    disable: 'Bruk flashminnet',
-    disable_title: 'Gå tilbake til flashminnet?',
-    disable_message:
-      'Fra neste omstart bruker huben flashminnet igjen, med dataene slik de var ved oppsettet. Senere endringer blir liggende på pinnen.',
-    load_failed: 'Kunne ikke lese USB-lagringen: {error}',
-    action_failed: 'Huben avviste: {error}',
   },
   connection: {
     connected: '{name} · tilkoblet',
@@ -3898,12 +3923,32 @@ const nb: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Søk etter merker eller kanaler…',
     country_all: 'Alle land',
-    online_notice:
-      'Søk etter ikoner på nett kontakter Harmony-NG/icon-catalog og eksterne verter over internett. Logoer tilhører sine respektive varemerkeeiere.',
     online_enable: 'Søk etter ikoner på nett',
     online_loading: 'Laster ikonkatalog…',
     online_empty: 'Ingen ikoner passer til søket.',
     online_error: 'Kunne ikke laste ikonkatalog: {error}',
+    match_open: 'Ikoner fra katalogen',
+    match_subtitle: 'Bilder for elementer uten eget bilde',
+    match_title: 'Ikoner fra katalogen',
+    match_intro:
+      'Bildene fra den nettbaserte ikonkatalogen for elementer uten eget bilde. Hvert avkrysset bilde lastes opp til huben og vises i appen og på fjernkontrollene.',
+    match_none: 'Katalogen har ikke noe bilde for elementene uten eget bilde.',
+    match_unreadable: '{name}: kunne ikke leses',
+    match_apply: {
+      one: 'Bruk {count} bilde',
+      other: 'Bruk {count} bilder',
+    },
+    match_failed: {
+      one: '{count} bilde ble ikke satt: {error}',
+      other: '{count} bilder ble ikke satt: {error}',
+    },
+    archive_title: 'Logitech-ikonarkiv',
+    archive_installed: 'På huben ({size} MB).',
+    archive_absent:
+      'Ikke på huben: ikonene i bruk er beholdt som filer, og nye ikoner kommer fra den nettbaserte katalogen.',
+    archive_keep: 'Behold arkivet',
+    archive_keep_hint:
+      'Av: huben beholder ikonene i bruk som filer og fjerner arkivet for å frigjøre flashminne. For å legge det tilbake, installer fra en PC med deploy_hub.py --icon-archive.',
     upload_file: 'Velg bildefil',
     upload_url_label: 'Bilde-URL',
     upload_url_placeholder: 'https://…',

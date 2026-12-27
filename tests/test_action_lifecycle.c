@@ -37,6 +37,7 @@ void orch_get_status(orch_status_t *out) {
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace; (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key; return 0; }
+int net_action_send_action(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int action, int live_key, key_trace_t *trace) { (void)action; return net_action_send(dev, cmd, dev_id, dev_name, command, live_key, trace); }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) { (void)obj; (void)sender; if (answer) *answer = NULL; return 200; }
 /* On-demand plugin stubs (plugin_mgr.c is not linked here) */
 static int s_od_calls = 0;

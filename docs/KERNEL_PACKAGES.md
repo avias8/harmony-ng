@@ -113,7 +113,10 @@ The user never has to install a package by hand:
   up (at most 3 minutes), as the same job. The adapter is taken at the next restart.
 - **A USB Bluetooth adapter in `bt_adapters.json` without the package** (API.md 6.10): the same with
   `usb-bluetooth`. When both are missing, the one job installs them in turn.
-- **USB storage set-up**: `usb_storage.sh scan` and `setup` install the package first.
+- **A USB stick from the flash system** (`usb_boot.sh format` and `install`, through
+  `usb_storage.sh scan`): the scan installs the package first. The old set-up (`usb_storage.sh
+  setup`, data and cache on a stick) is gone: such a Hub becomes a U-Boot-NG stick system
+  ([USB_BOOT.md](USB_BOOT.md)).
 - **Rescue boot of a stick Hub without the package**: `rc.sh` installs it and restarts onto the
   stick; when the update source holds a newer system, it runs the update instead, which brings the
   package and restarts. It runs the root image's own `update.sh` and `hub_util`
@@ -144,11 +147,11 @@ The user never has to install a package by hand:
   there: `rc.sh` installs it (5.1); `GET /api/kernel-packages` reports it `needed`
   (`reason: bt-adapter`), then `restart_needed` until a boot loads `btusb` for the file
   (`/tmp/harmony_bt_adapter`), also for an adapter added to the file after the boot.
-- **USB storage, set up**: `usb_storage.sh boot` cannot mount the stick: the Hub starts in rescue mode
+- **USB storage of the old kind** (until converted): `usb_storage.sh boot` cannot mount the stick: the Hub starts in rescue mode
   (Wi-Fi, SSH) with `/cache/kernel6/usb-pkg-missing`, and installs it (5.1). If that fails: the hint
   names the command and `tools/install_kernel6.py`.
-- **USB storage, not set up**: `scan` and `setup` install it first; without a network they stop
-  with the command to install it.
+- **A USB stick from the flash system**: `usb_storage.sh scan` installs it first; without a network
+  it stops with the command to install it.
 
 ## 8. Kernel updates
 
@@ -223,7 +226,7 @@ The project rule: no change adds more than 100 KB of RAM per 100 KB of flash it 
   `driver`, `restart_needed`), `busy`, `failed`, `update_required`, `message`.
 - `POST /api/kernel-packages` `{"action": "install"|"remove", "name": ...}`: 202, follow `busy`.
 - `POST /api/ethernet-save`: `package_install` when the adapter switch started the install.
-- `GET /api/usb-storage`: `package` (`installed`, `missing`, `builtin`), `update_required`.
+- `GET /api/usb-storage`: `package` (`installed`, `missing`, `builtin`).
 
 See [API.md](API.md#get-apikernel-packages). The Hub web UI
 (`app/ui`) has a Drivers list on its Network and System settings pages.

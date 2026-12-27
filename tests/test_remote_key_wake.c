@@ -733,6 +733,8 @@ int main(void) {
     finger(false, 0, 0);
     usleep(200000);
     CHECK(count("btn-tap", m) == 1, "with the screen on a tap sends the button (%d)", count("btn-tap", m));
+    CHECK(first("btn-tap", m) >= 0 && first("render", m) > first("btn-tap", m),
+          "a quick tap sends before the first frame");
     for (int stay = 0; stay < 2; stay++) {
         m = screen_off();
         finger(true, BTN_X, BTN_Y);

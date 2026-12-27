@@ -473,6 +473,7 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_PLUGIN_ENTRY_SETTINGS   0x01
 #define RF_PLUGIN_ENTRY_DEVICE     0x02
 #define RF_PLUGIN_ENTRY_ACTIVITY   0x03
+#define RF_PLUGIN_ENTRY_PAGE       0x04  /* on the remote only: opened as one of its main pages */
 #define RF_APP_STATE_STOPPED       0x00
 #define RF_APP_STATE_RUNNING       0x01
 #define RF_APP_STATE_PAUSED        0x02

@@ -34,23 +34,9 @@ export function getDiskSpace(http: SystemHttp): Promise<DiskSpace> {
   return http.get<DiskSpace>('/api/disk-space');
 }
 
-/** The data and cache on a USB stick (docs/API.md 1.5); an older Hub answers 404. */
+/** Whether the data are on a USB stick (docs/API.md 1.5); an older Hub answers 404. */
 export function getUsbStorage(http: SystemHttp): Promise<UsbStorageStatus> {
   return http.get<UsbStorageStatus>('/api/usb-storage');
-}
-
-/**
- * Starts a USB storage action, which runs on the Hub in the background (`busy`): `scan` lists the
- * disks, `setup` erases `device` and moves the data onto it, `disable` goes back to the flash.
- */
-export function usbStorageAction(
-  http: SystemHttp,
-  action: { action: 'scan' | 'disable' } | { action: 'setup'; device: string },
-): Promise<unknown> {
-  return http.post(
-    '/api/usb-storage',
-    action.action === 'setup' ? { ...action, confirm: true } : action,
-  );
 }
 
 /** The systems on the USB stick U-Boot-NG boots (docs/USB_BOOT.md): read only on a stick boot. */

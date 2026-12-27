@@ -402,6 +402,8 @@ const nl: Catalog = {
     install: 'Installeren',
     remove: 'Verwijderen',
     update: 'Hub bijwerken',
+    usb_bluetooth: 'USB-Bluetooth-adapter',
+    needed_bt: "Er is een USB-Bluetooth-adapter ingesteld: installeer de stuurprogramma's",
   },
   session: {
     title: 'Aanmelden',
@@ -1934,6 +1936,10 @@ const nl: Catalog = {
     debug_detail: 'Geschreven naar /tmp/power_debug.log op de afstandsbediening',
     saved:
       'Opgeslagen. Een afstandsbediening in slaapstand krijgt de instellingen bij het ontwaken.',
+    theme_missing_after_save:
+      'Opgeslagen, maar de afstandsbediening heeft het thema {theme} niet en heeft {current} behouden.',
+    theme_missing_after_save_unknown:
+      'Opgeslagen, maar de afstandsbediening heeft het thema {theme} niet en heeft het huidige behouden.',
     save_failed: 'De instellingen zijn niet opgeslagen: {error}',
   },
   equipment: {
@@ -3481,6 +3487,42 @@ const nl: Catalog = {
     theme_dark: 'Donker',
     theme_light: 'Licht',
   },
+  bt_adapters: {
+    title: 'Bluetooth-adapters',
+    intro:
+      'Met een tweede adapter (een USB-dongle) kan elke taak een eigen radio gebruiken. Opslaan herstart Bluetooth.',
+    running: 'Actief',
+    stopped: 'Niet actief',
+    default_label: 'Ingebouwd',
+    label: 'Naam',
+    found: 'Aangesloten: {hci} ({bus})',
+    add: 'Toevoegen',
+    remove: 'Verwijderen',
+    roles: 'Taken',
+    role_ble_remote: 'Bluetooth-afstandsbediening',
+    role_hid_host: 'Toetsenbord en muis voor hosts',
+    role_page: 'Console wekken',
+    role_adv: 'Advertenties voor plugins',
+    page_unsupported:
+      'Deze adapter kan zijn adres niet wijzigen: console wekken werkt er niet mee.',
+    save: 'Adapters opslaan',
+    saved: 'Adapters opgeslagen: Bluetooth herstart.',
+    failed: 'Adapters niet opgeslagen: {error}',
+    device_adapter: 'Bluetooth-adapter',
+    device_adapter_default: 'Standaard ({name})',
+    device_adapter_hint:
+      'Een gekoppelde host die naar een andere adapter gaat, moet opnieuw gekoppeld worden.',
+    repair:
+      'Opgeslagen. Dit apparaat gebruikt nu een andere Bluetooth-adapter: koppel de host opnieuw.',
+    usb: 'USB-Bluetooth-adapter',
+    usb_hint: 'Stel een USB-dongle in naast de ingebouwde radio',
+    waiting: 'Wacht op de USB-adapter',
+    waiting_help:
+      "Sla op, laat de stuurprogramma's installeren, herstart daarna de Hub met de adapter aangesloten en voeg hem hier toe. Vanaf die herstart blijft de USB-poort in hostmodus: geen USB-verbinding met een computer.",
+    hid_host_moved: 'Gekoppelde hosts zonder eigen adapter gaan mee: koppel ze opnieuw.',
+    saved_restart:
+      "Adapters opgeslagen. Herstart de Hub als de stuurprogramma's geïnstalleerd zijn: daarna werkt de USB-adapter.",
+  },
   bt: {
     status: 'Status',
     service: 'Bluetooth-dienst',
@@ -3817,6 +3859,16 @@ const nl: Catalog = {
     copy_failed: 'De tijden konden niet worden gekopieerd',
   },
   usb_boot: {
+    legacy_uboot_ng:
+      'De gegevens staan op een USB-stick van de oude soort. Installeer U-Boot-NG (tools/install_kernel6.py --uboot-ng): de volgende start maakt van de stick een systeem dat ervan opstart.',
+    legacy_pending:
+      'De gegevens staan op een USB-stick van de oude soort: de Hub maakt van de stick een systeem en herstart ervan, enkele minuten na de start.',
+    legacy_held:
+      'De gegevens staan op een USB-stick van de oude soort: er loopt een hulpmiddel of een update, dus de stick wordt bij de volgende start een systeem.',
+    legacy_failed:
+      'De gegevens staan op een USB-stick van de oude soort: van de stick een systeem maken is mislukt (/tmp/stick_convert.log). De volgende start probeert het opnieuw.',
+    legacy_not_started:
+      'Het systeem op de USB-stick is niet gestart: de Hub draait zoals voorheen met de gegevens op de stick. Zie docs/USB_BOOT.md.',
     title: 'Opstarten vanaf USB',
     running: 'Draait vanaf de USB-stick: {name}',
     boots_next: 'Start hierna op',
@@ -3856,32 +3908,6 @@ const nl: Catalog = {
     input_renamed: 'Ingang ‘{from}’ wordt ‘{to}’',
     input_steps: 'Activiteiten waarin een ingang een startstap wordt: {count}',
     power_steps: 'Activiteiten waarvan de aan/uit-stappen veranderen: {count}',
-  },
-  usb: {
-    title: 'USB-opslag',
-    data_on: 'Gegevens, pictogrammen en plug-ins',
-    busy: 'Er loopt een actie op de Hub…',
-    on_stick: 'Op de USB-stick {device}: {free} vrij van {total}',
-    stick_missing:
-      'Ingesteld op een USB-stick die bij het starten ontbrak: de Hub draait in herstelmodus',
-    on_flash: 'In het flashgeheugen van de Hub',
-    scan: 'Zoeken',
-    scan_title: 'Naar USB-sticks zoeken?',
-    scan_message:
-      'De USB-poort schakelt tot de volgende herstart naar hostmodus: een USB-netwerk naar een computer stopt.',
-    scan_note:
-      'Een stick op de USB-poort van de Hub, via een USB-hubkabel, verschijnt hier na een zoekactie.',
-    drivers_missing: 'De USB-opslagstuurprogramma’s worden eerst gedownload.',
-    setup: 'Instellen',
-    setup_title: '{device} ({size}) wissen?',
-    setup_message:
-      'Alles op de schijf wordt gewist. De Hub stopt zijn diensten, formatteert de schijf, kopieert zijn gegevens en cache erop en herstart ervan. Zonder de stick bij het starten draait hij in herstelmodus.',
-    disable: 'Flash gebruiken',
-    disable_title: 'Terug naar het flashgeheugen?',
-    disable_message:
-      'Vanaf de volgende herstart gebruikt de Hub weer zijn flashgeheugen, met de gegevens zoals ze bij het instellen waren. Latere wijzigingen blijven op de stick.',
-    load_failed: 'De USB-opslag kon niet worden gelezen: {error}',
-    action_failed: 'De Hub weigerde: {error}',
   },
   connection: {
     connected: '{name} · verbonden',
@@ -3950,12 +3976,32 @@ const nl: Catalog = {
     source_picons: 'Picons',
     search_placeholder: 'Zoek merken of zenders…',
     country_all: 'Alle landen',
-    online_notice:
-      'Online pictogrammen zoeken maakt verbinding met Harmony-NG/icon-catalog en externe servers. Logo’s zijn eigendom van hun respectieve merkhouders.',
     online_enable: 'Online pictogrammen zoeken',
     online_loading: 'Pictogramcatalogus laden…',
     online_empty: 'Geen pictogrammen gevonden.',
     online_error: 'Kon catalogus niet laden: {error}',
+    match_open: 'Pictogrammen uit de catalogus',
+    match_subtitle: 'Afbeeldingen voor items zonder eigen afbeelding',
+    match_title: 'Pictogrammen uit de catalogus',
+    match_intro:
+      'De afbeeldingen uit de online pictogramcatalogus voor de items zonder eigen afbeelding. Elke aangevinkte wordt naar de Hub geüpload en in de app en op de afstandsbedieningen getoond.',
+    match_none: 'De catalogus heeft geen afbeelding voor de items zonder eigen afbeelding.',
+    match_unreadable: '{name}: kon niet worden gelezen',
+    match_apply: {
+      one: '{count} afbeelding gebruiken',
+      other: '{count} afbeeldingen gebruiken',
+    },
+    match_failed: {
+      one: '{count} afbeelding is niet ingesteld: {error}',
+      other: '{count} afbeeldingen zijn niet ingesteld: {error}',
+    },
+    archive_title: 'Logitech-pictogramarchief',
+    archive_installed: 'Op de Hub ({size} MB).',
+    archive_absent:
+      'Niet op de Hub: de gebruikte pictogrammen zijn als bestanden bewaard, en nieuwe pictogrammen komen uit de online catalogus.',
+    archive_keep: 'Archief bewaren',
+    archive_keep_hint:
+      'Uit: de Hub bewaart de gebruikte pictogrammen als bestanden en verwijdert het archief om flashgeheugen vrij te maken. Terugzetten kan vanaf een pc met deploy_hub.py --icon-archive.',
     upload_file: 'Afbeeldingsbestand kiezen',
     upload_url_label: 'Afbeeldings-URL',
     upload_url_placeholder: 'https://…',

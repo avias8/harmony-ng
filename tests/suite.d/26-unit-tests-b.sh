@@ -255,6 +255,8 @@ python3 "$SCRIPT_DIR/test_update_kernel6.py"
 python3 "$SCRIPT_DIR/test_usb_boot.py"
 # usb_root.sh's factory reset of a stick system, again after a cut at each step
 python3 "$SCRIPT_DIR/test_usb_root_reset.py"
+# update.sh stick-convert: the old data-on-stick mode made a U-Boot-NG stick system
+python3 "$SCRIPT_DIR/test_stick_convert.py"
 # tools/install_usb_boot.py against a fake Hub: install, --update, --replace, names, bundle layout
 python3 "$SCRIPT_DIR/test_install_usb_boot.py"
 python3 "$SCRIPT_DIR/test_update_platform_guard.py"
@@ -272,7 +274,7 @@ python3 "$SCRIPT_DIR/test_activity_test_sequence.py"
 python3 "$SCRIPT_DIR/test_bt_power_link.py"
 # A sequence step that holds its key ("hold"), released before the next step
 python3 "$SCRIPT_DIR/test_step_hold.py"
-# Test Live from both web UIs: the steps as JSON text, holds kept, a timeout for the whole sequence
+# Test Live from the web UI: the steps as JSON text, holds kept, a timeout for the whole sequence
 if command -v node >/dev/null 2>&1; then node "$SCRIPT_DIR/test_test_live_client.mjs"; else echo "    (node not found, test_test_live_client.mjs skipped)"; fi
 python3 "$SCRIPT_DIR/test_activity_queue.py"
 # Every switch the daemon begins is counted for hub_rf (a remote's key layer ends with it)

@@ -84,7 +84,7 @@ int settings_category_count(void) {
 int get_settings_sub_count(void) {
     switch (g_settings_subview) {
         case SETTINGS_VIEW_CATEGORIES: return settings_category_count();
-        case SETTINGS_VIEW_ACTIVITIES: return 7;
+        case SETTINGS_VIEW_ACTIVITIES: return app_page_name() ? 8 : 7;
         case SETTINGS_VIEW_DISPLAY:    return SETTINGS_DISPLAY_COUNT;
         case SETTINGS_VIEW_THEME_SCHEDULE: return SETTINGS_THEME_COUNT;
         case SETTINGS_VIEW_THEME_PICKER: return s_preview_count;
@@ -645,10 +645,12 @@ static void render_settings_view(settings_subview_t page, int selected) {
             render_settings_categories();
             break;
         case SETTINGS_VIEW_ACTIVITIES: {
-            const char *labels[7] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER), tr(STR_NUMPAD_ENABLE), tr(STR_ROW_SIZE), tr(STR_ACTIVITY_PAGES) };
+            char app_label[96] = "";
+            if (app_page_name()) snprintf(app_label, sizeof(app_label), tr(STR_APP_PAGE), app_page_name());
+            const char *labels[8] = { tr(STR_CONFIRM_SWITCH), tr(STR_LANGUAGE), tr(STR_SYNC_CONFIG_HUB), tr(STR_ACTIVITY_ORDER), tr(STR_NUMPAD_ENABLE), tr(STR_ROW_SIZE), tr(STR_ACTIVITY_PAGES), app_label };
             const char *row_val = (g_row_size == ROW_SIZE_LARGE) ? tr(STR_FONT_LARGE)
                                 : (g_row_size == ROW_SIZE_XLARGE ? tr(STR_FONT_XLARGE) : tr(STR_FONT_NORMAL));
-            char values[7][32];
+            char values[8][32];
             snprintf(values[0], sizeof(values[0]), "%s", g_confirm_activity ? tr(STR_CONFIRM_PROMPT) : tr(STR_CONFIRM_INSTANT));
             snprintf(values[1], sizeof(values[1]), "%s", remote_lang_name(g_language));
             snprintf(values[2], sizeof(values[2]), "v%d %s", g_config_version, g_update_config_available ? tr(STR_BADGE_NEW) : tr(STR_BADGE_OK));
@@ -656,16 +658,18 @@ static void render_settings_view(settings_subview_t page, int selected) {
             snprintf(values[4], sizeof(values[4]), "%s", g_numpad_enabled ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
             snprintf(values[5], sizeof(values[5]), "%s", row_val);
             snprintf(values[6], sizeof(values[6]), "%s", g_activity_pages ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
-            uint16_t cols[7] = {
+            snprintf(values[7], sizeof(values[7]), "%s", app_page_id() ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_OFF));
+            uint16_t cols[8] = {
                 g_confirm_activity ? RGB_GREEN : RGB_TEXT_MUTED,
                 RGB_TEAL,
                 g_update_config_available ? RGB_YELLOW : RGB_TEAL,
                 RGB_TEAL,
                 g_numpad_enabled ? RGB_GREEN : RGB_RED,
                 RGB_TEAL,
-                g_activity_pages ? RGB_GREEN : RGB_TEXT_MUTED
+                g_activity_pages ? RGB_GREEN : RGB_TEXT_MUTED,
+                app_page_id() ? RGB_GREEN : RGB_TEXT_MUTED
             };
-            static const setting_icon_t icons[7] = {
+            static const setting_icon_t icons[8] = {
                 { NULL, "settings/checkmark" },
                 { "settings/language", "footer/settings" },
                 { "settings/sync", "footer/devices" },
@@ -673,12 +677,14 @@ static void render_settings_view(settings_subview_t page, int selected) {
                 { "settings/keypad", "footer/menu" },
                 { NULL, "footer/menu" },
                 { NULL, "footer/menu" },
+                { NULL, "footer/menu" },
             };
-            const setting_control_t controls[7] = {
+            const setting_control_t controls[8] = {
                 [4] = toggle(g_numpad_enabled),
-                [6] = toggle(g_activity_pages)
+                [6] = toggle(g_activity_pages),
+                [7] = toggle(app_page_id() != NULL)
             };
-            render_settings_items(page, selected, tr(STR_CAT_CONFIG), 7, labels, values, cols, icons, controls);
+            render_settings_items(page, selected, tr(STR_CAT_CONFIG), app_label[0] ? 8 : 7, labels, values, cols, icons, controls);
             break;
         }
         case SETTINGS_VIEW_THEME_PICKER:

@@ -652,6 +652,47 @@ fi
 # A healthy boot (the network and SSH are up): U-Boot-NG's boot count starts over. Seven starts
 # in a row that never get here make it start fastboot instead (harmony_bootstate).
 echo 0 > /sys/devices/platform/bootstate/count 2>/dev/null
+# The old data-on-stick mode (usb_storage.sh) is kept only until the stick is a system that
+# U-Boot-NG boots (docs/USB_BOOT.md): with U-Boot-NG, update.sh stick-convert fetches the USB
+# kernel of this release, makes the stick that system, and the Hub restarts onto it (after this
+# healthy boot U-Boot-NG tries the stick). Without U-Boot-NG the old mode keeps running. The flash
+# keeps its flag until the stick system has started (usb_storage.sh boot ends the old mode then):
+# a flash boot with the system made and its data not moved yet is one whose stick did not start.
+# Held off while a tool works (services stopped, an update, the installer's mark): no restart in
+# the middle of a deploy; the installer converts as its last step. /tmp/harmony_stick_convert
+# names the state for GET /api/usb-storage: uboot-ng, pending, held, failed or not-started.
+if [ $ROOTFS = 1 ] && [ $RESCUE = 0 ] && [ -s $F/usb-storage ] && grep -q ' /usb ' /proc/mounts &&
+   ! grep -q 'harmony.usb=' /proc/cmdline; then
+    SC=/tmp/harmony_stick_convert
+    if ! grep -q '"u-boot-ng"' /proc/mtd 2>/dev/null; then
+        echo uboot-ng > $SC
+        echo "rc.sh: data on a USB stick need U-Boot-NG: install it (tools/install_kernel6.py --uboot-ng), the next boot moves them" > /dev/kmsg
+    elif [ -d /usb/harmony/main/.convert ] && grep -qx 'hng_system=main' /usb/harmony/boot.env 2>/dev/null; then
+        echo not-started > $SC
+        echo "rc.sh: the USB stick system (main) did not start: the data stay on the stick as before (docs/USB_BOOT.md)" > /dev/kmsg
+    else
+        echo pending > $SC
+        echo "rc.sh: data on a USB stick of the old kind: making the stick a U-Boot-NG system"
+        (held() { [ -e /tmp/harmony_stop ] || [ -e /tmp/harmony_hold_stick_convert ] || [ -e /tmp/ota_update.lock ]; }
+         n=0
+         while [ $n -lt 90 ] && ! ip route 2>/dev/null | grep -q '^default'; do sleep 2; n=$((n + 1)); done
+         if held; then
+             echo held > $SC
+             echo "rc.sh: a tool or an update runs: the stick is made a U-Boot-NG system at the next boot" > /dev/kmsg
+         elif HARMONY_HUB_UTIL=$T/hub_util sh $K/update.sh stick-convert > /tmp/stick_convert.log 2>&1; then
+             if held; then
+                 echo held > $SC
+                 echo "rc.sh: the stick is a U-Boot-NG system now; a tool runs: the next restart starts it" > /dev/kmsg
+             else
+                 echo "rc.sh: the stick is a U-Boot-NG system now: restarting onto it" > /dev/kmsg
+                 /data/harmony/safe_reboot.sh > /dev/null 2>&1
+             fi
+         else
+             echo failed > $SC
+             echo "rc.sh: the stick could not be made a U-Boot-NG system (/tmp/stick_convert.log); the old mode stays" > /dev/kmsg
+         fi) &
+    fi
+fi
 up "done (rcS.local returned)"
 if [ $SERIAL = 1 ]; then
     # Only plain sh: the BusyBox on a Hub's /cache may lack setsid and cttyhack. The sleep keeps

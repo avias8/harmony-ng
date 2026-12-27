@@ -981,6 +981,21 @@ static void sanitize_net_command(const cJSON *src, cJSON *ccmd, int kind, const 
         cJSON_AddStringToObject(ccmd, "tcpFormat", hex ? "hex" : "text");
         cJSON_AddStringToObject(ccmd, "tcpPayload", ok ? pl : "");
     }
+    /* Optional paced repeat for held repeatable HTTP/TCP commands (#1219) */
+    const cJSON *j_hr = cJSON_GetObjectItemCaseSensitive(src, "holdRepeatMs");
+    if (cJSON_IsNumber(j_hr) && j_hr->valuedouble > 0) {
+        int ms = json_number_int(j_hr, 100, 5000, 0);
+        if (ms < 100) ms = 100;
+        if (ms > 5000) ms = 5000;
+        cJSON_AddNumberToObject(ccmd, "holdRepeatMs", ms);
+    }
+    const cJSON *j_hm = cJSON_GetObjectItemCaseSensitive(src, "holdMaxSteps");
+    if (cJSON_IsNumber(j_hm) && j_hm->valuedouble > 0) {
+        int max_steps = json_number_int(j_hm, 1, 1000, 0);
+        if (max_steps < 1) max_steps = 1;
+        if (max_steps > 1000) max_steps = 1000;
+        cJSON_AddNumberToObject(ccmd, "holdMaxSteps", max_steps);
+    }
 }
 
 /* GET /api/devices and /api/inventory: stored secrets as "" plus has* flags. Returns the

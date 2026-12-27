@@ -3,6 +3,7 @@ a stick boot's /usb (USB_BOOT_USB) and mount table, so install, default, off, li
 on a folder as on the stick."""
 import os
 import pathlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -104,6 +105,65 @@ class UsbBoot(unittest.TestCase):
 
     def test_install_without_data_says_so(self):
         self.assertIn("--copy-data", self.install("test").stdout)
+
+    def old_mode(self):
+        """the old data-on-stick mode: a flash boot with the stick's data/ and cache/ on /usb"""
+        self.cmdline.write_text("console=none\n")
+        (self.usb / "harmony").rmdir()
+        (self.usb / "data/upper/etc").mkdir(parents=True)
+        (self.usb / "data/upper/etc/devices.json").write_text("{}")
+        (self.usb / "data/work").mkdir()
+        (self.usb / "cache/kernel6").mkdir(parents=True)
+        self.mtd = self.root / "mtd"
+        self.mtd.write_text('dev:    size   erasesize  name\nmtd1: 00050000 00010000 "u-boot-ng"\n')
+        self.kpkg = self.root / "pkg"
+        (self.kpkg / "0123456789abcdef/usb-wifi").mkdir(parents=True)
+        (self.kpkg / "0123456789abcdef/usb-wifi/PACKAGE").write_text("name=usb-wifi\n")
+        self.kbuild = self.root / "kpkg.build"
+        self.kbuild.write_text("0123456789abcdef\n")
+
+    def convert(self):
+        env = dict(os.environ, USB_BOOT_USB=str(self.usb), USB_BOOT_MOUNTS=str(self.mounts),
+                   USB_BOOT_CMDLINE=str(self.cmdline), USB_BOOT_PSKEYS=str(self.pskeys),
+                   USB_BOOT_LOCK=str(self.lock), USB_BOOT_MTD=str(self.mtd), USB_BOOT_KPKG=str(self.kpkg),
+                   USB_BOOT_KPKG_BUILD=str(self.kbuild))
+        return subprocess.run(["sh", str(SCRIPT), "convert", "main", str(self.kernel), str(self.rootfs)],
+                              capture_output=True, text=True, timeout=30, env=env)
+
+    def test_convert_makes_the_old_mode_a_system(self):
+        self.old_mode()
+        res = self.convert()
+        self.assertEqual(res.returncode, 0, res.stderr)
+        s = self.usb / "harmony/main"
+        self.assertEqual((s / "uImage").read_bytes(), b"K" * 100)
+        self.assertEqual((s / "rootfs.sqfs").read_bytes(), b"R" * 100)
+        self.assertEqual((s / ".convert/firmware/csr8811-a08.psr").read_text(), "pskey")
+        self.assertTrue((s / ".convert/kernel6/pkg/0123456789abcdef/usb-wifi/PACKAGE").exists())
+        self.assertEqual((self.usb / "harmony/boot.env").read_text(), "hng_system=main\n")
+        # the data stay where the running system has them: usb_root.sh moves them at the next boot
+        self.assertTrue((self.usb / "data/upper/etc/devices.json").exists())
+        self.assertFalse((s / "data").exists())
+        # again (rc.sh after a boot that did not restart): the complete system only gets its default
+        (self.usb / "harmony/boot.env").unlink()
+        self.assertEqual(self.convert().returncode, 0, "a cut between the rename and boot.env")
+        self.assertEqual((self.usb / "harmony/boot.env").read_text(), "hng_system=main\n")
+        # a system that has started (no .convert) is not made again
+        shutil.rmtree(s / ".convert")
+        self.assertNotEqual(self.convert().returncode, 0)
+
+    def test_convert_refusals(self):
+        self.old_mode()
+        self.mtd.write_text('dev:    size   erasesize  name\nmtd1: 00050000 00010000 "kernel"\n')
+        res = self.convert()
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("U-Boot-NG", res.stderr)
+        self.mtd.write_text('mtd1: 00050000 00010000 "u-boot-ng"\n')
+        self.cmdline.write_text("console=none harmony.usb=main\n")
+        self.assertIn("stick system", self.convert().stderr)
+        self.cmdline.write_text("console=none\n")
+        self.mounts.write_text("rootfs / rootfs rw 0 0\n")
+        self.assertIn("no data of the old", self.convert().stderr)
+        self.assertFalse((self.usb / "harmony").exists(), "nothing written")
 
     def test_the_running_system_is_not_reinstalled(self):
         self.install("other")
@@ -303,8 +363,13 @@ class UsbBootApi(unittest.TestCase):
                 st, _ = hub.http_post("/api/usb-boot", {"action": "off"})
                 self.assertEqual(st, 409)
                 self.assertFalse((t / "calls").exists())
+                # icon limits above the flash defaults only with the data on a stick
+                st, _ = hub.http_post("/api/settings", {"custom_icon_max_count": 200})
+                self.assertEqual(st, 400)
 
                 cmdline.write_text("console=none harmony.usb=main\n")
+                st, _ = hub.http_post("/api/settings", {"custom_icon_max_count": 200})
+                self.assertEqual(st, 200, "a stick system has the room")
                 st, r = hub.http_get("/api/usb-boot")
                 self.assertEqual((r["running"], r["default"]), ("main", "main"))
                 self.assertEqual(r["systems"], [{"name": "main", "size_kb": 9760}, {"name": "test", "size_kb": 9700}])

@@ -5,6 +5,7 @@
   import Button from '../../lib/components/Button.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import Icon from '../../lib/components/Icon.svelte';
+  import ItemIcon from '../../lib/components/ItemIcon.svelte';
   import ScreenTitle from '../../lib/components/ScreenTitle.svelte';
   import { t } from '../../lib/i18n/index.svelte';
   import EquipmentArt from '../devices/EquipmentArt.svelte';
@@ -193,7 +194,9 @@
                     </svg>
                   {/if}
                 </span>
-                <span class="symbol"><Icon paths={activityIconPaths(activity)} size={24} /></span>
+                <span class="symbol">
+                  <ItemIcon icon={activity.icon} paths={activityIconPaths(activity)} size={24} />
+                </span>
                 <strong>{activity.name}</strong>
                 {#if devicesLine(activity)}<small>{devicesLine(activity)}</small>{/if}
               </button>

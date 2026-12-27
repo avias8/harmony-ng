@@ -308,42 +308,28 @@ Returns active network interface, Wi-Fi (`ath0`), USB Ethernet (`eth0`/`usb0`), 
     1 s and then kills it: the text then holds what it printed until then, empty when nothing.
 
 #### `GET /api/usb-storage`
-The Hub's data and cache on a USB stick (Linux 6.18 system, `build/kernel6/usb_storage.sh`). An
-ext4 stick on the Hub's USB port (in host mode, through a USB hub cable) holds the overlay's
-writable layer and `/cache`: settings, icons and plugins, with room to spare. The flash keeps the
-boot state (`/cache/kernel6`: flags, a staged root file system) and the data as they were at the
-set-up. Without the stick at boot the Hub starts in rescue mode (Wi-Fi, SSH and the USB network,
-no Harmony-NG). While the stick is used the port stays in host mode (no USB device side).
+Whether the Hub's data are on a USB stick (Linux 6.18 system, `build/kernel6/usb_storage.sh`).
+Stick storage is a system on the stick that U-Boot-NG boots ([USB_BOOT.md](USB_BOOT.md),
+`GET /api/usb-boot`). The old mode, where the flash system kept only its data and cache on a stick,
+can no longer be set up: a Hub that has it is converted to a stick system at its next healthy boot
+when it has U-Boot-NG (`update.sh stick-convert`), and keeps running the old way until then.
 - **Response `200 OK`**:
   ```json
   {"ok": true, "mode": "usb", "device": "/dev/sda1", "total_kb": 7800000, "free_kb": 7700000,
-   "disks": [], "busy": false, "message": ""}
+   "package": "installed", "disks": []}
   ```
-  - `mode`: `flash`, `usb` (`device`, `total_kb`, `free_kb` describe the stick) or `usb-missing`
-    (set up, but the stick was not there at boot: rescue mode).
+  - `mode`: `flash`, `usb` (a stick system, or the old mode; `device`, `total_kb`, `free_kb`
+    describe the stick) or `usb-missing` (the old mode, but the stick was not there at boot:
+    rescue mode).
   - `package`: the USB storage drivers, `installed` (the `usb-storage` kernel module package, see
-    `GET /api/kernel-packages`), `missing` (`scan` and `setup` install it first) or `builtin`
-    (the root file system has them). An older Hub does not report it. `update_required` (only
-    when `true`): the last action could not install it because the update source holds a newer
-    system: a software update installs it.
-  - `disks`: the USB disks the Hub sees (`{"device": "/dev/sda", "size_kb": 7800000}`), in USB host
-    mode only (`scan`).
-  - `busy`: an action is running; `failed` (only when `true`) and `message` (the last output
-    line) describe the last one.
-
-#### `POST /api/usb-storage`
-- **Body**: `{"action": "scan" | "setup" | "disable"}`.
-  - `scan` switches the USB port to host mode (the USB device side, such as a network to a PC,
-    goes) and lists the disks. The port stays in host mode until the next boot (a services
-    restart leaves it as it is), also after a `setup` that failed.
-  - `setup` with `"device"` (a disk from `disks`, `/dev/sdX` or `/dev/sdXN`) and `"confirm": true`:
-    stops the Hub services, **erases** that disk, formats it as ext4, copies the data and cache to
-    it and restarts the Hub onto it.
-  - `disable`: the flash again from the next restart, with the data as they were at the set-up
-    (later changes stay on the stick).
-- **Response `202 Accepted`**: `{"ok": true, "status": "running", "action": "setup"}`; follow
-  `busy` in `GET /api/usb-storage`. **`400`**: unknown action, or `setup` without a listed disk
-  or without `confirm: true`. **`409`**: an action is running.
+    `GET /api/kernel-packages`), `missing` or `builtin` (the root file system has them). An older
+    Hub does not report it.
+  - `legacy` (only in the old mode, `true`) and `convert`: what the Hub does with it, `uboot-ng`
+    (U-Boot-NG is missing), `pending` (it converts a few minutes after the start), `held` (a tool
+    or an update runs: at the next start), `failed` (`/tmp/stick_convert.log`) or `not-started`
+    (the stick system was made but did not start: the old mode runs).
+  - `disks`: always empty; apps from before the old set-up was removed read it.
+- `POST /api/usb-storage` (scan, set-up, back to the flash) is gone: such a request gets no route.
 
 #### `GET /api/usb-boot`
 The systems on a USB stick that U-Boot-NG boots ([USB_BOOT.md](USB_BOOT.md)): kernel, root file
@@ -367,9 +353,10 @@ system, data and cache on the stick, the flash read-only.
 #### `GET /api/kernel-packages`
 Kernel module packages (Linux 6.18 system, [KERNEL_PACKAGES.md](KERNEL_PACKAGES.md)): drivers the
 root file system leaves out, which the Hub downloads from its update source when they are needed,
-checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: data and
-cache on a USB stick), `usb-wifi` (USB Wi-Fi 5 adapters, with their firmware) and `usb-bluetooth`
-(a USB Bluetooth adapter next to the Hub's own radio, 6.10). A package fits only the system build it came from: the update source or an official branch must hold the release
+checked against the signed release manifest. `usb-storage` (USB sticks, with `mke2fs`: what the
+old data-on-stick mode needs until the Hub converts it to a stick system), `usb-wifi` (USB Wi-Fi 5
+adapters, with their firmware) and `usb-bluetooth` (a USB Bluetooth adapter next to the Hub's own
+radio, 6.10). A package fits only the system build it came from: the update source or an official branch must hold the release
 the Hub runs (else update first), and an update replaces the installed packages with its own.
 - **Response `200 OK`**:
   ```json
@@ -402,8 +389,8 @@ the Hub runs (else update first), and an update replaces the installed packages 
   - The Hub installs packages by itself: `usb-wifi` when the adapter switch is turned on
     (`POST /api/ethernet-save` answers `package_install: true` then) and when the boot finds an
     adapter without it; `usb-bluetooth` when the boot finds `bt_adapters.json` naming an adapter
-    besides `default` without it; `usb-storage` with `POST /api/usb-storage` `scan` or `setup`.
-    An update brings every package that is `used`, or does not update the system, except
+    besides `default` without it; `usb-storage` when a USB stick is formatted from the flash
+    system. An update brings every package that is `used`, or does not update the system, except
     `usb-bluetooth` (installed after the restart when it cannot come); the other installed ones
     when there is room.
 
@@ -501,8 +488,9 @@ served by `/api/logs`: read them over SSH.
 
 ### 1.8 Hub Assets & Icons
 #### `GET /api/icons`
-Returns list of available device and activity PNG icon filenames: the stock icons, then the
-uploaded ones (`/data/harmony/custom_icons`).
+Returns list of available device and activity PNG icon filenames: the stock icons (from the
+archive while the Hub has it, and the stock icons kept as files in `/data/harmony/stock_icons`),
+then the uploaded ones (`/data/harmony/custom_icons`).
 - **Response `200 OK`**:
   ```json
   [
@@ -516,6 +504,20 @@ uploaded ones (`/data/harmony/custom_icons`).
 #### `GET /api/icons/archive` (also `HEAD`, and `GET /assets/icons.tar.gz`)
 The stock icon archive (`icons.tar.gz` from `/cache`, `/data/harmony` or the web UI folder) as
 `application/gzip`; `404` when the Hub has none.
+
+The Hub no longer keeps the archive by default (issue #1115). About a minute after it starts, the
+daemon looks for the `.png` names the files in `/data/harmony` and `/data/harmony/config` use
+(devices, activities, favorites, and the Home Assistant bridge's default icons), copies those
+stock icons out of the archive into `/data/harmony/stock_icons/`, and then removes every copy of
+the archive. Nothing is removed when a copy fails or when one of those files cannot be read. The names in
+use are recorded in `stock_icons/names.txt`: `build/deploy_hub.py` sends the archive again when the
+configuration names an icon that came after. The archive stays when
+`/data/harmony/icons_keep` exists (`icon_archive_keep`, section 1.9). `GET /assets/icons/<file>`
+serves, in this order: an uploaded icon, a kept stock icon, the archive's icon. The kept stock
+icons are not uploaded icons: they are not sent to the remotes, which have their own stock icons.
+New pictures come from the online icon catalog (Harmony-NG/icon-catalog), uploaded with
+`POST /api/custom-icons`; they are sent with `Cache-Control: no-cache`, because another picture for the
+same device or activity gets the same name. `build/deploy_hub.py --icon-archive` puts the archive back and keeps it.
 
 #### `GET /api/custom-icons`
 Lists the uploaded icons, as an array: `[{"filename", "url", "size", "type", "id"}]` (`type`
@@ -562,15 +564,19 @@ Returns global hub settings from `/data/harmony/config/settings.json`.
     "auto_update_check": true,
     "custom_icon_max_bytes": 16384,
     "custom_icon_max_count": 128,
-    "custom_icon_max_total_bytes": 524288
+    "custom_icon_max_total_bytes": 524288,
+    "icon_archive_installed": false,
+    "icon_archive_bytes": 0,
+    "icon_archive_keep": false
   }
   ```
   - `custom_icon_max_bytes` (default `16384`, bounds `4096..262144`), `custom_icon_max_count`
     (default `128`, bounds `16..2048`), `custom_icon_max_total_bytes` (default `524288`, bounds
     `131072..67108864`): custom icon upload limits (3.11 / `/api/custom-icons`). Values above the
-    internal flash defaults require active USB storage (`/cache/kernel6/usb-storage`); otherwise
-    `POST /api/settings` refuses them with `400`, and uploads fall back to the flash defaults if
-    USB storage is removed. RF remotes still enforce `RF_ICON_MAX_BYTES = 16384` (16 KB) per icon,
+    internal flash defaults require the data on a USB stick (a stick system, `harmony.usb=` in the
+    kernel arguments, or the old data-on-stick mode until it is converted); otherwise
+    `POST /api/settings` refuses them with `400`, and uploads fall back to the flash defaults on a
+    flash boot. RF remotes still enforce `RF_ICON_MAX_BYTES = 16384` (16 KB) per icon,
     so larger icons only display in the web UI.
   - `update_repo_default`: the official stable branch of the Hub's platform: `ota4` on a v4 Hub,
     `ota4-time64` on a v4-time64 Hub (uClibc-ng 1.0.59, which refuses the `ota4` manifests). A
@@ -627,9 +633,11 @@ Updates global hub settings.
     "led_night_now": false,
     "mdns_enabled": true,
     "legacy_enabled": false,
-    "auto_update_check": true
+    "auto_update_check": true,
+    "icon_archive_keep": false
   }
   ```
+  *Note: `icon_archive_keep` (default `false`): `true` keeps the Logitech icon archive (writes `/data/harmony/icons_keep`); `false` removes that mark and starts the trim of section 1.8 at once, which keeps the icons in use as files and removes the archive. `500` when the mark cannot be written. The replies also carry `icon_archive_installed` (the Hub has an archive) and `icon_archive_bytes` (its size, 0 without one), which a save ignores.*
   *Note: `led_mode` sets the Hub's front light while it runs normally: `"green"` (default), `"amber"` (`"orange"` is read as amber), `"red"` or `"off"`. The light flashes green fast while it pairs a remote and alternates red and green slowly during an RF firmware update, then returns to this setting. A pairing that times out or a failed update flashes red slowly for 5 s first. The older values `"always_on"` (green) and `"always_off"` (off) are still accepted, and `"flashing_fast"` and `"flashing_slow"` now mean green.*
   *Note: `led_ack` (default `false`): when `true` and `led_mode` is not `"off"`, the Hub briefly blinks the front light dark for 60 ms (at most once every 180 ms) when a command is accepted. Ignored during dry-run or while pairing/update holds `/tmp/hub_led_busy` (flags older than 5 minutes are treated as stale).*
   *Note: `led_night_enabled` (default `false`), `led_night_start` and `led_night_end` (`"HH:MM"`, local time in `timezone`; default `"22:00"` and `"07:00"`): the front light is off from the start minute until the end minute, also when the window passes midnight. Pairing, a remote's update and a Hub update still use the light in the window. The window needs a set clock: until the Hub has the time from NTP the light keeps the `led_mode` colour. A time that is not `HH:MM`, and an enabled window that starts and ends at the same minute, get `400`. `led_night_now` (read only) says whether the window keeps the light off now. Every state the light can show: [HUB_LED.md](HUB_LED.md).*
@@ -984,8 +992,7 @@ Returns running version, commit hash, build date, architecture, and whether an u
   update writes the kernel, `update_available` stays `true` (the same version may be applied
   again; the restarted daemon already reports it), and every route that ends in a reboot answers
   `409` with an `error` naming the kernel: `POST /api/system-action` with `reboot` or
-  `factory_reset`, `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved), and
-  `POST /api/usb-storage` with `"action": "setup"` (nothing changed). When the
+  `factory_reset`, and `POST /api/wifi-save` with `"apply": "reboot"` (nothing saved). When the
   update installed the package but did not write the kernel and the old system stays whole
   (`/data/harmony/kernel_retry`, on flash: it survives a restart; it holds that release's version
   and counts only while that version runs), `update_available` stays `true` the same way,
@@ -1014,6 +1021,13 @@ Returns running version, commit hash, build date, architecture, and whether an u
   again on the PC from the official remote firmware and copies it to a Hub that lacks it, once
   there is room (for example with the data on a USB stick). An update that would not fit anyway
   removes nothing.
+  **32 MB Hubs** (less than 48000 KB of `MemTotal`, not on a USB stick system): the package and the
+  kernel image do not fit in RAM together. The kernel image is fetched and checked, dropped, and
+  fetched and checked again once the programs are installed. When the second fetch fails, the
+  kernel and the root file system stay the old ones, and the update is `failed` and offered again.
+  The programs and the web UI are fetched file by file; of `hub_ota.tar.gz` only the scripts and
+  the CA bundle are unpacked. A release that does not list the single programs (a development
+  build) and a crossing (2.5) still use the whole package.
   **Going back by itself** (`/data/harmony/update_trial.sh`): an installed update is on trial until
   `hub_daemon` answers `/health`, `hub_rf` answers on its local port and `hub_btstack` runs, all for
   2 minutes without a restart. `hub_rf` and `hub_btstack` count only when they worked before the
@@ -1398,7 +1412,8 @@ Returns all registered devices and basic commands from `/data/harmony/config/dev
     for TCP `tcpCloseDelayMs` when it is set, and for HTTP `httpHeaders`, `httpAuthType`, `httpUser`. `httpPassword` and `httpToken` are
     always sent as `""`, with `"hasHttpPassword": true` / `"hasHttpToken": true` when one is
     stored. Commands carry `keyCode` `HTTP:<name>` with `httpMethod`, `httpPath`, `httpBody`,
-    `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`.
+    `httpContentType`, or `TCP:<name>` with `tcpPayload` and `tcpFormat`, and optional
+    `holdRepeatMs` (`100..5000`) and `holdMaxSteps` (`1..1000`; ignored without `holdRepeatMs`).
 
   A command carries its code as `keyCode` and as `raw`, and `"isMacro": true` when it is a macro.
   Any kind of device has `stateSource` and `stateProbe` when they are set (3.2, section 13), and
@@ -1770,6 +1785,9 @@ Adds or updates a single command for a device.
     or `"fire_once"` (execute once on initial press and suppress hold repeats). Sending `"auto"`
     removes any explicit override. The class is for a key kept pressed: a hold with a time of its
     own (a step's `hold`, `hold_secs`) is held whatever the class (docs/INPUT_MODEL.md section 4).
+  - `holdRepeatMs` / `holdMaxSteps`: optional paced repeat settings for repeatable HTTP/TCP
+    commands (`100..5000` ms and `1..1000` total steps including step 1; `0` removes them,
+    `holdMaxSteps` has no effect without `holdRepeatMs`).
   - `icon`: optional stock or uploaded icon name (`1..63` chars: `[A-Za-z0-9._-]`, no leading `.`
     or `..`). Absent leaves the stored icon unchanged; `null` or `""` removes it; invalid returns
     `400`. Used on device pages (when the entry has no icon of its own) and as the fallback for
@@ -1918,7 +1936,9 @@ Publishes the MQTT pulse of a device once, the way a command to an MQTT-type dev
 A command to an HTTP device is one request to `netHost:netPort` (HTTPS with `netTls`); a command
 to a TCP device opens a connection, sends `tcpPayload` and closes it. Both run on one worker
 thread in the order they come: the key path never waits for the device. A press and each repeat
-of a held key send the command; a release sends nothing. In `httpPath` (percent-encoded),
+of a held key send the command; a release sends nothing (unless `holdRepeatMs` is set on a
+repeatable command, in which case the worker paces steps at that interval while beats keep the hold
+alive, stopping on release, timeout, error, or `holdMaxSteps`). In `httpPath` (percent-encoded),
 `httpBody` and `tcpPayload`, `{device}` and `{command}` are replaced with the device and command
 name. `tcpFormat` `text` decodes `\r`, `\n`, `\t`, `\\` and `\xHH`; `hex` sends the hex digits as
 bytes (spaces and `:` between them are ignored). An HTTP request has `Connection: close`, the
@@ -4516,6 +4536,9 @@ of them. `/data/harmony/config/bt_adapters.json` lists the adapters:
   adapter has it, unless that `hciN` has another address. A named adapter that is not found is
   never opened on a guess: its `hub_btstack` exits (code 3) and is started again later.
   `BT_HCI_DEV` in the environment still wins over both.
+  The app stores `FF:FF:FF:FF:FF:FF`, never a controller's address, for a USB adapter set up before
+  the Hub can see it (`btusb` loads only at a boot whose file names one), and replaces it with the
+  address of the adapter the user then picks from `present`.
   `default` alone may leave out both: it then takes the controller on the UART (the Hub's own
   CSR chip, which `btusb` may have numbered after a USB adapter that was plugged in at boot), else
   a controller no other adapter claims, else it waits as a missing adapter does; one adapter alone
@@ -5844,8 +5867,8 @@ Exports complete hub configuration bundle or individual configuration elements.
 
 ### 9.2 Import Configuration
 #### `POST /import`
-Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`
-as the new web UI calls it). The stored `HomeAssistant` devices (12.3) stay, after the imported
+Imports and atomically applies configuration files or full bundle (`target` `bundle`, or `all`,
+an alias of `bundle` kept for older clients). The stored `HomeAssistant` devices (12.3) stay, after the imported
 devices; those in the imported file are ignored. On a Hub with no `HomeAssistant` device and no
 stored instance, the file's `HomeAssistant` devices that have `ha.key` are taken instead, with
 their ids and out of the export until the first catalog (12.3 "Import on a Hub without them").
@@ -6871,9 +6894,7 @@ admin (8.1), and port 8088 (1.12) is never authenticated.
   `DELETE /api/auth/tokens`; deleting an account also deletes its tokens; one already gone counts as
   deleted) and Keep all; the account logged in is never offered. The switch ends every session, so
   the list is kept until an admin is logged in: the legacy UI asks for the login and shows it then,
-  and its Users page can open the last list of the session again; the new web UI (whose only way to
-  turn authentication on is a restore) keeps it for the browser session, shows the names with a
-  hint to log in on the Users page while nobody is logged in, and the full list once an admin is.
+  and its Users page can open the last list of the session again.
   The new app (`app/ui`) signs in again with the admin password typed with the switch and shows
   the list on Users and access once an admin is signed in, where a banner opens it again while the
   app runs.

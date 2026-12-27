@@ -834,6 +834,30 @@ class RunAgain(unittest.TestCase):
         self.assertIn("Nothing was changed", str(ctx.exception))
         self.assertFalse([c for c in hub.cmds if "killall" in c], "services left running")
 
+    def test_update_room_message(self):
+        """What needs the room, and only files on the flash named as removable (#1247)"""
+        for staged, free, stick, what in (
+                (False, "100", False, "the root file system image (3128 KB) needs 3128 KB"),
+                (False, "100", True, "the root file system image (3128 KB) needs 3128 KB"),
+                (True, "10", False, "the rescue scripts (32 KB) need 32 KB")):
+            with self.subTest(staged=staged, stick=stick):
+                hub = self.hub(self.md5 if staged else "", free=free)
+                real = hub.run
+
+                def run(remote, check=True, timeout=600, real=real, stick=stick):
+                    if remote.startswith("[ -s /cache/kernel6/usb-storage ]"):
+                        return "1\n" if stick else ""
+                    return real(remote, check, timeout)
+                hub.run = run
+                inst = ik.Installer(hub, self.root, self.root, None, self.root / "bk")
+                with self.assertRaises(SystemExit) as ctx:
+                    inst.update()
+                msg = str(ctx.exception)
+                self.assertIn(f"/cache has {free} KB free, {what}. Nothing was changed.", msg)
+                self.assertIn("/cache/icons.tar.gz", msg)
+                self.assertEqual("USB stick" in msg, stick)
+                self.assertEqual("Remove plugins, custom icons" in msg, not stick)
+
     def test_busybox_push_failure_is_not_fatal(self):
         hub = self.hub(self.md5, free="5000")
         for s in ik.RESCUE_SCRIPTS:
@@ -2209,6 +2233,39 @@ class RelocatedHubWait(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaisesRegex(SystemExit, "USB stick system"):
                     inst.wait_back()
+
+
+class ConvertStick(unittest.TestCase):
+    """The last step: an old data-on-stick Hub with U-Boot-NG is made a stick system and restarted
+    (rc.sh held it off while the tool worked); any other Hub only loses the hold mark"""
+
+    def run_it(self, old: bool, rc: str = "0") -> list[str]:
+        class Hub(FakeHub):
+            def run(self, remote, check=True, timeout=600):
+                self.cmds.append(remote)
+                if remote == ik.OLD_STICK_CMD:
+                    return "old\n" if old else ""
+                if "stick-convert" in remote:
+                    return f"made\nrc={rc}\n"
+                return ""
+        hub = Hub()
+        inst = ik.Installer(hub, pathlib.Path("files"), pathlib.Path("scripts"), None, pathlib.Path("bk"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            inst.convert_stick()
+        return hub.cmds
+
+    def test_old_stick_is_converted_and_restarted(self):
+        cmds = self.run_it(True)
+        self.assertIn("stick-convert", cmds[1])
+        self.assertIn("safe_reboot.sh", cmds[2])
+
+    def test_failed_convert_does_not_restart(self):
+        cmds = self.run_it(True, rc="1")
+        self.assertFalse(any("safe_reboot" in c for c in cmds))
+        self.assertEqual(cmds[-1], f"rm -f {ik.HOLD_STICK_CONVERT}")
+
+    def test_other_hub_only_loses_the_mark(self):
+        self.assertEqual(self.run_it(False), [ik.OLD_STICK_CMD, f"rm -f {ik.HOLD_STICK_CONVERT}"])
 
 
 if __name__ == "__main__":

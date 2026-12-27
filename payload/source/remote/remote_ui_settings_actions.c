@@ -164,6 +164,10 @@ void execute_settings_action(int idx) {
                 pthread_mutex_unlock(&g_render_mutex);
                 save_settings_conf();
                 break;
+            case 7:
+                app_page_toggle();
+                save_settings_conf();
+                break;
             default: break;
         }
         return;
@@ -451,6 +455,7 @@ void execute_settings_action(int idx) {
             settings_go_back();
         } else if (idx == 1) {
             if (g_factory_reset_stage == 0) {
+                ui_press_drop_tap();
                 g_factory_reset_stage = 1;
                 g_selected_sub_item = 0;
             } else {

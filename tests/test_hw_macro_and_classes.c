@@ -202,6 +202,10 @@ int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, cons
     record_ev(dev_id, command, "tap", "http");
     return 0;
 }
+int net_action_send_action(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int action, int live_key, key_trace_t *trace) {
+    if (action == HW_BTN_ACTION_RELEASE) return 0;
+    return net_action_send(dev, cmd, dev_id, dev_name, command, live_key, trace);
+}
 
 static void test_command_class_matrix(void) {
     cJSON *d_ir = cJSON_Parse("{\"type\":\"IR\"}");

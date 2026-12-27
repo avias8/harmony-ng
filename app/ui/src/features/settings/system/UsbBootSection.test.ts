@@ -29,6 +29,18 @@ function renderSection(status: UsbBootStatus | Error, reply?: (body: unknown) =>
 }
 
 describe('UsbBootSection', () => {
+  it('says what happens to data on a stick of the old kind', async () => {
+    const http = mockHubHttp(
+      async (path: string): Promise<unknown> =>
+        path === '/api/usb-storage'
+          ? { ok: true, mode: 'usb', legacy: true, convert: 'not-started' }
+          : { ...onStick, running: '', systems: [], default: '' },
+      async (): Promise<unknown> => ({ ok: true }),
+    );
+    render(UsbBootSection, { http });
+    expect(await screen.findByText(/did not start/)).toBeInTheDocument();
+  });
+
   it('shows nothing on a flash boot or on a Hub without the route', async () => {
     const { http, view } = renderSection({ ...onStick, running: '', systems: [], default: '' });
     await waitFor(() => expect(http.get).toHaveBeenCalledWith('/api/usb-boot'));

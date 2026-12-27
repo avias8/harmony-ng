@@ -105,6 +105,7 @@ typedef enum {
     VIEW_GESTURES,       /* the running activity's gesture screen, pulled up from its commands */
     VIEW_MUSIC,          /* the activity list's Music page: only a page of ui_top_nav_pages(), never
                             g_current_view, which is VIEW_ACTIVITIES on both (ui_current_page()) */
+    VIEW_APP,            /* the app of a remote plugin as a main page (remote_plugin_app.c) */
     VIEW_COUNT
 } ui_view_t;
 
@@ -435,6 +436,7 @@ extern int g_timeout_seconds;
 extern int g_brightness_val;
 extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
+extern char g_app_page[17];         /* the id of the app that is a main page, "" none */
 extern bool g_activity_pages;        /* a Watch and a Music page instead of one activity list */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
