@@ -6,10 +6,18 @@
 #include <sys/stat.h>
 
 #include "cJSON.h"
+#include "config_store.h"
 #include "plugin_mgr.h"
 
 /* config_store.c is not linked: no devices */
 cJSON *config_store_devices_copy(void) { return NULL; }
+int config_store_lock_for_write(void) { return 0; }
+void config_store_unlock(void) {}
+const cJSON *config_store_devices_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
+void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
+int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, void *ctx) {
+    (void)tree; (void)check; (void)ctx; return 0;
+}
 
 static void plugin(const char *id, const char *manifest) {
     char cmd[512];

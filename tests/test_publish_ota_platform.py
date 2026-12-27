@@ -130,7 +130,8 @@ class KernelPackages(unittest.TestCase):
 
     def test_a_missing_usb_stick_kernel_is_named(self):
         out = io.StringIO()
-        with mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(out), \
+        with mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [self.arm]), \
+             mock.patch.object(publish_ota, "REPO_ROOT", self.repo), contextlib.redirect_stdout(out), \
              mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"):
             publish_ota.package_ota(self.repo / "out", "4.1.0")
         self.assertIn("harmony-hub-usb.uImage not built", out.getvalue())

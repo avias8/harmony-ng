@@ -74,10 +74,26 @@ const cJSON *config_store_devices_acquire(cfg_snap_t **snap) { *snap = NULL; ret
 const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
 void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 
-/* bt_route.c: no hub_btstack status here */
+/* bt_route.c: read g_bt_status when the test has written it */
 cJSON *bt_route_status_merged(int *missing) {
-    if (missing) *missing = 1;
-    return NULL;
+    FILE *f = fopen(g_bt_status, "rb");
+    if (!f) {
+        if (missing) *missing = 1;
+        return NULL;
+    }
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char *buf = n > 0 ? malloc((size_t)n + 1) : NULL;
+    cJSON *r = NULL;
+    if (buf && fread(buf, 1, (size_t)n, f) == (size_t)n) {
+        buf[n] = '\0';
+        r = cJSON_Parse(buf);
+    }
+    free(buf);
+    fclose(f);
+    if (missing) *missing = (r == NULL);
+    return r;
 }
 
 int bt_pairing_request(const cJSON *in, cJSON **out) {

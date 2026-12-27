@@ -17,6 +17,7 @@ bt_available() {
 }
 
 bt_attach() {
+  _hci=${1:-hci0}
   bt_available || return 1
   # Cold chips answer at 38400. A warm CSR8811 can already be at 115200.
   # Probe both even if the first bccmd exits zero but returns no usable name.
@@ -90,14 +91,15 @@ bt_attach() {
   _load=
   sleep 1
   bt_available || return 1
-  hciconfig hci0 >/dev/null 2>&1 || hciattach ttyS0 bcsp || {
+  hciconfig "$_hci" >/dev/null 2>&1 || hciattach ttyS0 bcsp || {
     echo "Bluetooth: hciattach ttyS0 bcsp failed"
     return 1
   }
   # hciattach forks before hci0 is necessarily visible to hciconfig.
   for _i in 1 2 3 4 5; do
     bt_available || return 1
-    hciconfig hci0 >/dev/null 2>&1 && return 0
+    if type bt_uart_hci >/dev/null 2>&1; then _hci=$(bt_uart_hci); fi
+    hciconfig "$_hci" >/dev/null 2>&1 && return 0
     sleep 1
   done
   echo "Bluetooth: hciattach returned but hci0 did not appear"
@@ -922,72 +924,18 @@ cap_log() {
               killall -9 hciattach 2>/dev/null || true
               sleep 1
 
-              _bcsp="-t bcsp -b 115200"
-              if [ ! -f /tmp/pskeys.psr ]; then
-                _mfg=/dev/$(grep mfg /proc/mtd 2>/dev/null | cut -d: -f1)
-                _hw_ver=$(sed -n '/hw_ver/{N N N N s/^[^0-9]*\([0-9][0-9]\)/\1/p}' "$_mfg" 2>/dev/null)
-                _bcsp="-t bcsp"
-                _bname=$(bccmd $_bcsp buildname 2>/dev/null) || {
-                  _bcsp="-t bcsp -b 115200"
-                  _bname=$(bccmd $_bcsp buildname 2>/dev/null)
-                }
-                case "$_bname" in
-                  *A06*) _pskeys=csr8811-a06.psr ;;
-                  *A08*) case "$_hw_ver" in
-                    00.40) _pskeys=csr8811-a08-pb1.psr ;;
-                    *)     _pskeys=csr8811-a08.psr ;;
-                  esac ;;
-                  *) _pskeys="" ;;
-                esac
-                if [ -n "$_pskeys" ]; then
-                  if [ -f "/lib/firmware/$_pskeys" ]; then
-                    cat "/lib/firmware/$_pskeys" > /tmp/pskeys.psr.new
-                  else
-                    # The stock file is gone (a factory reset by the kernel of v4.0.0 erased it, #602):
-                    # its board settings alone (26 MHz clock, BCSP, 115200 baud, sleep, clock request,
-                    # TX power, crystal trim) are enough to attach; CSR's ROM patches are missing
-                    echo "$(date) Bluetooth: /lib/firmware/$_pskeys (stock firmware) is missing, starting with the basic settings, without the chip's patches (docs/FIRST_INSTALL_HUB.md)" >> "$LOG"
-                    case "$_pskeys" in
-                      *-a08.psr)     _keys="0x0021=0x0004 0x0017=0x0004 0x01f6=0x0019" ;;
-                      *-a08-pb1.psr) _keys="0x0021=0x0014 0x01f6=0x0035" ;;
-                      *)             _keys="0x0021=0x0014" ;;
-                    esac
-                    echo "&0x01ea = 0x0001 0xc200" > /tmp/pskeys.psr.new
-                    for _k in 0x01fe=0x6590 0x01f9=0x0001 0x2578=0x0008 0x0246=0x0000 $_keys; do
-                      echo "&${_k%=*} = ${_k#*=}" >> /tmp/pskeys.psr.new
-                    done
-                  fi
-                  for _i in 1 2 3 4 5; do
-                    [ -f /sys/class/net/ath0/address ] && break
-                    sleep 1
-                  done
-                  cat /sys/class/net/ath0/address 2>/dev/null | sed 's/\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\):\([0-9a-f][0-9a-f]\).*/\&0x0001 = 0x\4 0x\5\6 0x\3 0x\1\2/' >> /tmp/pskeys.psr.new
-                  mv /tmp/pskeys.psr.new /tmp/pskeys.psr
-                elif [ -n "$_bname" ]; then
-                  echo "$(date) Bluetooth cannot start: no key file is known for this chip ($_bname)" >> "$LOG"
-                else
-                  echo "$(date) The Bluetooth chip does not answer (bccmd buildname)" >> "$LOG"
-                fi
-              fi
-              if [ -f /tmp/pskeys.psr ] && [ ! -f /tmp/hub_btstack.lock ]; then
-                bccmd $_bcsp psload -r /tmp/pskeys.psr 2>/dev/null || \
-                  { [ "$_bcsp" != "-t bcsp" ] && bccmd -t bcsp psload -r /tmp/pskeys.psr 2>/dev/null; } || true
-                sleep 1
-              fi
-
-              [ -f /tmp/hub_btstack.lock ] || hciconfig "$_bt_uh" >/dev/null 2>&1 || hciattach ttyS0 bcsp 2>/dev/null || true
+              bt_attach "$_bt_uh" >> "$LOG" 2>&1
               _bt_uh=$(bt_uart_hci) # hciattach just made it
-              sleep 1
             fi
 
-            if [ ! -f /tmp/hub_btstack.lock ]; then
-              if ! hciconfig "$_bt_uh" 2>/dev/null | grep -q 'UP'; then
-                hciconfig "$_bt_uh" up 2>/dev/null || true
+            if bt_available; then
+              if hciconfig "$_bt_uh" >/dev/null 2>&1 && ! hciconfig "$_bt_uh" 2>/dev/null | grep -q 'UP'; then
+                hciconfig "$_bt_uh" up 2>> "$LOG" || echo "$(date) Bluetooth $_bt_uh up failed" >> "$LOG"
                 hciconfig "$_bt_uh" sspmode 1 2>/dev/null || true
                 sleep 1
               fi
 
-              if hciconfig "$_bt_uh" >/dev/null 2>&1; then
+              if bt_available && hciconfig "$_bt_uh" >/dev/null 2>&1; then
                 echo "$(date) Starting BTstack backend..." >> "$LOG"
                 _started_btstack=$_now
                 _delay_btstack=0

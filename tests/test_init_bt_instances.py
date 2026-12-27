@@ -27,7 +27,8 @@ INIT = REPO_DIR / "payload" / "scripts" / "init.sh"
 def section(root: pathlib.Path) -> str:
     """The whole of section 6.3, one supervisor pass"""
     text = INIT.read_text()
-    body = text[text.index("    # 6.3 BTstack Bluetooth Engine"):text.index("    # 6.4 CC2544 RF Daemon")]
+    body = (text[text.index("bt_available()"):text.index('if [ "$1" = bt-attach ]')] +
+            text[text.index("    # 6.3 BTstack Bluetooth Engine"):text.index("    # 6.4 CC2544 RF Daemon")])
     return re.sub(r"(?<![\w./$-])/(tmp/|sys/|data/|proc/uptime|proc/mtd|lib/firmware)",
                   lambda m: f"{root}{m.group(0)}", body)
 
@@ -261,12 +262,15 @@ class Section(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         r = self.root = pathlib.Path(self.tmp.name)
-        for d in ("tmp", "proc", "bin", "data/harmony/bin", "data/harmony/config", "sys/class/bluetooth"):
+        for d in ("tmp", "proc", "bin", "data/harmony/bin", "data/harmony/config", "sys/class/bluetooth", "sys/class/net/ath0"):
             (r / d).mkdir(parents=True)
+        (r / "sys/class/net/ath0/address").write_text("aa:bb:cc:dd:ee:ff\n")
         shutil.copy(shutil.which("sleep"), r / "hub_btstack_real")
         self.program(r / "data/harmony/bin/hub_btstack", BTSTACK)
         for name, text in (("hciconfig", HCICONFIG), ("hciattach", HCIATTACH), ("killall", KILLALL), ("pidof", PIDOF),
-                           ("bccmd", "#!/bin/sh\nexit 0\n"), ("sleep", "#!/bin/sh\nexit 0\n")):
+                           ("hub_util", "#!/bin/sh\necho 01.00\n"),
+                           ("bccmd", '#!/bin/sh\ncase "$*" in *buildname*) echo "CSR8811 A08" ;; esac\nexit 0\n'),
+                           ("sleep", "#!/bin/sh\nexit 0\n")):
             self.program(r / "bin" / name, text)
         (r / "tmp/pskeys.psr").write_text("x")
         (r / "proc/mtd").write_text("")
