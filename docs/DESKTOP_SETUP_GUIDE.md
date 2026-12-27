@@ -267,6 +267,53 @@ hng hub deploy <HUB_IP>                   # Deploy Harmony-NG + import Logitech 
 
 ---
 
+## Backups, Recovery & Testing on a Spare Hub
+
+### What Setup saves automatically
+
+Setup saves three kinds of backups on your computer so you can recover or roll back safely:
+
+1. **Verified stock settings backup (`.tar` + `.sha256`):** Created at Step 4's confirmation checkpoint *before* any firmware is changed. Contains `/cache` and `/data` (devices, activities, IR codes, and Wi-Fi settings).
+2. **Full 6-partition raw MTD backup (`<hub>-<date>/`):** Created during Step 5's Linux 6.18 switch (`kernel.bin`, `kernel2.bin`, `root.bin`, `mfg.bin`, `data.bin`, `cache.bin`). Required to return to stock Logitech firmware or restore missing Bluetooth defaults after a factory reset.
+3. **Rolling Harmony-NG setup backups (`hub_backup_<mac>_<date>.tar`):** Saved before deployments and updates. You can also export or import JSON backup bundles anytime in any browser at `http://<hub-ip>:8089` under **Settings → Backup**.
+
+### Guided recovery in Setup (`Manage a Hub → Recovery`)
+
+Open **Harmony-NG Setup → Manage a Hub → Recovery** and select your Hub. Setup matches backups to that Hub's factory identity and offers the options that apply:
+
+| Option | When to use it | What it restores |
+|---|---|---|
+| **Put back a backup of its setup** | Undo a bad configuration change on Harmony-NG | Devices, activities, remote button maps, and Bluetooth pairings from a rolling `hub_backup_<mac>_<date>.tar` (keeps Harmony-NG and plugins at their current version; backs up current setup first so you can undo). |
+| **Put back its Bluetooth settings files** | Bluetooth won't start after a hardware factory reset | Missing CSR8811 radio defaults (`csr8811-*.psr`) copied from the saved switch backup or `root.bin`. |
+| **Reset Hub web UI sign-in over SSH** | Locked out of the Hub web UI | Turns web UI sign-in off or sets a new admin username/password over owner-key SSH. |
+| **Go back to the Logitech firmware** | Return a Linux 6.18 Hub to stock Logitech software | Writes back the verified raw flash partitions (`kernel`, `kernel2`, `root`, `data`, `cache`) saved at the Linux 6.18 switch. |
+| **Put back its Logitech setup** | Restore a stock backup onto a Hub running Logitech firmware | Extracts that Hub's saved stock `/data` and `/cache` `.tar` archive onto the Logitech firmware. |
+
+> [!WARNING]
+> **If a firmware switch or rollback stops halfway:** keep the Hub powered. If Linux 6.18 still answers over SSH, **do not unplug or hardware factory-reset the Hub** — run the tool again right away while SSH still answers. A hardware reset cannot repair overwritten kernel or root partitions. Earlier `v4.0.1` command-line rollbacks (`rollback_kernel6.py`) on 32 MB RAM Hubs could hit memory or watchdog pressure mid-write; use current Setup/tools for pre-flight checks. For a Hub that no longer boots or enumerates on USB (solid red light), see [OFFLINE_UNBRICK_AND_ROOT_GUIDE.md](OFFLINE_UNBRICK_AND_ROOT_GUIDE.md).
+
+### Testing or cloning your main Logitech Hub's setup onto a spare Hub (no MyHarmony needed)
+
+Because MyHarmony cloud logins are unreliable/EOL, you can clone your main working Hub's Logitech setup onto a spare stock Hub locally without modifying or converting your main Hub. *(Setup scopes its GUI Recovery list by Hub identity for multi-Hub safety, so cross-Hub stock cloning uses Step 4's backup checkpoint plus `restore_stock.py`.)*
+
+1. **Save a verified backup of your main Hub (without converting it):** Connect your main Hub by micro-USB, open **Harmony-NG Setup**, click **Set up Hub**, confirm Wi-Fi, choose **Keep my devices and activities**, and click **Back up settings**. Wait for the **backup confirmation checkpoint** showing the saved `.tar` path, click **Copy path**, and **close Setup without clicking Continue installation**. Unplug your main Hub — its stock Logitech firmware and setup are untouched.
+2. **Restore that Logitech setup onto your spare stock Hub:** Connect your spare stock Hub by micro-USB. From your extracted Setup folder, run `restore_stock.py` (Python 3.13+, or use `hng hub restore-stock` after USB root) pointed at the `.tar` from step 1:
+   ```bash
+   python "Hub files/tools/restore_stock.py" --backup "<path-to-main-hub-backup.tar>"
+   ```
+   Add `--wifi-ssid "Your2.4GHzWiFi"` if the spare Hub isn't on Wi-Fi yet. The tool enables SSH over USB, extracts `/data` and `/cache` from your main Hub's backup onto the spare Hub, and restarts it into Logitech firmware carrying your devices and activities.
+3. **Convert the spare Hub in Setup:** Open **Harmony-NG Setup**, click **Set up Hub** on the spare Hub, keep **Keep my devices and activities** selected, and finish the guided install. Your spare Hub now runs Harmony-NG with an imported copy of your setup while your main Hub stays untouched on stock firmware.
+
+### Copying a Harmony-NG setup to a different Harmony-NG Hub
+
+- **No command line (web UI):** On the source Hub (`http://<hub-ip>:8089`), open **Settings → Backup** and download the backup bundle JSON, then restore it under **Settings → Backup** on the destination Hub.
+- **Rolling `.tar` setup backup (`hng` CLI):**
+  ```bash
+  hng hub restore-setup <spare-hub-ip> --backup "<hub_backup.tar>" --other-hub
+  ```
+
+---
+
 ## Troubleshooting
 
 - **Hub not detected on USB:** Wait 30–60 seconds after plugging in, try a known-good micro-USB **data** cable, plug directly into the computer (not a USB hub), and close any running Logitech Harmony software.
@@ -276,4 +323,4 @@ hng hub deploy <HUB_IP>                   # Deploy Harmony-NG + import Logitech 
 - **Remote pairing keeps failing:** Each search lasts 30 seconds on both sides. Start the remote and Setup within a few seconds of each other, keep the remote near the Hub, and wait about 30 seconds between tries. If Setup says *The slot is occupied or an update is running*, check the remote list first.
 - **Touchscreen remote not found on Windows:** Setup may say Windows has no working network driver for it. Open **Device Manager**; the remote may show under **Other devices** or under **Ports (COM & LPT)** as a **USB Serial Device**. Update its driver to **USB Ethernet/RNDIS Gadget**, then choose **Check again**.
 - **"Another network is using the remote's address":** The remote uses a private `192.168.2.x` USB network. If your modem, router or VPN also uses `192.168.2.x`, turn off Wi-Fi, unplug Ethernet or disconnect the VPN while the remote is plugged in, then check again. The remote install doesn't need the internet.
-- **Returning to stock firmware:** Open Setup → **Manage a Hub → Recovery** (or `hng hub rollback` / `hng hub restore-stock`) using the partition and settings backups saved during installation.
+- **Returning to stock firmware:** Open Setup → **Manage a Hub → Recovery** (or `hng hub rollback` / `hng hub restore-stock`) using the partition and settings backups saved during installation. See [Backups, Recovery & Testing on a Spare Hub](#backups-recovery--testing-on-a-spare-hub) for all options and cross-Hub spare-Hub cloning.
