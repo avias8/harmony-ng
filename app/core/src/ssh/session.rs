@@ -324,6 +324,38 @@ impl Session {
         )
     }
 
+    /// Runs `command` with `input` sent on standard input, then closes stdin.
+    pub fn exec_input(
+        &self,
+        command: &str,
+        input: &[u8],
+        limits: &Limits,
+    ) -> Result<CommandOutput, Error> {
+        let budget = Budget::new(format!("a command on {}", self.address), limits);
+        self.call(command, &budget, async |read, write| {
+            if !input.is_empty() {
+                write
+                    .data(input)
+                    .await
+                    .map_err(|error| connection_error(&self.address, &error))?;
+            }
+            write
+                .eof()
+                .await
+                .map_err(|error| connection_error(&self.address, &error))?;
+            collect(read).await
+        })
+    }
+
+    /// The device host (without `:port`) for address-bound verification.
+    pub fn host(&self) -> &str {
+        self.address
+            .rsplit_once(':')
+            .map_or(self.address.as_str(), |(host, _)| {
+                host.trim_start_matches('[').trim_end_matches(']')
+            })
+    }
+
     /// Closes the connection.
     pub fn close(self) -> Result<(), Error> {
         outside_a_runtime()?;

@@ -21,8 +21,10 @@ use std::{
 
 #[cfg(test)]
 pub mod fixture;
+pub mod lan;
 mod local_tar;
 mod readback;
+pub mod temporary;
 #[cfg(test)]
 mod tests;
 
@@ -84,17 +86,11 @@ pub trait Remote {
 
 impl Remote for Session {
     fn exec(&mut self, command: &str, input: &[u8], timeout: Duration) -> Result<Output, SshError> {
-        if !input.is_empty() {
-            return Err(SshError::Local(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "stdin forwarding is not used by read-only stock export",
-            )));
-        }
         let limits = Limits {
             timeout,
             cancelled: &|| false,
         };
-        let reply = Session::exec(self, command, &limits)
+        let reply = Session::exec_input(self, command, input, &limits)
             .map_err(|e| SshError::Transport(e.to_string()))?;
         let status = match reply.exit {
             Exit::Status(code) => Some(code),
@@ -133,6 +129,7 @@ pub enum Method {
 pub enum Progress {
     Checking,
     CheckingTools,
+    Temporary(temporary::Step),
     Copying(Method, u64),
     CheckingFiles,
     Verifying,
