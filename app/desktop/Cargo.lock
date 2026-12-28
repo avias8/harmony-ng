@@ -2846,9 +2846,11 @@ dependencies = [
 name = "hng-desktop"
 version = "0.64.1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "core-foundation",
  "embed-resource",
+ "flate2",
  "gpui",
  "gpui_platform",
  "gpui_platform_apple",
@@ -2859,9 +2861,11 @@ dependencies = [
  "oo7",
  "rustls",
  "security-framework",
+ "serde",
  "serde_json",
  "sha2 0.10.9",
  "smol",
+ "tar",
  "tempfile",
  "tungstenite",
  "unicode-segmentation",
