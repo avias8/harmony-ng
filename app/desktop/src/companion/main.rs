@@ -1379,49 +1379,50 @@ impl Companion {
 
         let preview_only = self.preview_only;
         let client = self.client.clone();
-        let on_install: InstallCallback =
-            Arc::new(move |id, name, bytes, apply_after, which| {
-                if preview_only {
-                    let kb = bytes.len() as f64 / 1024.0;
-                    return Ok(if apply_after {
-                        format!("Preview mode: built {id} ({kb:.1} KB) and simulated apply ({which}) on slot {slot}.")
-                    } else {
-                        format!("Preview mode: built {id} ({kb:.1} KB) for slot {slot}.")
-                    });
-                }
-                let Some(client) = &client else {
-                    return Err("Not connected to a Hub.".to_owned());
-                };
-                client
-                    .install_remote_archive(slot, &bytes)
-                    .map_err(|e| e.message().to_owned())?;
-                for _ in 0..30 {
-                    std::thread::sleep(std::time::Duration::from_millis(800));
-                    if let Ok(p) = client.remote_plugin_progress() {
-                        if let Some(res) = p.get("result") {
-                            let state = res.get("state").and_then(|v| v.as_str()).unwrap_or("");
-                            if state == "done" {
-                                break;
-                            }
-                            if state != "running" && !state.is_empty() {
-                                let err = res
-                                    .get("error")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("Install failed");
-                                return Err(err.to_owned());
-                            }
+        let on_install: InstallCallback = Arc::new(move |id, name, bytes, apply_after, which| {
+            if preview_only {
+                let kb = bytes.len() as f64 / 1024.0;
+                return Ok(if apply_after {
+                    format!("Preview mode: built {id} ({kb:.1} KB) and simulated apply ({which}) on slot {slot}.")
+                } else {
+                    format!("Preview mode: built {id} ({kb:.1} KB) for slot {slot}.")
+                });
+            }
+            let Some(client) = &client else {
+                return Err("Not connected to a Hub.".to_owned());
+            };
+            client
+                .install_remote_archive(slot, &bytes)
+                .map_err(|e| e.message().to_owned())?;
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                if let Ok(p) = client.remote_plugin_progress() {
+                    if let Some(res) = p.get("result") {
+                        let state = res.get("state").and_then(|v| v.as_str()).unwrap_or("");
+                        if state == "done" {
+                            break;
+                        }
+                        if state != "running" && !state.is_empty() {
+                            let err = res
+                                .get("error")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Install failed");
+                            return Err(err.to_owned());
                         }
                     }
                 }
-                if apply_after {
-                    client
-                        .set_remote_theme(slot, &id, &which)
-                        .map_err(|e| e.message().to_owned())?;
-                    Ok(format!("Installed and applied \"{name}\" ({which}) on slot {slot}."))
-                } else {
-                    Ok(format!("Installed \"{name}\" on slot {slot}."))
-                }
-            });
+            }
+            if apply_after {
+                client
+                    .set_remote_theme(slot, &id, &which)
+                    .map_err(|e| e.message().to_owned())?;
+                Ok(format!(
+                    "Installed and applied \"{name}\" ({which}) on slot {slot}."
+                ))
+            } else {
+                Ok(format!("Installed \"{name}\" on slot {slot}."))
+            }
+        });
 
         self.theme_studio = Some(cx.new(|cx| {
             ThemeStudioView::new(
