@@ -442,7 +442,7 @@
       accept=".tar.gz,.tgz,application/gzip"
       onchange={pickFile}
     />
-    <div>
+    <div class="upload-actions">
       <Button
         variant="outlined"
         loading={busy === 'install'}
@@ -451,6 +451,11 @@
       >
         {t('remote_plugins.upload')}
       </Button>
+      {#if tab === 'theme'}
+        <Button variant="tonal" href={`#/settings/remotes/${slot}/theme-studio`}>
+          {t('themeStudio.open_studio')}
+        </Button>
+      {/if}
     </div>
   </div>
 
@@ -505,6 +510,12 @@
     flex-wrap: wrap;
     justify-content: end;
     gap: var(--space-1);
+  }
+
+  .upload-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .note {
