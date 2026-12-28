@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy Policy | Harmony-NG for iPhone and iPad</title>
+<meta name="description" content="How Harmony-NG for iOS handles local Hub access, saved sign-ins, diagnostics, support messages and TestFlight feedback.">
+<link rel="canonical" href="https://www.avivarma.ca/harmony-ng/ios/privacy/">
+<meta name="theme-color" content="#f7f7f9">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../style.css?v=2">
+</head>
+<body>
+<header><div class="wrap">
+<nav aria-label="Main"><strong><a href="../"><img src="../screens/app-mark.png" width="28" height="28" alt="">Harmony-NG</a></strong><div><a href="../#setup">Setup</a><a href="../#beta">TestFlight</a><a href="../#support">Help</a><a href="#contact">Contact</a></div></nav>
+</div></header>
+<div class="wrap">
+<div class="policy policy-top">
+<div class="eyebrow">iPhone and iPad · Updated 22 December 2026</div>
+<h1>Privacy policy</h1>
+<p>Harmony-NG connects your iPhone or iPad directly to your Harmony-NG Hub. The app has no developer-operated account, advertising or analytics service. I don’t sell your data or track you across apps or websites.</p>
+</div></div>
+<main class="wrap policy">
+<section>
+<h2>What goes to your Hub</h2>
+<p>The app uses Local Network access and Bonjour to find nearby Hubs. When you choose a Hub, the app exchanges information with it to sign in, show activities and devices, send controls and manage your configuration. That can include remote button events, text you send to a device and settings you change. Your Hub keeps its own configuration and logs.</p>
+<p>Hub traffic uses unencrypted HTTP and WebSockets. Use a trusted home network and a unique Hub password. Keep your Hub off the public internet. You can turn off Local Network access in Settings under Privacy &amp; Security. This stops local control.</p>
+<p>If you request firmware or plugins, the Hub may contact download providers. Websites you open and services configured on the Hub have their own privacy practices.</p>
+</section>
+<section id="cover-art">
+<h2>Cover art on iPad</h2>
+<p>The full-screen now playing view on iPad can show covers. This is off until you choose <strong>Show covers</strong>. The app then looks up what is playing over an encrypted connection: song titles with their artist and film titles with Apple’s iTunes Search, and series names with TVmaze. When the app can’t tell what kind of title it is, it may ask both. The matching picture is downloaded from Apple or TVmaze.</p>
+<p>These services receive normal web request information such as your IP address. The app sends them no Hub credentials or account information. You can turn this off at any time with <strong>Cover art</strong> on the Hub page.</p>
+</section>
+<section id="library">
+<h2>Device Library searches</h2>
+<p>When you open the Harmony IR Archive, the app downloads public lists from GitHub. Choosing a brand or model requests its list or infrared codes. The app filters those lists on your device and may cache them for offline use.</p>
+<p>Opening ReadyWare launches Remote Finder in your browser with any search text you entered. GitHub and ReadyWare receive normal web request information such as your IP address. The app shares no Hub credentials with either service.</p>
+<p>The app reads the JSON file you select on your device. It sends the changes you approve to your selected Hub when you save.</p>
+</section>
+<section id="choices">
+<h2>What your device remembers</h2>
+<ul>
+<li><strong>Saved Hubs.</strong> The app keeps Hub names, addresses and the last selection in its local files. Choose <strong>Forget this Hub</strong> on the Hub page to remove that entry and its saved sign-in. This leaves your Hub setup intact.</li>
+<li><strong>Sign-in.</strong> The app sends credentials to the selected Hub. It saves a token and associated account information in Apple Keychain without storing the password. iOS can ask for Face ID, Touch ID or a passcode. The app never receives your biometric data.</li>
+<li><strong>Access.</strong> Choose <strong>Sign out</strong> while connected to remove the saved sign-in and request token revocation on the Hub. If the Hub was offline, check active tokens with its administrator. Manage local Hub accounts and permissions on the Hub.</li>
+<li><strong>Diagnostics.</strong> The app keeps up to 200 recent problems locally, including times and error details. Tap <strong>Clear</strong> beside the problem count to remove them. A copied report can include system details, Hub information and recent Hub logs. Check and redact it before sharing.</li>
+</ul>
+</section>
+<section id="testflight">
+<h2>Testing with TestFlight</h2>
+<p>Apple automatically collects crash logs and usage information for beta builds and shares them with the developer. These can include device and OS details, app version, sessions and, for email invitations, your name and email. Apple also shares feedback and screenshots you choose to submit.</p>
+<p>I use this information only to diagnose problems and improve Harmony-NG. I don’t forward beta data to third parties. Apple keeps feedback for one year and may retain usage data and crash logs until issues are resolved. You can stop testing from the app’s page in TestFlight. See <a href="https://www.apple.com/legal/privacy/data/en/test-flight/">TestFlight &amp; Privacy</a>.</p>
+</section>
+<section>
+<h2>Support and this website</h2>
+<p>If you email support, I receive your email address and the information you send. I use it to respond and troubleshoot, and retain it only as needed to handle the issue or meet legal obligations. Please omit passwords, tokens, network addresses and pairing codes.</p>
+<p>This website uses GitHub Pages. GitHub logs IP addresses for security. These support pages use no advertising cookies or analytics scripts. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>.</p>
+</section>
+<section id="contact">
+<h2>Questions and deletion requests</h2>
+<p>Contact Harshvardhan (Avi) Varma at <a href="mailto:HarshvardhanV98@gmail.com?subject=Harmony-NG%20privacy">HarshvardhanV98@gmail.com</a> to ask about, correct or delete information you’ve shared with me. I can’t access your device or Hub to erase local data. Use the <a href="#choices">controls above</a> for that. Apple manages information held by TestFlight.</p>
+<p>I’ll post changes to this policy here with a revised date.</p>
+</section>
+</main>
+<footer><div class="wrap"><p>Harmony-NG for iOS by Harshvardhan Varma. Independent of Logitech.</p><a href="../">Setup and support ↗</a></div></footer>
+</body>
+</html>

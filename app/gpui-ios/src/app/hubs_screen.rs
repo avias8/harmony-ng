@@ -33,10 +33,10 @@ use super::android_help::help_links;
 fn help_links(cx: &mut Context<HngApp>) -> Div {
     let mut links = div().flex().justify_center().gap_2();
     for (title, url) in [
-        ("Support", "https://www.avivarma.ca/harmony-ng-ios/#contact"),
+        ("Support", "https://www.avivarma.ca/harmony-ng/ios/#contact"),
         (
             "Privacy Policy",
-            "https://www.avivarma.ca/harmony-ng-ios/privacy/",
+            "https://www.avivarma.ca/harmony-ng/ios/privacy/",
         ),
     ] {
         links = links.child(

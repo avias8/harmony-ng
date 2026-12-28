@@ -328,7 +328,7 @@ fn password_manager_is_never_a_login_target() {
         AUTOFILL_URL,
         AUTOFILL_HOST,
         "HARMONY-NG.DOWNWITHMUSK.CA.",
-        "https://www.avivarma.ca/harmony-ng-ios/",
+        "https://www.avivarma.ca/harmony-ng/ios/",
         "example.com/path",
         "192.168.0.1@public.example",
         "198.51.100.3",

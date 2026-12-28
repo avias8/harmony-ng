@@ -6,7 +6,7 @@ public final class PageLinkTest {
         int checked = 0;
         for (String value : new String[]{
             "https://github.com/avias8/harmony-ng", "https://github.com/iranl/harmony-ng/releases/tag/v4.0.3",
-            "https://github.com/avias8/harmony-ng/releases", "https://www.avivarma.ca/harmony-ng-ios/#contact",
+            "https://github.com/avias8/harmony-ng/releases", "https://www.avivarma.ca/harmony-ng/ios/#contact",
             "https://avias8.github.io/", "http://10.1.2.3:8089/", "https://172.16.0.8/",
             "http://192.168.254.254", "http://169.254.0.6:8089", "http://Living-Room.local.:8089/",
             "http://Harmony-Hub.local/", "http://[fd00::123]:8089/"}) {

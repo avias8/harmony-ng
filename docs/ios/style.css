@@ -1,0 +1,38 @@
+/* Privacy page. Same light theme as the Harmony-NG product site and downloads.css. */
+:root{--bg:#f7f7f9;--surface:#fff;--surface-subtle:#f1f3f6;--border:#e5e7ee;--text:#0f1117;--muted:#565d6d;--muted-light:#7c8394;--blue:#2563eb;--shadow-xs:0 1px 2px rgba(15,23,42,.04)}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;color:var(--text);font:16px/1.6 "Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased;background:radial-gradient(1000px 440px at 50% -40px,rgba(37,99,235,.065),transparent 70%),var(--bg)}
+.wrap{width:min(1080px,100% - 48px);margin:auto}
+a{color:var(--blue);text-decoration:none;overflow-wrap:anywhere}
+a:hover{text-decoration:underline}
+a:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:4px}
+[id]{scroll-margin-top:76px}
+header{position:sticky;top:0;z-index:40;background:rgba(255,255,255,.86);-webkit-backdrop-filter:saturate(180%) blur(16px);backdrop-filter:saturate(180%) blur(16px);border-bottom:1px solid var(--border)}
+nav,nav div,footer .wrap{display:flex;align-items:center;flex-wrap:wrap}
+nav{justify-content:space-between;gap:14px;min-height:60px;font-size:.87rem;font-weight:500}
+nav div{gap:4px 18px}
+nav div a{color:var(--muted);padding:6px 0}
+nav div a:hover{color:var(--text);text-decoration:none}
+nav strong a{display:inline-flex;align-items:center;gap:9px;color:var(--text);font-size:1rem;font-weight:700;letter-spacing:-.02em}
+nav strong a:hover{text-decoration:none}
+nav strong img{border-radius:7px}
+h1,h2,p{margin:0}
+h1,h2{color:var(--text);text-wrap:balance}
+.policy{max-width:760px;margin:auto}
+.policy-top{padding:56px 0 36px;text-align:center}
+.eyebrow{display:inline-flex;font-size:.77rem;font-weight:600;color:var(--muted);background:var(--surface);border:1px solid var(--border);padding:5px 14px;border-radius:999px;box-shadow:var(--shadow-xs)}
+.policy h1{font-size:clamp(2.25rem,5.2vw,3.5rem);font-weight:800;line-height:1.04;letter-spacing:-.04em;margin:18px 0 14px}
+.policy-top p{color:var(--muted);font-size:1.05rem;max-width:60ch;margin:auto}
+.policy section{padding:30px 0;border-top:1px solid var(--border)}
+.policy h2{font-size:clamp(1.3rem,2.4vw,1.6rem);font-weight:750;letter-spacing:-.03em;line-height:1.2}
+.policy p{margin-top:12px;color:var(--muted);overflow-wrap:anywhere}
+.policy p strong{color:var(--text)}
+ul{padding-left:22px;color:var(--muted)}
+ul li{margin:10px 0}
+#contact a{font-weight:600;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:.86rem;margin-top:40px}
+footer .wrap{justify-content:space-between;gap:12px 28px;padding:34px 0 48px}
+footer p{max-width:78ch}
+footer a{white-space:nowrap}
+@media(max-width:560px){.wrap{width:calc(100% - 32px)}nav{flex-direction:column;align-items:flex-start;gap:0;padding:10px 0 4px}nav div{gap:4px 16px}[id]{scroll-margin-top:110px}.policy-top{padding:40px 0 28px}}
