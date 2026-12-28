@@ -494,6 +494,19 @@ const subPageRoutes: readonly AppRoute[] = [
     load: () => import('../../features/settings/remotes/RemotePluginsScreen.svelte'),
   },
   {
+    // Browser-based Remote Theme Studio (built on demrios-de/harmony-ng-theme-studio, MIT).
+    name: 'remote-theme-studio',
+    pattern: '/settings/remotes/:slot/theme-studio',
+    tab: 'settings',
+    titleKey: 'themeStudio.title',
+    subPage: true,
+    parent: '/settings/remotes/:slot/plugins',
+    adminOnly: true,
+    wide: 'expanded',
+    load: () =>
+      import('../../features/settings/remotes/theme-studio/ThemeStudioScreen.svelte'),
+  },
+  {
     name: 'remote-buttons',
     pattern: '/settings/remotes/:slot/buttons',
     tab: 'settings',

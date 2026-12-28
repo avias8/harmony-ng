@@ -52,6 +52,7 @@ describe('route table', () => {
       'remote-edit',
       'remote-plugins',
       'remote-settings',
+      'remote-theme-studio',
       'settings-backup',
       'settings-bluetooth',
       'settings-hub',
@@ -80,6 +81,7 @@ describe('route table', () => {
       'settings-plugins',
       'settings-updates',
       'remote-settings',
+      'remote-theme-studio',
       'remote-buttons',
       'remote-buttons-activity',
     ]);
