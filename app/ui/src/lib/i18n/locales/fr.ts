@@ -4255,7 +4255,7 @@ const fr: Catalog = {
     title: 'Studio de thèmes',
     open_studio: 'Ouvrir le Studio de thèmes',
     preview_label: 'Aperçu en direct de la télécommande',
-    preview_screen: 'Écran d\'aperçu',
+    preview_screen: "Écran d'aperçu",
     screen_home: 'Accueil',
     screen_activity: 'Activité',
     screen_devices: 'Appareils',

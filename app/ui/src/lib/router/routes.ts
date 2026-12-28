@@ -503,8 +503,7 @@ const subPageRoutes: readonly AppRoute[] = [
     parent: '/settings/remotes/:slot/plugins',
     adminOnly: true,
     wide: 'expanded',
-    load: () =>
-      import('../../features/settings/remotes/theme-studio/ThemeStudioScreen.svelte'),
+    load: () => import('../../features/settings/remotes/theme-studio/ThemeStudioScreen.svelte'),
   },
   {
     name: 'remote-buttons',

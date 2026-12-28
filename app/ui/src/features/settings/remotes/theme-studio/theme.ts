@@ -95,7 +95,11 @@ export const PALETTE_GROUPS: { id: string; title: string; roles: PaletteRole[] }
       { key: 'icon_well', label: 'Icon well', hint: 'Square behind a list icon' },
       { key: 'icon_well_sel', label: 'Icon well (selected)', hint: 'Selected list icon well' },
       { key: 'icon_well_border', label: 'Icon well border', hint: 'Icon well outline' },
-      { key: 'icon_outline', label: 'Icon placeholder', hint: 'Placeholder when an icon is missing' },
+      {
+        key: 'icon_outline',
+        label: 'Icon placeholder',
+        hint: 'Placeholder when an icon is missing',
+      },
     ],
   },
 ];

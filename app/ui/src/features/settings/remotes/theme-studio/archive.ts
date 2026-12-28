@@ -74,9 +74,7 @@ export function validatePluginPackage(
   }
   const unpacked = files.reduce((sum, f) => sum + f.data.length, 0);
   if (unpacked > HUB_PKG_LIMITS.maxUnpackedBytes) {
-    errors.push(
-      `Unpacked size exceeds 3 MB (${(unpacked / 1024 / 1024).toFixed(2)} MB).`,
-    );
+    errors.push(`Unpacked size exceeds 3 MB (${(unpacked / 1024 / 1024).toFixed(2)} MB).`);
   }
   for (const f of files) {
     if (f.path.split('/').length > 4) {
@@ -251,7 +249,10 @@ export async function buildHubTarGz(opts: HubTarGzOptions): Promise<BuiltHubPack
   if (opts.author?.trim()) manifest.author = opts.author.trim();
 
   const pkgFiles: ThemeFile[] = [
-    { path: 'manifest.json', data: new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n') },
+    {
+      path: 'manifest.json',
+      data: new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n'),
+    },
     ...opts.files.filter((f) => f.path !== 'manifest.json' && f.path !== 'preview.png'),
   ];
   if (opts.previewPng) {

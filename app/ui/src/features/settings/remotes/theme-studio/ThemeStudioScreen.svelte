@@ -272,7 +272,8 @@
     gridWideIconsText = parsed.gridWideIcons.join(', ');
     largeText = [...parsed.largeText];
     fontPaths = { ...parsed.fontPaths };
-    wallpaperFallback = parsed.wallpaper && parsed.wallpaper !== 'wallpaper.png' ? parsed.wallpaper : 'none';
+    wallpaperFallback =
+      parsed.wallpaper && parsed.wallpaper !== 'wallpaper.png' ? parsed.wallpaper : 'none';
     extra = { ...parsed.extra };
     keyOrder = [...parsed.keyOrder];
     activePresetId = '';
@@ -281,7 +282,9 @@
   async function decodeBitmap(bytes: Uint8Array): Promise<ImageBitmap | null> {
     if (typeof createImageBitmap === 'undefined') return null;
     try {
-      return await createImageBitmap(new Blob([bytes as unknown as BlobPart], { type: 'image/png' }));
+      return await createImageBitmap(
+        new Blob([bytes as unknown as BlobPart], { type: 'image/png' }),
+      );
     } catch {
       return null;
     }
@@ -682,11 +685,7 @@
           <span class="bezel-title">{label || t('themeStudio.title')}</span>
           <Badge active={simulate565} label={simulate565 ? 'RGB565' : '24-bit'} />
         </div>
-        <canvas
-          bind:this={canvasEl}
-          class="screen"
-          width={REMOTE_WIDTH}
-          height={REMOTE_HEIGHT}
+        <canvas bind:this={canvasEl} class="screen" width={REMOTE_WIDTH} height={REMOTE_HEIGHT}
         ></canvas>
       </div>
 
@@ -729,7 +728,12 @@
       </div>
 
       <div class="quick-actions">
-        <Button variant="filled" disabled={!canInstall} loading={installing} onclick={() => onInstallToRemote(true)}>
+        <Button
+          variant="filled"
+          disabled={!canInstall}
+          loading={installing}
+          onclick={() => onInstallToRemote(true)}
+        >
           {t('themeStudio.install_apply')}
         </Button>
         <Button variant="outlined" onclick={() => importInput?.click()}>
@@ -829,15 +833,9 @@
               code
               hint="x.y.z"
             />
-            <TextField
-              label={t('themeStudio.field_author')}
-              bind:value={author}
-            />
+            <TextField label={t('themeStudio.field_author')} bind:value={author} />
             <div class="full-span">
-              <TextField
-                label={t('themeStudio.field_description')}
-                bind:value={description}
-              />
+              <TextField label={t('themeStudio.field_description')} bind:value={description} />
             </div>
           </div>
         {:else if editorTab === 'colors'}
@@ -887,7 +885,8 @@
                 type="color"
                 class="swatch-input"
                 value={lineArt}
-                oninput={(e) => (lineArt = (e.currentTarget as HTMLInputElement).value.toUpperCase())}
+                oninput={(e) =>
+                  (lineArt = (e.currentTarget as HTMLInputElement).value.toUpperCase())}
               />
               <input
                 type="text"
@@ -962,14 +961,8 @@
               { value: 'textured', label: t('themeStudio.grid_textured') },
             ]}
           />
-          <SwitchRow
-            label={t('themeStudio.grid_uppercase')}
-            bind:checked={gridUppercase}
-          />
-          <SwitchRow
-            label={t('themeStudio.grid_art_outline')}
-            bind:checked={gridArtOutline}
-          />
+          <SwitchRow label={t('themeStudio.grid_uppercase')} bind:checked={gridUppercase} />
+          <SwitchRow label={t('themeStudio.grid_art_outline')} bind:checked={gridArtOutline} />
           <div class="slider-row">
             <label for="grid-offset-y">
               {t('themeStudio.grid_offset_y', { px: gridIconOffsetY })}
@@ -992,7 +985,12 @@
 
           <div class="grid-labels-head">
             <span class="subhead">{t('themeStudio.grid_labels')}</span>
-            <Button size="small" variant="tonal" disabled={gridLabels.length >= LIMITS.gridEntries} onclick={addGridLabel}>
+            <Button
+              size="small"
+              variant="tonal"
+              disabled={gridLabels.length >= LIMITS.gridEntries}
+              onclick={addGridLabel}
+            >
               {t('themeStudio.add_override')}
             </Button>
           </div>
@@ -1136,7 +1134,9 @@
           {#each customIcons as ic (ic.keyword)}
             <div class="icon-item">
               <code>icons/{ic.keyword}.png</code>
-              <span class="muted">{((ic.large.length + ic.small.length) / 1024).toFixed(1)} KB</span>
+              <span class="muted">
+                {((ic.large.length + ic.small.length) / 1024).toFixed(1)} KB
+              </span>
               <Button size="small" variant="text" onclick={() => removeIcon(ic.keyword)}>
                 {t('remote_plugins.remove')}
               </Button>
