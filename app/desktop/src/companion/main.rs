@@ -1356,13 +1356,24 @@ impl Companion {
                     glyph: "AV",
                 })
                 .collect();
+            let rf_slot = |r: &remotes::Remote| match r.kind {
+                remotes::Kind::Rf { slot } => Some(slot),
+                _ => None,
+            };
             let slot = hub
                 .remotes
                 .rf
                 .iter()
-                .position(|r| r.touchscreen.is_some())
-                .or_else(|| hub.remotes.rf.iter().position(|r| r.connected))
-                .map(|i| (i + 1) as u8)
+                .find(|r| r.touchscreen.is_some())
+                .and_then(rf_slot)
+                .or_else(|| {
+                    hub.remotes
+                        .rf
+                        .iter()
+                        .find(|r| r.connected)
+                        .and_then(rf_slot)
+                })
+                .or_else(|| hub.remotes.rf.first().and_then(rf_slot))
                 .unwrap_or(1);
             (acts, devs, slot)
         } else {
@@ -1394,12 +1405,14 @@ impl Companion {
             client
                 .install_remote_archive(slot, &bytes)
                 .map_err(|e| e.message().to_owned())?;
+            let mut completed = false;
             for _ in 0..30 {
                 std::thread::sleep(std::time::Duration::from_millis(800));
                 if let Ok(p) = client.remote_plugin_progress() {
                     if let Some(res) = p.get("result") {
                         let state = res.get("state").and_then(|v| v.as_str()).unwrap_or("");
                         if state == "done" {
+                            completed = true;
                             break;
                         }
                         if state != "running" && !state.is_empty() {
@@ -1411,6 +1424,12 @@ impl Companion {
                         }
                     }
                 }
+            }
+            if !completed {
+                return Err(
+                    "Timed out waiting for the Hub to confirm remote theme installation."
+                        .to_owned(),
+                );
             }
             if apply_after {
                 client

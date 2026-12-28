@@ -75,6 +75,7 @@ pub struct ThemeStudioView {
     pub active_preset: String,
     pub expanded_role: Option<String>,
     pub apply_slot: ApplySlot,
+    pub installing: bool,
     pub status_banner: Option<(bool, String)>,
     pub remote_slot: u8,
     pub activities: Vec<PreviewItem>,
@@ -133,6 +134,7 @@ impl ThemeStudioView {
             active_preset: "aurora".to_owned(),
             expanded_role: None,
             apply_slot: ApplySlot::Now,
+            installing: false,
             status_banner: None,
             remote_slot: remote_slot.max(1),
             activities: if activities.is_empty() {
@@ -227,7 +229,10 @@ impl ThemeStudioView {
         cx.notify();
     }
 
-    fn install_or_export(&mut self, apply_after: bool, cx: &mut Context<Self>) {
+    fn build_archive_bytes(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Result<(String, String, String, Vec<u8>), String> {
         self.sync_metadata(cx);
         let raw_id = self.id_field.read(cx).text();
         let id = sanitize_plugin_id(raw_id);
@@ -239,36 +244,83 @@ impl ThemeStudioView {
             path: "theme.json".to_owned(),
             data: theme_json.into_bytes(),
         }];
-
-        match build_hub_tar_gz(PackageOptions {
+        let bytes = build_hub_tar_gz(PackageOptions {
             id: &id,
             name: &self.doc.label,
             version: &version,
             description: &description,
             author: &author,
             files: &files,
-        }) {
-            Ok(bytes) => {
+        })?;
+        Ok((id, self.doc.label.clone(), version, bytes))
+    }
+
+    fn export_archive(&mut self, cx: &mut Context<Self>) {
+        match self.build_archive_bytes(cx) {
+            Ok((id, _label, version, bytes)) => {
                 let kb = (bytes.len() as f64) / 1024.0;
-                if let Some(cb) = &self.on_install {
-                    match cb(
-                        id.clone(),
-                        self.doc.label.clone(),
-                        bytes,
-                        apply_after,
-                        self.apply_slot.as_str().to_owned(),
-                    ) {
-                        Ok(msg) => self.status_banner = Some((true, msg)),
-                        Err(err) => self.status_banner = Some((false, err)),
+                let dir = default_export_dir();
+                let path = archive_export_path(&dir, &id, &version);
+                match std::fs::write(&path, &bytes) {
+                    Ok(()) => {
+                        self.status_banner = Some((
+                            true,
+                            format!("Saved {} ({kb:.1} KB) — manifest.json verified at entry 0.", path.display()),
+                        ));
                     }
-                } else {
+                    Err(err) => {
+                        self.status_banner = Some((
+                            false,
+                            format!("Could not save {}: {err}", path.display()),
+                        ));
+                    }
+                }
+            }
+            Err(err) => {
+                self.status_banner = Some((false, err));
+            }
+        }
+        cx.notify();
+    }
+
+    fn install_theme(&mut self, apply_after: bool, cx: &mut Context<Self>) {
+        if self.installing {
+            return;
+        }
+        match self.build_archive_bytes(cx) {
+            Ok((id, label, version, bytes)) => {
+                let kb = (bytes.len() as f64) / 1024.0;
+                if let Some(cb) = self.on_install.clone() {
+                    let which = self.apply_slot.as_str().to_owned();
+                    self.installing = true;
                     self.status_banner = Some((
                         true,
-                        format!(
-                            "Built {id}-{version}.tar.gz ({kb:.1} KB) — manifest.json verified at entry 0."
-                        ),
+                        format!("Installing \"{label}\" on slot {}…", self.remote_slot),
                     ));
+                    cx.notify();
+                    cx.spawn(async move |weak, cx| {
+                        let result = cx
+                            .background_executor()
+                            .spawn(async move { cb(id, label, bytes, apply_after, which) })
+                            .await;
+                        let _ = weak.update(cx, |this, cx| {
+                            this.installing = false;
+                            match result {
+                                Ok(msg) => this.status_banner = Some((true, msg)),
+                                Err(err) => this.status_banner = Some((false, err)),
+                            }
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                    return;
                 }
+                self.status_banner = Some((
+                    true,
+                    format!(
+                        "Built {id}-{version}.tar.gz ({kb:.1} KB) — manifest.json verified at entry 0."
+                    ),
+                ));
             }
             Err(err) => {
                 self.status_banner = Some((false, err));
@@ -448,14 +500,23 @@ impl ThemeStudioView {
                     .gap(px(8.0))
                     .child(Self::action_btn("ts-top-export", "Build .tar.gz", false).on_click(
                         cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
-                            this.install_or_export(false, cx);
+                            this.export_archive(cx);
                         }),
                     ))
-                    .child(Self::action_btn("ts-top-install", "Install & Apply", true).on_click(
-                        cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
-                            this.install_or_export(true, cx);
-                        }),
-                    )),
+                    .child(
+                        Self::action_btn(
+                            "ts-top-install",
+                            if self.installing {
+                                "Installing…"
+                            } else {
+                                "Install & Apply"
+                            },
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                            this.install_theme(true, cx);
+                        })),
+                    ),
             )
     }
 
@@ -1463,19 +1524,36 @@ impl ThemeStudioView {
                     .flex()
                     .gap(px(8.0))
                     .child(
-                        Self::action_btn("ts-exp-install", "Install & Apply on Remote", true)
-                            .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
-                                this.install_or_export(true, cx);
-                            })),
+                        Self::action_btn(
+                            "ts-exp-install",
+                            if self.installing {
+                                "Installing…"
+                            } else {
+                                "Install & Apply on Remote"
+                            },
+                            true,
+                        )
+                        .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                            this.install_theme(true, cx);
+                        })),
                     )
-                    .child(Self::action_btn("ts-exp-only", "Install Only", false).on_click(
-                        cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
-                            this.install_or_export(false, cx);
-                        }),
-                    ))
+                    .child(
+                        Self::action_btn(
+                            "ts-exp-only",
+                            if self.installing {
+                                "Installing…"
+                            } else {
+                                "Install Only"
+                            },
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
+                            this.install_theme(false, cx);
+                        })),
+                    )
                     .child(Self::action_btn("ts-exp-tar", "Build .tar.gz", false).on_click(
                         cx.listener(|this, _: &gpui::ClickEvent, _, cx| {
-                            this.install_or_export(false, cx);
+                            this.export_archive(cx);
                         }),
                     )),
             )
@@ -1598,5 +1676,61 @@ impl Render for ThemeStudioView {
                             ),
                     ),
             )
+    }
+}
+
+fn sanitize_version_for_filename(raw: &str) -> String {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .collect();
+    if cleaned.is_empty() {
+        "1.0.0".to_owned()
+    } else {
+        cleaned
+    }
+}
+
+fn default_export_dir() -> std::path::PathBuf {
+    if let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) {
+        let downloads = std::path::PathBuf::from(home).join("Downloads");
+        if downloads.is_dir() {
+            return downloads;
+        }
+    }
+    std::env::temp_dir()
+}
+
+fn archive_export_path(dir: &std::path::Path, id: &str, version: &str) -> std::path::PathBuf {
+    let safe_id = {
+        let s = sanitize_plugin_id(id);
+        if s.is_empty() {
+            "theme".to_owned()
+        } else {
+            s
+        }
+    };
+    let safe_ver = sanitize_version_for_filename(version);
+    dir.join(format!("{safe_id}-{safe_ver}.tar.gz"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_export_archive_filename() {
+        assert_eq!(sanitize_version_for_filename(" 1.2.3 "), "1.2.3");
+        assert_eq!(sanitize_version_for_filename("../1.0/../../bad"), "..1.0....bad");
+        assert_eq!(sanitize_version_for_filename("///"), "1.0.0");
+
+        let dir = std::path::Path::new("/tmp/hng-out");
+        let path = archive_export_path(dir, "My Theme!!", "2.0.1");
+        assert_eq!(path, dir.join("my-theme-2.0.1.tar.gz"));
+        assert_eq!(
+            archive_export_path(dir, "!!!", "").file_name().and_then(|s| s.to_str()),
+            Some("theme-1.0.0.tar.gz")
+        );
     }
 }
