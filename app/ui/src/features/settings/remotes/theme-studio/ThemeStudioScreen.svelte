@@ -37,6 +37,12 @@
   import { RF_SLOT_COUNT } from '../../../../lib/services/rf-status';
   import { errorMessage } from '../../../../lib/util/errors';
   import {
+    appendThemeAssets,
+    extractImportedAssets,
+    keywordIconPath,
+    type CustomKeywordIcon,
+  } from './assets';
+  import {
     buildHubTarGz,
     estimatePackageStats,
     HUB_PKG_LIMITS,
@@ -145,7 +151,7 @@
   let tileImg = $state<ImageBitmap | null>(null);
   let overlayPng = $state<Uint8Array | null>(null);
   let overlayImg = $state<ImageBitmap | null>(null);
-  let customIcons = $state<{ keyword: string; large: Uint8Array; small: Uint8Array }[]>([]);
+  let customIcons = $state<CustomKeywordIcon[]>([]);
   let newIconKeyword = $state('');
   let preservedFiles = $state<ThemeFile[]>([]);
 
@@ -195,21 +201,9 @@
   );
 
   const packageFiles = $derived.by((): ThemeFile[] => {
-    const out: ThemeFile[] = [{ path: 'theme.json', data: enc.encode(themeJson) }];
-    if (wallpaperPng) out.push({ path: 'wallpaper.png', data: wallpaperPng });
-    if (tilePng) out.push({ path: 'grid/tile.png', data: tilePng });
-    if (overlayPng) out.push({ path: 'grid/tile_overlay.png', data: overlayPng });
-    for (const ic of customIcons) {
-      out.push({ path: `icons/${ic.keyword}.png`, data: ic.large });
-      out.push({ path: `icons/small/${ic.keyword}.png`, data: ic.small });
-    }
-    const used = new Set(out.map((f) => f.path));
-    for (const pf of preservedFiles) {
-      if (!used.has(pf.path) && pf.path !== 'manifest.json' && pf.path !== 'preview.png') {
-        out.push(pf);
-      }
-    }
-    return out;
+    const base: ThemeFile[] = [{ path: 'theme.json', data: enc.encode(themeJson) }];
+    if (wallpaperPng) base.push({ path: 'wallpaper.png', data: wallpaperPng });
+    return appendThemeAssets(base, tilePng, overlayPng, customIcons, preservedFiles);
   });
 
   const stats = $derived(estimatePackageStats(packageFiles));
@@ -370,19 +364,13 @@
       return;
     }
     try {
-      const large = await resizeImageToPng(file, {
-        width: 48,
-        height: 48,
-        fit: 'contain',
-        padding: 0.08,
-      });
-      const small = await resizeImageToPng(file, {
+      const data = await resizeImageToPng(file, {
         width: 24,
         height: 24,
         fit: 'contain',
         padding: 0.08,
       });
-      customIcons = [...customIcons.filter((c) => c.keyword !== kw), { keyword: kw, large, small }];
+      customIcons = [...customIcons.filter((c) => c.keyword !== kw), { keyword: kw, data }];
       newIconKeyword = '';
     } catch (err) {
       showFailure(snackbar, errorMessage(err));
@@ -487,52 +475,27 @@
         } else {
           clearWallpaper();
         }
-        const tile = imported.files.get('grid/tile.png');
-        if (tile) {
-          tilePng = tile;
+        const assets = extractImportedAssets(imported.files);
+        if (assets.tile) {
+          tilePng = assets.tile;
           tileImg?.close();
-          tileImg = await decodeBitmap(tile);
+          tileImg = await decodeBitmap(assets.tile);
+        } else {
+          tilePng = null;
+          tileImg?.close();
+          tileImg = null;
         }
-        const overlay = imported.files.get('grid/tile_overlay.png');
-        if (overlay) {
-          overlayPng = overlay;
+        if (assets.overlay) {
+          overlayPng = assets.overlay;
           overlayImg?.close();
-          overlayImg = await decodeBitmap(overlay);
+          overlayImg = await decodeBitmap(assets.overlay);
+        } else {
+          overlayPng = null;
+          overlayImg?.close();
+          overlayImg = null;
         }
-
-        const other: ThemeFile[] = [];
-        const iconsMap: Record<string, { large?: Uint8Array; small?: Uint8Array }> = {};
-        for (const [p, data] of imported.files.entries()) {
-          if (
-            p === 'theme.json' ||
-            p === 'manifest.json' ||
-            p === 'preview.png' ||
-            p === 'wallpaper.png' ||
-            p === 'grid/tile.png' ||
-            p === 'grid/tile_overlay.png'
-          ) {
-            continue;
-          }
-          const mLarge = /^icons\/([a-z0-9][a-z0-9_-]*)\.png$/.exec(p);
-          const mSmall = /^icons\/small\/([a-z0-9][a-z0-9_-]*)\.png$/.exec(p);
-          if (mLarge) {
-            const cur = iconsMap[mLarge[1]] ?? {};
-            cur.large = data;
-            iconsMap[mLarge[1]] = cur;
-          } else if (mSmall) {
-            const cur = iconsMap[mSmall[1]] ?? {};
-            cur.small = data;
-            iconsMap[mSmall[1]] = cur;
-          } else {
-            other.push({ path: p, data });
-          }
-        }
-        customIcons = Object.entries(iconsMap)
-          .filter((entry): entry is [string, { large: Uint8Array; small: Uint8Array }] =>
-            Boolean(entry[1].large && entry[1].small),
-          )
-          .map(([keyword, pair]) => ({ keyword, large: pair.large, small: pair.small }));
-        preservedFiles = other;
+        customIcons = assets.customIcons;
+        preservedFiles = assets.preservedFiles;
         snackbar.show(t('themeStudio.imported_ok', { name: label }));
       }
     } catch (err) {
@@ -1133,9 +1096,9 @@
           </div>
           {#each customIcons as ic (ic.keyword)}
             <div class="icon-item">
-              <code>icons/{ic.keyword}.png</code>
+              <code>{keywordIconPath(ic.keyword)}</code>
               <span class="muted">
-                {((ic.large.length + ic.small.length) / 1024).toFixed(1)} KB
+                {(ic.data.length / 1024).toFixed(1)} KB
               </span>
               <Button size="small" variant="text" onclick={() => removeIcon(ic.keyword)}>
                 {t('remote_plugins.remove')}
