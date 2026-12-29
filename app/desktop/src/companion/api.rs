@@ -243,6 +243,30 @@ impl Client {
     pub(super) fn request(&self, path: &str, body: Option<Value>) -> Result<Value> {
         self.request_timeout(path, body, Duration::from_secs(12))
     }
+    pub(super) fn install_remote_archive(&self, slot: u8, archive: &[u8]) -> Result<Value> {
+        use base64::Engine;
+        let encoded = base64::engine::general_purpose::STANDARD.encode(archive);
+        self.request_timeout(
+            "remote-plugins/install",
+            Some(json!({
+                "slot": slot,
+                "archive_base64": encoded,
+                "dev": true,
+                "accept_permissions": false,
+            })),
+            Duration::from_secs(60),
+        )
+    }
+    pub(super) fn remote_plugin_progress(&self) -> Result<Value> {
+        self.request("remote-plugins/progress", None)
+    }
+    pub(super) fn set_remote_theme(&self, slot: u8, id: &str, which: &str) -> Result<Value> {
+        self.request_timeout(
+            "remote-plugins/theme",
+            Some(json!({ "slot": slot, "id": id, "for": which })),
+            Duration::from_secs(20),
+        )
+    }
     fn request_timeout(&self, path: &str, body: Option<Value>, timeout: Duration) -> Result<Value> {
         self.verify_peer()?;
         let url = format!("{}/api/{path}", self.origin.url(false));

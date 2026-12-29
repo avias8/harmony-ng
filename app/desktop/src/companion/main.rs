@@ -184,6 +184,7 @@ struct Companion {
     editor: Option<Editor>,
     library: Option<Entity<Panel>>,
     plugins: Option<plugins::Plugins>,
+    theme_studio: Option<Entity<hng_desktop::theme_studio::ThemeStudioView>>,
     demo_link: Option<Link>,
     help: Option<help::Help>,
     /// Whether the question about changes that are not saved is shown.
@@ -343,6 +344,7 @@ impl Companion {
             editor: None,
             library: None,
             plugins: None,
+            theme_studio: None,
             demo_link: None,
             help: None,
             mapper: None,
@@ -774,6 +776,7 @@ impl Companion {
         self.mapper = None;
         self.library = None;
         self.plugins = None;
+        self.theme_studio = None;
         self.demo_link = None;
         self.help = None;
         self.demo_maps.clear();
@@ -1319,6 +1322,142 @@ impl Companion {
     }
 }
 
+impl Companion {
+    fn open_theme_studio(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use hng_desktop::theme_studio::{InstallCallback, PreviewItem, ThemeStudioView};
+        let (activities, devices, slot) = if let Some(hub) = &self.hub {
+            let acts: Vec<PreviewItem> = hub
+                .activities
+                .iter()
+                .map(|a| {
+                    let lower = a.name.to_ascii_lowercase();
+                    let glyph = if lower.contains("movie") || lower.contains("film") {
+                        "MV"
+                    } else if lower.contains("music") || lower.contains("audio") {
+                        "AU"
+                    } else if lower.contains("game") || lower.contains("ps5") {
+                        "GM"
+                    } else {
+                        "TV"
+                    };
+                    PreviewItem {
+                        id: a.id.clone(),
+                        label: a.name.clone(),
+                        glyph,
+                    }
+                })
+                .collect();
+            let devs: Vec<PreviewItem> = hub
+                .devices
+                .iter()
+                .map(|d| PreviewItem {
+                    id: d.id.clone(),
+                    label: d.name.clone(),
+                    glyph: "AV",
+                })
+                .collect();
+            let rf_slot = |r: &remotes::Remote| match r.kind {
+                remotes::Kind::Rf { slot } => Some(slot),
+                _ => None,
+            };
+            let slot = hub
+                .remotes
+                .rf
+                .iter()
+                .find(|r| r.touchscreen.is_some())
+                .and_then(rf_slot)
+                .or_else(|| {
+                    hub.remotes
+                        .rf
+                        .iter()
+                        .find(|r| r.connected)
+                        .and_then(rf_slot)
+                })
+                .or_else(|| hub.remotes.rf.first().and_then(rf_slot))
+                .unwrap_or(1);
+            (acts, devs, slot)
+        } else {
+            (Vec::new(), Vec::new(), 1)
+        };
+
+        let weak = cx.entity().downgrade();
+        let on_back = Box::new(move |_: &mut Window, cx: &mut Context<ThemeStudioView>| {
+            let _ = weak.update(cx, |this: &mut Companion, cx| {
+                this.theme_studio = None;
+                cx.notify();
+            });
+        });
+
+        let preview_only = self.preview_only;
+        let client = self.client.clone();
+        let on_install: InstallCallback = Arc::new(move |id, name, bytes, apply_after, which| {
+            if preview_only {
+                let kb = bytes.len() as f64 / 1024.0;
+                return Ok(if apply_after {
+                    format!("Preview mode: built {id} ({kb:.1} KB) and simulated apply ({which}) on slot {slot}.")
+                } else {
+                    format!("Preview mode: built {id} ({kb:.1} KB) for slot {slot}.")
+                });
+            }
+            let Some(client) = &client else {
+                return Err("Not connected to a Hub.".to_owned());
+            };
+            client
+                .install_remote_archive(slot, &bytes)
+                .map_err(|e| e.message().to_owned())?;
+            let mut completed = false;
+            for _ in 0..30 {
+                std::thread::sleep(std::time::Duration::from_millis(800));
+                if let Ok(p) = client.remote_plugin_progress() {
+                    if let Some(res) = p.get("result") {
+                        let state = res.get("state").and_then(|v| v.as_str()).unwrap_or("");
+                        if state == "done" {
+                            completed = true;
+                            break;
+                        }
+                        if state != "running" && !state.is_empty() {
+                            let err = res
+                                .get("error")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("Install failed");
+                            return Err(err.to_owned());
+                        }
+                    }
+                }
+            }
+            if !completed {
+                return Err(
+                    "Timed out waiting for the Hub to confirm remote theme installation."
+                        .to_owned(),
+                );
+            }
+            if apply_after {
+                client
+                    .set_remote_theme(slot, &id, &which)
+                    .map_err(|e| e.message().to_owned())?;
+                Ok(format!(
+                    "Installed and applied \"{name}\" ({which}) on slot {slot}."
+                ))
+            } else {
+                Ok(format!("Installed \"{name}\" on slot {slot}."))
+            }
+        });
+
+        self.theme_studio = Some(cx.new(|cx| {
+            ThemeStudioView::new(
+                window,
+                cx,
+                slot,
+                activities,
+                devices,
+                Some(on_back),
+                Some(on_install),
+            )
+        }));
+        cx.notify();
+    }
+}
+
 impl Render for Companion {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let room = window_frame::content_size(window);
@@ -1335,7 +1474,9 @@ impl Render for Companion {
             "Harmony-NG Companion"
         };
         let content = if let Some(hub) = &self.hub {
-            if let Some(page) = &self.plugins {
+            if let Some(studio) = &self.theme_studio {
+                studio.clone().into_any_element()
+            } else if let Some(page) = &self.plugins {
                 self.plugins_view(page, cx)
             } else if let Some(panel) = &self.library {
                 panel.clone().into_any_element()

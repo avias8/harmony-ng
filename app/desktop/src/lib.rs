@@ -21,6 +21,8 @@ pub mod remote_art;
 pub mod scroll;
 pub mod text_field;
 pub mod theme;
+#[cfg(not(target_os = "android"))]
+pub mod theme_studio;
 pub mod ui_font;
 pub mod window_frame;
 

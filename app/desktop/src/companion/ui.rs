@@ -1222,6 +1222,14 @@ impl Companion {
                     move |this, _, cx| this.open_plugins(full, cx),
                 ));
             }
+            items = items.child(control(
+                label_row("Theme Studio", "palette", false),
+                "theme-studio",
+                "Theme Studio",
+                true,
+                cx,
+                |this, w, cx| this.open_theme_studio(w, cx),
+            ));
         }
         stack()
             .flex_none()
