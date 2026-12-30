@@ -17,6 +17,7 @@
 #define INPUT_PLUGINS_DIR TEST_DIR "/plugins"
 #define SLOT_MAP_FMT TEST_DIR "/remote_slot%d_map.json"
 #define ACTIVITIES_FILE TEST_DIR "/activities.json"
+#define TEST_HAS_REMOTE_KBD_REPORT 1
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"

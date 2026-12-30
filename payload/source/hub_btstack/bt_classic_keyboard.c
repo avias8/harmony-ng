@@ -89,6 +89,7 @@ static void ckbd_save_state(void) {
     }
 }
 
+#ifndef BT_FAKE_BTSTACK
 static void ckbd_save_desc(void) {
     if (!ckbd_have || ckbd_desc_len == 0 || ckbd_desc_len > CLASSIC_KBD_DESC_MAX) return;
     uint8_t buf[6 + CLASSIC_KBD_DESC_MAX];
@@ -96,6 +97,7 @@ static void ckbd_save_desc(void) {
     memcpy(buf + 6, ckbd_desc, ckbd_desc_len);
     atomic_file_write(CLASSIC_KEYBOARD_HID_FILE, buf, (size_t)(6 + ckbd_desc_len));
 }
+#endif
 
 static void ckbd_load_desc(void) {
     ckbd_desc_len = 0;
