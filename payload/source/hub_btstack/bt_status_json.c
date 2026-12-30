@@ -124,11 +124,11 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
         fprintf(f, ", \"connected\": %s, \"paired\": %s, \"cid\": %u, \"profile\": ",
                 h->connected ? "true" : "false", h->paired ? "true" : "false", (unsigned)h->cid);
         put_str(f, h->profile ? h->profile : "keyboard");
-        bool ps3 = h->profile && strcmp(h->profile, "ps3") == 0;
+        bool no_pages = h->profile && (strcmp(h->profile, "ps3") == 0 || strcmp(h->profile, "switch") == 0);
         fprintf(f, ", \"pages\": ");
-        put_pages(f, ps3 ? 0 : (h->pages ? h->pages : BT_PAGES_ALL));
+        put_pages(f, no_pages ? 0 : (h->pages ? h->pages : BT_PAGES_ALL));
         fprintf(f, ", \"paired_pages\": ");
-        put_pages(f, ps3 ? 0 : (h->paired_pages ? h->paired_pages : BT_PAGES_ALL));
+        put_pages(f, no_pages ? 0 : (h->paired_pages ? h->paired_pages : BT_PAGES_ALL));
         fprintf(f, ", \"link_end\": ");
         const char *end = bt_link_end_name(h->link_end);
         if (end) put_str(f, end);

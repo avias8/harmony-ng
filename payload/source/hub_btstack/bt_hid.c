@@ -196,6 +196,8 @@ uint8_t g_host_mouse_buttons = 0;
 #define SWITCH_SLEEP_TAP_A_MS     80
 static switch_state_t s_switch_state;
 static uint16_t s_switch_cid = 0;
+static uint32_t s_switch_rx_logs = 0;
+static bool s_switch_30_logged = false;
 static btstack_timer_source_t s_switch_report_timer;
 static btstack_timer_source_t s_switch_sleep_timer;
 static uint8_t s_switch_sleep_step = 0;
@@ -535,6 +537,10 @@ static void switch_report_timer_handler(btstack_timer_source_t *ts) {
         return;
     }
     if (s_switch_state.device_info_seen && !hidq_pending(s_switch_cid)) {
+        if (!s_switch_30_logged) {
+            s_switch_30_logged = true;
+            log_msg("Switch TX: started streaming 0x30 input reports");
+        }
         uint8_t rep[SWITCH_REPORT_LEN];
         switch_build_report_30(&s_switch_state, rep);
         bt_hid_send_report(s_switch_cid, rep, sizeof(rep));
@@ -548,6 +554,14 @@ void bt_switch_link_opened(uint16_t cid, const uint8_t local_addr[6]) {
     switch_stop_sleep_macro();
     switch_state_init(&s_switch_state, local_addr);
     s_switch_cid = cid;
+    s_switch_rx_logs = 0;
+    s_switch_30_logged = false;
+    {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Switch link opened cid=0x%04x local=%02X:%02X:%02X:%02X:%02X:%02X",
+                 cid, local_addr[0], local_addr[1], local_addr[2], local_addr[3], local_addr[4], local_addr[5]);
+        log_msg(msg);
+    }
     btstack_run_loop_remove_timer(&s_switch_report_timer);
     btstack_run_loop_set_timer_handler(&s_switch_report_timer, switch_report_timer_handler);
     btstack_run_loop_set_timer(&s_switch_report_timer, SWITCH_REPORT_INTERVAL_MS);
@@ -565,7 +579,16 @@ void bt_switch_link_closed(uint16_t cid) {
 bool bt_switch_handle_raw(uint16_t cid, const uint8_t *packet, uint16_t size) {
     if (!packet || size < 2 || packet[0] != 0xa2 || !cid_is_switch(cid)) return false;
     uint8_t reply[SWITCH_REPORT_LEN];
-    if (switch_handle_output(&s_switch_state, packet, size, reply)) {
+    bool replied = switch_handle_output(&s_switch_state, packet, size, reply);
+    if (s_switch_rx_logs < 40 && packet[1] != 0x10) {
+        s_switch_rx_logs++;
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Switch RX cid=0x%04x len=%u id=0x%02x sub=0x%02x arg0=0x%02x -> reply=%d ack=0x%02x",
+                 cid, (unsigned)size, packet[1], size > 10 ? packet[10] : 0, size > 11 ? packet[11] : 0,
+                 replied ? 1 : 0, replied ? reply[14] : 0);
+        log_msg(msg);
+    }
+    if (replied) {
         bt_hid_send_report(cid, reply, sizeof(reply));
     }
     return true;
@@ -608,6 +631,35 @@ static void switch_translated(const switch_key_t *key, const char *what, unsigne
 }
 
 bool send_host_switch_name(const char *name, int hold_mode) {
+    if (name && (strcasecmp(name, "LR") == 0 || strcasecmp(name, "L+R") == 0)) {
+        if (target_host_profile() != BT_PROFILE_SWITCH) {
+            log_msg("SWITCH key 'L+R' dropped: the target host has no Switch profile saved");
+            return true;
+        }
+        uint16_t cid = get_target_host_hid_cid();
+        if (cid == 0) {
+            host_link_down("SWITCH LR");
+            return true;
+        }
+        switch_stop_sleep_macro();
+        if (g_host_pending_release_type != 0) {
+            btstack_run_loop_remove_timer(&g_host_key_release_timer);
+            host_key_release_timer_handler(NULL);
+        }
+        if (s_switch_cid != cid) s_switch_cid = cid;
+        switch_state_set_key(&s_switch_state, NULL, false);
+        switch_state_set_key(&s_switch_state, switch_key_by_name("L"), true);
+        switch_state_set_key(&s_switch_state, switch_key_by_name("R"), true);
+        uint8_t press[SWITCH_REPORT_LEN];
+        switch_build_report_30(&s_switch_state, press);
+        bt_hid_send_report(cid, press, sizeof(press));
+        g_host_pending_cid = cid;
+        g_host_pending_release_type = 6;
+        arm_host_key_release_timer(hold_mode ? HOST_KEY_HOLD_MAX_MS : 300);
+        g_keys_sent++;
+        update_bthid_status();
+        return true;
+    }
     const switch_key_t *key = switch_key_by_name(name);
     if (!key) return false;
     if (target_host_profile() != BT_PROFILE_SWITCH) {
