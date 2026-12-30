@@ -265,9 +265,8 @@ void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, co
 static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
     if (bt_classic_input_is_ours(addr)) return true;
-    if (g_host_pairing && (g_pairing_profile == BT_PROFILE_PS3 || g_pairing_profile == BT_PROFILE_SWITCH)) return true;
-    uint8_t prof = host_profile_load(addr);
-    return prof == BT_PROFILE_PS3 || prof == BT_PROFILE_SWITCH;
+    if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
+    return host_profile_load(addr) == BT_PROFILE_PS3;
 }
 
 /* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
@@ -351,6 +350,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 gap_set_allow_role_switch(true);
                 gap_ssp_set_enable(1);
                 gap_ssp_set_io_capability(SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
+                gap_ssp_set_authentication_requirement(SSP_IO_AUTHREQ_MITM_PROTECTION_NOT_REQUIRED_GENERAL_BONDING);
                 gap_set_security_mode(GAP_SECURITY_MODE_2);
                 gap_connectable_control(1);
                 gap_discoverable_control(0); // Off until requested via WebUI or command
@@ -707,6 +707,17 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             char msg[96];
             snprintf(msg, sizeof(msg), "Classic BT: Link Key saved for %s", bd_addr_to_str(lk_addr));
             log_msg(msg);
+            break;
+        }
+
+        case HCI_EVENT_AUTHENTICATION_COMPLETE: {
+            uint8_t status = packet[2];
+            uint16_t handle = little_endian_read_16(packet, 3);
+            if (status != ERROR_CODE_SUCCESS) {
+                char msg[96];
+                snprintf(msg, sizeof(msg), "Classic BT: Authentication Complete handle=0x%04x status=0x%02x", handle, status);
+                log_msg(msg);
+            }
             break;
         }
 
