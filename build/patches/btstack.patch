@@ -258,7 +258,7 @@ diff --git a/src/hci.c b/src/hci.c
 index 33e3214..ebf47ea 100644
 --- a/src/hci.c
 +++ b/src/hci.c
-@@ -59,6 +59,7 @@
+@@ -59,6 +59,11 @@
  #endif
  
  #include <stdarg.h>
@@ -270,7 +270,7 @@ index 33e3214..ebf47ea 100644
 + * auth_req=0x00 (No Bonding), e.g. Nintendo Switch 1/2 Pro Controller pairing. */
 +static bool (*hci_ssp_force_bonding_handler)(const uint8_t *addr);
  
-@@ -2456,16 +2457,8 @@ static void hci_initializing_run(void){
+@@ -2456,16 +2461,8 @@ static void hci_initializing_run(void){
          case HCI_INIT_LE_SET_EVENT_MASK:
              if (hci_le_supported()){
                  hci_stack->substate = HCI_INIT_W4_LE_SET_EVENT_MASK;
@@ -289,7 +289,7 @@ index 33e3214..ebf47ea 100644
                  break;
              }
  #endif
-@@ -8167,10 +8160,14 @@ static bool hci_run_general_pending_commands(void){
+@@ -8167,10 +8164,14 @@ static bool hci_run_general_pending_commands(void){
              bool bonding = hci_stack->bondable;
              if (connection->authentication_flags & AUTH_FLAG_RECV_IO_CAPABILITIES_RESPONSE){
                  // if we have received IO Cap Response, we're in responder role
@@ -306,7 +306,7 @@ index 33e3214..ebf47ea 100644
                  }
              }
              if (bonding){
-@@ -8265,6 +8262,7 @@ static bool hci_run_general_pending_commands(void){
+@@ -8265,6 +8266,7 @@ static bool hci_run_general_pending_commands(void){
          }
  
          if ((connection->bonding_flags & (BONDING_DISCONNECT_DEDICATED_DONE | BONDING_DEDICATED_DEFER_DISCONNECT)) == BONDING_DISCONNECT_DEDICATED_DONE){
@@ -314,7 +314,7 @@ index 33e3214..ebf47ea 100644
              connection->bonding_flags &= ~BONDING_DISCONNECT_DEDICATED_DONE;
              connection->bonding_flags |= BONDING_EMIT_COMPLETE_ON_DISCONNECT;
              connection->state = SENT_DISCONNECT;
-@@ -8833,6 +8831,9 @@ void gap_ssp_set_io_capability(int io_capability){
+@@ -8833,5 +8835,8 @@ void gap_ssp_set_io_capability(int io_capability){
  void gap_ssp_set_authentication_requirement(int authentication_requirement){
      hci_stack->ssp_authentication_requirement = authentication_requirement;
  }
