@@ -6,6 +6,7 @@
 #include "bt_listen.h"
 #include "bt_wake_key.h"
 #include "bt_ps3.h"
+#include "bt_switch.h"
 #include "bt_classic_input.h"
 #include "bt_reply.h"
 #include "bt_paths.h"

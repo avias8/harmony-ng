@@ -296,11 +296,22 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
     uint8_t event = hci_event_packet_get_type(packet);
     switch (event) {
-        case HCI_EVENT_COMMAND_COMPLETE:
-            if (size >= 6 && hci_event_command_complete_get_command_opcode(packet) == HCI_OPCODE_HCI_WRITE_SCAN_ENABLE) {
+        case HCI_EVENT_COMMAND_COMPLETE: {
+            uint16_t opcode = hci_event_command_complete_get_command_opcode(packet);
+            if (size >= 6 && opcode == HCI_OPCODE_HCI_WRITE_SCAN_ENABLE) {
                 bt_pair_scan_complete(hci_linux_scan_mask, packet[5]);
+            } else if (opcode == HCI_OPCODE_HCI_WRITE_LINK_POLICY_SETTINGS) {
+                const uint8_t *ret = hci_event_command_complete_get_return_parameters(packet);
+                if (ret && ret[0] != ERROR_CODE_SUCCESS) {
+                    char msg[140];
+                    snprintf(msg, sizeof(msg),
+                             "Classic GAP: controller rejected link policy update (status=0x%02x); applies on next reconnect",
+                             ret[0]);
+                    log_msg(msg);
+                }
             }
             break;
+        }
         case BTSTACK_EVENT_STATE:
             if (btstack_event_state_get_state(packet) == HCI_STATE_WORKING) {
                 log_msg("BTstack HCI state: WORKING");
@@ -570,21 +581,6 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             if (size < 8 || hci_event_mode_change_get_status(packet) != ERROR_CODE_SUCCESS) break;
             bt_link_policy_mode_changed(hci_event_mode_change_get_handle(packet),
                                         hci_event_mode_change_get_mode(packet) == ACL_CONNECTION_MODE_SNIFF);
-            break;
-        }
-
-        case HCI_EVENT_COMMAND_COMPLETE: {
-            uint16_t opcode = hci_event_command_complete_get_command_opcode(packet);
-            if (opcode == HCI_OPCODE_HCI_WRITE_LINK_POLICY_SETTINGS) {
-                const uint8_t *ret = hci_event_command_complete_get_return_parameters(packet);
-                if (ret && ret[0] != ERROR_CODE_SUCCESS) {
-                    char msg[140];
-                    snprintf(msg, sizeof(msg),
-                             "Classic GAP: controller rejected link policy update (status=0x%02x); applies on next reconnect",
-                             ret[0]);
-                    log_msg(msg);
-                }
-            }
             break;
         }
 
