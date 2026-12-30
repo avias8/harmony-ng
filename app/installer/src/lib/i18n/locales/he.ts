@@ -186,6 +186,9 @@ const he: InstallerCatalog = {
       'Unplug the Hub. Hold Pair while you plug it into this computer with a USB data cable, until its light turns amber.',
     auto: 'A Hub that keeps restarting by itself enters USB recovery on its own after seven tries: its light is amber. A Hub that hangs or was unplugged does not: use Pair.',
     pro: 'A Hub Pro 2400 is repaired over the network: connect it to this network with Ethernet.',
+    address: 'כתובת IP של הרכזת במצב שחזור (אופציונלי)',
+    address_hint:
+      'השאר ריק כדי לחפש ב-USB וברשת זו. הנתב שלך מציג את הכתובת: Hub Pro 2400 שומר על הכתובת הרגילה שלו, אלא אם הוגדרה כתובת קבועה ברכזת.',
     remote:
       'A screen remote with USB recovery is repaired over USB: connect it to this computer and hold OK and Mute while it starts, until its screen shows the fastboot band. A remote whose system does not start shows it by itself.',
     steps: 'Steps',
@@ -420,6 +423,8 @@ const he: InstallerCatalog = {
       fallback_wifi_ssid:
         'שם רשת Wi-Fi Fallback (השאירו אותו ריק כדי לדלג עליו, עבור Ethernet בלבד)',
       fallback_wifi_password: 'סיסמת Fallback Wi-Fi (ריקה עבור רשת פתוחה)',
+      fastboot_password: 'סיסמת השחזור של רכזת זו',
+      fastboot_password_again: 'הסיסמה שגויה. סיסמת השחזור של רכזת זו',
       method_update: 'עדכן {name} ב-{address} דרך הרשת (Harmony-NG)',
       method_install: 'התקן ב-{name} ב-{address} (קושחה מקורית)',
       remote_driver: 'להתקין את מנהל ההתקן של הרשת USB עבור השלט כעת? Windows מבקש זכויות מנהל.',
@@ -502,6 +507,8 @@ const he: InstallerCatalog = {
         'Keep the Hub plugged in and start again: it stays in USB recovery until a system is written.',
       recovery_no_start:
         'If its light is amber, it is in USB recovery again: start again, and send the exported log if it happens again.',
+      recovery_no_start_net:
+        'המערכת נכתבה. רכזת עם כתובת קבועה עונה בכתובת זו, לא בזו שהייתה לה בשחזור, ורכזת שה-Ethernet שלה כבוי אינה עונה ברשת: חפש אותה שם. אם הנורית שלה כתומה, היא שוב במצב שחזור: התחל מחדש.',
       recovery_remote_no_start:
         'If it shows the logo with the fastboot band, it is in USB recovery again: start again, and send the exported log if it happens again.',
       host_key_changed: 'בדוק ש-{ip} הוא ה-Hub שלך, ואז הפעל שוב את ההתקנה וקבל את המפתח החדש.',

@@ -3478,6 +3478,11 @@
     "stop.message_remote",
     "stop.message_uncut",
     "stop.message_uncut_remote",
-    "stop.title"
+    "stop.title",
+    "recovery.address",
+    "recovery.address_hint",
+    "script.prompt.fastboot_password",
+    "script.prompt.fastboot_password_again",
+    "script.hint.recovery_no_start_net"
   ]
 }

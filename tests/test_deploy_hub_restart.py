@@ -456,7 +456,12 @@ class DeployHubRestart(unittest.TestCase):
             self.assertTrue(d.deploy_webui_files())
         self.assertEqual(order[:2], ["/cache/www/app/assets/index-app2.js.gz", "/cache/www/assets/index-new.js.gz"])
         self.assertEqual(set(order[2:4]), {"/cache/www/app/index.html.gz", "/cache/www/index.html.gz"}, order)
-        self.assertEqual(order[4:], ["/cache/www/app/assets/index-app1.js.gz"], order)
+        self.assertEqual(order[4:], [
+            "/cache/www/app/assets/index-app1.js.gz",
+            "/cache/www/index.html",
+            "/cache/www/favicon.png",
+            "/cache/www/favicon.png.gz",
+        ], order)
 
     def test_web_ui_without_the_new_app_removes_the_hubs(self):
         """An older build, or one whose app failed, must not leave an app of another version at

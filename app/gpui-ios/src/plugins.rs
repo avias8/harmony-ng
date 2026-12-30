@@ -198,7 +198,7 @@ pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
     if hng_plugins::fits(offer,current.storage).is_err() {
         return Err(HubError::Bad("Not enough space. Refresh the plugin list.".into()).into());
     }
-    if !hng_plugins::library(vec![offer.clone()], vec![], &current)
+    if !hng_plugins::library(vec![offer.clone()], &current)
         .iter()
         .any(|e| e.id() == offer.id && e.can_install())
     {

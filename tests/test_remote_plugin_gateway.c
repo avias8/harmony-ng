@@ -21,6 +21,7 @@ static char g_bt_status[300];
 
 #include "../payload/source/remote_plugin_gateway.c"
 #include "../payload/source/hub_mqtt_topics.h"
+#include "../payload/source/orchestrator.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -39,6 +40,10 @@ static char s_ds_want[64];      /* the last device passed to device_state_entrie
 static int s_ds_had_arg;
 static char s_published[256];
 static cJSON *s_bt_in;
+
+/* what plugin_ipc.c asks the rest of the Hub */
+void orch_get_status(orch_status_t *out) { memset(out, 0, sizeof(*out)); }
+void hub_events_emit(hub_event_type_t type, cJSON *data) { (void)type; cJSON_Delete(data); }
 
 static bool s_rf_busy; /* hub_rf does not answer */
 static int s_rf_asked;

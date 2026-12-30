@@ -61,6 +61,7 @@ static cJSON *s_devs = NULL;
 static char s_snap_handle;
 
 orch_state_t orch_get_state(void) { return ORCH_STATE_RUNNING; }
+void orch_get_status(orch_status_t *out) { memset(out, 0, sizeof(*out)); }
 const char *orch_get_current_activity(void) { return "1"; }
 int orch_activity_uses(const char *a, const char *d) { (void)a; (void)d; return 1; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
