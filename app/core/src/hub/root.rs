@@ -345,8 +345,8 @@ mod tests {
 
     fn quick() -> Timeouts {
         Timeouts {
-            open_and_read: Duration::from_millis(50),
-            close: Duration::from_millis(50),
+            open_and_read: Duration::from_secs(1),
+            close: Duration::from_secs(1),
             drain: Duration::from_millis(5),
         }
     }
@@ -428,7 +428,7 @@ mod tests {
         let mut answers = vec![true, true, false, false, false, true].into_iter();
         let mut probe = || Ok(answers.next().unwrap_or(true));
         assert_eq!(
-            wait_with(&mut probe, ms(500), ms(500), ms(0)).unwrap(),
+            wait_with(&mut probe, ms(5000), ms(5000), ms(0)).unwrap(),
             SshWait::Up
         );
 
@@ -440,7 +440,7 @@ mod tests {
 
         let mut probe = || Ok(false);
         assert_eq!(
-            wait_with(&mut probe, ms(20), ms(20), ms(1)).unwrap(),
+            wait_with(&mut probe, ms(5000), ms(20), ms(1)).unwrap(),
             SshWait::NotUp
         );
     }

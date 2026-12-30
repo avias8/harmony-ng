@@ -333,6 +333,25 @@ int link(const char *from, const char *to) {
     return linkat(AT_FDCWD, from, AT_FDCWD, to, 0);
 }
 
+/* HARMONY_MOCK_SAVE_AFTER=1: a test puts the path of a file into <renamed file>.save_after, and the
+ * next rename onto <renamed file> is followed by a save of that file (its modification time moves on),
+ * once: an editor that saves at one exact point of a write of several files */
+static void save_after(const char *renamed) {
+    char mark[600], path[512];
+    if (!getenv("HARMONY_MOCK_SAVE_AFTER") || snprintf(mark, sizeof(mark), "%s.save_after", renamed) >= (int)sizeof(mark)) return;
+    int fd = real_open(mark, O_RDONLY);
+    if (fd < 0) return;
+    ssize_t n = real_read(fd, path, sizeof(path) - 1);
+    real_close(fd);
+    real_unlink(mark);
+    struct stat st;
+    if (n <= 0) return;
+    path[n] = '\0';
+    if (stat(path, &st) != 0) return;
+    struct timespec t[2] = { st.st_atim, { st.st_mtim.tv_sec + 10, 0 } };
+    utimensat(AT_FDCWD, path, t, 0);
+}
+
 /* rename() of virtualized /data or /cache paths (atomic config writes: write .tmp, rename over) */
 int rename(const char *oldpath, const char *newpath) {
     init_real_functions();
@@ -345,7 +364,9 @@ int rename(const char *oldpath, const char *newpath) {
         errno = ENOSYS;
         return -1;
     }
-    return real_rename(o, n);
+    int rc = real_rename(o, n);
+    if (rc == 0) save_after(n);
+    return rc;
 }
 
 int stat(const char *pathname, struct stat *st) {
@@ -980,4 +1001,13 @@ int chmod(const char *path, mode_t mode) {
         return -1;
     }
     return real_chmod(target, mode);
+}
+
+/* sync() writes out every file system of the machine: seconds on a busy one, longer than a client
+ * waits. The files of a mock Hub need no power-cut safety. */
+void sync(void) {
+    static void (*real_sync)(void) = NULL;
+    if (getenv("HARMONY_MOCK_DIR")) return;
+    if (!real_sync) real_sync = (void (*)(void))dlsym(RTLD_NEXT, "sync");
+    if (real_sync) real_sync();
 }

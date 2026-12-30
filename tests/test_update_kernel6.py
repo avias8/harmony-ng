@@ -1537,7 +1537,7 @@ class DoApplyKernel6(unittest.TestCase):
             self.assertEqual(self.u.version(), tua.OLD_VER, how)
             self.assertEqual(self.u.installed(), before, how)
             self.assertIn("state=failed", (self.root / "tmp/hub_update.state").read_text(), how)
-            self.assertEqual(self.u.restarted(), "", how)
+            self.assertEqual(self.u.restarted(5), "", how)
 
     def test_complete_update_settles_the_retry_mark(self):
         """A later update that completes (here a release without a system image) removes the retry

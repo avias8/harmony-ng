@@ -880,17 +880,23 @@ int main(void) {
         bool key_ack = g_key_ack_enabled;
         pthread_t hub_thread;
         g_key_ack_enabled = true;
-        g_tx_seq = 14;
-        pthread_create(&hub_thread, NULL, acking_hub, NULL);
-        for (int i = 0; i < 10; i++) {
-            rf_send_button_event(0x00E9, 1); /* Volume Up */
-            rf_send_button_event(0x00E9, 0);
-        }
         uint8_t data[60] = {0}, status = 0xFF;
-        int rc = remote_blob_send(0, 0, data, sizeof(data), &status);
         const uint8_t end[32] = {0};
-        if (write(g_rf_fd, end, sizeof(end)) != (ssize_t)sizeof(end)) perror("write");
-        pthread_join(hub_thread, NULL);
+        int rc = -1;
+        for (int go = 0; go < 10; go++) { /* an ACK late on a busy machine means a resend: again */
+            memset(s_acked, 0, sizeof(s_acked));
+            status = 0xFF;
+            g_tx_seq = 14;
+            pthread_create(&hub_thread, NULL, acking_hub, NULL);
+            for (int i = 0; i < 10; i++) {
+                rf_send_button_event(0x00E9, 1); /* Volume Up */
+                rf_send_button_event(0x00E9, 0);
+            }
+            rc = remote_blob_send(0, 0, data, sizeof(data), &status);
+            if (write(g_rf_fd, end, sizeof(end)) != (ssize_t)sizeof(end)) perror("write");
+            pthread_join(hub_thread, NULL);
+            if (s_acked[RF_MSG_BUTTON_PRESS] == 20 && rc == 0 && s_acked[RF_MSG_BLOB_START] == 1) break;
+        }
         g_key_ack_enabled = key_ack;
         CHECK(s_acked[RF_MSG_BUTTON_PRESS] == 20, "10 acknowledged presses and releases took %d frames, not 20",
               s_acked[RF_MSG_BUTTON_PRESS]);

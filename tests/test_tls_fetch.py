@@ -395,17 +395,19 @@ class Cache(unittest.TestCase):
 
     def test_resumes_in_each_mode(self):
         pin = self.ok("--pin-any")
-        for args in (self.ca, ("--insecure",), ("--pin", pin)):
+        # The pinned key first, with the session of --pin-any: the three modes have a session each, and by the
+        # hash of the port the ones of the other two may take its place (SESSION_SLOTS in tls_client.c)
+        for args in (("--pin", pin), self.ca, ("--insecure",)):
             self.server.resumed.clear()
             self.assertEqual([self.ok(*args), self.ok(*args)], [pin, pin])
-            # the session of --pin-any is one of the pinned key
             self.assertEqual(self.server.resumed, [args[0] == "--pin", True], args)
+            if args[0] == "--pin":
+                # a key to report for the first time: never from a kept session
+                self.server.resumed.clear()
+                self.ok("--pin-any")
+                self.assertEqual(self.server.resumed, [False])
         for path in self.sessions():
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        # a key to report for the first time: never from a kept session
-        self.server.resumed.clear()
-        self.ok("--pin-any")
-        self.assertEqual(self.server.resumed, [False])
 
     def test_not_for_another_check(self):
         """A session made without a check, with another key or with another bundle is no way round one"""

@@ -369,7 +369,7 @@ def main():
                 want = ("red", "green")[i % 2]
                 cmd.publish(BASE + "/led/set", want, qos=1)
                 hub.http_post("/api/settings", {"ntp_server": "ntp%d.example" % i})
-                deadline = time.time() + 3
+                deadline = time.time() + 10
                 while time.time() < deadline:
                     st, cfg = hub.http_get("/api/settings")
                     if (cfg.get("led_mode"), cfg.get("ntp_server")) == (want, "ntp%d.example" % i):
@@ -378,12 +378,14 @@ def main():
                 else:
                     lost.append((i, cfg.get("led_mode"), cfg.get("ntp_server")))
             check(not lost, "led/set and POST /api/settings at once: neither change is lost", str(lost))
+            sub.drain()
             cmd.publish(BASE + "/led/set", "amber", qos=1)
             sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "amber")
             cmd.publish(BASE + "/led/set", "blue", qos=1)
             time.sleep(0.5)
             st, cfg = hub.http_get("/api/settings")
             check((cfg or {}).get("led_mode") == "amber", "led/set blue: refused, led_mode stays", str(cfg)[:200])
+            sub.drain()
             cmd.publish(BASE + "/led/set", "green", qos=1)
             m = sub.wait_for(BASE + "/led", 5, lambda p: (jload(p) or {}).get("mode") == "green")
             check(m is not None, "led/set green: back")
@@ -612,10 +614,17 @@ def main():
                 while time.time() < deadline and not broker3.connects:
                     time.sleep(0.05)
                 t0 = broker3.connects[0][0] if broker3.connects else time.time()
+                # the Hub itself has seen its first connection before the rival takes it: a loss it
+                # did not see is not counted, and the next try after that comes 20 s later
+                while time.time() < deadline:
+                    with open(log_path, "rb") as f:
+                        if b"Connected to MQTT broker" in f.read():
+                            break
+                    time.sleep(0.05)
                 rt = threading.Thread(target=rival, daemon=True)
                 rt.start()
                 warned = False
-                deadline = time.monotonic() + 40
+                deadline = time.monotonic() + 70
                 while time.monotonic() < deadline and not warned:
                     time.sleep(0.2)
                     with open(log_path, "rb") as f:

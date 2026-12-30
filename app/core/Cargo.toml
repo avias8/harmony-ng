@@ -64,5 +64,6 @@ hidapi.workspace = true
 nusb.workspace = true
 
 [dev-dependencies]
-# The fake device of tests/ssh.rs runs each command with the local shell.
-tokio = { workspace = true, features = ["process"] }
+# The fake device of tests/ssh.rs runs each command with the local shell; test-util: a clock that
+# a test holds.
+tokio = { workspace = true, features = ["process", "test-util"] }

@@ -8,6 +8,7 @@
 #include "rf_receiver.h"
 #include "rf_keymap.h"
 #include "rf_spi.h"
+#include "workers.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +70,7 @@ static int poll_sent(void) {
     s_n = 0;
     pthread_mutex_unlock(&s_lock);
     rf_receiver_poll();
-    usleep(60000);
+    if (!workers_done(10000)) return -1;
     pthread_mutex_lock(&s_lock);
     int n = s_n;
     pthread_mutex_unlock(&s_lock);
