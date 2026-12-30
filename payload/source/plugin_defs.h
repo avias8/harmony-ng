@@ -62,23 +62,38 @@ static inline int remote_input_is_classic_hid(const cJSON *m) {
 #define INPUT_CODE_SPACE_PS3 "ps3-bd"
 
 /* An output plugin: data only, a device whose commands the Hub sends on a transport it implements
- * itself. On bluetooth-bd-v1 the Hub is Sony's BD Remote toward a PlayStation 3: commands are its
- * key codes ("PS3:<2 hex digits>" in hub_btstack bt_ps3.c, pairing profile "ps3"). */
+ * itself.
+ * - On bluetooth-bd-v1 the Hub is Sony's BD Remote toward a PlayStation 3: commands are its
+ *   key codes ("PS3:<2 hex digits>" in hub_btstack bt_ps3.c, pairing profile "ps3").
+ * - On bluetooth-switch-v1 the Hub is a Nintendo Switch Pro Controller toward a Switch 1 or 2:
+ *   commands are its button names ("SWITCH:<name>" in hub_btstack bt_switch.c, profile "switch"). */
 #define BD_OUTPUT_TRANSPORT "bluetooth-bd-v1"
+#define SWITCH_OUTPUT_TRANSPORT "bluetooth-switch-v1"
 #define CLASSIC_OUTPUT_PREFIX "PS3:"
+#define SWITCH_OUTPUT_PREFIX "SWITCH:"
 static inline int output_keycode_ok(const char *k) {
     const char *hex = "0123456789abcdefABCDEF";
     return k && strncasecmp(k, CLASSIC_OUTPUT_PREFIX, 4) == 0 && strlen(k) == 6 &&
            strchr(hex, k[4]) && strchr(hex, k[5]);
 }
 
-/* 1: a valid bluetooth-bd-v1 output manifest. why gets the reason otherwise. */
+static inline int switch_output_keycode_ok(const char *k) {
+    if (!k || strncasecmp(k, SWITCH_OUTPUT_PREFIX, 7) != 0) return 0;
+    const char *name = k + 7;
+    size_t len = strlen(name);
+    if (!len || len > 24) return 0;
+    return strspn(name, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") == len;
+}
+
+/* 1: a valid data-only output manifest. why gets the reason otherwise. */
 static inline int output_definition_ok(const cJSON *m, const char **why) {
     const cJSON *o = cJSON_GetObjectItemCaseSensitive(m, "output_definition");
     const cJSON *dd = cJSON_GetObjectItemCaseSensitive(m, "device_definition");
     const cJSON *dc = cJSON_GetObjectItemCaseSensitive(dd, "default_commands");
-    *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " only";
-    if (!cJSON_IsObject(o) || !input_string_is(o, "transport", BD_OUTPUT_TRANSPORT)) return 0;
+    int is_bd = input_string_is(o, "transport", BD_OUTPUT_TRANSPORT);
+    int is_sw = input_string_is(o, "transport", SWITCH_OUTPUT_TRANSPORT);
+    *why = "Output plugins send on a transport the Hub implements: " BD_OUTPUT_TRANSPORT " or " SWITCH_OUTPUT_TRANSPORT " only";
+    if (!cJSON_IsObject(o) || (!is_bd && !is_sw)) return 0;
     *why = "Output plugins are data only: no entrypoint, files, needs, events, on_demand, apps or remote_definition";
     if (cJSON_GetObjectItemCaseSensitive(m, "entrypoint") || cJSON_GetObjectItemCaseSensitive(m, "files") ||
         cJSON_GetObjectItemCaseSensitive(m, "dev_files") || cJSON_GetObjectItemCaseSensitive(m, "needs") ||
@@ -87,14 +102,16 @@ static inline int output_definition_ok(const cJSON *m, const char **why) {
         cJSON_GetObjectItemCaseSensitive(m, "apps") ||
         cJSON_GetObjectItemCaseSensitive(m, "remote_definition") || input_string_is(m, "kind", "remote"))
         return 0;
-    *why = "An output plugin's commands are its transport's key codes (PS3:<hex>)";
+    *why = is_sw ? "An output plugin's commands are its transport's key codes (SWITCH:<name>)"
+                 : "An output plugin's commands are its transport's key codes (PS3:<hex>)";
     if (!cJSON_IsObject(dd) || !cJSON_IsArray(dc) || !cJSON_GetArraySize(dc) ||
         cJSON_GetObjectItemCaseSensitive(dd, "optional_commands")) return 0;
     const cJSON *c;
     cJSON_ArrayForEach(c, dc) {
         const cJSON *n = cJSON_GetObjectItemCaseSensitive(c, "name");
+        const char *kc = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"));
         if (!cJSON_IsString(n) || !n->valuestring[0] ||
-            !output_keycode_ok(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "keyCode"))))
+            !(is_sw ? switch_output_keycode_ok(kc) : output_keycode_ok(kc)))
             return 0;
     }
     return 1;
