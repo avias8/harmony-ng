@@ -307,12 +307,19 @@ export interface BtPairingRequest {
 }
 
 /** A Bluetooth LE remote the last scan found (docs/API.md 6.6). */
+export type BtScanDeviceKind = 'keyboard' | 'mouse' | 'gamepad' | 'remote' | 'device';
+
 export interface BtScanDevice {
   addr?: string;
   bdaddr?: string;
   name?: string;
   rssi?: number;
   pairing?: boolean;
+  /** Emitted by newer Hub firmware (`feat/ble-keyboard-scan`). */
+  is_hid?: boolean;
+  /** Bluetooth SIG GAP Appearance value (e.g. `0x03C1` = keyboard). */
+  appearance?: number;
+  kind?: BtScanDeviceKind;
 }
 
 /**

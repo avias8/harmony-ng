@@ -81,6 +81,8 @@ describe('route table', () => {
       'device-commands',
       'settings-plugins',
       'settings-updates',
+      'bt-remote',
+      'bt-remote-activity',
       'remote-settings',
       'remote-theme-studio',
       'remote-buttons',

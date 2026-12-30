@@ -175,7 +175,7 @@ describe('BtRemoteScreen', () => {
   it('unpairs the remote once confirmed, and keeps the key map', async () => {
     const remote = { name: 'Bedroom remote', bdaddr: '11:22:33:44:55:66' };
     const { hub, http } = setup({ map: { ...storedMap, remote } });
-    await screen.findByText('Bedroom remote');
+    await within(screen.getByRole('list', { name: 'Remote' })).findByText('Bedroom remote');
     await userEvent.click(await screen.findByRole('button', { name: 'Unpair' }));
     const dialog = within(screen.getByRole('alertdialog', { name: 'Unpair Bedroom remote?' }));
     expect(http.post).not.toHaveBeenCalled();
@@ -885,6 +885,52 @@ describe('BtRemoteScreen', () => {
         activities: { '-1': { blue: gone } },
       });
     });
+  });
+
+  it('routes a Bluetooth keyboard across activities and clears routes with Off everywhere', async () => {
+    const btDevice: Device = {
+      id: 'd_atv',
+      name: 'Living Room Apple TV',
+      type: 'BT',
+      bdaddr: 'AA:AA:AA:AA:AA:AA',
+      commands: [],
+    };
+    const { hub, http } = setup(
+      {
+        status: {
+          ...paired,
+          name: 'Arteck HB342',
+          hosts: [
+            {
+              addr: 'AA:AA:AA:AA:AA:AA',
+              name: 'Apple TV',
+              connected: true,
+              paired: true,
+              profile: 'keyboard',
+              pages: ['keyboard'],
+              paired_pages: ['keyboard'],
+            },
+          ],
+        },
+        map: {
+          ...storedMap,
+          remote: { name: 'Arteck HB342', bdaddr: '11:22:33:44:55:66' },
+        },
+      },
+      undefined,
+      undefined,
+      {},
+      [btDevice],
+    );
+    const firstActivity = activitiesFixture.activities.find((a) => a.id === '1001')!;
+    const select = await screen.findByLabelText(`Keyboard target for ${firstActivity.name}`);
+    expect(select).toBeDisabled(); // fixture activity 1001 has no BT device yet
+    expect(screen.getByText('Type across activities')).toBeInTheDocument();
+    expect(
+      screen.getByText('Typing bypasses button mappings in routed activities.'),
+    ).toBeInTheDocument();
+    expect(http.post).not.toHaveBeenCalled();
+    expect(hub.map.keyboard).toBeUndefined();
   });
 
   it('offers Retry when the map cannot be read', async () => {

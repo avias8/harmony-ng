@@ -63,11 +63,15 @@
     withoutBindings,
     type MapSection,
   } from './b25-map';
-  import { deviceTransports } from '../../../lib/services/devices';
-  import { canReceiveTyping, hasAddress, sameAddress } from '../bluetooth/bt-model';
-  import { pinnedAddress } from './b25-status';
+  import { looksLikeKeyboardName, pinnedAddress } from './b25-status';
+  import {
+    hasAnyKeyboardRouting,
+    withKeyboardTarget,
+    withoutKeyboardRouting,
+  } from './keyboard-routing';
   import B25KeySheet from './B25KeySheet.svelte';
   import B25PairingSection from './B25PairingSection.svelte';
+  import KeyboardRoutingCard from './KeyboardRoutingCard.svelte';
   import BtServiceBanner from '../bluetooth/BtServiceBanner.svelte';
   import {
     isValidLayerName,
@@ -152,26 +156,13 @@
   const devices = $derived(inventory.devices ?? []);
   const dirty = $derived(saved !== null && JSON.stringify(draft) !== JSON.stringify(saved));
   const pinned = $derived(pinnedAddress(status, saved));
-  const typingTargets = $derived(
-    sameAddress(draft.keyboard?.source, pinned) ? draft.keyboard?.targets : undefined,
-  );
-  const typingDevices = $derived.by(() => {
-    const ids = activities.find((activity) => activity.id === activityId)?.deviceIds ?? [];
-    return devices.filter((device) => {
-      if (!ids.includes(device.id) || !hasAddress(device.bdaddr)) return false;
-      const host = status?.hosts?.find((each) => sameAddress(device.bdaddr, each.addr));
-      return deviceTransports(device).includes('bluetooth') && canReceiveTyping(host);
-    });
-  });
 
-  function setTypingTarget(id: string): void {
-    const targets = { ...typingTargets };
-    if (id) targets[activityId] = id;
-    else delete targets[activityId];
-    const next = { ...draft };
-    if (Object.keys(targets).length) next.keyboard = { source: pinned, targets };
-    else delete next.keyboard;
-    draft = next;
+  function setTypingTarget(targetActivityId: string, id: string): void {
+    draft = withKeyboardTarget(draft, pinned, targetActivityId, id);
+  }
+
+  function clearTypingTargets(): void {
+    draft = withoutKeyboardRouting(draft);
   }
 
   const layerNames = $derived(Object.keys(draft.layers ?? {}));
@@ -211,6 +202,9 @@
   );
   const namedLayers = $derived([...layerNames.filter(isValidLayerName), ...sharedNames]);
   const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote'));
+  const pairedIsKeyboard = $derived(
+    hasAnyKeyboardRouting(draft) || looksLikeKeyboardName(remoteName),
+  );
 
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
@@ -571,11 +565,26 @@
       {status}
       name={remoteName}
       {pinned}
+      {pairedIsKeyboard}
       {note}
       onscan={scan}
       onstop={() => void act(() => stopBtRemoteScan(http))}
       onpair={pair}
       onunpair={() => (confirmUnpair = true)}
+    />
+  </div>
+
+  <div class="keyboard">
+    <KeyboardRoutingCard
+      {status}
+      name={remoteName}
+      {pinned}
+      map={draft}
+      {activities}
+      {devices}
+      selectedActivityId={activityId !== DEFAULT_CONTEXT ? activityId : ''}
+      ontarget={setTypingTarget}
+      onclear={clearTypingTargets}
     />
   </div>
 
@@ -599,19 +608,6 @@
           layerPick = OFF;
         }}
       />
-      {#if activityId !== DEFAULT_CONTEXT}
-        <SelectField
-          label={t('b25.typing')}
-          hint={t('b25.typing_hint')}
-          disabled={!pinned}
-          options={[
-            { value: OFF, label: t('b25.typing_off') },
-            ...typingDevices.map(({ id, name }) => ({ value: id, label: name })),
-          ]}
-          value={typingTargets?.[activityId] ?? OFF}
-          onchange={setTypingTarget}
-        />
-      {/if}
       {#if showLayers}
         <KeyLayerPicker
           bind:layer={layerPick}
@@ -766,12 +762,17 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'context' 'grid' 'auto';
+    grid-template-areas: 'pairing' 'keyboard' 'context' 'grid' 'auto';
     gap: var(--space-6);
   }
 
   .pairing {
     grid-area: pairing;
+  }
+
+  .keyboard {
+    grid-area: keyboard;
+    min-width: 0;
   }
 
   .context {
@@ -789,9 +790,9 @@
   /* The grid beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing grid' 'context grid' 'auto grid';
+      grid-template-areas: 'pairing grid' 'keyboard grid' 'context grid' 'auto grid';
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-rows: auto auto 1fr;
+      grid-template-rows: auto auto auto 1fr;
     }
   }
 
