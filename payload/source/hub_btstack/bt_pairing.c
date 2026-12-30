@@ -1292,8 +1292,8 @@ void host_closed_reconnect(void) {
     char cur_act[64] = "-1";
     bd_addr_t tgt;
     if (!auto_reconnect_allowed(cur_act, sizeof(cur_act)) || !get_reconnect_target(tgt) || host_manual_disconnect(tgt)) return;
-    if (host_auto_reconnect_disabled(tgt)) {
-        log_msg("Host link closed; btAutoReconnect is disabled, waiting for a button press");
+    if (host_profile_load(tgt) == BT_PROFILE_SWITCH && host_auto_reconnect_disabled(tgt)) {
+        log_msg("Host link closed; Switch btAutoReconnect is disabled, waiting for a button press");
         return;
     }
     /* a loop for another host gives way: the keys go to this one */
