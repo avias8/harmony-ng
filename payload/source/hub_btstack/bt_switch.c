@@ -245,12 +245,12 @@ bool switch_handle_output(switch_state_t *st, const uint8_t *pkt, size_t len,
                           uint8_t reply_out[SWITCH_REPORT_LEN]) {
     if (!st || !pkt || !reply_out || len < 2 || pkt[0] != 0xa2) return false;
     uint8_t report_id = pkt[1];
-    /* 0x10 is rumble-only; 0x01 carries rumble (bytes 2..9) + subcommand (byte 10) + args (11..) */
-    if (report_id != 0x01 || len < 11) return false;
+    /* 0x10 is rumble-only; 0x01 carries timer (byte 2) + rumble (bytes 3..10) + subcommand (byte 11) + args (12..) */
+    if (report_id != 0x01 || len < 12) return false;
 
-    uint8_t subcmd = pkt[10];
-    const uint8_t *args = pkt + 11;
-    size_t args_len = len - 11;
+    uint8_t subcmd = pkt[11];
+    const uint8_t *args = pkt + 12;
+    size_t args_len = len - 12;
 
     fill_header(st, 0x21, reply_out);
     reply_out[14] = 0x80; /* default simple ACK */

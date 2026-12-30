@@ -546,7 +546,7 @@ static void switch_report_timer_handler(btstack_timer_source_t *ts) {
         bt_hid_send_report(s_switch_cid, rep, sizeof(rep));
     }
     btstack_run_loop_set_timer_handler(&s_switch_report_timer, switch_report_timer_handler);
-    btstack_run_loop_set_timer(&s_switch_report_timer, SWITCH_REPORT_INTERVAL_MS);
+    btstack_run_loop_set_timer(&s_switch_report_timer, s_switch_state.device_info_seen ? SWITCH_REPORT_INTERVAL_MS : 50);
     btstack_run_loop_add_timer(&s_switch_report_timer);
 }
 
@@ -584,7 +584,7 @@ bool bt_switch_handle_raw(uint16_t cid, const uint8_t *packet, uint16_t size) {
         s_switch_rx_logs++;
         char msg[128];
         snprintf(msg, sizeof(msg), "Switch RX cid=0x%04x len=%u id=0x%02x sub=0x%02x arg0=0x%02x -> reply=%d ack=0x%02x",
-                 cid, (unsigned)size, packet[1], size > 10 ? packet[10] : 0, size > 11 ? packet[11] : 0,
+                 cid, (unsigned)size, packet[1], size > 11 ? packet[11] : 0, size > 12 ? packet[12] : 0,
                  replied ? 1 : 0, replied ? reply[14] : 0);
         log_msg(msg);
     }

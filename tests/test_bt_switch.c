@@ -15,9 +15,9 @@ static bool send_subcmd(switch_state_t *st, uint8_t subcmd, const uint8_t *args,
     uint8_t pkt[64] = {0};
     pkt[0] = 0xa2;
     pkt[1] = 0x01;
-    pkt[10] = subcmd;
-    if (args && alen) memcpy(pkt + 11, args, alen);
-    return switch_handle_output(st, pkt, 11 + alen, reply);
+    pkt[11] = subcmd;
+    if (args && alen) memcpy(pkt + 12, args, alen);
+    return switch_handle_output(st, pkt, 12 + alen, reply);
 }
 
 int main(void) {
