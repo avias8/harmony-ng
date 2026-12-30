@@ -114,7 +114,7 @@ fires once. The exceptions:
 | Output Transport | `TAP` | `PRESS` (`repeatable`) | `REPEAT` (`repeatable`) | `RELEASE` (`repeatable`) | `PRESS`/`REPEAT`/`RELEASE` (`fire_once`) |
 |---|---|---|---|---|---|
 | **Infrared (`ir`)** | `pressMinRepeats` frames | Start `ir_hold_thread` (`START` + `min_parts`) | Extend deadline (`+600 ms`); with `repeatPerHold`, also send one step once a step's length of silence has passed | Stop loop + `IR_BLOB_FINISH` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
-| **Bluetooth HID (`bt`)** | `KEY`/`KBD`/`CONSUMER`/`PS3` (`40 ms` auto-release) | `*_DOWN` (host repeats natively up to `10 s`) | No-op (host repeats) | `RELEASE`/`CONSUMER_UP`/`KEYUP` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
+| **Bluetooth HID (`bt`)** | `KEY`/`KBD`/`CONSUMER`/`PS3` (`40 ms` default auto-release, per-device `btKeyHoldMs` `10`–`1000 ms`) | `*_DOWN` (host repeats natively up to `10 s`) | No-op (host repeats) | `RELEASE`/`CONSUMER_UP`/`KEYUP` | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **Plugins (`plugin`)** | `"action": "tap"` datagram | `"action": "press"` datagram | `"action": "repeat"` datagram | `"action": "release"` datagram | `"action": "tap"` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **HTTP / TCP (`http`, `tcp`)** | Single async request | Single async request | Another async request; with `holdRepeatMs`, extend the deadline (`+600 ms`) of the hold, whose requests the Hub paces | Nothing sent; with `holdRepeatMs`, the paced hold ends | `TAP` on `PRESS`; no-op on `REPEAT`/`RELEASE` |
 | **BLE Adv (`BLE_ADV:`)** | Single `adv <hex>` | Single `adv <hex>` | No-op | No-op | Same (always one-shot) |

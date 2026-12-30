@@ -103,6 +103,7 @@ typedef struct {
     uint8_t config_version;
     uint32_t caps;            /* normalized RF_CAP_* (rf_report_caps), the fork's own ones above bit 23 */
     uint8_t caps9;            /* RF_CAP9_* from VERSION_REPORT payload[9] (rf_report_caps9) */
+    uint8_t caps13;           /* RF_CAP13_* from VERSION_REPORT payload[13] */
     uint8_t libc;             /* RF_LIBC_ID of the remote's root file system (VERSION_REPORT payload[6]); not
                                * saved: until the first report after a hub_rf start, the static image */
     uint8_t plugin_api;       /* VERSION_REPORT payload[10]: the remote plugin (app) API, 0 = none */

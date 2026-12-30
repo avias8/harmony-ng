@@ -293,10 +293,12 @@ void ir_free_encoded(uint8_t *bin) {
 }
 
 static int s_mqtt_handled = 0;
-static int mock_mqtt_handler(const char *device_id, const char *dev_name, const char *command) {
+static int mock_mqtt_handler(const char *device_id, const char *dev_name, const char *command,
+                             const cmd_mqtt_opts_t *opts) {
     (void)device_id;
     (void)dev_name;
     (void)command;
+    (void)opts;
     s_mqtt_handled++;
     return 0;
 }

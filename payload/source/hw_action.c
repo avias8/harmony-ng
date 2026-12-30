@@ -1935,7 +1935,14 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     }
 
-    if (strncmp(keycode_str, "G:MQTT", 6) == 0) is_mqtt = 1;
+    if (strncmp(keycode_str, "G:MQTT", 6) == 0 ||
+        (!combined && target_cmd && strcasecmp(json_text(target_cmd, "transport"), "mqtt") == 0)) {
+        is_mqtt = 1;
+        if (!combined && !is_macro_cmd) {
+            is_plugin = 0;
+            net_kind = NET_KIND_NONE;
+        }
+    }
 
     /* Combined device: the command's transport decides, not the guesses above or below; the
      * plugin's settings (infrared alternative, range) apply only to a plugin command */
@@ -2352,8 +2359,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             } else if (hid_parsed) {
                 if (page == 0x07) {
                     /* KBD_DOWN keeps the key pressed until RELEASE; a raw report
-                     * is released by hub_btstack after 30 ms, so a held key never
-                     * repeated on the host. */
+                     * is released by hub_btstack after the device's btKeyHoldMs
+                     * (40 ms by default), so a held key never repeated on the host. */
                     if (action == HW_BTN_ACTION_PRESS) {
                         snprintf(pipe_cmd, sizeof(pipe_cmd), "KBD_DOWN %X\n", usage);
                     } else if (action == HW_BTN_ACTION_RELEASE) {
@@ -2468,11 +2475,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
         }
     } else if (is_mqtt || strncmp(keycode_str, "G:MQTT", 6) == 0) {
         const char *actual_dev_id_str = target_id_str[0] ? target_id_str : target;
-        /* MQTT-type devices: the pulse on the device's own topic (handler registered by
-         * hub_mqtt), plus the button event on the daemon's bus */
+        /* MQTT-type devices: publish/pulse on the command's or device's topic (handler registered
+         * by hub_mqtt), plus the button event on the daemon's bus */
+        cmd_mqtt_opts_t mopts;
+        cmd_mqtt_read_opts(target_cmd, &mopts);
         ret = 0;
         int mrc = g_mqtt_button_handler && action != HW_BTN_ACTION_RELEASE
-                      ? g_mqtt_button_handler(actual_dev_id_str, dev_name, command) : 0;
+                      ? g_mqtt_button_handler(actual_dev_id_str, dev_name, command, &mopts) : 0;
         if (mrc == HW_MQTT_NO_BROKER && !g_macro_step && g_ha_ctx && g_ha_ctx->seq_step) {
             /* an activity step without a broker set up: the button event below is how the command
              * travels (Home Assistant automations), so the switch does not fail (#1280) */

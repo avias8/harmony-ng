@@ -246,6 +246,14 @@ build_fetch() {
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME $LIBC_SO "
 }
 
+# hub_cover: short-lived Now Playing cover decoder/resizer (no TLS; only enabled with HARMONY_NOW_PLAYING_V2=1)
+build_cover() {
+    echo "[-] Building hub_cover..."
+    "$CC" -Wall -Os -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE \
+        -Ipayload/source -o "$BIN/hub_cover" \
+        payload/source/hub_cover.c payload/source/cover_png.c payload/source/sha256.c
+}
+
 build_util() {
     echo "[-] Building hub_util..."
     # unused functions are left out (the Wi-Fi code shares http_util.c with hub_daemon).
@@ -335,6 +343,7 @@ build_daemon() {
         payload/source/bt_status_api.c \
         payload/source/device_state.c \
         payload/source/media_now_playing.c \
+        payload/source/media_cover.c \
         payload/source/http_api_media.c \
         payload/source/bt_ack.c \
         payload/source/bt_route.c \
@@ -577,6 +586,9 @@ case "$TARGET" in
     fetch|hub_fetch)
         build_fetch
         ;;
+    cover|hub_cover)
+        build_cover
+        ;;
     util|hub_util)
         build_util
         ;;
@@ -594,12 +606,14 @@ case "$TARGET" in
         build_daemon
         build_fetch
         build_rf
+        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
         ;;
     host)
         build_daemon
         build_fetch
         build_rf
         build_btstack
+        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
         ;;
     all)
         build_util
@@ -607,6 +621,7 @@ case "$TARGET" in
         build_fetch
         build_rf
         build_btstack
+        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
         ;;
     *)
         echo "Unknown target: $TARGET"
@@ -620,7 +635,7 @@ echo "Copying binaries to build/output..."
 # that an earlier build left in payload/bin is not copied, and its old copy in build/output goes,
 # so build/output and MANIFEST.txt describe one build
 BUILT=""
-for f in hub_util hub_fetch hub_btstack hub_daemon hub_sntp hub_rf hub_usbwifi; do
+for f in hub_util hub_fetch hub_cover hub_btstack hub_daemon hub_sntp hub_rf hub_usbwifi; do
     if [ -e "$BIN/$f" ] && { [ "$BIN/$f" -nt "$BUILD_STAMP" ] || \
             { [ -L "$BIN/$f" ] && [ "$BIN/$(readlink "$BIN/$f")" -nt "$BUILD_STAMP" ]; }; }; then
         cp -a "$BIN/$f" "$OUT/" 2>/dev/null || cp -f "$BIN/$f" "$OUT/"

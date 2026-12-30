@@ -569,8 +569,9 @@ static void test_macro_guard_after_tap(int plug) {
 }
 
 static int s_mqtt_rc;
-static int mqtt_button(const char *device_id, const char *dev_name, const char *command) {
-    (void)device_id; (void)dev_name; (void)command;
+static int mqtt_button(const char *device_id, const char *dev_name, const char *command,
+                       const cmd_mqtt_opts_t *opts) {
+    (void)device_id; (void)dev_name; (void)command; (void)opts;
     return s_mqtt_rc;
 }
 
@@ -607,8 +608,9 @@ static void test_macro_skipped_sends(void) {
 }
 
 static int s_mqtt_pulses;
-static int mqtt_count(const char *device_id, const char *dev_name, const char *command) {
-    (void)device_id; (void)dev_name; (void)command;
+static int mqtt_count(const char *device_id, const char *dev_name, const char *command,
+                      const cmd_mqtt_opts_t *opts) {
+    (void)device_id; (void)dev_name; (void)command; (void)opts;
     s_mqtt_pulses++;
     return 0;
 }

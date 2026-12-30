@@ -5,6 +5,7 @@
 #include "cJSON.h"
 
 #include "cJSON.h"
+#include "cmd_mqtt.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,6 +18,9 @@ extern "C" {
  * and exports its path to every plugin process. Plugins send:
  *   1. Reply datagrams (1.4): {"id": "<req_id>", "ok": true|false, "reason": "..."}
  *   2. State datagrams (1.5): {"reporter": "<plugin_id>", "session": N, "seq": N, "states": [...]}
+ *   3. MQTT publish datagrams: {"action": "mqtt_publish", "reporter": "<plugin_id>",
+ *      "topic": "...", "payload": "...", "mode": "publish"|"pulse",
+ *      "offPayload": "...", "pulseMs": N, "qos": 0|1, "retain": true|false}
  */
 
 #define PLUGIN_IPC_SOCK_NAME "hub.sock"
@@ -80,6 +84,11 @@ int plugin_ipc_on_reply(const char *req_id, plugin_ipc_reply_fn fn, void *arg);
 /* The request with a listener was not sent: 1 when fn was still to be called (it is not: arg is the
  * caller's again) */
 int plugin_ipc_take_back(const char *req_id);
+
+/* Decoupled handler for "mqtt_publish" datagrams (registered by hub_mqtt_init so unit tests
+ * that do not link hub_mqtt.c continue to build). Returns 0 on success, negative on error. */
+typedef int (*plugin_ipc_mqtt_handler_t)(const char *reporter, const cmd_mqtt_opts_t *opts);
+void plugin_ipc_set_mqtt_handler(plugin_ipc_mqtt_handler_t handler);
 
 /* Gives up on a tracked request: its slot is free again, a later reply is ignored. */
 void plugin_ipc_forget(const char *req_id);

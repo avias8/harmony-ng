@@ -63,6 +63,11 @@ static uint64_t s_next_id = 1;
 static unsigned s_run_tag = 0;
 static __thread int t_track_wait = 0; /* 1 tracked, 2 only with a free slot */
 static __thread int t_track_data = 0;
+static plugin_ipc_mqtt_handler_t s_mqtt_handler = NULL;
+
+void plugin_ipc_set_mqtt_handler(plugin_ipc_mqtt_handler_t handler) {
+    s_mqtt_handler = handler;
+}
 
 void plugin_ipc_track_begin(void) {
     t_track_wait = 1;
@@ -858,6 +863,103 @@ static void handle_now_playing_datagram(const cJSON *obj) {
     plugin_ipc_set_now_playing(reporter, np, 1);
 }
 
+static void mqtt_warn_throttled(const char *reporter, const char *why) {
+    static struct {
+        char id[64];
+        long long ms;
+    } warned[16];
+    long long now = mono_ms();
+    int k = 0;
+    for (int i = 0; i < 16; i++) {
+        if (strcmp(warned[i].id, reporter) == 0) { k = i; break; }
+        if (warned[i].ms < warned[k].ms) k = i;
+    }
+    if (strcmp(warned[k].id, reporter) != 0 || !warned[k].ms || now - warned[k].ms >= 60000) {
+        printf("[!] Plugin '%s' mqtt_publish refused: %s\n", reporter, why);
+        snprintf(warned[k].id, sizeof(warned[k].id), "%s", reporter);
+        warned[k].ms = now ? now : 1;
+    }
+}
+
+static void handle_mqtt_datagram(const cJSON *obj) {
+    const char *reporter = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "reporter"));
+    if (!reporter || !plugin_mgr_is_safe_id(reporter)) return;
+
+    const cJSON *jtop = cJSON_GetObjectItemCaseSensitive(obj, "topic");
+    if (!cmd_mqtt_topic_ok(jtop)) {
+        mqtt_warn_throttled(reporter, "topic must be 1..255 bytes without control characters or wildcards (+, #)");
+        return;
+    }
+    const cJSON *jpl = cJSON_GetObjectItemCaseSensitive(obj, "payload");
+    if (jpl && !cJSON_IsNull(jpl) && !cmd_mqtt_payload_ok(jpl)) {
+        mqtt_warn_throttled(reporter, "payload must be a string up to 2048 bytes without control characters");
+        return;
+    }
+    const cJSON *joff = cJSON_GetObjectItemCaseSensitive(obj, "offPayload");
+    if (joff && !cJSON_IsNull(joff) && !cmd_mqtt_payload_ok(joff)) {
+        mqtt_warn_throttled(reporter, "offPayload must be a string up to 2048 bytes without control characters");
+        return;
+    }
+    int mode = CMD_MQTT_MODE_PUBLISH; /* IPC defaults to single publish */
+    const cJSON *jmode = cJSON_GetObjectItemCaseSensitive(obj, "mode");
+    if (jmode && !cJSON_IsNull(jmode) && !(cJSON_IsString(jmode) && !jmode->valuestring[0])) {
+        int m = cJSON_IsString(jmode) ? cmd_mqtt_mode_from_name(jmode->valuestring) : -1;
+        if (m < 0) {
+            mqtt_warn_throttled(reporter, "mode must be publish or pulse");
+            return;
+        }
+        mode = m;
+    }
+    int pulse_ms = 1000;
+    const cJSON *jpms = cJSON_GetObjectItemCaseSensitive(obj, "pulseMs");
+    if (jpms && !cJSON_IsNull(jpms)) {
+        if (!cmd_mqtt_pulse_ok(jpms, &pulse_ms)) {
+            mqtt_warn_throttled(reporter, "pulseMs must be an integer between 1 and 60000");
+            return;
+        }
+    }
+    int qos = 0;
+    const cJSON *jq = cJSON_GetObjectItemCaseSensitive(obj, "qos");
+    if (jq && !cJSON_IsNull(jq)) {
+        if (!cmd_mqtt_qos_ok(jq, &qos)) {
+            mqtt_warn_throttled(reporter, "qos must be 0 or 1");
+            return;
+        }
+    }
+    int retain = 0;
+    const cJSON *jr = cJSON_GetObjectItemCaseSensitive(obj, "retain");
+    if (jr && !cJSON_IsNull(jr)) {
+        if (!cJSON_IsBool(jr)) {
+            mqtt_warn_throttled(reporter, "retain must be a boolean");
+            return;
+        }
+        retain = cJSON_IsTrue(jr) ? 1 : 0;
+    }
+
+    if (!s_mqtt_handler) {
+        mqtt_warn_throttled(reporter, "MQTT handler not registered");
+        return;
+    }
+
+    cmd_mqtt_opts_t opts;
+    memset(&opts, 0, sizeof(opts));
+    opts.topic = jtop->valuestring;
+    opts.payload = (jpl && cJSON_IsString(jpl)) ? jpl->valuestring : NULL;
+    opts.off_payload = (joff && cJSON_IsString(joff)) ? joff->valuestring : NULL;
+    opts.mode = mode;
+    opts.pulse_ms = pulse_ms;
+    opts.qos = qos;
+    opts.retain = retain;
+    opts.expand = 0; /* literal topic/payload from plugin binaries */
+
+    int rc = s_mqtt_handler(reporter, &opts);
+    if (rc == -3) {
+        mqtt_warn_throttled(reporter, "topic is subscribed by the Hub");
+    } else if (rc != 0) {
+        mqtt_warn_throttled(reporter, "MQTT broker not connected or disabled");
+    }
+}
+
 void plugin_ipc_poll(void) {
     if (s_fd < 0) return;
 
@@ -877,7 +979,10 @@ void plugin_ipc_poll(void) {
             continue;
         }
 
-        if (cJSON_GetObjectItemCaseSensitive(obj, "id")) {
+        const char *action = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(obj, "action"));
+        if (action && strcmp(action, "mqtt_publish") == 0) {
+            handle_mqtt_datagram(obj);
+        } else if (cJSON_GetObjectItemCaseSensitive(obj, "id")) {
             handle_reply_datagram(obj);
         } else if (cJSON_GetObjectItemCaseSensitive(obj, "reporter") &&
                    (cJSON_GetObjectItemCaseSensitive(obj, "now_playing") ||

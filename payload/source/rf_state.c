@@ -482,6 +482,7 @@ void rf_slot_forget(uint8_t slot) {
     v->config_version = 0;
     v->caps = 0;
     v->caps9 = 0;
+    v->caps13 = 0;
     v->plugin_api = 0;
     v->theme_api = 0;
     v->max_activities = 0;
@@ -1425,6 +1426,10 @@ int rf_state_version_json(int slot, char *buf, size_t len) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"caps9\":%u", (unsigned)v->caps9);
     }
+    if (v->caps13) {
+        size_t el = strlen(extra);
+        snprintf(extra + el, sizeof(extra) - el, ",\"caps13\":%u", (unsigned)v->caps13);
+    }
     if (v->plugin_api) {
         size_t el = strlen(extra);
         snprintf(extra + el, sizeof(extra) - el, ",\"plugin_api\":%u", (unsigned)v->plugin_api);
@@ -1543,6 +1548,7 @@ void rf_state_load_version_file(int slot) {
             cJSON *jcv = cJSON_GetObjectItem(vroot, "config_version");
             cJSON *jcaps = cJSON_GetObjectItem(vroot, "caps");
             cJSON *jcaps9 = cJSON_GetObjectItem(vroot, "caps9");
+            cJSON *jcaps13 = cJSON_GetObjectItem(vroot, "caps13");
             cJSON *jplugin_api = cJSON_GetObjectItem(vroot, "plugin_api");
             cJSON *jtheme_api = cJSON_GetObjectItem(vroot, "theme_api");
             cJSON *jmax_acts = cJSON_GetObjectItem(vroot, "max_activities");
@@ -1560,6 +1566,7 @@ void rf_state_load_version_file(int slot) {
                 v->caps = rf_caps_from_file((uint32_t)jcaps->valueint, !schema ? 0 : cJSON_IsNumber(schema) ? schema->valueint : -1);
             }
             if (cJSON_IsNumber(jcaps9) && jcaps9->valueint >= 0 && jcaps9->valueint < 256) v->caps9 = (uint8_t)jcaps9->valueint;
+            if (cJSON_IsNumber(jcaps13) && jcaps13->valueint >= 0 && jcaps13->valueint < 256) v->caps13 = (uint8_t)jcaps13->valueint;
             if (cJSON_IsNumber(jplugin_api) && jplugin_api->valueint >= 0 && jplugin_api->valueint < 256) v->plugin_api = (uint8_t)jplugin_api->valueint;
             if (cJSON_IsNumber(jtheme_api) && jtheme_api->valueint >= 0 && jtheme_api->valueint < 256) v->theme_api = (uint8_t)jtheme_api->valueint;
             if (cJSON_IsNumber(jmax_acts) && jmax_acts->valueint > 0 && jmax_acts->valueint < 256) v->max_activities = (uint8_t)jmax_acts->valueint;

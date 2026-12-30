@@ -62,11 +62,11 @@ export interface SearchOnlineIconsOptions {
  * The companion catalog repository (Harmony-NG/icon-catalog), through the jsDelivr CDN: cached
  * near the user and not limited as GitHub's raw host is.
  */
-export const ICON_CATALOG_BASE_URL = 'https://cdn.jsdelivr.net/gh/Harmony-NG/icon-catalog@main';
+export const ICON_CATALOG_BASE_URL = 'https://cdn.jsdelivr.net/gh/Harmony-NG/icon-catalog@v2';
 
 /** The same files from GitHub itself, read when the CDN does not answer. */
 export const ICON_CATALOG_FALLBACK_URL =
-  'https://raw.githubusercontent.com/Harmony-NG/icon-catalog/main';
+  'https://raw.githubusercontent.com/Harmony-NG/icon-catalog/v2';
 
 export const ICON_CATALOG_MANIFEST_URL = `${ICON_CATALOG_BASE_URL}/manifest.json`;
 

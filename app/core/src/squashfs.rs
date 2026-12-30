@@ -15,6 +15,8 @@ const META: usize = 8192;
 const NO_FRAGMENT: u32 = u32::MAX;
 /// The largest file read: what is wanted from the image is a few KB.
 const MAX_FILE: usize = 4 * 1024 * 1024;
+/// Logitech's Bluetooth PSKEY firmware files extracted from `root.bin` during stock switch.
+pub const STOCK_FIRMWARE: [&str; 3] = ["csr8811-a06.psr", "csr8811-a08.psr", "csr8811-a08-pb1.psr"];
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum ImageError {
@@ -101,19 +103,29 @@ impl<'a> Meta<'a> {
 
     fn take(&mut self, len: usize) -> Result<Vec<u8>> {
         let end = self.at.checked_add(len).ok_or(Damaged)?;
+        let mut prev_short = false;
         while self.data.len() < end {
+            if prev_short {
+                return Err(Damaged);
+            }
             let header = u16_at(self.image, self.next)?;
             let size = usize::from(header & 0x7fff);
-            let block = slice(self.image, self.next + 2, size)?;
-            if header & 0x8000 != 0 {
+            let block_start = self.next.checked_add(2).ok_or(Damaged)?;
+            let block = slice(self.image, block_start, size)?;
+            let got = if header & 0x8000 != 0 {
                 self.data.extend_from_slice(block);
+                block.len()
             } else {
-                self.data.extend(unpack(block, META)?);
-            }
+                let unpacked = unpack(block, META)?;
+                let n = unpacked.len();
+                self.data.extend(unpacked);
+                n
+            };
             if size == 0 {
                 return Err(Damaged);
             }
-            self.next += 2 + size;
+            prev_short = got < META;
+            self.next = block_start.checked_add(size).ok_or(Damaged)?;
         }
         let out = self.data[self.at..end].to_vec();
         self.at = end;
@@ -305,7 +317,7 @@ impl<'a> Image<'a> {
             }
             let data = self.data_block(at, word, want)?;
             out.extend_from_slice(slice(&data, 0, want)?);
-            at += (word & 0xff_ffff) as usize;
+            at = at.checked_add((word & 0xff_ffff) as usize).ok_or(Damaged)?;
         }
         if fragment != NO_FRAGMENT {
             if fragment >= self.fragment_count {
@@ -313,7 +325,11 @@ impl<'a> Image<'a> {
             }
             // The table lists its metadata blocks, 512 fragments of 16 bytes in each.
             let index = fragment as usize;
-            let table = offset_at(self.data, self.fragments + index / 512 * 8)?;
+            let table_off = (index / 512)
+                .checked_mul(8)
+                .and_then(|o| self.fragments.checked_add(o))
+                .ok_or(Damaged)?;
+            let table = offset_at(self.data, table_off)?;
             let entry = Meta::new(self.data, table, index % 512 * 16).take(16)?;
             let want = size - out.len();
             let end = offset.checked_add(want).ok_or(Damaged)?;
@@ -470,13 +486,53 @@ mod tests {
         assert_eq!(unpack(&packed[..4], 64), Err(Damaged));
     }
 
+    #[test]
+    fn fragment_table_offset_overflow_returns_damaged_without_panic() {
+        let mut img = fixture::firmware_image(&[("a.psr", b"first")]);
+        // Force a file inode pointing at fragment index 512, fragment_count = 513,
+        // and fragments table offset near u64::MAX so self.fragments + (512 / 512) * 8 overflows.
+        img[16..20].copy_from_slice(&513u32.to_le_bytes());
+        img[80..88].copy_from_slice(&(u64::MAX - 4).to_le_bytes());
+        let inode_table = u64::from_le_bytes(img[64..72].try_into().unwrap()) as usize;
+        // Locate the first regular file inode (type 2) in the fixture's uncompressed inode metadata.
+        let meta_start = inode_table + 2;
+        let meta_len =
+            (u16::from_le_bytes([img[inode_table], img[inode_table + 1]]) & 0x7fff) as usize;
+        let meta = &mut img[meta_start..meta_start + meta_len];
+        let mut patched = false;
+        for pos in 0..meta.len().saturating_sub(32) {
+            let kind = u16::from_le_bytes([meta[pos], meta[pos + 1]]);
+            let frag = u32::from_le_bytes(meta[pos + 20..pos + 24].try_into().unwrap());
+            let fsize = u32::from_le_bytes(meta[pos + 28..pos + 32].try_into().unwrap());
+            if kind == 2 && frag == 0 && fsize == 5 {
+                meta[pos + 20..pos + 24].copy_from_slice(&512u32.to_le_bytes());
+                patched = true;
+                break;
+            }
+        }
+        assert!(patched, "fixture file inode not found");
+        assert_eq!(Image::open(&img).unwrap().read(NAME), Err(Damaged));
+    }
+
+    #[test]
+    fn truncated_middle_metadata_block_returns_damaged() {
+        let mut data = Vec::new();
+        // First metadata block: uncompressed, 16 bytes (< META), followed by a second block.
+        data.extend_from_slice(&(0x8000u16 | 16u16).to_le_bytes());
+        data.extend_from_slice(&[0xAA; 16]);
+        data.extend_from_slice(&(0x8000u16 | 16u16).to_le_bytes());
+        data.extend_from_slice(&[0xBB; 16]);
+        let mut meta = Meta::new(&data, 0, 0);
+        assert_eq!(meta.take(20), Err(Damaged));
+    }
+
     /// `HNG_TEST_ROOT_BIN`: the `root.bin` of a real backup. Only sizes are printed.
     #[test]
     #[ignore = "needs the root.bin of a private backup"]
     fn a_real_backup() {
         let data = std::fs::read(std::env::var_os("HNG_TEST_ROOT_BIN").unwrap()).unwrap();
         let image = Image::open(&data).unwrap();
-        for name in crate::hub::system::STOCK_FIRMWARE {
+        for name in super::STOCK_FIRMWARE {
             let file = image.read(&format!("lib/firmware/{name}")).unwrap();
             println!("{name}: {} bytes", file.len());
         }
