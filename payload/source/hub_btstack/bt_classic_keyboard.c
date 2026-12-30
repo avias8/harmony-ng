@@ -197,7 +197,10 @@ static void ckbd_extract_sdp_hid_desc(const uint8_t *list, uint16_t list_len) {
                 de_type_t t = des_iterator_get_type(&inner);
                 uint8_t *el = des_iterator_get_element(&inner);
                 if (!have_type && t == DE_UINT) {
-                    if (de_element_get_uint8(el) == 0x22) dtype = 0x22;
+                    uint32_t hsz = de_get_header_size(el);
+                    uint32_t dsz = de_get_data_size(el);
+                    if (dsz == 1 && (size_t)(el - list) + hsz + 1 <= list_len && el[hsz] == 0x22)
+                        dtype = 0x22;
                     have_type = true;
                 } else if (have_type && dtype == 0x22 && t == DE_STRING) {
                     uint32_t hsz = de_get_header_size(el);
