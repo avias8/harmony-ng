@@ -29,6 +29,7 @@
 #include "bt_switch.h"
 #include "bt_classic_input.h"
 #include "bt_classic_keyboard.h"
+#include "classic/sdp_client.h"
 #include "bt_reply.h"
 #include "bt_wake_send.h"
 
@@ -728,6 +729,20 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             bt_classic_keyboard_inquiry_complete();
             break;
 
+        case HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE: {
+            if (size >= 9 && packet[2] == ERROR_CODE_SUCCESS) {
+                bd_addr_t rn_addr;
+                reverse_bd_addr(&packet[3], rn_addr);
+                char rn_name[249];
+                size_t rn_max = (size_t)(size - 9);
+                if (rn_max > sizeof(rn_name) - 1) rn_max = sizeof(rn_name) - 1;
+                memcpy(rn_name, &packet[9], rn_max);
+                rn_name[rn_max] = '\0';
+                bt_classic_keyboard_on_remote_name(rn_addr, rn_name);
+            }
+            break;
+        }
+
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
@@ -1318,8 +1333,9 @@ int main(int argc, const char *argv[]) {
     sm_set_authentication_requirements(SM_AUTHREQ_BONDING);
     sm_set_encryption_key_size_range(7, 16);
 
-    // 7. SDP Server & Records
+    // 7. SDP Server & Records (and SDP Client for Classic keyboard descriptors)
     sdp_init();
+    sdp_client_init();
 
     // 7a. HID Device SDP record: built with its pages by sdp_register_hid() below
     s_hid_sdp_handle = sdp_create_service_record_handle();

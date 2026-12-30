@@ -495,6 +495,8 @@ void update_status(const char *state_str) {
     v.classic_keyboard_connected = bt_classic_keyboard_connected();
     v.classic_keyboard_pairing = bt_classic_keyboard_pairing();
     v.classic_keyboard_scanning = bt_classic_keyboard_scanning();
+    v.classic_keyboard_has_battery = bt_classic_keyboard_has_battery();
+    v.classic_keyboard_battery = bt_classic_keyboard_battery();
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));

@@ -120,10 +120,13 @@ void bt_status_write(FILE *f, const bt_status_view_t *v) {
         put_str(f, v->classic_keyboard_addr);
         fprintf(f, ", \"name\": ");
         put_str(f, v->classic_keyboard_name);
-        fprintf(f, ", \"connected\": %s, \"pairing\": %s, \"scanning\": %s},\n",
+        fprintf(f, ", \"connected\": %s, \"pairing\": %s, \"scanning\": %s",
                 v->classic_keyboard_connected ? "true" : "false",
                 v->classic_keyboard_pairing ? "true" : "false",
                 v->classic_keyboard_scanning ? "true" : "false");
+        if (v->classic_keyboard_has_battery)
+            fprintf(f, ", \"battery\": %d", v->classic_keyboard_battery);
+        fprintf(f, "},\n");
     }
     fprintf(f, "  \"hosts\": [\n");
     for (int i = 0; i < v->nhosts && i < BT_STATUS_MAX_HOSTS; i++) {

@@ -92,6 +92,8 @@ typedef struct {
     bool classic_keyboard_connected;
     bool classic_keyboard_pairing;
     bool classic_keyboard_scanning;
+    bool classic_keyboard_has_battery;
+    int classic_keyboard_battery;
     int nhosts;
     bt_status_host_t hosts[BT_STATUS_MAX_HOSTS];
 } bt_status_view_t;

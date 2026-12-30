@@ -89,9 +89,10 @@ typedef struct {
     cJSON *held_binding;
 } bt_input_t;
 
-/* The Classic HID remote (bt_classic_input.c), after the BLE links. It has no wake to wait out. */
-#define BT_INPUT_CLASSIC BT_INPUT_MAX
-static bt_input_t s_inputs[BT_INPUT_MAX + 1] = {[0 ... BT_INPUT_MAX - 1] = {.wake_grace_active = true}};
+/* The Classic HID remote (bt_classic_input.c) and keyboard consumer input, after the BLE links. */
+#define BT_INPUT_CLASSIC  BT_INPUT_MAX
+#define BT_INPUT_KEYBOARD (BT_INPUT_CLASSIC + 1)
+static bt_input_t s_inputs[BT_INPUT_MAX + 2] = {[0 ... BT_INPUT_MAX - 1] = {.wake_grace_active = true}};
 
 static void dispatch_button_event(bt_input_t *in, const char *btn, int is_press);
 static void release_hosts_unless_held(const bt_input_t *in);
@@ -191,6 +192,11 @@ static const struct { uint16_t usage; const char *name; } k_consumer_btns[] = {
     {0x00B3, "fast_forward"},
     {0x00B2, "record"},
     {0x00B7, "stop"},
+    {0x00B5, "next_track"},
+    {0x00B6, "prev_track"},
+    {0x006F, "brightness_up"},
+    {0x0070, "brightness_down"},
+    {0x019E, "lock"},
 };
 
 static const char *consumer_btn_name(uint16_t cc) {
@@ -1677,6 +1683,11 @@ static bool keyboard_input_from(const bd_addr_t src_addr, const uint8_t *val, ui
     if (changed) keyboard_wait_up = true;
     const uint8_t *keys = ble_keyboard_report(val, len, hids);
     if (!keys) {
+        if ((hids && len >= 3 && val[0] == 0x02) || (!hids && len == 2)) {
+            uint16_t cc = hids ? (uint16_t)(val[1] | ((uint16_t)val[2] << 8))
+                               : (uint16_t)(val[0] | ((uint16_t)val[1] << 8));
+            return bt_remote_keyboard_consumer(src_addr, cc);
+        }
         if (len == (hids ? 9 : 8) && (!hids || val[0] <= 1)) {
             keyboard_end();
             keyboard_wait_up = true;
@@ -1728,6 +1739,174 @@ static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
 
 bool bt_remote_keyboard_report(const bd_addr_t src_addr, const uint8_t *val, uint16_t len, bool hids) {
     return keyboard_input_from(src_addr, val, len, hids);
+}
+
+/* Keyboard Consumer Control routing (Classic BT + BLE):
+ *   1. User map override in bt_remote_map.json
+ *   2. Smart activity default (Volume/Mute -> AVR/TV, Home/Media -> main device)
+ *   3. Raw BT HID Consumer Control report to the activity's keyboard target host (if BT_PAGE_MEDIA) */
+enum { KBD_CC_NONE = 0, KBD_CC_MAP, KBD_CC_DEFAULT, KBD_CC_RAW_HOST };
+static uint16_t s_kbd_cc_active;
+static int s_kbd_cc_mode;
+static uint16_t s_kbd_cc_cid;
+static char s_kbd_cc_btn[32];
+static cJSON *s_kbd_cc_held;
+
+static void kbd_cc_send_default(int press) {
+    if (!s_kbd_cc_held) return;
+    cJSON *action = cJSON_GetObjectItemCaseSensitive(s_kbd_cc_held, "action");
+    if (action && cJSON_SetValuestring(action, press == 2 ? "hold" : press ? "press" : "release")) {
+        char *body = cJSON_PrintUnformatted(s_kbd_cc_held);
+        if (body) trigger_http_post("/api/ir-send", body);
+        cJSON_free(body);
+    }
+    if (!press) {
+        cJSON_Delete(s_kbd_cc_held);
+        s_kbd_cc_held = NULL;
+    }
+}
+
+static bool kbd_cc_repeatable(const char *btn) {
+    return btn && (!strcmp(btn, "vol_up") || !strcmp(btn, "vol_down") ||
+                   !strcmp(btn, "fast_forward") || !strcmp(btn, "rewind"));
+}
+
+static void kbd_cc_hold_handler(btstack_timer_source_t *ts) {
+    bt_input_t *in = (bt_input_t *)btstack_run_loop_get_timer_context(ts);
+    if (!in || !s_kbd_cc_active) return;
+    if (s_kbd_cc_mode == KBD_CC_DEFAULT) {
+        kbd_cc_send_default(2);
+    } else if (s_kbd_cc_mode == KBD_CC_MAP) {
+        dispatch_button_event(in, s_kbd_cc_btn, 2);
+    } else {
+        return;
+    }
+    in->hold_timer_active = true;
+    input_timer_start(in, &in->hold_timer, kbd_cc_hold_handler, REMOTE_HOLD_EVERY_MS);
+}
+
+static void kbd_cc_release(void) {
+    bt_input_t *in = &s_inputs[BT_INPUT_KEYBOARD];
+    if (in->hold_timer_active) {
+        btstack_run_loop_remove_timer(&in->hold_timer);
+        in->hold_timer_active = false;
+    }
+    if (s_kbd_cc_mode == KBD_CC_DEFAULT) {
+        kbd_cc_send_default(0);
+    } else if (s_kbd_cc_mode == KBD_CC_MAP && s_kbd_cc_btn[0]) {
+        dispatch_button_event(in, s_kbd_cc_btn, 0);
+    } else if (s_kbd_cc_mode == KBD_CC_RAW_HOST && s_kbd_cc_cid) {
+        const uint8_t up[4] = {0xa1, 0x02, 0x00, 0x00};
+        bt_hid_send_report(s_kbd_cc_cid, up, sizeof(up));
+    }
+    s_kbd_cc_active = 0;
+    s_kbd_cc_mode = KBD_CC_NONE;
+    s_kbd_cc_cid = 0;
+    s_kbd_cc_btn[0] = '\0';
+}
+
+static uint16_t kbd_cc_media_cid(const cJSON *keyboard, const char *act_id) {
+    const cJSON *targets = cJSON_GetObjectItemCaseSensitive(keyboard, "targets");
+    const cJSON *id = cJSON_GetObjectItemCaseSensitive(targets, act_id);
+    if (!cJSON_IsString(id) || !id->valuestring[0]) return 0;
+    bd_addr_t host_addr;
+    if (!activity_device_host(act_id, id->valuestring, host_addr)) return 0;
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        const host_conn_t *h = &g_hosts[i];
+        if (h->connected && !memcmp(h->addr, host_addr, 6) &&
+            h->profile == BT_PROFILE_KEYBOARD && (host_pages_effective(h) & BT_PAGE_MEDIA)) {
+            return h->hid_cid;
+        }
+    }
+    return 0;
+}
+
+bool bt_remote_keyboard_consumer(const bd_addr_t src_addr, uint16_t usage) {
+    bool changed = map_identity.st_ino && !keyboard_file_current(MAP_FILE, &map_identity);
+    if (changed) bt_remote_invalidate_map();
+    cJSON *map = get_cached_map();
+    if (!map && (map_identity.st_ino || access(MAP_FILE, F_OK) == 0)) return true;
+    cJSON *keyboard = cJSON_GetObjectItemCaseSensitive(map, "keyboard");
+    cJSON *source = cJSON_GetObjectItemCaseSensitive(keyboard, "source");
+    bd_addr_t addr;
+    if (!cJSON_IsString(source) || !parse_bd_addr(source->valuestring, addr) ||
+        is_null_bd_addr(addr) || memcmp(src_addr, addr, 6)) {
+        if (usage == 0 && s_kbd_cc_active) kbd_cc_release();
+        return false;
+    }
+
+    if (usage == 0) {
+        if (s_kbd_cc_active) kbd_cc_release();
+        return true;
+    }
+    if (usage == s_kbd_cc_active) return true;
+    if (s_kbd_cc_active) kbd_cc_release();
+
+    const char *btn = consumer_btn_name(usage);
+    if (!btn) btn = bt_remote_generic_name(usage);
+    snprintf(s_kbd_cc_btn, sizeof(s_kbd_cc_btn), "%s", btn);
+    s_kbd_cc_active = usage;
+
+    bt_input_t *in = &s_inputs[BT_INPUT_KEYBOARD];
+    char ctx[64];
+    bt_press_ctx(s_kbd_cc_btn, ctx, sizeof(ctx));
+    char act_id[32];
+    bt_ctx_activity(ctx, act_id, sizeof(act_id));
+
+    /* Priority 1: explicit user mapping in bt_remote_map.json */
+    if (bt_resolve_btn_obj(s_kbd_cc_btn, ctx)) {
+        s_kbd_cc_mode = KBD_CC_MAP;
+        dispatch_button_event(in, s_kbd_cc_btn, 1);
+        if (kbd_cc_repeatable(s_kbd_cc_btn)) {
+            in->hold_timer_active = true;
+            input_timer_start(in, &in->hold_timer, kbd_cc_hold_handler, REMOTE_HOLD_FIRST_MS);
+        }
+        return true;
+    }
+
+    /* Priority 2: smart activity default (Volume/Mute -> AVR/TV, Home/Media -> main device) */
+    cJSON *def = keyboard_default_binding(s_kbd_cc_btn, act_id);
+    if (def) {
+        const char *target = id_str(def, "deviceId");
+        const char *cmd = id_str(def, "command");
+        if (target[0] && cmd[0]) {
+            const char *fields[] = { "commandId", "transport", "plugin" };
+            cJSON *req = cJSON_CreateObject();
+            bool ok = req && cJSON_AddStringToObject(req, "deviceId", target) &&
+                      cJSON_AddStringToObject(req, "command", cmd) &&
+                      bd_add_origin(req, s_kbd_cc_btn);
+            for (size_t i = 0; ok && i < sizeof(fields) / sizeof(fields[0]); i++) {
+                cJSON *v = cJSON_GetObjectItemCaseSensitive(def, fields[i]);
+                if (v && (!cJSON_IsString(v) || !cJSON_AddStringToObject(req, fields[i], v->valuestring))) ok = false;
+            }
+            if (ok) {
+                s_kbd_cc_held = req;
+                s_kbd_cc_mode = KBD_CC_DEFAULT;
+                kbd_cc_send_default(1);
+                if (kbd_cc_repeatable(s_kbd_cc_btn)) {
+                    in->hold_timer_active = true;
+                    input_timer_start(in, &in->hold_timer, kbd_cc_hold_handler, REMOTE_HOLD_FIRST_MS);
+                }
+                return true;
+            }
+            cJSON_Delete(req);
+        }
+    }
+
+    /* Priority 3: raw BT HID Consumer Control fallback to target keyboard host */
+    uint16_t cid = kbd_cc_media_cid(keyboard, act_id);
+    if (cid) {
+        uint8_t report[4] = {0xa1, 0x02, (uint8_t)(usage & 0xff), (uint8_t)(usage >> 8)};
+        bt_hid_send_report(cid, report, sizeof(report));
+        s_kbd_cc_cid = cid;
+        s_kbd_cc_mode = KBD_CC_RAW_HOST;
+        return true;
+    }
+
+    s_kbd_cc_active = 0;
+    s_kbd_cc_mode = KBD_CC_NONE;
+    s_kbd_cc_btn[0] = '\0';
+    return true;
 }
 
 /* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */

@@ -1,16 +1,23 @@
 /* Classic Bluetooth (BR/EDR) HID keyboard input (bt_classic_keyboard.h). */
 #define _GNU_SOURCE
 #include "bt_classic_keyboard.h"
+#include "bt_classic_kbd_desc.h"
 #include "bt_classic_input.h"
 #include "bt_pairing.h"
 #include "bt_remote.h"
 #include "../atomic_file.h"
+#ifndef BT_FAKE_BTSTACK
+#include "classic/sdp_client.h"
+#include "classic/sdp_util.h"
+#endif
 
 #define CLASSIC_KBD_INQUIRY_UNITS 8 /* 8 x 1.28 s */
 #define CLASSIC_KBD_GIAC          0x9E8B33
 #define CLASSIC_KBD_MAX_CANDS     24
 #define CLASSIC_KBD_NAME_MAX      64
 #define CLASSIC_KBD_LOG_FIRST_N   10
+#define CLASSIC_KBD_DESC_MAX      1024
+#define CLASSIC_KBD_SDP_ATTR_MAX  1024
 
 typedef struct {
     bd_addr_t addr;
@@ -34,9 +41,24 @@ static char ckbd_pair_name[CLASSIC_KBD_NAME_MAX];
 static bd_addr_t ckbd_drop_addr;
 static char ckbd_addr_str[18];
 static int ckbd_raw_log_left;
+static bool ckbd_has_battery;
+static int ckbd_battery;
+
+static uint8_t ckbd_desc[CLASSIC_KBD_DESC_MAX];
+static uint16_t ckbd_desc_len;
+static ckbd_hid_map_t ckbd_hid_map;
 
 static ckbd_cand_t ckbd_cands[CLASSIC_KBD_MAX_CANDS];
 static int ckbd_cand_count;
+
+#ifndef BT_FAKE_BTSTACK
+static bool ckbd_sdp_active;
+static uint8_t ckbd_sdp_attr[CLASSIC_KBD_SDP_ATTR_MAX];
+static uint16_t ckbd_sdp_attr_len;
+static uint16_t ckbd_sdp_attr_id;
+static uint8_t ckbd_sdp_name_buf[CLASSIC_KBD_NAME_MAX];
+static uint16_t ckbd_sdp_name_len;
+#endif
 
 static void ckbd_status_changed(void) {
     update_status(app_state == APP_READY ? "ready" : "standby");
@@ -67,26 +89,53 @@ static void ckbd_save_state(void) {
     }
 }
 
+static void ckbd_save_desc(void) {
+    if (!ckbd_have || ckbd_desc_len == 0 || ckbd_desc_len > CLASSIC_KBD_DESC_MAX) return;
+    uint8_t buf[6 + CLASSIC_KBD_DESC_MAX];
+    memcpy(buf, ckbd_addr, 6);
+    memcpy(buf + 6, ckbd_desc, ckbd_desc_len);
+    atomic_file_write(CLASSIC_KEYBOARD_HID_FILE, buf, (size_t)(6 + ckbd_desc_len));
+}
+
+static void ckbd_load_desc(void) {
+    ckbd_desc_len = 0;
+    memset(&ckbd_hid_map, 0, sizeof(ckbd_hid_map));
+    if (!ckbd_have) return;
+    FILE *f = fopen(CLASSIC_KEYBOARD_HID_FILE, "rb");
+    if (!f) return;
+    uint8_t buf[6 + CLASSIC_KBD_DESC_MAX];
+    size_t n = fread(buf, 1, sizeof(buf), f);
+    fclose(f);
+    if (n <= 6 || memcmp(buf, ckbd_addr, 6) != 0) return;
+    ckbd_desc_len = (uint16_t)(n - 6);
+    memcpy(ckbd_desc, buf + 6, ckbd_desc_len);
+    ckbd_hid_map_parse(&ckbd_hid_map, ckbd_desc, ckbd_desc_len);
+}
+
 static void ckbd_load_state(void) {
     ckbd_have = false;
     ckbd_name[0] = '\0';
+    ckbd_has_battery = false;
+    ckbd_battery = -1;
     FILE *f = fopen(CLASSIC_KEYBOARD_FILE, "r");
-    if (!f) return;
-    char line[128] = "";
-    unsigned int b[6];
-    if (fgets(line, sizeof(line), f) &&
-        sscanf(line, "%2x:%2x:%2x:%2x:%2x:%2x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) == 6) {
-        for (int i = 0; i < 6; i++) ckbd_addr[i] = (uint8_t)b[i];
-        ckbd_have = true;
-        char *sp = strchr(line, ' ');
-        if (sp) {
-            while (*sp == ' ') sp++;
-            size_t n = strlen(sp);
-            while (n > 0 && (sp[n - 1] == '\n' || sp[n - 1] == '\r')) sp[--n] = '\0';
-            ckbd_sanitize_name(ckbd_name, sizeof(ckbd_name), sp);
+    if (f) {
+        char line[128] = "";
+        unsigned int b[6];
+        if (fgets(line, sizeof(line), f) &&
+            sscanf(line, "%2x:%2x:%2x:%2x:%2x:%2x", &b[0], &b[1], &b[2], &b[3], &b[4], &b[5]) == 6) {
+            for (int i = 0; i < 6; i++) ckbd_addr[i] = (uint8_t)b[i];
+            ckbd_have = true;
+            char *sp = strchr(line, ' ');
+            if (sp) {
+                while (*sp == ' ') sp++;
+                size_t n = strlen(sp);
+                while (n > 0 && (sp[n - 1] == '\n' || sp[n - 1] == '\r')) sp[--n] = '\0';
+                ckbd_sanitize_name(ckbd_name, sizeof(ckbd_name), sp);
+            }
         }
+        fclose(f);
     }
-    fclose(f);
+    ckbd_load_desc();
 }
 
 static bool ckbd_is_known_host_or_remote(const bd_addr_t addr) {
@@ -123,6 +172,140 @@ const char *bt_classic_keyboard_name(void) { return ckbd_name; }
 bool bt_classic_keyboard_connected(void) { return ckbd_cid != 0; }
 bool bt_classic_keyboard_pairing(void) { return ckbd_pairing; }
 bool bt_classic_keyboard_scanning(void) { return ckbd_scanning; }
+bool bt_classic_keyboard_has_battery(void) { return ckbd_has_battery; }
+int bt_classic_keyboard_battery(void) { return ckbd_has_battery ? ckbd_battery : -1; }
+
+#ifndef BT_FAKE_BTSTACK
+/* Extract type-0x22 Report Descriptor bytes from SDP attribute 0x0206 (HIDDescriptorList). */
+static void ckbd_extract_sdp_hid_desc(const uint8_t *list, uint16_t list_len) {
+    if (!list || list_len < 4) return;
+    des_iterator_t outer;
+    if (!des_iterator_init(&outer, (uint8_t *)list)) return;
+    while (des_iterator_has_more(&outer)) {
+        if (des_iterator_get_type(&outer) == DE_DES) {
+            uint8_t *entry = des_iterator_get_element(&outer);
+            des_iterator_t inner;
+            if (!des_iterator_init(&inner, entry)) {
+                des_iterator_next(&outer);
+                continue;
+            }
+            uint32_t dtype = 0;
+            bool have_type = false;
+            while (des_iterator_has_more(&inner)) {
+                de_type_t t = des_iterator_get_type(&inner);
+                uint8_t *el = des_iterator_get_element(&inner);
+                if (!have_type && t == DE_UINT) {
+                    if (de_element_get_uint8(el) == 0x22) dtype = 0x22;
+                    have_type = true;
+                } else if (have_type && dtype == 0x22 && t == DE_STRING) {
+                    uint32_t hsz = de_get_header_size(el);
+                    uint32_t dsz = de_get_data_size(el);
+                    if (dsz > 0 && dsz <= CLASSIC_KBD_DESC_MAX &&
+                        (size_t)(el - list) + hsz + dsz <= list_len) {
+                        ckbd_desc_len = (uint16_t)dsz;
+                        memcpy(ckbd_desc, el + hsz, dsz);
+                        ckbd_hid_map_parse(&ckbd_hid_map, ckbd_desc, ckbd_desc_len);
+                        ckbd_save_desc();
+                        char msg[128];
+                        snprintf(msg, sizeof(msg),
+                                 "Classic HID keyboard: SDP HID descriptor %u bytes (%d consumer fields)",
+                                 (unsigned)ckbd_desc_len, ckbd_hid_map.nfields);
+                        log_msg(msg);
+                        return;
+                    }
+                }
+                des_iterator_next(&inner);
+            }
+        }
+        des_iterator_next(&outer);
+    }
+}
+
+static void ckbd_extract_sdp_service_name(const uint8_t *attr, uint16_t attr_len) {
+    if (ckbd_name[0] || !attr || attr_len < 2) return;
+    if (de_get_element_type(attr) != DE_STRING) return;
+    uint32_t hsz = de_get_header_size(attr);
+    uint32_t dsz = de_get_data_size(attr);
+    if (dsz == 0 || hsz + dsz > attr_len) return;
+    char tmp[CLASSIC_KBD_NAME_MAX];
+    size_t copy = dsz < sizeof(tmp) - 1 ? dsz : sizeof(tmp) - 1;
+    memcpy(tmp, attr + hsz, copy);
+    tmp[copy] = '\0';
+    ckbd_sanitize_name(ckbd_name, sizeof(ckbd_name), tmp);
+    if (ckbd_name[0]) {
+        ckbd_save_state();
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Classic HID keyboard: SDP service name '%s'", ckbd_name);
+        log_msg(msg);
+        ckbd_status_changed();
+    }
+}
+
+static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
+    UNUSED(packet_type);
+    UNUSED(channel);
+    UNUSED(size);
+    uint8_t ev = hci_event_packet_get_type(packet);
+    if (ev == SDP_EVENT_QUERY_ATTRIBUTE_BYTE) {
+        uint16_t attr_id = sdp_event_query_attribute_byte_get_attribute_id(packet);
+        uint16_t attr_len = sdp_event_query_attribute_byte_get_attribute_length(packet);
+        uint16_t offset = sdp_event_query_attribute_byte_get_data_offset(packet);
+        uint8_t data = sdp_event_query_attribute_byte_get_data(packet);
+        if (attr_id == BLUETOOTH_ATTRIBUTE_HID_DESCRIPTOR_LIST && attr_len <= CLASSIC_KBD_SDP_ATTR_MAX) {
+            if (offset == 0) {
+                ckbd_sdp_attr_id = attr_id;
+                ckbd_sdp_attr_len = 0;
+            }
+            if (offset < CLASSIC_KBD_SDP_ATTR_MAX) {
+                ckbd_sdp_attr[offset] = data;
+                if (offset + 1 > ckbd_sdp_attr_len) ckbd_sdp_attr_len = (uint16_t)(offset + 1);
+            }
+            if (offset + 1 == attr_len) {
+                ckbd_extract_sdp_hid_desc(ckbd_sdp_attr, ckbd_sdp_attr_len);
+            }
+        } else if (attr_id == 0x0100 && attr_len <= CLASSIC_KBD_NAME_MAX) {
+            if (offset == 0) ckbd_sdp_name_len = 0;
+            if (offset < CLASSIC_KBD_NAME_MAX) {
+                ckbd_sdp_name_buf[offset] = data;
+                if (offset + 1 > ckbd_sdp_name_len) ckbd_sdp_name_len = (uint16_t)(offset + 1);
+            }
+            if (offset + 1 == attr_len) {
+                ckbd_extract_sdp_service_name(ckbd_sdp_name_buf, ckbd_sdp_name_len);
+            }
+        }
+    } else if (ev == SDP_EVENT_QUERY_COMPLETE) {
+        uint8_t status = sdp_event_query_complete_get_status(packet);
+        ckbd_sdp_active = false;
+        if (ckbd_desc_len == 0) {
+            char msg[128];
+            snprintf(msg, sizeof(msg),
+                     "Classic HID keyboard: SDP query finished (status=0x%02x, no HID descriptor)",
+                     status);
+            log_msg(msg);
+        }
+    }
+}
+
+static void ckbd_start_metadata_queries(void) {
+    if (!ckbd_have) return;
+    if (!ckbd_name[0]) {
+        gap_remote_name_request(ckbd_addr, 0x01, 0);
+    }
+    if (ckbd_desc_len == 0 && !ckbd_sdp_active) {
+        ckbd_sdp_active = true;
+        ckbd_sdp_attr_len = 0;
+        ckbd_sdp_name_len = 0;
+        uint8_t err = sdp_client_query_uuid16(&ckbd_sdp_cb, ckbd_addr,
+                                              BLUETOOTH_SERVICE_CLASS_HUMAN_INTERFACE_DEVICE_SERVICE);
+        if (err != ERROR_CODE_SUCCESS) {
+            ckbd_sdp_active = false;
+            char msg[96];
+            snprintf(msg, sizeof(msg), "Classic HID keyboard: SDP query start failed (0x%02x)", err);
+            log_msg(msg);
+        }
+    }
+}
+#endif
 
 static void ckbd_json_put_str(FILE *f, const char *s) {
     fputc('"', f);
@@ -198,9 +381,11 @@ static void ckbd_record_cand(const bd_addr_t addr, uint32_t cod, const char *nam
 void bt_classic_keyboard_init(void) {
     ckbd_load_state();
     if (ckbd_have) {
-        char msg[128];
-        snprintf(msg, sizeof(msg), "Classic HID keyboard: %s%s%s registered",
-                 bd_addr_to_str(ckbd_addr), ckbd_name[0] ? " (" : "", ckbd_name[0] ? ckbd_name : "");
+        char msg[160];
+        snprintf(msg, sizeof(msg),
+                 "Classic HID keyboard: %s%s%s registered (desc=%u bytes, %d consumer fields)",
+                 bd_addr_to_str(ckbd_addr), ckbd_name[0] ? " (" : "", ckbd_name[0] ? ckbd_name : "",
+                 (unsigned)ckbd_desc_len, ckbd_hid_map.nfields);
         if (ckbd_name[0]) strncat(msg, ")", sizeof(msg) - strlen(msg) - 1);
         log_msg(msg);
     }
@@ -317,8 +502,13 @@ void bt_classic_keyboard_forget(void) {
     if (ckbd_have) gap_drop_link_key_for_bd_addr(ckbd_addr);
     ckbd_have = false;
     ckbd_name[0] = '\0';
+    ckbd_has_battery = false;
+    ckbd_battery = -1;
+    ckbd_desc_len = 0;
+    memset(&ckbd_hid_map, 0, sizeof(ckbd_hid_map));
     memset(ckbd_addr, 0, sizeof(ckbd_addr));
     ckbd_save_state();
+    unlink(CLASSIC_KEYBOARD_HID_FILE);
     log_msg(had ? "Classic HID keyboard: forgotten" : "Classic HID keyboard: none to forget");
     ckbd_status_changed();
 }
@@ -363,6 +553,19 @@ void bt_classic_keyboard_inquiry_complete(void) {
     ckbd_begin_connect(ckbd_pair_addr);
 }
 
+void bt_classic_keyboard_on_remote_name(const bd_addr_t addr, const char *name) {
+    if (!ckbd_is_registered(addr) || !name || !name[0]) return;
+    char clean[CLASSIC_KBD_NAME_MAX];
+    ckbd_sanitize_name(clean, sizeof(clean), name);
+    if (!clean[0] || strcmp(clean, ckbd_name) == 0) return;
+    snprintf(ckbd_name, sizeof(ckbd_name), "%s", clean);
+    ckbd_save_state();
+    char msg[128];
+    snprintf(msg, sizeof(msg), "Classic HID keyboard: resolved name '%s'", ckbd_name);
+    log_msg(msg);
+    ckbd_status_changed();
+}
+
 bool bt_classic_keyboard_confirm_request(const bd_addr_t addr) {
     if (!ckbd_is_being_paired(addr) && !ckbd_is_registered(addr)) return false;
     log_msg("Classic HID keyboard: SSP User Confirmation Request -> auto-accepting");
@@ -405,34 +608,50 @@ bool bt_classic_keyboard_on_opened(uint8_t status, uint16_t cid, const bd_addr_t
     }
     if (pairing) {
         if (ckbd_cid && ckbd_cid != cid && memcmp(ckbd_addr, addr, 6) != 0) hid_device_disconnect(ckbd_cid);
+        if (memcmp(ckbd_addr, addr, 6) != 0) {
+            ckbd_desc_len = 0;
+            memset(&ckbd_hid_map, 0, sizeof(ckbd_hid_map));
+            unlink(CLASSIC_KEYBOARD_HID_FILE);
+        }
         memcpy(ckbd_addr, addr, 6);
         snprintf(ckbd_name, sizeof(ckbd_name), "%s", ckbd_pair_name);
         ckbd_have = true;
         ckbd_save_state();
         ckbd_cid = cid;
+        ckbd_has_battery = false;
+        ckbd_battery = -1;
         ckbd_raw_log_left = CLASSIC_KBD_LOG_FIRST_N;
         snprintf(msg, sizeof(msg), "Classic HID keyboard: paired %s%s%s",
                  bd_addr_to_str(addr), ckbd_name[0] ? " (" : "", ckbd_name[0] ? ckbd_name : "");
         if (ckbd_name[0]) strncat(msg, ")", sizeof(msg) - strlen(msg) - 1);
         log_msg(msg);
         ckbd_pairing_end("paired");
+#ifndef BT_FAKE_BTSTACK
+        ckbd_start_metadata_queries();
+#endif
         return true;
     }
     ckbd_cid = cid;
+    ckbd_has_battery = false;
+    ckbd_battery = -1;
     ckbd_raw_log_left = CLASSIC_KBD_LOG_FIRST_N;
     snprintf(msg, sizeof(msg), "Classic HID keyboard: %s connected (cid=0x%04x)",
              bd_addr_to_str(addr), cid);
     log_msg(msg);
     ckbd_status_changed();
+#ifndef BT_FAKE_BTSTACK
+    ckbd_start_metadata_queries();
+#endif
     return true;
 }
 
 bool bt_classic_keyboard_on_closed(uint16_t cid) {
     if (cid == 0 || cid != ckbd_cid) return false;
     ckbd_cid = 0;
-    /* Release any key that might have been held when the keyboard slept. */
+    /* Release any key or Consumer/media button that might have been held when the keyboard slept. */
     static const uint8_t up[9] = {0x01, 0, 0, 0, 0, 0, 0, 0, 0};
     bt_remote_keyboard_report(ckbd_addr, up, sizeof(up), true);
+    bt_remote_keyboard_consumer(ckbd_addr, 0);
     log_msg("Classic HID keyboard: disconnected");
     ckbd_status_changed();
     return true;
@@ -440,8 +659,8 @@ bool bt_classic_keyboard_on_closed(uint16_t cid) {
 
 bool bt_classic_keyboard_report(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     if (hid_cid == 0 || hid_cid != ckbd_cid || !packet || size == 0) return false;
-    if (ckbd_raw_log_left > 0) {
-        ckbd_raw_log_left--;
+    if (ckbd_raw_log_left > 0 || access(BT_DEBUG_FLAG, F_OK) == 0) {
+        if (ckbd_raw_log_left > 0) ckbd_raw_log_left--;
         char hex[96];
         int p = snprintf(hex, sizeof(hex), "Classic HID keyboard raw len=%u:", (unsigned)size);
         for (uint16_t i = 0; i < size && i < 16 && p < (int)sizeof(hex) - 4; i++)
@@ -449,10 +668,38 @@ bool bt_classic_keyboard_report(uint16_t hid_cid, const uint8_t *packet, uint16_
         log_msg(hex);
     }
     if (packet[0] != 0xA1) return true;
+
+    /* Battery packet observed on Hangshi/Arteck HB342: A1 03 <pct> <bd_addr[6]> */
+    if (size == 9 && packet[1] == 0x03 && memcmp(packet + 3, ckbd_addr, 6) == 0) {
+        if (packet[2] <= 100) {
+            if (!ckbd_has_battery || ckbd_battery != (int)packet[2]) {
+                ckbd_has_battery = true;
+                ckbd_battery = (int)packet[2];
+                char msg[64];
+                snprintf(msg, sizeof(msg), "Classic HID keyboard: battery %d%%", ckbd_battery);
+                log_msg(msg);
+                ckbd_status_changed();
+            }
+        }
+        return true;
+    }
+
     if (size == 10 && packet[1] == 0x01) {
         bt_remote_keyboard_report(ckbd_addr, packet + 1, 9, true);
-    } else if (size == 9) {
+        return true;
+    }
+    if (size == 9 && packet[1] != 0x03) {
         bt_remote_keyboard_report(ckbd_addr, packet + 1, 8, false);
+        return true;
+    }
+
+    /* Consumer / System Control reports decoded via cached SDP HID descriptor. */
+    uint16_t usage = 0;
+    if (size >= 3 && ckbd_hid_map_decode(&ckbd_hid_map, packet + 1, (uint16_t)(size - 1), &usage)) {
+        bt_remote_keyboard_consumer(ckbd_addr, usage);
+    } else if (ckbd_desc_len == 0 && size >= 4 && packet[1] == 0x02) {
+        usage = (uint16_t)(packet[2] | ((uint16_t)packet[3] << 8));
+        bt_remote_keyboard_consumer(ckbd_addr, usage);
     } else {
         hub_bt_log_debug("Classic HID keyboard: non-boot report ignored");
     }

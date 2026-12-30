@@ -133,6 +133,7 @@ build/tmp/btstack/src/ble/gatt-service/hids_host.c
 build/tmp/btstack/3rd-party/rijndael/rijndael.c
 build/tmp/btstack/3rd-party/micro-ecc/uECC.c
 build/tmp/btstack/src/classic/sdp_server.c
+build/tmp/btstack/src/classic/sdp_client.c
 build/tmp/btstack/src/classic/sdp_util.c
 build/tmp/btstack/src/classic/device_id_server.c
 build/tmp/btstack/src/classic/hid_device.c

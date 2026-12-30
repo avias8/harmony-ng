@@ -568,6 +568,28 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
             }
         }
 
+        bt_inst_id_t cscan_inst;
+        char cscan_path[108];
+        bt_route_role(BT_ROLE_HID_HOST, cscan_inst);
+        FILE *csf = bt_instance_path(cscan_path, sizeof(cscan_path), cscan_inst, "/tmp/hub_btstack_classic_scan.json") == 0
+                        ? fopen(cscan_path, "r") : NULL;
+        if (csf) {
+            char cbuf[4096] = {0};
+            size_t crn = fread(cbuf, 1, sizeof(cbuf) - 1, csf);
+            fclose(csf);
+            if (crn > 0) {
+                cbuf[crn] = '\0';
+                cJSON *cj = cJSON_Parse(cbuf);
+                if (cj) {
+                    cJSON *csc = cJSON_GetObjectItemCaseSensitive(cj, "scanning");
+                    if (csc) cJSON_AddBoolToObject(st, "classic_scanning", cJSON_IsTrue(csc));
+                    cJSON *cdevs = cJSON_DetachItemFromObject(cj, "devices");
+                    if (cdevs) cJSON_AddItemToObject(st, "classic_devices", cdevs);
+                    cJSON_Delete(cj);
+                }
+            }
+        }
+
         cJSON *tgt = cJSON_GetObjectItemCaseSensitive(st, "target");
         if (tgt && cJSON_IsString(tgt) && tgt->valuestring[0] && strcmp(tgt->valuestring, "00:00:00:00:00:00") != 0) {
             if (!cJSON_GetObjectItemCaseSensitive(st, "bdaddr")) {
@@ -1690,6 +1712,74 @@ int http_api_remotes_handle(int client_fd, const char *method, const char *clean
         cJSON_AddStringToObject(st, "action", forget ? "forget" : "pair");
         cJSON_AddStringToObject(st, "message", forget ? "Classic HID input forgotten"
                                 : "Looking for a remote in pairing mode for about 10 s");
+        send_cjson_resp(client_fd, 200, st);
+        cJSON_Delete(st);
+        close(client_fd);
+        return 1;
+    }
+
+    /* Route: POST /api/bt-classic-keyboard {"action": "scan"|"pair"|"connect"|"forget", "bdaddr"?}:
+     * manage the Classic Bluetooth (BR/EDR) HID keyboard slot (hub_btstack bt_classic_keyboard.c). */
+    if (strcmp(clean_path, "/api/bt-classic-keyboard") == 0 && strcmp(method, "POST") == 0) {
+        cJSON *params = parse_request_params(body);
+        cJSON *ja = params ? cJSON_GetObjectItem(params, "action") : NULL;
+        cJSON *jb = params ? cJSON_GetObjectItem(params, "bdaddr") : NULL;
+        const char *action = cJSON_IsString(ja) ? ja->valuestring : "";
+        char bdaddr[32] = "";
+        if (cJSON_IsString(jb) && jb->valuestring[0]) {
+            strncpy(bdaddr, jb->valuestring, sizeof(bdaddr) - 1);
+        }
+        cJSON_Delete(params);
+
+        int forget = strcmp(action, "forget") == 0;
+        char cmd[96] = "";
+        const char *msg = "";
+        if (strcmp(action, "scan") == 0) {
+            snprintf(cmd, sizeof(cmd), "classic_keyboard_scan\n");
+            msg = "Scanning for Classic Bluetooth keyboards";
+        } else if (strcmp(action, "pair") == 0) {
+            if (bdaddr[0] && !hub_valid_bdaddr(bdaddr)) {
+                send_json_error(client_fd, 400, "bdaddr must be a Bluetooth address (XX:XX:XX:XX:XX:XX)");
+                close(client_fd);
+                return 1;
+            }
+            if (bdaddr[0]) snprintf(cmd, sizeof(cmd), "classic_keyboard_pair %s\n", bdaddr);
+            else snprintf(cmd, sizeof(cmd), "classic_keyboard_pair\n");
+            msg = "Pairing Classic Bluetooth keyboard";
+        } else if (strcmp(action, "connect") == 0) {
+            snprintf(cmd, sizeof(cmd), "classic_keyboard_connect\n");
+            msg = "Reconnecting Classic Bluetooth keyboard";
+        } else if (forget) {
+            snprintf(cmd, sizeof(cmd), "classic_keyboard_forget\n");
+            msg = "Classic Bluetooth keyboard forgotten";
+        } else {
+            send_json_error(client_fd, 400, "action must be \"scan\", \"pair\", \"connect\", or \"forget\"");
+            close(client_fd);
+            return 1;
+        }
+        if (!is_proc_running("hub_btstack")) {
+            send_json_error(client_fd, 503, "Bluetooth is off");
+            close(client_fd);
+            return 1;
+        }
+        int took = 0;
+        bt_inst_id_t ids[BT_ADAPTERS_MAX];
+        if (forget) {
+            int n_inst = bt_route_instances(ids);
+            for (int i = 0; i < n_inst; i++) took += hub_send_btstack_cmd_live_to(ids[i], cmd) == 0;
+        } else {
+            bt_route_role(BT_ROLE_HID_HOST, ids[0]);
+            took = hub_send_btstack_cmd_live_to(ids[0], cmd) == 0;
+        }
+        if (!took) {
+            send_json_error(client_fd, 500, "Could not reach hub_btstack");
+            close(client_fd);
+            return 1;
+        }
+        cJSON *st = cJSON_CreateObject();
+        cJSON_AddBoolToObject(st, "ok", 1);
+        cJSON_AddStringToObject(st, "action", action);
+        cJSON_AddStringToObject(st, "message", msg);
         send_cjson_resp(client_fd, 200, st);
         cJSON_Delete(st);
         close(client_fd);
