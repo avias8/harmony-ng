@@ -34,10 +34,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_ha_transport as T  # noqa: E402
 from hub_harness import BUILD_DIR, PLUGIN_RUN_DIR, HubHarness, build_hub_daemon_test  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
+from wait_helpers import wait_for  # noqa: E402
 
 PORT = 9663
 LEGACY_PORT = 18095
 RF_PORT = 9664
+HA_TIMEOUT_MS = 2000
 HOST = "127.0.0.2"
 BASE = "harmony/npv2"
 PID_MEDIA = "np-media-src"
@@ -129,7 +131,7 @@ class FakePluginSocket:
         with self.lock:
             return len(self.cmds)
 
-    def wait_cmds(self, mark, count, timeout=3.0):
+    def wait_cmds(self, mark, count, timeout=8.0):
         end = time.time() + timeout
         while time.time() < end:
             with self.lock:
@@ -220,11 +222,24 @@ def make_rf_server():
     return http.server.ThreadingHTTPServer(("127.0.0.1", RF_PORT), Handler)
 
 
-def send_ha_state(br, dev_id, seq, **fields):
+def wait_state(tok, dev_id, **want):
+    """Waits until GET /api/device-state shows these fields for the device, and 0.35 s more: the Hub drops
+    a report that comes sooner after the last one (HARMONY_TEST_REPORT_GAP_MS), and its media loop
+    has to see the state"""
+    def shown():
+        st, r = call("GET", "/api/device-state", tok=tok)
+        dev = next((d for d in (r or {}).get("devices", []) if str(d.get("device")) == dev_id), {}) if st == 200 else {}
+        return dev and all(dev.get(k) == v for k, v in want.items())
+    if not wait_for(shown, 5, 0.05):
+        print("  (the Hub does not show %s for device %s)" % (want, dev_id))
+    time.sleep(0.35)
+
+
+def send_ha_state(br, tok, dev_id, seq, **fields):
     st = {"device": dev_id, "available": True, "power": "on", "playing": "playing"}
     st.update(fields)
     br.out.put({"action": "device_state", "reporter": "ha", "session": 500, "seq": seq, "states": [st]})
-    time.sleep(0.35)
+    wait_state(tok, dev_id, **fields)
 
 
 def main():
@@ -245,7 +260,7 @@ def main():
     try:
         with HubHarness(port=PORT, host=HOST, hub_bin=NP_BIN, log_path=log, dry_run=False,
                         env={"HARMONY_MQTT_LIVE": "1",
-                             "HARMONY_TEST_HA_TIMEOUT_MS": str(T.TIMEOUT_MS),
+                             "HARMONY_TEST_HA_TIMEOUT_MS": str(HA_TIMEOUT_MS),
                              "HARMONY_TEST_REPORT_GAP_MS": "150",
                              "HARMONY_TEST_RF_PORT": str(RF_PORT)},
                         args=["--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
@@ -294,7 +309,7 @@ def main():
                 "type": "plugin:" + PID_PLAIN,
                 "plugin": PID_PLAIN,
                 "stateSource": "plugin",
-                "interDeviceDelay": 1000,
+                "interDeviceDelay": 2000,
                 "config": json.dumps({"host": "127.0.0.1"}),
                 "commands": json.dumps([
                     {"name": "VolumeUp", "keyCode": "PLUGIN:%s:VolumeUp" % PID_PLAIN, "commandClass": "repeatable"},
@@ -384,6 +399,7 @@ def main():
             mk = p_media.mark()
             st1, _ = call("POST", "/api/media/control", {"control": "PlayPause", "action": "press"}, session)
             st2, _ = call("POST", "/api/media/control", {"control": "PlayPause", "action": "release"}, session)
+            p_media.wait_cmds(mk, 1)
             time.sleep(0.3)
             got = p_media.since(mk)
             check(st1 == 200 and st2 == 200 and len(got) == 1 and got[0].get("action") == "tap",
@@ -423,7 +439,7 @@ def main():
             # ---- Point 6 (security): MQTT without broker login -> 403, nothing sent to HA
             cmdc = MockClient("127.0.0.1", broker.port, "np-mqtt")
             cmdc.subscribe(BASE + "/cmd/response")
-            time.sleep(0.4)
+            check(broker.wait_hub_ready(0), "the Hub is on the broker")
             mk_ha = br.mark()
             cmdc.publish(BASE + "/cmd", json.dumps({
                 "action": "media_control", "device": ha_id, "control": "Play", "id": "np-nologin"
@@ -435,9 +451,9 @@ def main():
                   "%s %s" % (resp, br.since(mk_ha)))
 
             # Enable broker login and reconnect MQTT client
+            ev = broker.event_mark()
             st, r = call("POST", "/api/mqtt-save", dict(mqtt_nologin, username="u", password="p"), session)
-            check(st == 200, "enabled MQTT broker login", "%s %s" % (st, r))
-            time.sleep(1.2)
+            check(st == 200 and broker.wait_hub_ready(ev), "enabled MQTT broker login", "%s %s" % (st, r))
 
             # MQTT media_control to plugin with cmdAction
             mk = p_media.mark()
@@ -452,14 +468,14 @@ def main():
                   "Point 2: MQTT media_control reads cmdAction for plugin", "%s %s" % (resp, got))
 
             # ---- Point 7 & 8: HA REST / WS / MQTT waiting (200 / 502 / 504 / live) + SeekTo duration=0
-            send_ha_state(br, ha_id, 1, duration=0)
+            send_ha_state(br, session, ha_id, 1, duration=0)
             mk_ha = br.mark()
             st_s0, _ = call("POST", "/api/media/control", {"device": ha_id, "control": "SeekTo", "value": 10}, session)
             check(st_s0 == 404 and not br.since(mk_ha),
                   "Point 8: HA SeekTo with duration=0 returns 404 and sends nothing",
                   "%s %s" % (st_s0, br.since(mk_ha)))
 
-            send_ha_state(br, ha_id, 2, duration=200)
+            send_ha_state(br, session, ha_id, 2, duration=200)
             mk_ha = br.mark()
             st_ok, r_ok = call("POST", "/api/media/control", {"device": ha_id, "control": "SeekTo", "value": 50}, session)
             got_ha = br.wait_cmds(mk_ha, 1)
@@ -476,7 +492,7 @@ def main():
             st_live, r_live = call("POST", "/api/media/control",
                                    {"device": ha_id, "control": "Next", "live": True}, session)
             elapsed_live = time.monotonic() - t0
-            check(st_live == 200 and elapsed_live < 0.6,
+            check(st_live == 200 and elapsed_live < 0.75 * HA_TIMEOUT_MS / 1000,
                   "Point 7: REST HA live=true returns 200 immediately",
                   "%s %.2fs %s" % (st_live, elapsed_live, r_live))
 
@@ -561,7 +577,9 @@ def main():
             # Helper to enter held-session quiet time (unwatched + null playing report)
             media_seq = [10]
             def enter_held_quiet():
-                time.sleep(1.5)  # allow 600 ms key + 600 ms tail to go quiet
+                # 600 ms key + 600 ms tail: then the plugin is told that nobody watches
+                time.sleep(0.5)
+                wait_for(lambda: p_media.watch and p_media.watch[-1].get("active") is False, 8)
                 media_seq[0] += 1
                 p_media.send_state(media_seq[0], {
                     "device": media_id, "available": True, "power": "on",
@@ -572,13 +590,13 @@ def main():
                     "controls": ["Play", "Pause", "PlayPause", "Stop", "Next", "SeekTo",
                                  "VolumeUp", "VolumeDown", "Mute"],
                 })
-                time.sleep(0.35)
+                wait_state(session, media_id, playing="playing", title="Held Song")
                 media_seq[0] += 1
                 p_media.send_state(media_seq[0], {
                     "device": media_id, "available": True, "power": "on",
                     "playing": None,
                 })
-                time.sleep(0.35)
+                wait_state(session, media_id, playing=None)
 
             # ---- Second review Point 3: WS waiting key answers AFTER report arrives (not 409 unbound)
             enter_held_quiet()
@@ -588,7 +606,7 @@ def main():
                 ws_box["ans"], _ = ws.ask({"action": "activity_key", "button": "Pause"})
             th = threading.Thread(target=run_ws_pause, daemon=True)
             th.start()
-            time.sleep(0.3)
+            time.sleep(1.0)  # the key waits by now (3 s at most, NP_KEY_WAIT_MS)
             media_seq[0] += 1
             p_media.send_state(media_seq[0], {
                 "device": media_id, "available": True, "power": "on",
@@ -612,7 +630,7 @@ def main():
                                        {"slot": 1, "button": "VolumeUp", "action": "press"}, session)
             th = threading.Thread(target=run_rest_vol, daemon=True)
             th.start()
-            time.sleep(0.3)
+            time.sleep(1.0)  # the key waits by now (3 s at most, NP_KEY_WAIT_MS)
             media_seq[0] += 1
             p_media.send_state(media_seq[0], {
                 "device": media_id, "available": True, "power": "on",
@@ -635,7 +653,7 @@ def main():
                 idle_box["res"] = call("POST", "/api/activity-key", {"slot": 1, "button": "Play"}, session)
             th = threading.Thread(target=run_rest_play, daemon=True)
             th.start()
-            time.sleep(0.3)
+            time.sleep(1.0)  # the key waits by now (3 s at most, NP_KEY_WAIT_MS)
             media_seq[0] += 1
             p_media.send_state(media_seq[0], {
                 "device": media_id, "available": True, "power": "on",
@@ -643,7 +661,7 @@ def main():
                 "controls": ["Play", "Pause", "VolumeUp"],
             })
             th.join(5)
-            time.sleep(0.25)
+            time.sleep(0.35)
             got = p_media.since(mk)
             st5, r5 = idle_box.get("res", (0, {}))
             check(st5 == 409 and not got,
@@ -657,7 +675,7 @@ def main():
                 "playing": "playing", "title": "Hold Drop Song",
                 "controls": ["Play", "Pause", "VolumeUp"],
             })
-            time.sleep(0.35)
+            wait_state(session, media_id, title="Hold Drop Song")
             mk = p_media.mark()
             st_p2, r_p2 = call("POST", "/api/activity-key",
                                {"slot": 1, "button": "VolumeUp", "action": "press"}, session)
@@ -666,10 +684,10 @@ def main():
                 "device": media_id, "available": True, "power": "on",
                 "playing": "idle", "controls": [],
             })
-            time.sleep(0.35)
+            wait_state(session, media_id, playing="idle")
             st_r2, r_r2 = call("POST", "/api/activity-key",
                                {"slot": 1, "button": "VolumeUp", "action": "release"}, session)
-            got = p_media.wait_cmds(mk, 2, timeout=3.0)
+            got = p_media.wait_cmds(mk, 2)
             check(st_p2 == 200 and st_r2 == 200
                   and (r_p2 or {}).get("kind") == "media_control"
                   and (r_r2 or {}).get("kind") == "media_control"
@@ -686,7 +704,7 @@ def main():
                 ws_wait_box["ans"], _ = ws.ask({"action": "activity_key", "button": "Pause"})
             th_w = threading.Thread(target=run_ws_wait_pause, daemon=True)
             th_w.start()
-            time.sleep(0.25)
+            time.sleep(0.6)
             t0 = time.monotonic()
             other_ans, _ = ws2.ask({"action": "send_command", "device": media_id, "command": "Mute"})
             other_dt = time.monotonic() - t0
@@ -700,7 +718,7 @@ def main():
             th_w.join(5)
             got = p_media.wait_cmds(mk, 2)
             ans_w = ws_wait_box.get("ans") or {}
-            check(other_ans and other_ans.get("ok") is True and other_dt < 1.0
+            check(other_ans and other_ans.get("ok") is True and other_dt < 1.8
                   and ans_w.get("ok") is True and ans_w.get("kind") == "media_control"
                   and ans_w.get("command") == "Pause"
                   and any(c.get("control") == "Pause" for c in got),
@@ -709,8 +727,8 @@ def main():
 
             # ---- Third review Point 1: release arriving while press waits on interDeviceDelay
             # Point activity mediaDevice at plain_id (non-media_source plugin with stateSource=plugin
-            # and interDeviceDelay=1000 ms), send a command to another device right before, then
-            # press and release VolumeUp 150 ms apart.
+            # and interDeviceDelay=2000 ms), send a command to another device right before, then
+            # press and release VolumeUp 500 ms apart.
             st_sw, r_sw = call("POST", "/api/activity-save", {
                 "id": act_id,
                 "name": "NP Test",
@@ -725,7 +743,7 @@ def main():
                 "playing": "playing", "title": "Gap Song",
                 "controls": ["VolumeUp"],
             })
-            time.sleep(0.35)
+            wait_state(session, plain_id, title="Gap Song")
             # Send a command to media_id via send_command so hw_action records media_id as last device.
             ws.ask({"action": "send_command", "device": media_id, "command": "Mute"})
             mk = p_plain.mark()
@@ -739,12 +757,12 @@ def main():
                                       {"slot": 1, "button": "VolumeUp", "action": "release"}, session)
             th_p = threading.Thread(target=run_gap_press, daemon=True)
             th_p.start()
-            time.sleep(0.15)
+            time.sleep(0.5)
             th_r = threading.Thread(target=run_gap_release, daemon=True)
             th_r.start()
             th_p.join(5)
             th_r.join(5)
-            got = p_plain.wait_cmds(mk, 2, timeout=3.0)
+            got = p_plain.wait_cmds(mk, 2)
             st_gp, r_gp = gap_press.get("res", (0, {}))
             st_gr, r_gr = gap_rel.get("res", (0, {}))
             check(st_gp == 200 and st_gr == 200

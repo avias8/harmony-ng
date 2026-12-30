@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { SnackbarService } from '../../../lib/components/snackbar.svelte.js';
 import type { RouteParams } from '../../../lib/router/match';
 import { routerContext } from '../../../lib/router/context';
-import { createRouter } from '../../../lib/router/router.svelte';
+import { createRouter } from '../../../test/harness/router';
 import { TemplateCatalog, type DeviceTemplate } from '../../../lib/services/device-templates';
 import type { NewDevice } from '../../../lib/services/devices';
 import { HubError } from '../../../lib/services/http';

@@ -16,8 +16,9 @@ use hng_installer::runner::{
 };
 
 const TIMEOUT: Duration = Duration::from_secs(20);
-/// The grace period of a stopped run in these tests, instead of the app's 70 s.
-const TEST_GRACE: Duration = Duration::from_secs(3);
+/// The grace period of a stopped run in these tests, instead of the app's 70 s. Long enough for the
+/// fake's Python to start and end by itself on a loaded machine.
+const TEST_GRACE: Duration = Duration::from_secs(6);
 
 fn fake_script() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fake_install_hub.py")

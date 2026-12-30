@@ -9,7 +9,7 @@ import {
 } from '../../lib/components/snackbar.svelte.js';
 import type { RouteParams } from '../../lib/router/match';
 import { routerContext } from '../../lib/router/context';
-import { createRouter } from '../../lib/router/router.svelte';
+import { createRouter } from '../../test/harness/router';
 import type { ActivitySaveRequest } from '../../lib/services/activities';
 import { HubError, type HubHttpClient } from '../../lib/services/http';
 import { InventoryStore } from '../../lib/services/inventory.svelte';

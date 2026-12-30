@@ -298,9 +298,7 @@ describe('UpdatesScreen', () => {
       appSnackbar().clear();
       await setup(current('4.0.0'), testCase.options);
       await userEvent.click(screen.getByRole('button', { name: 'Check' }));
-      await waitFor(() => expect(appSnackbar().current?.message).toBe(testCase.expected), {
-        timeout: 2000,
-      });
+      await waitFor(() => expect(appSnackbar().current?.message).toBe(testCase.expected));
       cleanup();
     }
   });

@@ -322,7 +322,7 @@ class ApplyCrossing(unittest.TestCase):
         self.assertFalse(pathlib.Path(f"{self.stage}.new").exists())
         log = (r / "flash_calls").read_text() if (r / "flash_calls").exists() else ""
         self.assertNotIn("flash-image", log)
-        self.assertNotIn("safe_reboot.sh", self.u.restarted())
+        self.assertNotIn("safe_reboot.sh", self.u.restarted(5))
 
     def test_replaced_crossing_keeps_the_version_to_go_back_to(self):
         """Two crossings before the restart: the stage of the second records the programs that

@@ -367,6 +367,11 @@ class UpdateTrial(unittest.TestCase):
                 continue
         return count
 
+    def one_watcher(self):
+        """One watcher runs. Its subshells, such as a $(...), have its command line too for a moment;
+        a second watcher would stay"""
+        self.wait(lambda: self.running("update_trial.sh") == 1, 10, "one watcher")
+
     def kernel_result(self):
         """$UPD_K6: what the kernel step returns (2: not written, the old kernel is whole)"""
         text = self.u.script.read_text()
@@ -579,10 +584,11 @@ class UpdateTrial(unittest.TestCase):
         self.assert_is_going_back("hub_daemon")
 
     def test_one_watcher(self):
-        self.updated(UPDATE_TRIAL_GOOD_SECS="60", UPDATE_TRIAL_LIMIT_SECS="60")
+        trial = {"UPDATE_TRIAL_GOOD_SECS": "60", "UPDATE_TRIAL_LIMIT_SECS": "60"}
+        self.updated(**trial)
         for _ in range(2):
-            subprocess.run(["sh", str(self.data / "update_trial.sh"), "start"], env=self.env(), timeout=30)
-        self.assertEqual(self.running("update_trial.sh"), 1)
+            subprocess.run(["sh", str(self.data / "update_trial.sh"), "start"], env=self.env(**trial), timeout=30)
+        self.one_watcher()
 
     def test_a_slow_start_stays(self):
         """hub_daemon answers late, and the good time ends after the limit"""
@@ -1148,7 +1154,7 @@ class UpdateTrial(unittest.TestCase):
         # and with half a kernel, which must not wait for the end of the trial
         (self.data / "kernel_retry").unlink(missing_ok=True)
         (self.root / "tmp/harmony_kernel_incomplete").touch()
-        self.assertEqual(self.running("update_trial.sh"), 1)
+        self.one_watcher()
         r = self.update()
         self.assertEqual(r.returncode, 0, r.stdout)
 

@@ -20,7 +20,8 @@ clock; this file checks that every way in reaches them and what each answer look
   - a WebSocket frame over 4095 bytes closes the connection (section 10, unchanged)
 
 The one-a-second limit is shortened to 0.3 s (HARMONY_TEST_REPORT_GAP_MS) and the 90 s silence to
-1.5 s, so no check waits a real second or 90. Everything is local: no LAN, no device.
+4 s (longer than the test ever takes between two reports, also on a busy machine), so no check waits
+a real second or 90. Everything is local: no LAN, no device.
 """
 
 import http.client
@@ -39,7 +40,7 @@ PORT_AUTH = 9431
 PORT_MQTT = 9432
 BASE = "harmony/hub"
 GAP_S = 0.3
-ENV = {"HARMONY_TEST_REPORT_GAP_MS": "300", "HARMONY_TEST_REPORT_STALE_MS": "1500"}
+ENV = {"HARMONY_TEST_REPORT_GAP_MS": "300", "HARMONY_TEST_REPORT_STALE_MS": "4000"}
 DEVICES = {"devices": [
     {"id": "1", "name": "HA TV", "type": "IR", "stateSource": "ha"},
     {"id": "2", "name": "HA lamp", "type": "IR", "stateSource": "ha"},
@@ -239,11 +240,11 @@ def test_rest_and_ws():
         check(ack is not None and ack.get("ok") is False and ack.get("code") == 409 and ack.get("error") == "seq not newer" and
               ack.get("last_seq") == 1, "WS: 409 ack with code, error and last_seq", str(ack))
 
-        print("[-] rule 3 (silence shortened to 1.5 s) and rule 5")
+        print("[-] rule 3 (silence shortened to 4 s) and rule 5")
         time.sleep(GAP_S + 0.05)
         st, r = hub.http_post("/api/device-state", report(10, [tv(app="Netflix", title="SecretTitle")], session=SESSION + 1))
         check(st == 200, "on", str(r))
-        gone = wait_entry(hub, "1", lambda e: e.get("power") == "unknown", 4)
+        gone = wait_entry(hub, "1", lambda e: e.get("power") == "unknown", 15)
         check(gone is not None and gone.get("power") == "unknown" and gone.get("available") is False and
               gone.get("app") is None and gone.get("title") is None and gone.get("artist") is None and
               gone.get("album") is None and gone.get("elapsed") is None and gone.get("duration") is None,

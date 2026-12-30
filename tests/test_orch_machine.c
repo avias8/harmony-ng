@@ -409,8 +409,9 @@ static void check_gap(const char *first, const char *then, long gap) {
 /* ---- driving the machine ---------------------------------------------------------------------- */
 /* one pass of the machine (none when its thread makes them), then a millisecond */
 static void pump_once(void) {
-    if (s_real_clock) {
-        usleep(1000);
+    if (s_real_clock) { /* the time stops while this thread is late */
+        (usleep)(1000);
+        steady_ns(1, NULL);
         return;
     }
     queue_lock();
@@ -973,7 +974,7 @@ int main(void) {
     main_step(p, STEP_ACT_DEVICE_CMD, "box", "PowerOff", 300);
     main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
 
-    s_real_clock = 1;
+    s_real_clock = s_steady_own = 1;
     s_plans[0].bg[1].relative_offset_ms = menu_tail_ms();
     check(orch_thread_start(NULL) == 0, "the machine's thread starts");
     run_all();
