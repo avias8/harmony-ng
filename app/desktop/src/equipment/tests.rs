@@ -179,7 +179,7 @@ fn resource_details_use_one_authorized_read_and_keep_limited_sessions_usable() {
         .bound_to(Some("a"));
         let pinned = link.pin_panel().unwrap();
         let list = link.catalog_for(Some(&pinned)).unwrap();
-        assert!(list.offline && list.entries.iter().any(|e| e.id() == "apple-tv"));
+        assert!(list.offline && list.entries.is_empty());
         assert_eq!(
             list.installed.resources.memory_bytes(),
             expected.map(|(t, a)| (t * 1024u64, a * 1024u64))
@@ -281,10 +281,17 @@ fn plugin_install_checks_space_again_before_any_post() {
                 } else {
                     1
                 };
-                Ok(json!({"plugins":[],"platform":"v4","ipv6_available":true,
+                Ok(json!({"plugins":[],"platform":"v4-time64","ipv6_available":true,
                     "storage":{"total_bytes":8_000_000,"free_bytes":free}}))
             }
-            "/api/plugins/marketplace" => Ok(json!({"marketplace":[]})),
+            "/api/plugins/marketplace" => Ok(json!({"marketplace":[{
+                "id":"apple-tv","name":"Apple TV","version":"1.1.4","kind":"device",
+                "compatible":true,"verified":true,"unpacked_bytes":74549,
+                "repository":p::api::OFFICIAL_CATALOG,
+                "homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+                "download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+                "sha256":"e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d"
+            }]})),
             "/api/system-info" => Err("Diagnostics unavailable".into()),
             _ => panic!("Unexpected plugin call"),
         }

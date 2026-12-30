@@ -4293,7 +4293,10 @@ impl Render for HngApp {
         // On a tablet the first screens stand a little above the middle, not at the top.
         let lowered = if matches!(self.screen, Screen::Hubs | Screen::SignIn | Screen::Loading)
             && (crate::wall::is_ipad()
-                || cfg!(target_os = "android") && self.viewport.0.min(self.viewport.1) >= 600.)
+                || cfg!(target_os = "android")
+                    && f32::from(window.viewport_size().width)
+                        .min(f32::from(window.viewport_size().height))
+                        >= 600.)
         {
             (f32::from(window.viewport_size().height) - 620.).max(0.) * 0.35
         } else {

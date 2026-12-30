@@ -194,8 +194,8 @@ class WebUi(KernelPackages):
         self.assertNotIn("www.tar.gz", self.publish())
         with mock.patch.object(sys, "argv", ["publish_ota.py", "--require-signature"]), \
                 mock.patch.object(publish_ota, "find_candidate_file", return_value=self.k6 / "kbuild-id"), \
-                mock.patch.object(publish_ota, "check_shared_libc"), mock.patch.object(publish_ota, "package_remote",
-                                                                                      side_effect=lambda dst, _: dst.write_bytes(b"R")):
+                mock.patch.object(publish_ota, "check_shared_libc"), \
+                mock.patch.object(publish_ota, "verified_remote_bundle", return_value=None):
             with self.assertRaises(SystemExit):
                 self.publish()
 

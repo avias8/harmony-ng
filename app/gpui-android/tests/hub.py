@@ -25,10 +25,26 @@ model.routes["now-playing"] = dict(state="playing", app="Apple TV", title="Woe\u
     artist="Severance S2E4", album="", duration_s=3000, elapsed_s=1260)
 model.routes["update-status"] = dict(current_version="4.0.2", remote_version="4.0.2",
     update_available=False, ota_installable=True, state="idle", channel="stable")
-offers = json.loads((APP / "plugins/plugins.json").read_text(encoding="utf-8"))
-offers.append(dict(id="roku-ecp", name="Roku", version="1.0.0", kind="device",
-    description="Control Roku TVs and players on your network.", unpacked_bytes=48000,
-    download_url="https://example.invalid/roku", sha256="a"*64))
+OFFICIAL_CATALOG = "https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json"
+offers = [
+    dict(id="harmony-matter", name="Matter bridge", version="0.4.0", kind="device",
+         compatible=True, verified=True, repository=OFFICIAL_CATALOG,
+         description="Shows Harmony activities as switches and supported remote keys as buttons in Matter home apps.",
+         homepage="https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+         download_url="https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz",
+         sha256="436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4",
+         unpacked_bytes=2168993),
+    dict(id="apple-tv", name="Apple TV (Companion Link)", version="1.1.4", kind="device",
+         compatible=True, verified=True, repository=OFFICIAL_CATALOG,
+         description="Pair with a four-digit PIN to control Apple TV over Wi-Fi.",
+         homepage="https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+         download_url="https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+         sha256="e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d",
+         unpacked_bytes=74549),
+    dict(id="roku-ecp", name="Roku", version="1.0.0", kind="device",
+         description="Control Roku TVs and players on your network.", unpacked_bytes=48000,
+         download_url="https://example.invalid/roku", sha256="a"*64),
+]
 
 
 PS3_BUTTONS = """1 2 3 4 5 6 7 8 9 0 select return clear eject topmenu time previoustrack nexttrack play
@@ -48,7 +64,7 @@ def installed(key):
     offer = next(row for row in offers if row["id"] == key)
     entry = dict(id=key, name=offer["name"], version=offer["version"], enabled=True,
                  running=True, size_bytes=offer["unpacked_bytes"], rss_kb=768)
-    manifest = dict(kind="device", fork_source=True)
+    manifest = dict(kind="device", official_source=True, homepage=offer.get("homepage"))
     if key == "apple-tv":
         manifest.update(json.loads((APP / "desktop/assets/apple-tv-preview.json").read_text(encoding="utf-8")))
     if key == "roku-ecp":
@@ -59,10 +75,10 @@ def installed(key):
 
 
 plugins = [installed("ps3-bd-remote"), installed("harmony-matter")]
-model.routes["plugins"] = dict(plugins=plugins, platform="v4", ipv6_available=True,
+model.routes["plugins"] = dict(plugins=plugins, platform="v4-time64", ipv6_available=True,
     storage=dict(total_bytes=8388608, free_bytes=5120000), bundled=["ps3-bd-remote"],
     mem_total_kb=65536, mem_available_kb=18432)
-model.routes["plugins/marketplace"] = dict(marketplace=[offers[-1]])
+model.routes["plugins/marketplace"] = dict(marketplace=offers)
 model.routes["devices"] = model.routes["inventory"]
 model.routes["system-info"] = dict(mem_total_kb=65536, mem_available_kb=18432)
 model.routes["remote-mapping"] = snapshot["map"]
