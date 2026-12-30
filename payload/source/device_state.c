@@ -141,11 +141,11 @@ typedef struct {
     char app[DS_APP_MAX + 1];
     double volume, level;
     double color_temp, hue;      /* a light's white (0 warmest, 1 coldest) and colour (0 to 1 for 0 to 360 degrees) */
-    char mode[DS_MODE_MAX + 1], fan_mode[DS_MODE_MAX + 1]; /* a thermostat's, as options of its selects */
-    double temperature;          /* and its room's, in the unit of its level's range */
     char volume_text[DS_VOLUME_TEXT_MAX + 1];
     char sound_mode[DS_SOUND_TEXT_MAX + 1];
     char signal[DS_SOUND_TEXT_MAX + 1];
+    char mode[DS_MODE_MAX + 1], fan_mode[DS_MODE_MAX + 1]; /* a thermostat's, as options of its selects */
+    double temperature;          /* and its room's, in the unit of its level's range */
     int muted;
     int playing;                 /* DS_PLAY_* */
     int elapsed, duration;
