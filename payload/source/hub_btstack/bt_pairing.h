@@ -44,6 +44,7 @@ bool all_known_hosts_connected(void);
 /* Resolve only this activity member, or the first BT device when device_id is NULL. */
 bool activity_device_host(const char *act_id, const char *device_id, bd_addr_t out);
 bool get_activity_host_target(const char *act_id, bd_addr_t out);
+bool host_auto_reconnect_disabled(const bd_addr_t host);
 /* Per-host "disconnect requested" flag; a null address applies to every known host */
 bool host_manual_disconnect(const bd_addr_t addr);
 void set_host_manual_disconnect(const bd_addr_t addr, bool on);

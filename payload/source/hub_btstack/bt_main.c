@@ -380,17 +380,31 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                          * next TARGET; the pinned host is the last one paired, not necessarily this */
                         host_conn_t *h = register_host_target(tgt, NULL);
                         if (h) g_active_host_idx = (int)(h - g_hosts);
-                        char bmsg[128];
-                        snprintf(bmsg, sizeof(bmsg), "Boot reconnect: reconnecting to the host of activity %s: %s",
-                                 cur_act, bd_addr_to_str(tgt));
-                        log_msg(bmsg);
-                        start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+                        if (host_auto_reconnect_disabled(tgt)) {
+                            char bmsg[128];
+                            snprintf(bmsg, sizeof(bmsg), "Boot reconnect: %s has btAutoReconnect disabled, waiting for a button press",
+                                     bd_addr_to_str(tgt));
+                            log_msg(bmsg);
+                        } else {
+                            char bmsg[128];
+                            snprintf(bmsg, sizeof(bmsg), "Boot reconnect: reconnecting to the host of activity %s: %s",
+                                     cur_act, bd_addr_to_str(tgt));
+                            log_msg(bmsg);
+                            start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+                        }
                     } else if (get_pinned_host_target(tgt)) {
-                        char bmsg[128];
-                        snprintf(bmsg, sizeof(bmsg), "Boot reconnect: reconnecting to host %s (activity=%s)",
-                                 bd_addr_to_str(tgt), cur_act);
-                        log_msg(bmsg);
-                        start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+                        if (host_auto_reconnect_disabled(tgt)) {
+                            char bmsg[128];
+                            snprintf(bmsg, sizeof(bmsg), "Boot reconnect: %s has btAutoReconnect disabled, waiting for a button press",
+                                     bd_addr_to_str(tgt));
+                            log_msg(bmsg);
+                        } else {
+                            char bmsg[128];
+                            snprintf(bmsg, sizeof(bmsg), "Boot reconnect: reconnecting to host %s (activity=%s)",
+                                     bd_addr_to_str(tgt), cur_act);
+                            log_msg(bmsg);
+                            start_host_reconnect(tgt, MAX_HOST_RECONNECT_ATTEMPTS);
+                        }
                     } else {
                         log_msg("Boot reconnect: resuming connect for active activity");
                         try_connect_host();

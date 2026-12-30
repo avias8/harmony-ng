@@ -298,6 +298,11 @@ void host_close_by_hub(host_conn_t *h) {
     if (!h || !h->hid_cid) return;
     h->hub_close = true;
     hid_device_disconnect(h->hid_cid);
+    /* Switch 1/2 skip the 0x21 handshake when reconnecting over a stale ACL handle: drop the
+     * baseband link too so the next on-demand button press opens a fresh link and handshakes. */
+    if (h->profile == BT_PROFILE_SWITCH && h->acl_handle != HCI_CON_HANDLE_INVALID) {
+        gap_disconnect(h->acl_handle);
+    }
 }
 
 bool host_manual_disconnect(const bd_addr_t addr) {
@@ -1259,10 +1264,38 @@ static bool auto_reconnect_allowed(char *act, size_t len) {
     return !g_host_pairing && act[0] && strcmp(act, "-1") != 0 && strcasecmp(act, "poweroff") != 0;
 }
 
+/* True when devices.json has a device for host (on this instance) with btAutoReconnect set to 0/false.
+ * Checks bdaddr directly so Combined output-plugin devices (e.g. switch2-wake + switch-pro) are covered. */
+bool host_auto_reconnect_disabled(const bd_addr_t host) {
+    if (!host || is_null_bd_addr(host)) return false;
+    cJSON *devs = load_json_file(DEVICES_FILE, harmony_effective_config_max());
+    cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
+    bool disabled = false;
+    if (dlist && cJSON_IsArray(dlist)) {
+        cJSON *dev = NULL;
+        cJSON_ArrayForEach(dev, dlist) {
+            cJSON *jaddr = cJSON_GetObjectItemCaseSensitive(dev, "bdaddr");
+            bd_addr_t da;
+            if (!jaddr || !cJSON_IsString(jaddr) || !parse_bd_addr(jaddr->valuestring, da)) continue;
+            if (memcmp(da, host, 6) != 0 || !bt_instance_owns_device(dev)) continue;
+            if (!device_auto_reconnect(dev)) {
+                disabled = true;
+                break;
+            }
+        }
+    }
+    if (devs) cJSON_Delete(devs);
+    return disabled;
+}
+
 void host_closed_reconnect(void) {
     char cur_act[64] = "-1";
     bd_addr_t tgt;
     if (!auto_reconnect_allowed(cur_act, sizeof(cur_act)) || !get_reconnect_target(tgt) || host_manual_disconnect(tgt)) return;
+    if (host_auto_reconnect_disabled(tgt)) {
+        log_msg("Host link closed; btAutoReconnect is disabled, waiting for a button press");
+        return;
+    }
     /* a loop for another host gives way: the keys go to this one */
     if (is_host_connected(tgt) || (g_host_reconnect_active && memcmp(g_host_reconnect_target, tgt, 6) == 0)) return;
     char msg[128];
