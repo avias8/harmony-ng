@@ -337,7 +337,7 @@ class TestInitBtReattach(unittest.TestCase):
             p.chmod(0o755)
         self.make_stub("pidof", f'[ "$1" = hciattach ] && [ -f "{root}/tmp/attached" ]')
         self.make_stub("hciconfig", f'[ -f "{root}/tmp/attached" ] && echo "hci0: UP RUNNING"')
-        self.make_recorder("bccmd")
+        self.make_recorder("bccmd", 'case "$*" in *115200*buildname*) echo "CSR8811 A08";; esac')
         self.make_recorder("hciattach", f'touch "{root}/tmp/attached"')
         self.make_recorder("killall", f'case "$*" in *hciattach*) rm -f "{root}/tmp/attached" ;; esac')
         # the end of a pass: note a pulse (the file holds the 1 written), 30 s later still stuck

@@ -127,9 +127,10 @@ def main():
                     extra_data_files={"remote_slot1_map.json": smap}) as hub:
         print("[-] initialize(): provisioning POST")
         st, head, prov = provision()
-        rid = (prov.get("data") or {}).get("activeRemoteId", "")
-        check(st == 200 and "application/json" in head and prov.get("id") == 1 and rid.isdigit(),
+        raw_rid = (prov.get("data") or {}).get("activeRemoteId")
+        check(st == 200 and "application/json" in head and prov.get("id") == 1 and type(raw_rid) is int and raw_rid > 0,
               "response.data.data.activeRemoteId", str(prov)[:200])
+        rid = str(raw_rid)
 
         print("[-] webSocketConnect")
         ws = WsClient("127.0.0.1", LEGACY_PORT, path="/?domain=svcs.myharmony.com&hubId=%s" % rid, timeout=5.0)

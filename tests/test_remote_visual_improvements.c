@@ -253,11 +253,14 @@ static void check_command_rows(void) {
     snprintf(g_rf_devices[0].id, sizeof(g_rf_devices[0].id), "7");
     snprintf(g_rf_devices[0].name, sizeof(g_rf_devices[0].name), "TV");
     g_current_view = VIEW_DEVICE_BROWSER;
+    uint8_t plug[25] = { 0, RF_HA_DEV_PLUGIN | RF_HA_DEV_OWN_ORDER, 2, (uint8_t)((RF_HA_KIND_BUTTON << 4) | RF_HA_KIND_BUTTON) };
+    remote_ha_device_frame(plug);
     s_sides = s_drawn_icons = 0;
     device_icon_drawn(true);
     CHECK(s_sides == 2 && s_side[0].x == s_side[1].x && !s_side[0].right && s_side[0].w > s_side[1].w,
           "the commands of a device start at the same place, with and without an icon");
     CHECK(s_drawn_icons >= 1 && s_icon_x >= s_side[1].x + s_side[1].w, "the icon is after the name's room");
+    remote_ha_clear();
     memcpy(g_rf_dev_cmds, saved, sizeof(saved));
     g_rf_dev_cmd_count = saved_count;
     g_rf_devices[0] = saved_device;
