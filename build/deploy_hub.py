@@ -897,7 +897,7 @@ class HubDeployer:
         # One copy of the build steps for build_webui.py and this tool (same folder)
         sys.path.insert(0, str(self.script_dir))
         import build_webui
-        if not build_webui.build_ui(self.www_dir, self.repo_root):
+        if not build_webui.build_ui(ui_src_dir, self.www_dir, self.repo_root):
             print("[-] Web UI (app/ui) build failed. Nothing was changed on the Hub.", file=sys.stderr)
             return False
         return True
