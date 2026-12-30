@@ -60,6 +60,29 @@ It runs the tools of the manual steps below, one after the other: `root_hub_usb.
 - The Wi-Fi password is only asked (or read from the GUI's answer), never taken from the command line.
 - Other options: `--key <file>` (the SSH private key), `--no-kernel6` (keeps the 6.18 system of a Hub that runs it; refused on a stock Hub, which needs it), `--start-fresh` (a second-hand Hub: the deploy leaves the previous owner's Logitech setup out, see "A second-hand Hub" below), `--uboot-ng` (opt-in, the "Also install USB recovery" switch of the app: the 6.18 step also installs U-Boot-NG, the USB fastboot recovery bootloader, so a Hub that no longer starts can be repaired over USB without a serial cable; Harmony Hub only, refused on a Pro 2400), `--skip-fw-check` (no Logitech firmware check in the USB root step), `--yes` (answers yes to the battery question, keeps the Hub's Wi-Fi and, with `--json`, builds the icon archive; the firmware update question is still asked), `--verbose` (prints its SSH commands, HTTP requests and the Hub's answers to stderr) and `--json` (events for a graphical installer, [docs/INSTALL_HUB_EVENTS.md](INSTALL_HUB_EVENTS.md); the tools' questions, the firmware update included, become its prompts).
 
+### In a container
+
+For a computer that has Docker and no room for the installer app: a NAS, a home server without a screen, a Raspberry Pi (the app has no build for Linux on ARM). The image holds the tools and the Hub files of one release, with Python, the OpenSSH client and 7-Zip. Use it to update a Hub that runs Harmony-NG over the network, above all a Hub that cannot update online: one with 32 MB of memory on 4.1.1 or older (see [The Linux 6.18 Hub system](#the-linux-618-hub-system)). With Windows, macOS or a Linux desktop, use the installer app. There is no USB in the container. A stock Hub at the address you give is rooted and installed over the network, as in [Step 2.3](#step-23-lan-rooting-harmony-pro-2400-or-a-standard-hub-that-will-not-enumerate-on-usb).
+
+Build the image from the release you want to install. The build downloads the release's Hub archive and stops when its SHA-256 is not the one in the release's `sha256sums.txt`:
+
+```bash
+docker build --build-arg VERSION=4.1.3 -t harmony-ng-tools "https://github.com/Harmony-NG/harmony-ng.git#main:container"
+```
+
+Make a folder for the keys and the backups, then run the install:
+
+```bash
+mkdir -p harmony-ng/.ssh
+docker run --rm -it --network host --stop-timeout 600 --user "$(id -u):$(id -g)" -v "$PWD/harmony-ng:/data" harmony-ng-tools python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>
+```
+
+- **The SSH key of the Hub.** Only a computer with the Hub's key can log in. Copy the two `harmony_owner_*` files from the `.ssh` folder of the computer that installed Harmony-NG into `harmony-ng/.ssh/`, then run `chmod 600 harmony-ng/.ssh/harmony_owner_*`. Without them, on 4.1.0 or newer, make a key with the same `docker run` line and the command `ssh-keygen -t ed25519 -N "" -f /data/.ssh/harmony_owner_ed25519`, and add the line of `harmony-ng/.ssh/harmony_owner_ed25519.pub` in the web app: **Settings**, **Users and access**, **SSH keys** (sign-in must be on).
+- **Keep the folder `harmony-ng`, and keep it private.** It has the keys, the Hub's host key and the backups (`harmony-ng/backups`), with the passwords in them. The image itself has no key, and it stops when no folder is mounted.
+- **Do not stop the container or restart the computer while the system is written.** The tools say when. `docker stop` works as Ctrl+C: it waits for the end of that part, for at most the `--stop-timeout`.
+- Every other tool of the release runs the same way, with the command of its guide: `python deploy_hub.py <YOUR_HUB_IP> --dry-run`, `python tools/backup_hub.py <YOUR_HUB_IP>`.
+- With Docker Compose: [`container/compose.yaml`](../container/compose.yaml), in its folder of a checkout: `VERSION=4.1.3 docker compose run --rm hub-tools python tools/install_hub.py --method lan --hub-ip <YOUR_HUB_IP>`. Its folder `harmony-ng` is next to it and belongs to user 1000, or to the one in `HNG_USER` (such as `HNG_USER=1026:100`).
+
 The sections below are the same install step by step.
 
 ---

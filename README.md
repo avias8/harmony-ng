@@ -431,6 +431,7 @@ A busy controller can drop a keystroke. The Hub never queues typing for reconnec
 │   ├── TEST_COVERAGE.md    # Test coverage map: features, the tests that prove them, gaps
 │   ├── PARITY_REPORT.md    # New app parity audit: proof per inventory row, gaps, what needs hardware
 │   └── TRANSLATIONS.md     # Web UI languages: keys, checks, machine translations to check
+├── container/              # Container image with the Hub install tools, for a computer that has only Docker
 ├── drivers/windows/rndis/  # Windows RNDIS driver package for the remote's USB network
 ├── remote/                 # Remote userspace binaries and deployment tools
 │   ├── bootstrap_serial.py # Hardware serial bootstrap
