@@ -469,26 +469,66 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     }
                 }
                 if (idx >= 0) {
-                    if (dev_name[0]) strncpy(g_discovered[idx].name, dev_name, sizeof(g_discovered[idx].name) - 1);
-                    g_discovered[idx].rssi = rssi;
-                } else if (g_discovered_count < MAX_DISCOVERED) {
-                    idx = g_discovered_count++;
-                    memcpy(g_discovered[idx].addr, adv_addr, 6);
-                    g_discovered[idx].addr_type = adv_addr_type;
-                    if (dev_name[0]) {
+                    bool changed = false;
+                    if (dev_name[0] && strcmp(g_discovered[idx].name, dev_name) != 0) {
                         strncpy(g_discovered[idx].name, dev_name, sizeof(g_discovered[idx].name) - 1);
-                    } else if (is_hid) {
-                        strcpy(g_discovered[idx].name, "Bluetooth Remote (HID)");
-                    } else {
-                        snprintf(g_discovered[idx].name, sizeof(g_discovered[idx].name),
-                                 "BLE Device (%s)", bd_addr_to_str(adv_addr));
+                        g_discovered[idx].name[sizeof(g_discovered[idx].name) - 1] = 0;
+                        changed = true;
+                    }
+                    if (appearance && g_discovered[idx].appearance != appearance) {
+                        g_discovered[idx].appearance = appearance;
+                        changed = true;
+                    }
+                    if (is_hid && !g_discovered[idx].is_hid) {
+                        g_discovered[idx].is_hid = true;
+                        changed = true;
                     }
                     g_discovered[idx].rssi = rssi;
-                    char sbuf[128];
-                    snprintf(sbuf, sizeof(sbuf), "Discovered BLE device: %s ('%s') rssi=%d",
-                             bd_addr_to_str(adv_addr), g_discovered[idx].name, rssi);
-                    log_msg(sbuf);
-                    write_scan_results(true);
+                    if (changed) {
+                        char sbuf[144];
+                        snprintf(sbuf, sizeof(sbuf), "Updated BLE device: %s ('%s') rssi=%d%s app=0x%04x",
+                                 bd_addr_to_str(adv_addr), g_discovered[idx].name, rssi,
+                                 g_discovered[idx].is_hid ? " [HID]" : "", (unsigned)g_discovered[idx].appearance);
+                        log_msg(sbuf);
+                        write_scan_results(true);
+                    }
+                } else {
+                    if (g_discovered_count < MAX_DISCOVERED) {
+                        idx = g_discovered_count++;
+                    } else if (is_hid) {
+                        /* Never let random beacons crowd out a keyboard/remote in a busy room */
+                        int worst = -1;
+                        for (int i = 0; i < g_discovered_count; i++) {
+                            if (g_discovered[i].is_hid) continue;
+                            if (worst < 0 || g_discovered[i].rssi < g_discovered[worst].rssi) worst = i;
+                        }
+                        idx = worst;
+                    }
+                    if (idx >= 0) {
+                        memset(&g_discovered[idx], 0, sizeof(g_discovered[idx]));
+                        memcpy(g_discovered[idx].addr, adv_addr, 6);
+                        g_discovered[idx].addr_type = adv_addr_type;
+                        g_discovered[idx].is_hid = is_hid;
+                        g_discovered[idx].appearance = appearance;
+                        if (dev_name[0]) {
+                            strncpy(g_discovered[idx].name, dev_name, sizeof(g_discovered[idx].name) - 1);
+                            g_discovered[idx].name[sizeof(g_discovered[idx].name) - 1] = 0;
+                        } else if (appearance == 0x03C1) {
+                            strcpy(g_discovered[idx].name, "Bluetooth Keyboard (HID)");
+                        } else if (is_hid) {
+                            strcpy(g_discovered[idx].name, "Bluetooth Remote (HID)");
+                        } else {
+                            snprintf(g_discovered[idx].name, sizeof(g_discovered[idx].name),
+                                     "BLE Device (%s)", bd_addr_to_str(adv_addr));
+                        }
+                        g_discovered[idx].rssi = rssi;
+                        char sbuf[144];
+                        snprintf(sbuf, sizeof(sbuf), "Discovered BLE device: %s ('%s') rssi=%d%s app=0x%04x",
+                                 bd_addr_to_str(adv_addr), g_discovered[idx].name, rssi,
+                                 is_hid ? " [HID]" : "", (unsigned)appearance);
+                        log_msg(sbuf);
+                        write_scan_results(true);
+                    }
                 }
                 break;
             }
