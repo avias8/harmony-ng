@@ -253,6 +253,7 @@ static bool hid_raw_data_cb(uint16_t hid_cid, const uint8_t *packet, uint16_t si
 
 /* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
 void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm));
+void gap_ssp_set_force_bonding_handler(bool (*handler)(const uint8_t *addr));
 /* build/patches/btstack.patch: DATA packets as received, before the descriptor check */
 void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, const uint8_t *packet, uint16_t size));
 
@@ -267,6 +268,14 @@ static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     if (bt_classic_input_is_ours(addr)) return true;
     if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
     return host_profile_load(addr) == BT_PROFILE_PS3;
+}
+
+/* Nintendo Switch 1/2 send SSP auth_req=0x00 (No Bonding) on Change Grip/Order while still
+ * expecting a persistent bond (General Bonding, 0x04). Keeping our local bonding flag makes
+ * both sides persist the link key so reconnects succeed after sleep. */
+static bool switch_force_bonding(const uint8_t *addr) {
+    if (g_host_pairing && g_pairing_profile == BT_PROFILE_SWITCH) return true;
+    return host_profile_load(addr) == BT_PROFILE_SWITCH;
 }
 
 /* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
@@ -704,8 +713,12 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 g_pairing_new_key_valid = true;
             }
             bt_tlv_store_if_changed(TLV_TAG_HIDR, (const uint8_t *)lk_addr, sizeof(bd_addr_t));
-            char msg[96];
-            snprintf(msg, sizeof(msg), "Classic BT: Link Key saved for %s", bd_addr_to_str(lk_addr));
+            link_key_t saved_lk;
+            link_key_type_t saved_lkt;
+            bool stored = gap_get_link_key_for_bd_addr(lk_addr, saved_lk, &saved_lkt);
+            char msg[112];
+            snprintf(msg, sizeof(msg), "Classic BT: Link Key %s for %s",
+                     stored ? "saved" : "NOT saved (no bonding)", bd_addr_to_str(lk_addr));
             log_msg(msg);
             break;
         }
@@ -1251,6 +1264,7 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     l2cap_set_security_exempt_handler(ps3_security_exempt);
+    gap_ssp_set_force_bonding_handler(switch_force_bonding);
     bt_classic_input_init(dispatch_bd_button_event);
     hid_device_register_raw_data_callback(hid_raw_data_cb);
     bt_hid_queue_init();
