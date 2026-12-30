@@ -315,11 +315,22 @@ bool switch_handle_output(switch_state_t *st, const uint8_t *pkt, size_t len,
             reply_out[14] = 0x80;
             break;
 
-        case 0x21: /* Set NFC/IR MCU config */
+        case 0x21: { /* Set NFC/IR MCU config (with CRC-8 poly 0x07 over bytes 16..48) */
             reply_out[14] = 0xa0;
-            reply_out[16] = 0x01;
-            reply_out[24] = 0x00;
+            reply_out[16] = 0x01; /* MCU state reply */
+            reply_out[20] = 0x01; /* FW major */
+            reply_out[22] = 0x04; /* FW minor */
+            reply_out[24] = 0x01; /* state: stand-by */
+            uint8_t crc = 0;
+            for (int i = 16; i < 49; i++) {
+                crc ^= reply_out[i];
+                for (int b = 0; b < 8; b++) {
+                    crc = (crc & 0x80) ? (uint8_t)((crc << 1) ^ 0x07) : (uint8_t)(crc << 1);
+                }
+            }
+            reply_out[49] = crc;
             break;
+        }
 
         case 0x22: /* Set NFC/IR MCU state */
             reply_out[14] = 0x80;
