@@ -118,7 +118,10 @@ uint8_t target_host_pages(void) {
 
 uint8_t host_profile_load(const bd_addr_t addr) {
     char tok[16], tok2[16];
-    if (host_line_load(addr, tok, tok2) && bt_profile_from_name(tok) == BT_PROFILE_PS3) return BT_PROFILE_PS3;
+    if (host_line_load(addr, tok, tok2)) {
+        int p = bt_profile_from_name(tok);
+        if (p == BT_PROFILE_PS3 || p == BT_PROFILE_SWITCH) return (uint8_t)p;
+    }
     return BT_PROFILE_KEYBOARD;
 }
 
@@ -170,7 +173,7 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
     pages &= paired;
     if (!pages) pages = paired;
     char pbuf[16], obuf[16];
-    if (profile == BT_PROFILE_PS3) {
+    if (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_SWITCH) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", bd_addr_to_str(addr), bt_profile_name(profile));
     } else if (pages != paired) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s %s\n", bd_addr_to_str(addr),
@@ -488,7 +491,7 @@ void update_status(const char *state_str) {
         h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
-        h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
+        h->pages = (g_hosts[i].profile == BT_PROFILE_PS3 || g_hosts[i].profile == BT_PROFILE_SWITCH) ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
         h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;

@@ -560,6 +560,13 @@ void poll_bthid_fifo(void) {
                     if (!send_host_ps3_code(code)) log_msg("PS3 key code unknown, dropped");
                     g_host_send_hold_mode = 0;
                 }
+            } else if (strncmp(line, "SWITCH_SLEEP", 12) == 0 && (line[12] == '\0' || line[12] == ' ')) {
+                send_host_switch_sleep();
+            } else if (strncmp(line, "SWITCH_DOWN ", 12) == 0 || strncmp(line, "SWITCH ", 7) == 0) {
+                bool hold = line[6] == '_';
+                const char *sname = line + (hold ? 12 : 7);
+                while (*sname == ' ') sname++;
+                if (!send_host_switch_name(sname, hold)) log_msg("SWITCH key name unknown, dropped");
             } else if (strcasecmp(line, "RELEASE") == 0 || strcasecmp(line, "RELEASE_ALL") == 0) {
                 send_host_release_all();
             } else if (strncmp(line, "CONSUMER_DOWN ", 14) == 0) {
@@ -829,14 +836,15 @@ void execute_btstack_cmd(const char *cmd_in) {
             name = (char *)val + n;
             while (*name == ' ') name++;
         }
-        g_pairing_pages = profile == BT_PROFILE_PS3 ? BT_PAGES_ALL : pages;
+        bool no_pages = (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_SWITCH);
+        g_pairing_pages = no_pages ? BT_PAGES_ALL : pages;
         if (name[0]) {
             /* set on the controller by bt_set_pairing_profile below */
             strncpy(g_host_name, name, sizeof(g_host_name) - 1);
         }
         g_host_pairing = true;
         g_pairing_new_key_valid = false;
-        /* name, class of device (keyboard + pointing device, or the BD Remote) and SDP records */
+        /* name, class of device (keyboard + pointing device, BD Remote, or Pro Controller) and SDP records */
         bt_set_pairing_profile(profile);
         gap_connectable_control(1);
         gap_discoverable_control(1);
@@ -846,9 +854,11 @@ void execute_btstack_cmd(const char *cmd_in) {
         pairing_timer_arm(PAIRING_TIMEOUT_MS);
         char msg[128];
         char pstr[24];
+        const char *pname = profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME
+                          : profile == BT_PROFILE_SWITCH ? SWITCH_PRO_NAME : g_host_name;
         snprintf(msg, sizeof(msg), "Classic HID Host pairing enabled as '%s' (%s%s%s, %d s)",
-                 profile == BT_PROFILE_PS3 ? PS3_REMOTE_NAME : g_host_name, bt_profile_name(profile),
-                 profile == BT_PROFILE_PS3 ? "" : " ", profile == BT_PROFILE_PS3 ? "" : bt_pages_str(g_pairing_pages, pstr, sizeof(pstr)),
+                 pname, bt_profile_name(profile),
+                 no_pages ? "" : " ", no_pages ? "" : bt_pages_str(g_pairing_pages, pstr, sizeof(pstr)),
                  PAIRING_TIMEOUT_MS / 1000);
         log_msg(msg);
         update_status(app_state == APP_READY ? "ready" : "standby");
@@ -909,8 +919,9 @@ void execute_btstack_cmd(const char *cmd_in) {
             char pmsg[160], pstr[24];
             if (!ph) {
                 log_msg("connect_host: pages= needs a paired host address, ignored");
-            } else if (ph->profile == BT_PROFILE_PS3) {
-                snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a PS3 host, pages= ignored", bd_addr_to_str(tgt));
+            } else if (ph->profile == BT_PROFILE_PS3 || ph->profile == BT_PROFILE_SWITCH) {
+                snprintf(pmsg, sizeof(pmsg), "connect_host: %s is a %s host, pages= ignored",
+                         bd_addr_to_str(tgt), ph->profile == BT_PROFILE_PS3 ? "PS3" : "Switch");
                 log_msg(pmsg);
             } else {
                 /* only pages of the record the host paired with: its descriptor has no other

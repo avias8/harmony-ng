@@ -177,9 +177,12 @@ int bt_profile_from_name(const char *name) {
     if (!name) return -1;
     if (strcasecmp(name, "keyboard") == 0) return BT_PROFILE_KEYBOARD;
     if (strcasecmp(name, "ps3") == 0) return BT_PROFILE_PS3;
+    if (strcasecmp(name, "switch") == 0 || strcasecmp(name, "switch_pro") == 0) return BT_PROFILE_SWITCH;
     return -1;
 }
 
 const char *bt_profile_name(int profile) {
-    return profile == BT_PROFILE_PS3 ? "ps3" : "keyboard";
+    if (profile == BT_PROFILE_PS3) return "ps3";
+    if (profile == BT_PROFILE_SWITCH) return "switch";
+    return "keyboard";
 }

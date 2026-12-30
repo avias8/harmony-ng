@@ -22,6 +22,7 @@ extern "C" {
 
 #define BT_PROFILE_KEYBOARD 0
 #define BT_PROFILE_PS3      1
+#define BT_PROFILE_SWITCH   2
 
 #define PS3_REMOTE_NAME     "BD Remote Control"
 /* Peripheral, remote control, with the limited discoverable bit (0x2000) of the real remote: a PS3
@@ -52,7 +53,7 @@ const ps3_key_t *ps3_key_from_keyboard(uint8_t usage);
 const ps3_key_t *ps3_key_from_consumer(uint16_t usage);
 /* The input report for key down, or for the release when key is NULL */
 void ps3_report(const ps3_key_t *key, uint8_t out[PS3_REPORT_LEN]);
-/* "keyboard" / "ps3" and back; unknown names give -1 */
+/* "keyboard" / "ps3" / "switch" and back; unknown names give -1 */
 int bt_profile_from_name(const char *name);
 const char *bt_profile_name(int profile);
 
