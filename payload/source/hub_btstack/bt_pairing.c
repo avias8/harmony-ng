@@ -118,7 +118,10 @@ uint8_t target_host_pages(void) {
 
 uint8_t host_profile_load(const bd_addr_t addr) {
     char tok[16], tok2[16];
-    if (host_line_load(addr, tok, tok2) && bt_profile_from_name(tok) == BT_PROFILE_PS3) return BT_PROFILE_PS3;
+    if (host_line_load(addr, tok, tok2)) {
+        int p = bt_profile_from_name(tok);
+        if (p == BT_PROFILE_PS3 || p == BT_PROFILE_SWITCH) return (uint8_t)p;
+    }
     return BT_PROFILE_KEYBOARD;
 }
 
@@ -170,7 +173,7 @@ void host_mode_save(const bd_addr_t addr, uint8_t profile, uint8_t paired, uint8
     pages &= paired;
     if (!pages) pages = paired;
     char pbuf[16], obuf[16];
-    if (profile == BT_PROFILE_PS3) {
+    if (profile == BT_PROFILE_PS3 || profile == BT_PROFILE_SWITCH) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s\n", bd_addr_to_str(addr), bt_profile_name(profile));
     } else if (pages != paired) {
         used += (size_t)snprintf(out + used, sizeof(out) - used, "%s %s %s\n", bd_addr_to_str(addr),
@@ -295,6 +298,11 @@ void host_close_by_hub(host_conn_t *h) {
     if (!h || !h->hid_cid) return;
     h->hub_close = true;
     hid_device_disconnect(h->hid_cid);
+    /* Switch 1/2 skip the 0x21 handshake when reconnecting over a stale ACL handle: drop the
+     * baseband link too so the next on-demand button press opens a fresh link and handshakes. */
+    if (h->profile == BT_PROFILE_SWITCH && h->acl_handle != HCI_CON_HANDLE_INVALID) {
+        gap_disconnect(h->acl_handle);
+    }
 }
 
 bool host_manual_disconnect(const bd_addr_t addr) {
@@ -488,7 +496,7 @@ void update_status(const char *state_str) {
         h->paired = gap_get_link_key_for_bd_addr(ha, lk, &lkt) || g_hosts[i].profile == BT_PROFILE_PS3;
         h->cid = g_hosts[i].hid_cid;
         h->profile = bt_profile_name(g_hosts[i].profile);
-        h->pages = g_hosts[i].profile == BT_PROFILE_PS3 ? 0 : host_pages_effective(&g_hosts[i]);
+        h->pages = (g_hosts[i].profile == BT_PROFILE_PS3 || g_hosts[i].profile == BT_PROFILE_SWITCH) ? 0 : host_pages_effective(&g_hosts[i]);
         h->paired_pages = g_hosts[i].paired_pages ? g_hosts[i].paired_pages : BT_PAGES_ALL;
         h->link_end = g_hosts[i].link_end; /* NONE since the link came up */
         h->link_ms = (unsigned long long)g_hosts[i].link_ms;
@@ -1256,10 +1264,38 @@ static bool auto_reconnect_allowed(char *act, size_t len) {
     return !g_host_pairing && act[0] && strcmp(act, "-1") != 0 && strcasecmp(act, "poweroff") != 0;
 }
 
+/* True when devices.json has a device for host (on this instance) with btAutoReconnect set to 0/false.
+ * Checks bdaddr directly so Combined output-plugin devices (e.g. switch2-wake + switch-pro) are covered. */
+bool host_auto_reconnect_disabled(const bd_addr_t host) {
+    if (!host || is_null_bd_addr(host)) return false;
+    cJSON *devs = load_json_file(DEVICES_FILE, harmony_effective_config_max());
+    cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
+    bool disabled = false;
+    if (dlist && cJSON_IsArray(dlist)) {
+        cJSON *dev = NULL;
+        cJSON_ArrayForEach(dev, dlist) {
+            cJSON *jaddr = cJSON_GetObjectItemCaseSensitive(dev, "bdaddr");
+            bd_addr_t da;
+            if (!jaddr || !cJSON_IsString(jaddr) || !parse_bd_addr(jaddr->valuestring, da)) continue;
+            if (memcmp(da, host, 6) != 0 || !bt_instance_owns_device(dev)) continue;
+            if (!device_auto_reconnect(dev)) {
+                disabled = true;
+                break;
+            }
+        }
+    }
+    if (devs) cJSON_Delete(devs);
+    return disabled;
+}
+
 void host_closed_reconnect(void) {
     char cur_act[64] = "-1";
     bd_addr_t tgt;
     if (!auto_reconnect_allowed(cur_act, sizeof(cur_act)) || !get_reconnect_target(tgt) || host_manual_disconnect(tgt)) return;
+    if (host_profile_load(tgt) == BT_PROFILE_SWITCH && host_auto_reconnect_disabled(tgt)) {
+        log_msg("Host link closed; Switch btAutoReconnect is disabled, waiting for a button press");
+        return;
+    }
     /* a loop for another host gives way: the keys go to this one */
     if (is_host_connected(tgt) || (g_host_reconnect_active && memcmp(g_host_reconnect_target, tgt, 6) == 0)) return;
     char msg[128];

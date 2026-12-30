@@ -37,6 +37,7 @@ typedef struct {
     bool connected;
     bool manual_disconnect;
     char name[64];
+    uint8_t profile;
     uint8_t pages;
     uint8_t paired_pages;
 } host_conn_t;
@@ -75,6 +76,7 @@ void update_bthid_status(void) {}
 void hub_bt_log_debug(const char *msg) { UNUSED(msg); }
 
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_switch.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
 #include "../payload/source/hub_btstack/bt_hid.c"
 #include "../payload/source/hub_btstack/bt_hid_queue.c"

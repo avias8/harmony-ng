@@ -1977,7 +1977,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
 
     /* The output plugin check of a "PS3:" key below, for a Combined device: its command's transport
      * says plugin, but a data-only output plugin has no process to send it to */
-    if (combined && !is_macro_cmd && is_plugin && plugin_id[0] && strncasecmp(keycode_str, "PS3:", 4) == 0) {
+    if (combined && !is_macro_cmd && is_plugin && plugin_id[0] &&
+        (strncasecmp(keycode_str, "PS3:", 4) == 0 || strncasecmp(keycode_str, "SWITCH:", 7) == 0)) {
         int out_state = plugin_mgr_output_plugin_state(plugin_id);
         if (out_state < 0) return -1;
         if (out_state > 0) {
@@ -2000,11 +2001,13 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
      * plugin refuses the send, like a stopped process plugin; process plugins are untouched. */
     if (!combined && !is_macro_cmd && (strncmp(keycode_str, "HID:", 4) == 0 || strncmp(keycode_str, "hid:", 4) == 0 ||
         strncasecmp(keycode_str, "G:HID", 5) == 0 || strncasecmp(keycode_str, "PS3:", 4) == 0 ||
+        strncasecmp(keycode_str, "SWITCH:", 7) == 0 ||
         strncmp(keycode_str, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
         strcasecmp(command, "Connect") == 0 || strcasecmp(command, "Disconnect") == 0 ||
         strcasecmp(command, "BT_CONNECT") == 0 || strcasecmp(command, "BT_DISCONNECT") == 0)) {
         is_bt = 1;
-        if (strncasecmp(keycode_str, "PS3:", 4) == 0 && is_plugin && plugin_id[0]) {
+        if ((strncasecmp(keycode_str, "PS3:", 4) == 0 || strncasecmp(keycode_str, "SWITCH:", 7) == 0) &&
+            is_plugin && plugin_id[0]) {
             int out_state = plugin_mgr_output_plugin_state(plugin_id);
             if (out_state < 0) return -1;
             if (out_state > 0) is_plugin = 0;
@@ -2314,6 +2317,8 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
             char ps3_end = 0;
             int ps3_parsed = !hid_parsed && strncasecmp(keycode_str, "PS3:", 4) == 0 &&
                              sscanf(keycode_str + 4, "%x%c", &ps3_code, &ps3_end) == 1 && ps3_code <= 0xFF;
+            int switch_parsed = !hid_parsed && !ps3_parsed && strncasecmp(keycode_str, "SWITCH:", 7) == 0 &&
+                                keycode_str[7] != '\0' && hub_bt_pipe_value_ok(keycode_str + 7);
             if (ps3_parsed) {
                 if (action == HW_BTN_ACTION_PRESS) {
                     snprintf(pipe_cmd, sizeof(pipe_cmd), "PS3_DOWN %02X\n", ps3_code);
@@ -2324,6 +2329,25 @@ static int send_match_in(const cJSON *root, const char *target, int match_mode,
                     ret = 0;
                 } else {
                     snprintf(pipe_cmd, sizeof(pipe_cmd), "PS3 %02X\n", ps3_code);
+                }
+            } else if (switch_parsed) {
+                const char *sname = keycode_str + 7;
+                if (strcasecmp(sname, "Sleep") == 0 || strcasecmp(sname, "PowerOff") == 0) {
+                    if (action == HW_BTN_ACTION_RELEASE || action == HW_BTN_ACTION_REPEAT) {
+                        pipe_cmd[0] = '\0';
+                        ret = 0;
+                    } else {
+                        snprintf(pipe_cmd, sizeof(pipe_cmd), "SWITCH_SLEEP\n");
+                    }
+                } else if (action == HW_BTN_ACTION_PRESS) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "SWITCH_DOWN %s\n", sname);
+                } else if (action == HW_BTN_ACTION_RELEASE) {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "RELEASE\n");
+                } else if (action == HW_BTN_ACTION_REPEAT) {
+                    pipe_cmd[0] = '\0';
+                    ret = 0;
+                } else {
+                    snprintf(pipe_cmd, sizeof(pipe_cmd), "SWITCH %s\n", sname);
                 }
             } else if (hid_parsed) {
                 if (page == 0x07) {
@@ -3073,7 +3097,7 @@ static int device_command_is_bt(const cJSON *dev, const cJSON *cmd) {
     const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "name"));
     if (!name) name = "";
     return strncasecmp(code, "HID:", 4) == 0 || strncasecmp(code, "G:HID", 5) == 0 ||
-           strncasecmp(code, "PS3:", 4) == 0 ||
+           strncasecmp(code, "PS3:", 4) == 0 || strncasecmp(code, "SWITCH:", 7) == 0 ||
            strcasecmp(name, "Connect") == 0 || strcasecmp(name, "Disconnect") == 0 ||
            strcasecmp(name, "BT_CONNECT") == 0 || strcasecmp(name, "BT_DISCONNECT") == 0;
 }

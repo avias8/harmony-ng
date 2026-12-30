@@ -378,6 +378,7 @@ void bt_pin_pairing_end(void) {}
 #endif
 #include "../payload/source/hub_btstack/bt_pin.c"
 #include "../payload/source/hub_btstack/bt_ps3.c"
+#include "../payload/source/hub_btstack/bt_switch.c"
 #include "../payload/source/hub_btstack/bt_pages.c"
 /* Classic inquiry (bt_classic_input.c registers a Classic HID remote with one) */
 static uint32_t s_inquiry_lap;

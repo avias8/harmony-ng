@@ -125,7 +125,7 @@ static int code_transport(const char *raw) {
     if (strncasecmp(raw, "PLUGIN:", 7) == 0) return DEV_TR_PLUGIN;
     if (strncmp(raw, "G:MQTT", 6) == 0) return DEV_TR_MQTT;
     if (strncasecmp(raw, "HID:", 4) == 0 || strncasecmp(raw, "G:HID", 5) == 0 || strncmp(raw, "BT:SCRIPT:", 10) == 0 ||
-        strncasecmp(raw, "PS3:", 4) == 0)
+        strncasecmp(raw, "PS3:", 4) == 0 || strncasecmp(raw, "SWITCH:", 7) == 0)
         return DEV_TR_BT;
     if (strncmp(raw, "HTTP:", 5) == 0) return DEV_TR_HTTP;
     if (strncmp(raw, "TCP:", 4) == 0) return DEV_TR_TCP;

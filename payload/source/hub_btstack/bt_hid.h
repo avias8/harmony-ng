@@ -42,6 +42,12 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode);
 void send_host_consumer_report(uint16_t usage_id);
 /* A BD Remote key (bt_ps3.h code) to a PS3 host; false for a code the remote does not have */
 bool send_host_ps3_code(unsigned int code);
+/* Nintendo Switch Pro Controller host profile (bt_switch.h) */
+void bt_switch_link_opened(uint16_t cid, const uint8_t local_addr[6]);
+void bt_switch_link_closed(uint16_t cid);
+bool bt_switch_handle_raw(uint16_t cid, const uint8_t *packet, uint16_t size);
+bool send_host_switch_name(const char *name, int hold_mode);
+void send_host_switch_sleep(void);
 int parse_hex_bytes(const char *hex, uint8_t *out, int max_len);
 bool send_host_named_key(const char *name);
 bool send_host_named_key_ex(const char *name, int hold_mode);

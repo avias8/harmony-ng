@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "harmony_limits.h"
 #include "bt_remote.h"
 #include "../harmony_limits.h"

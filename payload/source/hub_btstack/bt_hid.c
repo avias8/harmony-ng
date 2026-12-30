@@ -6,6 +6,7 @@
 #include "bt_reply.h"
 #include "bt_pairing.h"
 #include "bt_ps3.h"
+#include "bt_switch.h"
 #include "bt_pages.h"
 #include "../bt_hid_code.h"
 #include "bt_paths.h"
@@ -182,11 +183,25 @@ void bt_hid_link_closed(uint16_t cid) {
     hidq_drop(cid);
     hidq_arm_timer();
 }
-uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote
+uint8_t g_host_pending_release_type = 0; // 1 = keyboard, 2 = consumer, 3 = custom, 4 = mouse, 5 = PS3 remote, 6 = Switch Pro
 uint8_t g_host_custom_release_buf[16];
 int     g_host_custom_release_len = 0;
 int     g_host_send_hold_mode = 0;
 uint8_t g_host_mouse_buttons = 0;
+
+/* Nintendo Switch Pro Controller runtime state */
+#define SWITCH_REPORT_INTERVAL_MS 20
+#define SWITCH_SLEEP_HOLD_HOME_MS 1200
+#define SWITCH_SLEEP_WAIT_MENU_MS 400
+#define SWITCH_SLEEP_TAP_A_MS     80
+static switch_state_t s_switch_state;
+static uint16_t s_switch_cid = 0;
+static uint32_t s_switch_rx_logs = 0;
+static bool s_switch_30_logged = false;
+static btstack_timer_source_t s_switch_report_timer;
+static btstack_timer_source_t s_switch_sleep_timer;
+static uint8_t s_switch_sleep_step = 0;
+static uint16_t s_switch_sleep_cid = 0;
 
 static btstack_timer_source_t g_host_crelease_timer;
 static btstack_timer_source_t g_host_mrelease_timer;
@@ -237,7 +252,8 @@ void bt_pages_note_drop(const char *msg) {
 
 /* A raw report (a1 <id> ...) of a page the target host gets: keyboard 1, consumer 2, mouse 3 */
 bool bt_pages_report_ok(const uint8_t *r, int len) {
-    if (len < 2 || r[0] != 0xa1 || target_host_profile() == BT_PROFILE_PS3) return true;
+    uint8_t prof = target_host_profile();
+    if (len < 2 || r[0] != 0xa1 || prof == BT_PROFILE_PS3 || prof == BT_PROFILE_SWITCH) return true;
     uint8_t page = r[1] == 0x01 ? BT_PAGE_KBD : r[1] == 0x02 ? BT_PAGE_MEDIA : r[1] == 0x03 ? BT_PAGE_MOUSE : 0;
     if (!page || (target_host_pages() & page)) return true;
     char msg[96];
@@ -326,6 +342,12 @@ void send_host_release_all(void) {
         /* a PS3 host knows only the remote's report: a keyboard release means nothing to it */
         uint8_t release[PS3_REPORT_LEN];
         ps3_report(NULL, release);
+        bt_hid_send_report(cid, release, sizeof(release));
+    } else if (prev_type == 6 || (prev_type == 0 && target_host_profile() == BT_PROFILE_SWITCH)) {
+        /* a Switch host reads 0x30 input reports: clear button mask and send neutral report */
+        uint8_t release[SWITCH_REPORT_LEN];
+        switch_state_set_key(&s_switch_state, NULL, false);
+        switch_build_report_30(&s_switch_state, release);
         bt_hid_send_report(cid, release, sizeof(release));
     } else if (prev_type != 1 && !(pages_for_cid(cid) & BT_PAGE_KBD)) {
         /* a host without the keyboard page: only its consumer release means something. A key
@@ -490,9 +512,241 @@ static void ps3_translated(const ps3_key_t *key, const char *what, unsigned int 
     hub_bt_log_debug(msg);
 }
 
+/* ---- Nintendo Switch Pro Controller profile (bt_switch.h) ---- */
+static void switch_stop_sleep_macro(void) {
+    btstack_run_loop_remove_timer(&s_switch_sleep_timer);
+    s_switch_sleep_step = 0;
+    s_switch_sleep_cid = 0;
+}
+
+static bool cid_is_switch(uint16_t cid) {
+    if (cid == 0) return false;
+    if (cid == s_switch_cid) return true;
+    for (int i = 0; i < MAX_HOST_CONNS; i++) {
+        if (g_hosts[i].connected && g_hosts[i].hid_cid == cid && g_hosts[i].profile == BT_PROFILE_SWITCH) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void switch_report_timer_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    if (s_switch_cid == 0 || !cid_connected(s_switch_cid)) {
+        s_switch_cid = 0;
+        return;
+    }
+    if (!hidq_pending(s_switch_cid)) {
+        if (!s_switch_30_logged) {
+            s_switch_30_logged = true;
+            hub_bt_log_debug("Switch TX: started streaming 0x30 input reports");
+        }
+        uint8_t rep[SWITCH_REPORT_LEN];
+        switch_build_report_30(&s_switch_state, rep);
+        bt_hid_send_report(s_switch_cid, rep, sizeof(rep));
+    }
+    btstack_run_loop_set_timer_handler(&s_switch_report_timer, switch_report_timer_handler);
+    btstack_run_loop_set_timer(&s_switch_report_timer, s_switch_state.device_info_seen ? SWITCH_REPORT_INTERVAL_MS : 50);
+    btstack_run_loop_add_timer(&s_switch_report_timer);
+}
+
+void bt_switch_link_opened(uint16_t cid, const uint8_t local_addr[6]) {
+    switch_stop_sleep_macro();
+    switch_state_init(&s_switch_state, local_addr);
+    s_switch_cid = cid;
+    s_switch_rx_logs = 0;
+    s_switch_30_logged = false;
+    {
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Switch link opened cid=0x%04x local=%02X:%02X:%02X:%02X:%02X:%02X",
+                 cid, local_addr[0], local_addr[1], local_addr[2], local_addr[3], local_addr[4], local_addr[5]);
+        log_msg(msg);
+    }
+    btstack_run_loop_remove_timer(&s_switch_report_timer);
+    btstack_run_loop_set_timer_handler(&s_switch_report_timer, switch_report_timer_handler);
+    btstack_run_loop_set_timer(&s_switch_report_timer, SWITCH_REPORT_INTERVAL_MS);
+    btstack_run_loop_add_timer(&s_switch_report_timer);
+}
+
+void bt_switch_link_closed(uint16_t cid) {
+    if (cid == 0 || cid != s_switch_cid) return;
+    btstack_run_loop_remove_timer(&s_switch_report_timer);
+    switch_stop_sleep_macro();
+    switch_state_set_key(&s_switch_state, NULL, false);
+    s_switch_cid = 0;
+}
+
+bool bt_switch_handle_raw(uint16_t cid, const uint8_t *packet, uint16_t size) {
+    if (!packet || size < 2 || packet[0] != 0xa2 || !cid_is_switch(cid)) return false;
+    uint8_t reply[SWITCH_REPORT_LEN];
+    bool replied = switch_handle_output(&s_switch_state, packet, size, reply);
+    if (s_switch_rx_logs < 40) {
+        s_switch_rx_logs++;
+        char msg[128];
+        snprintf(msg, sizeof(msg), "Switch RX cid=0x%04x len=%u id=0x%02x sub=0x%02x arg0=0x%02x -> reply=%d ack=0x%02x",
+                 cid, (unsigned)size, packet[1], size > 11 ? packet[11] : 0, size > 12 ? packet[12] : 0,
+                 replied ? 1 : 0, replied ? reply[14] : 0);
+        hub_bt_log_debug(msg);
+    }
+    if (replied) {
+        bt_hid_send_report(cid, reply, sizeof(reply));
+    }
+    return true;
+}
+
+static void send_host_switch_key(const switch_key_t *key) {
+    if (!key) return;
+    uint16_t cid = get_target_host_hid_cid();
+    if (cid == 0) {
+        char wake[32];
+        snprintf(wake, sizeof(wake), "SWITCH %s", key->name);
+        host_link_down(wake);
+        return;
+    }
+    switch_stop_sleep_macro();
+    if (g_host_pending_release_type != 0) {
+        btstack_run_loop_remove_timer(&g_host_key_release_timer);
+        host_key_release_timer_handler(NULL);
+    }
+    if (s_switch_cid != cid) s_switch_cid = cid;
+    uint8_t press[SWITCH_REPORT_LEN];
+    switch_state_set_key(&s_switch_state, key, true);
+    switch_build_report_30(&s_switch_state, press);
+    bt_hid_send_report(cid, press, sizeof(press));
+    g_host_pending_cid = cid;
+    g_host_pending_release_type = 6;
+    arm_host_key_release_timer(g_host_send_hold_mode ? HOST_KEY_HOLD_MAX_MS : 60);
+    g_keys_sent++;
+    update_bthid_status();
+}
+
+static void switch_translated(const switch_key_t *key, const char *what, unsigned int usage) {
+    if (key) {
+        send_host_switch_key(key);
+        return;
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "Switch host: %s 0x%02x has no Pro Controller button, dropped", what, usage);
+    hub_bt_log_debug(msg);
+}
+
+bool send_host_switch_name(const char *name, int hold_mode) {
+    if (name && (strcasecmp(name, "LR") == 0 || strcasecmp(name, "L+R") == 0)) {
+        if (target_host_profile() != BT_PROFILE_SWITCH) {
+            log_msg("SWITCH key 'L+R' dropped: the target host has no Switch profile saved");
+            return true;
+        }
+        uint16_t cid = get_target_host_hid_cid();
+        if (cid == 0) {
+            host_link_down("SWITCH LR");
+            return true;
+        }
+        switch_stop_sleep_macro();
+        if (g_host_pending_release_type != 0) {
+            btstack_run_loop_remove_timer(&g_host_key_release_timer);
+            host_key_release_timer_handler(NULL);
+        }
+        if (s_switch_cid != cid) s_switch_cid = cid;
+        switch_state_set_key(&s_switch_state, NULL, false);
+        switch_state_set_key(&s_switch_state, switch_key_by_name("L"), true);
+        switch_state_set_key(&s_switch_state, switch_key_by_name("R"), true);
+        uint8_t press[SWITCH_REPORT_LEN];
+        switch_build_report_30(&s_switch_state, press);
+        bt_hid_send_report(cid, press, sizeof(press));
+        g_host_pending_cid = cid;
+        g_host_pending_release_type = 6;
+        arm_host_key_release_timer(hold_mode ? HOST_KEY_HOLD_MAX_MS : 300);
+        g_keys_sent++;
+        update_bthid_status();
+        return true;
+    }
+    const switch_key_t *key = switch_key_by_name(name);
+    if (!key) return false;
+    if (target_host_profile() != BT_PROFILE_SWITCH) {
+        char msg[160];
+        snprintf(msg, sizeof(msg), "SWITCH key '%s' dropped: the target host has no Switch profile saved", name);
+        log_msg(msg);
+        return true;
+    }
+    g_host_send_hold_mode = hold_mode;
+    send_host_switch_key(key);
+    g_host_send_hold_mode = 0;
+    return true;
+}
+
+static void switch_sleep_timer_handler(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    if (s_switch_sleep_cid == 0 || !cid_connected(s_switch_sleep_cid)) {
+        switch_stop_sleep_macro();
+        return;
+    }
+    uint8_t rep[SWITCH_REPORT_LEN];
+    uint32_t next_ms = 0;
+    if (s_switch_sleep_step == 1) {
+        /* Release Home after 1200 ms hold; wait for Quick Menu ("Sleep Mode" focused) */
+        switch_state_set_key(&s_switch_state, switch_key_by_name("Home"), false);
+        switch_build_report_30(&s_switch_state, rep);
+        bt_hid_send_report(s_switch_sleep_cid, rep, sizeof(rep));
+        s_switch_sleep_step = 2;
+        next_ms = SWITCH_SLEEP_WAIT_MENU_MS;
+    } else if (s_switch_sleep_step == 2) {
+        /* Press A to confirm Sleep Mode */
+        switch_state_set_key(&s_switch_state, switch_key_by_name("A"), true);
+        switch_build_report_30(&s_switch_state, rep);
+        bt_hid_send_report(s_switch_sleep_cid, rep, sizeof(rep));
+        s_switch_sleep_step = 3;
+        next_ms = SWITCH_SLEEP_TAP_A_MS;
+    } else {
+        /* Release A and finish */
+        switch_state_set_key(&s_switch_state, NULL, false);
+        switch_build_report_30(&s_switch_state, rep);
+        bt_hid_send_report(s_switch_sleep_cid, rep, sizeof(rep));
+        switch_stop_sleep_macro();
+        return;
+    }
+    btstack_run_loop_set_timer_handler(&s_switch_sleep_timer, switch_sleep_timer_handler);
+    btstack_run_loop_set_timer(&s_switch_sleep_timer, next_ms);
+    btstack_run_loop_add_timer(&s_switch_sleep_timer);
+}
+
+void send_host_switch_sleep(void) {
+    if (target_host_profile() != BT_PROFILE_SWITCH) {
+        log_msg("SWITCH_SLEEP dropped: the target host has no Switch profile saved");
+        return;
+    }
+    uint16_t cid = get_target_host_hid_cid();
+    if (cid == 0) {
+        log_msg("SWITCH_SLEEP dropped: Switch host is not connected");
+        return;
+    }
+    switch_stop_sleep_macro();
+    if (g_host_pending_release_type != 0) {
+        btstack_run_loop_remove_timer(&g_host_key_release_timer);
+        g_host_pending_release_type = 0;
+    }
+    if (s_switch_cid != cid) s_switch_cid = cid;
+    switch_state_set_key(&s_switch_state, NULL, false);
+    switch_state_set_key(&s_switch_state, switch_key_by_name("Home"), true);
+    uint8_t rep[SWITCH_REPORT_LEN];
+    switch_build_report_30(&s_switch_state, rep);
+    bt_hid_send_report(cid, rep, sizeof(rep));
+    s_switch_sleep_cid = cid;
+    s_switch_sleep_step = 1;
+    btstack_run_loop_set_timer_handler(&s_switch_sleep_timer, switch_sleep_timer_handler);
+    btstack_run_loop_set_timer(&s_switch_sleep_timer, SWITCH_SLEEP_HOLD_HOME_MS);
+    btstack_run_loop_add_timer(&s_switch_sleep_timer);
+    g_keys_sent++;
+    update_bthid_status();
+}
+
 void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
-    if (target_host_profile() == BT_PROFILE_PS3) {
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) {
         ps3_translated(ps3_key_from_keyboard(keycode), "keyboard usage", keycode);
+        return;
+    }
+    if (prof == BT_PROFILE_SWITCH) {
+        switch_translated(switch_key_from_keyboard(keycode), "keyboard usage", keycode);
         return;
     }
     uint8_t pages = target_host_pages();
@@ -530,8 +784,13 @@ void send_host_keyboard_report(uint8_t modifier, uint8_t keycode) {
 }
 
 void send_host_consumer_report(uint16_t usage_id) {
-    if (target_host_profile() == BT_PROFILE_PS3) {
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) {
         ps3_translated(ps3_key_from_consumer(usage_id), "consumer usage", usage_id);
+        return;
+    }
+    if (prof == BT_PROFILE_SWITCH) {
+        switch_translated(switch_key_from_consumer(usage_id), "consumer usage", usage_id);
         return;
     }
     uint8_t pages = target_host_pages();
@@ -607,6 +866,18 @@ bool send_host_named_key(const char *name) {
         const ps3_key_t *key = ps3_key_by_name(name);
         if (key) {
             send_host_ps3_key(key);
+            return true;
+        }
+    }
+    if (target_host_profile() == BT_PROFILE_SWITCH) {
+        const char *sname = strncasecmp(name, "SWITCH:", 7) == 0 ? name + 7 : name;
+        if (strcasecmp(sname, "Sleep") == 0 || strcasecmp(sname, "PowerOff") == 0) {
+            send_host_switch_sleep();
+            return true;
+        }
+        const switch_key_t *skey = switch_key_by_name(sname);
+        if (skey) {
+            send_host_switch_key(skey);
             return true;
         }
     }
@@ -786,7 +1057,9 @@ static bool text_char_key(unsigned char c, uint8_t *mod, uint8_t *keycode) {
  * only by its remote's key of the same meaning, a host without the keyboard page only by the
  * media key of the same meaning (send_host_keyboard_report() drops the rest) */
 static bool text_key_goes_out(uint8_t keycode) {
-    if (target_host_profile() == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    uint8_t prof = target_host_profile();
+    if (prof == BT_PROFILE_PS3) return ps3_key_from_keyboard(keycode) != NULL;
+    if (prof == BT_PROFILE_SWITCH) return switch_key_from_keyboard(keycode) != NULL;
     uint8_t pages = target_host_pages();
     if (pages & BT_PAGE_KBD) return true;
     return (pages & BT_PAGE_MEDIA) && bt_pages_kbd_to_consumer(keycode) != 0;

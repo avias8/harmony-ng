@@ -11,6 +11,11 @@ build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefi
     "$REPO_ROOT/payload/source/hub_btstack/bt_reconnect_queue.c" "$REPO_ROOT/payload/source/hub_btstack/bt_status_json.c" \
     "$REPO_ROOT/payload/source/hub_btstack/bt_le_pair_window.c" "$REPO_ROOT/payload/source/harmony_limits.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \
     && "$BUILD_DIR/test_bt_ps3_pin"
+# Switch Pro Controller Classic BT profile (bt_switch.c): descriptor, keys, reports, subcommands
+build_test -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" \
+    -o "$BUILD_DIR/test_bt_switch" "$SCRIPT_DIR/test_bt_switch.c" \
+    "$REPO_ROOT/payload/source/hub_btstack/bt_switch.c" \
+    && "$BUILD_DIR/test_bt_switch"
 # what a remote input plugin's keys do before anyone maps them
 build_test -Wall -Wextra -Wno-format-truncation -O1 -g -fsanitize=address,undefined -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/hub_btstack" \
     -o "$BUILD_DIR/test_bt_input_defaults" "$SCRIPT_DIR/test_bt_input_defaults.c" "$REPO_ROOT/payload/source/cJSON.c" -lm \

@@ -131,7 +131,8 @@ static void flush(hidq_host_t *h, uint32_t now_ms) {
         hidq_report_t *r = at(h, 0);
         uint8_t status = s_send(h->cid, r->data, r->len);
         if (status != 0) {
-            if (!h->refused_logged) {
+            int is_switch_30 = (r->len > 1 && r->data[1] == 0x30);
+            if (!h->refused_logged && !is_switch_30) {
                 char what[40];
                 describe(r->data, r->len, what, sizeof(what));
                 h->refused_logged = 1;
