@@ -868,6 +868,21 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             if (f->payload[0] == RF_KEY_FEEDBACK_LONG) remote_haptic_tap();
             break;
 
+        case RF_MSG_OPEN_PAGE:
+            /* no ACK: handled on the main loop so overlays and plugin apps close safely */
+            if (remote_touch_key_consume_late_reply()) break;
+            remote_request_open_page(f->payload[0]);
+            break;
+
+        case RF_MSG_TOUCH_KEY_BIND: {
+            sync_touch_chunk();
+            remote_touch_keys_on_frame(f);
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            break;
+        }
+
         case RF_MSG_CONFIRM_KEY: {
             sync_touch_chunk();
             uint8_t cnt = f->payload[0];
@@ -1235,6 +1250,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
 
         case RF_MSG_ACK:
             remote_rf_note_key_ack(f->payload[0]);
+            remote_touch_key_note_ack(f->payload[0]);
             rf_unpair_note_ack(f->payload[0], f->payload[1]);
             remote_blob_note_ack(f); /* a blob to the Hub (a learned code) */
             remote_ha_note_ack(f->payload[0], f->payload[1]);

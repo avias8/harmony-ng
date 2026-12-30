@@ -955,6 +955,31 @@ const he: Catalog = {
     },
     readyware_not_json: 'בחר קובץ ייצוא JSON של HarmonyNG בגודל קטן מ-4 MB.',
     readyware_none: 'הקובץ אינו מכיל פקודות אינפרה-אדום.',
+    mqtt_topic_override: 'דריסת נושא (אופציונלי)',
+    mqtt_topic_override_hint:
+      'השאר ריק כדי להשתמש בנושא המכשיר. תומך ב-{base_topic}, {device}, {command}.',
+    mqtt_mode: 'מצב שליחה',
+    mqtt_mode_auto: 'אוטומטי',
+    mqtt_mode_publish: 'פרסום פעם אחת',
+    mqtt_mode_pulse: 'פולס',
+    mqtt_payload_custom: 'שימוש במטען מותאם אישית',
+    mqtt_payload_label: 'מטען (payload)',
+    mqtt_payload_hint:
+      'השאר ריק למטען MQTT בגודל אפס בתים. תומך ב-{base_topic}, {device}, {command}.',
+    mqtt_off_payload_label: 'מטען כיבוי (אופציונלי)',
+    mqtt_off_payload_hint: 'נשלח לאחר משך הפולס. השאר ריק כדי לשלוח 0.',
+    mqtt_pulse_ms: 'משך פולס (מ״ש, אופציונלי)',
+    mqtt_pulse_ms_hint: 'השאר ריק כדי להשתמש בהגדרת המכשיר ({ms} מ״ש).',
+    mqtt_qos: 'QoS',
+    mqtt_retain: 'שמירת הודעה (retain)',
+    mqtt_preview_publish: 'מפרסם "{payload}" פעם אחת (QoS {qos}{retain})',
+    mqtt_preview_pulse: 'מפרסם "{payload}", ואז "{off}" לאחר {ms} מ״ש (QoS {qos}{retain})',
+    mqtt_preview_retain: ', שמור',
+    mqtt_topic_too_long: 'הנושא חייב להיות באורך 255 בתים או פחות.',
+    mqtt_topic_wildcard: 'נושא הפרסום אינו יכול להכיל תווי ג׳וקר + או #.',
+    mqtt_payload_too_long: 'המטען חייב להיות באורך 2048 בתים או פחות.',
+    mqtt_bad_chars: 'מכיל תווי בקרה שאינם נתמכים.',
+    mqtt_pulse_range: 'משך הפולס חייב להיות מספר שלם בין 1 ל-60000 מ״ש.',
   },
   remotes: {
     edit: 'עריכת שלטים',
@@ -1172,6 +1197,16 @@ const he: Catalog = {
     start_app_none: 'ללא',
     start_app_missing: '{app} (לא נמצא בשלט זה)',
     action_open_app: 'פתיחת יישום',
+    action_open_page: 'פתיחת עמוד',
+    open_page_label: 'עמוד',
+    page_activities: 'פעילויות',
+    page_devices: 'מכשירים',
+    page_favorites: 'מועדפים',
+    page_numpad: 'לוח מספרים',
+    page_menu: 'תפריט',
+    touch_keys: 'מקשי מגע',
+    touch_keys_hint:
+      'כוכב / פעילויות ובית / מכשירים מתחת למסך. לחיצה ארוכה על כוכב פותחת תמיד את התפריט.',
   },
   favorites_import: {
     open: 'ייבוא ערוצים',
@@ -1352,6 +1387,7 @@ const he: Catalog = {
     slash: 'סלאש (/)',
     letter: 'האות {letter}',
     function_key: 'מקש פונקציה {number}',
+    star: 'כוכב / פעילויות',
   },
   access: {
     admin: 'מנהל',
@@ -2414,6 +2450,10 @@ const he: Catalog = {
     volume_jumps:
       'העוצמה קופצת? נסה להגדיר «{frames}» ל-0 ולהפעיל את «{hold}». לחיצה תשלח אז מסגרת אחת: אם המכשיר מפספס אותה, הלחיצה הולכת לאיבוד, גם עבור הדלקה וכניסות.',
     volume_jumps_take: 'לנסות הגדרות אלה',
+    bt_key_hold: 'משך החזקת לחיצה (מ״ש)',
+    bt_key_hold_hint:
+      'כמה זמן כל לחיצת Bluetooth נשארת לחוצה לפני השחרור (10–1000 מ״ש, ברירת מחדל 40 מ״ש). אינו משפיע על החזקות מפורשות.',
+    bt_key_hold_invalid: 'הזן מספר שלם בין 10 ל-1000 מ״ש.',
   },
   device_users: {
     activity_name: 'תרחיש {name}',
@@ -2862,6 +2902,8 @@ const he: Catalog = {
       'ה-Hub עדיין לא חזר. המתן עוד כעשר דקות, כי ייתכן שיחזור מעצמו לגרסה הקודמת, ורק אז הפעל אותו מחדש.',
     no_restart: 'ה-Hub לא התחיל את העדכון.',
     source_unread: 'לא ניתן היה לקרוא את מקור העדכון.',
+    needs_uboot_ng:
+      'גרסה {version} מביאה מערכת Linux חדשה: היא מותקנת באופן מקוון רק על Hub עם שחזור USB (U-Boot-NG). הפעל את יישום ההתקנה פעם אחת.',
   },
   updates: {
     done_at: 'מעודכן ב-{version} · {time}',
@@ -2932,6 +2974,13 @@ const he: Catalog = {
       one: 'עדכון זמין: {list}.',
       other: 'עדכונים זמינים: {list}.',
     },
+    skipped_uboot_ng: 'נדרש שחזור USB (U-Boot-NG): הפעל את יישום ההתקנה פעם אחת',
+    uboot_ng_title: 'ל-Hub זה אין שחזור USB (U-Boot-NG)',
+    uboot_ng_hint:
+      'בלעדיו, עדכון מערכת שנכשל ניתן לתיקון רק באמצעות כבל טורי, ולכן עדכונים עם מערכת Linux חדשה אינם מותקנים באופן מקוון. הפעל את יישום ההתקנה במחשב פעם אחת: הוא מוסיף שחזור USB ושומר על ההגדרות שלך.',
+    uboot_ng_dev_hint:
+      'בלעדיו, עדכון מערכת שנכשל ניתן לתיקון רק באמצעות כבל טורי. Hub זה בודק גרסאות פיתוח, ולכן הן מותקנות בכל מקרה. הפעל את יישום ההתקנה במחשב פעם אחת לפני העדכון הבא: הוא מוסיף שחזור USB ושומר על ההגדרות שלך.',
+    uboot_ng_installer: 'קבלת יישום ההתקנה',
   },
   versions: {
     title: 'גרסאות',

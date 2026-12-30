@@ -431,6 +431,10 @@ export interface RfSlot {
   /** The remote learns IR codes (Settings > System > Learn infrared). */
   ir_rx?: boolean;
   device_icons?: boolean;
+  /** The remote takes RF_MSG_OPEN_PAGE (0x4F) from a key bound to `open_page`. */
+  open_page?: boolean;
+  /** The remote takes RF_MSG_TOUCH_KEY_BIND (0x50) for Star (364) and Home (102). */
+  touch_keys?: boolean;
   supports_ota?: boolean;
   active: boolean;
   in_sync?: boolean;
@@ -960,6 +964,8 @@ export interface RemoteBindingAction {
   minutes?: number;
   /** The app of an `open_app` key (docs/API.md 7.6), by its id. */
   app?: string;
+  /** The remote page of an `open_page` key (docs/API.md 7.6). */
+  page?: string;
   layer?: string;
   on?: { deviceId?: string; command?: string; value?: number | string; by?: number };
   off?: { deviceId?: string; command?: string; value?: number | string; by?: number };
@@ -1042,6 +1048,13 @@ export interface DeviceCommand {
   httpHeaders?: HttpHeader[];
   tcpPayload?: string;
   tcpFormat?: string;
+  mqttTopic?: string;
+  mqttPayload?: string;
+  mqttOffPayload?: string;
+  mqttMode?: 'publish' | 'pulse';
+  mqttPulseMs?: number;
+  mqttQos?: 0 | 1;
+  mqttRetain?: boolean;
   irKeyCode?: string;
   irWhen?: string;
   /**
@@ -1061,7 +1074,7 @@ export interface DeviceCommand {
   /**
    * What 0 and 1 of a `slider` stand for (12.2): a thermostat's target, in steps of `step`, or a
    * light's white in kelvin, without `step` and `unit`. A plugin's `slider`: its lowest and highest
-   * value, which is sent as it is.
+   * value, which is sent as it is (a white of a plugin's light in kelvin; its colour has none).
    */
   range?: number[];
   step?: number;
@@ -1124,6 +1137,8 @@ export interface Device {
   btAutoReconnect?: number;
   btReconnectDurationSec?: number;
   btReconnectDelaySec?: number;
+  /** Per-device Bluetooth HID tap hold duration (10 to 1000 ms; default 40 ms, docs/API.md 3.2). */
+  btKeyHoldMs?: number;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
   /** Identity the Hub advertises to this host: Device ID SDP record and Bluetooth name (docs/API.md 3.2). */
@@ -1437,6 +1452,10 @@ export interface HubUpdateStatus extends Partial<UpdateChannelState> {
   kernel_incomplete?: boolean;
   /** False when `remote_version` installs with the release bundle only. */
   ota_installable?: boolean;
+  /** U-Boot-NG (USB recovery) is on the Hub; null on a system it does not go on. */
+  uboot_ng?: boolean | null;
+  /** `remote_version` brings a new Linux system, which this Hub takes online only with U-Boot-NG. */
+  needs_uboot_ng?: boolean;
   release_url?: string;
   /** The next major release, installed with the release bundle only; `""` when none. */
   next_major_version?: string;
@@ -1867,6 +1886,13 @@ export interface PluginDefaultCommand {
   range?: number[];
   irKeyCode?: string;
   irWhen?: string;
+  mqttTopic?: string;
+  mqttPayload?: string;
+  mqttOffPayload?: string;
+  mqttMode?: 'publish' | 'pulse';
+  mqttPulseMs?: number;
+  mqttQos?: 0 | 1;
+  mqttRetain?: boolean;
 }
 
 /** The device type a plugin adds (docs/PLUGINS.md, manifest `device_definition`). */

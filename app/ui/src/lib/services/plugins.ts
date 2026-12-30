@@ -273,11 +273,13 @@ export function pluginCombinedCommands(
   pluginId: string,
   definition: PluginDeviceDefinition | undefined,
 ): DeviceCommand[] {
-  return pluginDefaultCommands(pluginId, definition).map((command) =>
-    command.transport === 'macro'
-      ? { ...command, macroSteps: pluginSteps(pluginId, command.macroSteps) }
-      : { ...command, transport: 'plugin', plugin: pluginId },
-  );
+  return pluginDefaultCommands(pluginId, definition).map((command) => {
+    if (command.transport === 'macro') {
+      return { ...command, macroSteps: pluginSteps(pluginId, command.macroSteps) };
+    }
+    if (command.transport === 'mqtt') return command;
+    return { ...command, transport: 'plugin', plugin: pluginId };
+  });
 }
 
 /** A sequence's steps on a Combined device: its command steps go to this plugin. */
@@ -306,6 +308,28 @@ export function pluginDefaultCommands(
           transport: 'macro',
           ...(cmd.commandClass && { commandClass: cmd.commandClass }),
           ...(Array.isArray(cmd.macroSteps) && { macroSteps: cmd.macroSteps }),
+        };
+      }
+      const isMqtt =
+        cmd.transport === 'mqtt' ||
+        cmd.mqttTopic !== undefined ||
+        cmd.mqttPayload !== undefined ||
+        cmd.mqttMode !== undefined;
+      if (isMqtt) {
+        const code = cmd.keyCode || `G:MQTT:${cmd.name}`;
+        return {
+          name: cmd.name,
+          transport: 'mqtt',
+          keyCode: code,
+          raw: cmd.raw || code,
+          ...(cmd.commandClass && { commandClass: cmd.commandClass }),
+          ...(cmd.mqttTopic !== undefined && { mqttTopic: cmd.mqttTopic }),
+          ...(cmd.mqttPayload !== undefined && { mqttPayload: cmd.mqttPayload }),
+          ...(cmd.mqttOffPayload !== undefined && { mqttOffPayload: cmd.mqttOffPayload }),
+          ...(cmd.mqttMode !== undefined && { mqttMode: cmd.mqttMode }),
+          ...(cmd.mqttPulseMs !== undefined && { mqttPulseMs: cmd.mqttPulseMs }),
+          ...(cmd.mqttQos !== undefined && { mqttQos: cmd.mqttQos }),
+          ...(cmd.mqttRetain !== undefined && { mqttRetain: cmd.mqttRetain }),
         };
       }
       const code = cmd.keyCode || `PLUGIN:${pluginId}:${cmd.name}`;

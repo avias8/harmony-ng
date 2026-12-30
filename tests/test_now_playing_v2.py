@@ -20,19 +20,25 @@ and a Home Assistant device (plus a plain non-media_source device for press/hold
  11. Numeric "device" id targets that device; invalid non-string/non-int returns 400.
 """
 
+import base64
 import http.server
 import json
 import os
+import re
 import shutil
 import socket
+import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_ha_transport as T  # noqa: E402
-from hub_harness import BUILD_DIR, PLUGIN_RUN_DIR, HubHarness, build_hub_daemon_test  # noqa: E402
+from hub_harness import BUILD_DIR, PLUGIN_RUN_DIR, HubHarness, build_hub_daemon_test, build_hub_fetch_test  # noqa: E402
 from mock_mqtt import MockBroker, MockClient  # noqa: E402
 from wait_helpers import wait_for  # noqa: E402
 
@@ -45,6 +51,72 @@ BASE = "harmony/npv2"
 PID_MEDIA = "np-media-src"
 PID_PLAIN = "np-plain-dev"
 NP_BIN = os.path.join(BUILD_DIR, "hub_daemon_test_np_v2")
+NP_COVER_BIN = os.path.join(BUILD_DIR, "hub_cover_test")
+SMALL_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKAC"
+    "AAQAAAABAAAAEKADAAQAAAABAAAAEAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZ"
+    "jwCyBOmACZjs+EJ+/8AAEQgAEAAQAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIB"
+    "AwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNE"
+    "RUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfI"
+    "ycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIB"
+    "AgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpD"
+    "REVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXG"
+    "x8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMABgYGBgYGCgYGCg4KCgoOEg4ODg4SFxISEhISFxwXFxcXFxcc"
+    "HBwcHBwcHCIiIiIiIicnJycnLCwsLCwsLCwsLP/bAEMBBwcHCwoLEwoKEy4fGh8uLi4uLi4uLi4uLi4uLi4uLi4uLi4uLi4u"
+    "Li4uLi4uLi4uLi4uLi4uLi4uLi4uLv/dAAQAAf/aAAwDAQACEQMRAD8AwKKKK+8Piz//2Q=="
+)
+BIG_JPEG = (
+    b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    b"\xff\xc0\x00\x0b\x08" + struct.pack(">HH", 1025, 1025) + b"\x01\x01\x11\x00\xff\xd9"
+)
+
+
+def make_cover_server():
+    hits = []
+    lock = threading.Lock()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            with lock:
+                hits.append(self.path)
+            if self.path == "/ok.jpg":
+                body = SMALL_JPEG
+            elif self.path == "/big.jpg":
+                body = BIG_JPEG
+            else:
+                self.send_response(404)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    return srv, hits, lock
+
+
+def build_hub_cover_test():
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "payload", "source")
+    cmd = ["cc", "-Wall", "-Wextra", "-O1", "-DNDEBUG", "-I" + src, "-o", NP_COVER_BIN,
+           os.path.join(src, "hub_cover.c"), os.path.join(src, "cover_png.c"), os.path.join(src, "sha256.c")]
+    subprocess.run(cmd, check=True)
+    return NP_COVER_BIN
+
+
+def raw_get(path, tok=None):
+    req = urllib.request.Request("http://%s:%d%s" % (HOST, PORT, path))
+    if tok:
+        req.add_header("Authorization", "Bearer " + tok)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return r.status, r.headers.get("Content-Type", ""), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Content-Type", ""), e.read()
 
 T.PORT = PORT
 T.LEGACY_PORT = LEGACY_PORT
@@ -248,21 +320,32 @@ def main():
         extra_cflags=["-DHARMONY_NOW_PLAYING_V2=1", "-DNP_WATCH_KEY_MS=600LL", "-DNP_WATCH_TAIL_MS=600LL"],
         out=NP_BIN,
     )
+    fetch_bin = build_hub_fetch_test()
+    cover_bin = build_hub_cover_test()
 
     tmp = tempfile.mkdtemp(prefix="np_v2_")
+    cover_dir = os.path.join(tmp, "covers")
+    os.makedirs(cover_dir, exist_ok=True)
     log = os.path.join(tmp, "hub.log")
     broker = MockBroker()  # start with NO login to verify point 6 (403)
     mqtt_nologin = {"enabled": True, "host": "127.0.0.1", "port": broker.port, "baseTopic": BASE,
                     "clientId": "npv2", "haDiscovery": False, "username": "", "password": ""}
     rf = make_rf_server()
     threading.Thread(target=rf.serve_forever, daemon=True).start()
+    cov_srv, cov_hits, cov_lock = make_cover_server()
+    cov_port = cov_srv.server_address[1]
+    threading.Thread(target=cov_srv.serve_forever, daemon=True).start()
 
     try:
         with HubHarness(port=PORT, host=HOST, hub_bin=NP_BIN, log_path=log, dry_run=False,
                         env={"HARMONY_MQTT_LIVE": "1",
                              "HARMONY_TEST_HA_TIMEOUT_MS": str(HA_TIMEOUT_MS),
                              "HARMONY_TEST_REPORT_GAP_MS": "150",
-                             "HARMONY_TEST_RF_PORT": str(RF_PORT)},
+                             "HARMONY_TEST_RF_PORT": str(RF_PORT),
+                             "HARMONY_HUB_FETCH": fetch_bin,
+                             "HARMONY_HUB_COVER": cover_bin,
+                             "HARMONY_TEST_MEDIA_COVER_DIR": cover_dir,
+                             "HARMONY_TEST_MEDIA_COVER_LOOPBACK_PORTS": str(cov_port)},
                         args=["--legacy-port", str(LEGACY_PORT), "--ssdp-port", "0"],
                         extra_config_files={"users.json": T.USERS, "settings.json": T.settings_legacy()},
                         extra_data_files={"mqtt.json": mqtt_nologin},
@@ -772,12 +855,77 @@ def main():
                   "Review3 Point 1: release arriving during interDeviceDelay still reaches plugin after press",
                   "p=(%s,%s) r=(%s,%s) cmds=%s" % (st_gp, r_gp, st_gr, r_gr, got))
 
+            # ---- PR 2 cover pipeline end-to-end: URL -> hub_fetch -> hub_cover -> RAM cache -> HTTP PNG
+            st_cv, r_cv = call("POST", "/api/activity-save", {
+                "id": act_id,
+                "name": "NP Test",
+                "deviceIds": [media_id, plain_id, ha_id],
+                "mediaDevice": media_id,
+                "startSequence": [],
+                "stopSequence": [],
+            }, session)
+            check(st_cv == 200, "PR2 cover E2E: restored mediaDevice to media_id", "%s %s" % (st_cv, r_cv))
+            ok_url = "http://127.0.0.1:%d/ok.jpg" % cov_port
+            media_seq[0] += 1
+            p_media.send_state(media_seq[0], {
+                "device": media_id, "available": True, "power": "on",
+                "playing": "playing", "title": "Cover Song",
+                "cover": ok_url,
+                "controls": ["Play", "Pause"],
+            })
+            ans_mw, _ = ws.ask({"action": "media_watch", "device": media_id, "active": True})
+            check(ans_mw and ans_mw.get("ok") is True, "PR2 cover E2E: media_watch accepted", ans_mw)
+            chash = None
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                st_np, r_np = call("GET", "/api/media/now-playing", tok=session)
+                cand = ((r_np or {}).get("state") or {}).get("coverHash") if st_np == 200 else None
+                if isinstance(cand, str) and re.fullmatch(r"[0-9a-f]{16}", cand):
+                    chash = cand
+                    break
+                time.sleep(0.15)
+            check(bool(chash), "PR2 cover E2E: coverHash appears for valid JPEG", "chash=%s" % chash)
+            if chash:
+                cst, ctype, cbody = raw_get("/api/media/cover/" + chash, session)
+                check(cst == 200 and "image/png" in ctype and cbody.startswith(b"\x89PNG\r\n\x1a\n")
+                      and 0 < len(cbody) <= 8192,
+                      "PR2 cover E2E: GET /api/media/cover/<hash> returns cached palette PNG",
+                      "st=%s ctype=%s len=%d" % (cst, ctype, len(cbody)))
+            ust, _, _ = raw_get("/api/media/cover/0123456789abcdef", session)
+            check(ust == 404, "PR2 cover E2E: unknown 16-hex hash returns 404", "st=%s" % ust)
+            bst, _, _ = raw_get("/api/media/cover/not-a-hash", session)
+            check(bst in (400, 404), "PR2 cover E2E: invalid hash returns 400/404", "st=%s" % bst)
+
+            big_url = "http://127.0.0.1:%d/big.jpg" % cov_port
+            media_seq[0] += 1
+            p_media.send_state(media_seq[0], {
+                "device": media_id, "available": True, "power": "on",
+                "playing": "playing", "title": "Big Cover Song",
+                "cover": big_url,
+                "controls": ["Play", "Pause"],
+            })
+            big_seen = False
+            deadline = time.time() + 10.0
+            while time.time() < deadline:
+                with cov_lock:
+                    if "/big.jpg" in cov_hits:
+                        big_seen = True
+                        break
+                time.sleep(0.15)
+            time.sleep(0.6)
+            st_np2, r_np2 = call("GET", "/api/media/now-playing", tok=session)
+            big_hash = ((r_np2 or {}).get("state") or {}).get("coverHash") if st_np2 == 200 else "err"
+            check(big_seen and not big_hash,
+                  "PR2 cover E2E: oversized 1025x1025 JPEG is fetched and refused (no coverHash)",
+                  "big_seen=%s big_hash=%s" % (big_seen, big_hash))
+
             cmdc.close()
             ws.close()
             br.close()
             p_media.close()
             p_plain.close()
     finally:
+        cov_srv.shutdown()
         rf.shutdown()
         broker.close()
         if failed:

@@ -212,7 +212,13 @@ fn runs_a_whole_install_with_its_prompts() {
 
 #[test]
 fn runs_a_whole_remote_install_with_its_prompts() {
-    let fake = start_with("ok", &StartOptions::Remote { skip_backup: false });
+    let fake = start_with(
+        "ok",
+        &StartOptions::Remote {
+            skip_backup: false,
+            uboot_ng: true,
+        },
+    );
     let firmware = fake.until_prompt();
     assert_eq!(
         (firmware.id.as_str(), firmware.key.as_deref()),
@@ -261,7 +267,13 @@ fn asks_the_remote_installer_whether_a_hub_is_on_usb() {
 
 #[test]
 fn reports_a_failed_remote_step_with_its_hint() {
-    let fake = start_with("no_answer", &StartOptions::Remote { skip_backup: false });
+    let fake = start_with(
+        "no_answer",
+        &StartOptions::Remote {
+            skip_backup: false,
+            uboot_ng: true,
+        },
+    );
     let outputs = fake.rest();
     let error = result(&outputs).error.as_ref().unwrap();
     assert_eq!(
@@ -274,7 +286,13 @@ fn reports_a_failed_remote_step_with_its_hint() {
 #[cfg(unix)]
 #[test]
 fn cancel_stops_a_remote_install_with_its_own_result() {
-    let fake = start_with("interrupted", &StartOptions::Remote { skip_backup: false });
+    let fake = start_with(
+        "interrupted",
+        &StartOptions::Remote {
+            skip_backup: false,
+            uboot_ng: true,
+        },
+    );
     loop {
         if let Output::Event {
             event: Event::Step(step),
@@ -657,7 +675,10 @@ fn beats(remote: &Path, process: &str) -> u64 {
 /// there, and the run goes on and says that there is no way back.
 #[test]
 fn skips_a_running_backup_and_leaves_no_file() {
-    let options = StartOptions::Remote { skip_backup: false };
+    let options = StartOptions::Remote {
+        skip_backup: false,
+        uboot_ng: true,
+    };
     let mut launch = Launch::python(&python(), &fake_remote_script(), None, &options);
     launch
         .args
@@ -694,7 +715,10 @@ fn skips_a_running_backup_and_leaves_no_file() {
 /// A skip asked once the backup is over: nobody reads its file, the run's end removes it.
 #[test]
 fn a_skip_nobody_read_leaves_no_file() {
-    let options = StartOptions::Remote { skip_backup: false };
+    let options = StartOptions::Remote {
+        skip_backup: false,
+        uboot_ng: true,
+    };
     let mut launch = Launch::python(&python(), &fake_remote_script(), None, &options);
     launch
         .args
@@ -744,7 +768,10 @@ fn cancel_during_the_switch_backup_ends_every_tool_and_writes_no_kernel() {
         &python(),
         &fake_switch_script(),
         None,
-        &StartOptions::Remote { skip_backup: false },
+        &StartOptions::Remote {
+            skip_backup: false,
+            uboot_ng: true,
+        },
     );
     launch.args.extend([
         "--remote".into(),

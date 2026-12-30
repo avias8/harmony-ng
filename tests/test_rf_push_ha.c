@@ -653,6 +653,80 @@ static int one_more_state(int before) {
     return count_type(1, RF_MSG_HA_STATE) == before + 1;
 }
 
+/* A plugin's light: its white and colour on the page, their values in kelvin and degrees, their state */
+static void test_plugin_light(void) {
+    const uint32_t was_caps = g_remote_versions[0].caps;
+    const uint8_t was_caps9 = g_remote_versions[0].caps9;
+    g_remote_versions[0].caps |= RF_CAP_HA_DEVICES | RF_CAP_PLUGIN_CONTROLS;
+    g_remote_versions[0].caps9 |= RF_CAP9_HA_CLIMATE;
+    write_file("/data/harmony/remote_slot1_map.json", "{\"activities\": {}}");
+    write_file("/data/harmony/config/devices.json",
+               "{\"devices\": [{\"id\": \"2\", \"name\": \"Strip\", \"type\": \"plugin:ac\", \"stateSource\": \"plugin\", \"commands\": ["
+               "{\"name\": \"Brightness\"}, {\"name\": \"White\"}, {\"name\": \"Color\"}]}]}");
+#define LIGHT_MANIFEST(range) "{\"id\": \"ac\", \"version\": \"1\", \"device_definition\": {\"default_commands\": [" \
+        "{\"name\": \"Brightness\", \"kind\": \"slider\"}," \
+        "{\"name\": \"White\", \"kind\": \"slider\", \"stateField\": \"color_temp\", \"range\": " range "}," \
+        "{\"name\": \"Color\", \"kind\": \"slider\", \"stateField\": \"hue\"}]}}"
+#define ST_STRIP(fields) "[{\"device\":\"2\",\"source\":\"plugin\",\"available\":true,\"power\":\"on\",\"level\":0.5," fields "}]"
+    write_file(AC_MANIFEST_FILE, LIGHT_MANIFEST("[2000, 6500]"));
+    s_daemon_bridge = 0;
+    s_daemon_states = NO_STATES;
+    push_again();
+    const frame_t *page = page_of(1, 0);
+    CHECK(page && page->p[1] == RF_HA_DEV_PLUGIN && page->p[2] == 3 && kind_at(page, 1) == RF_HA_KIND_SLIDER &&
+          kind_at(page, 2) == RF_HA_KIND_SLIDER &&
+          fields_of(page) == (RF_HA_FIELD_LEVEL | RF_HA_FIELD_COLOR_TEMP << 3 | RF_HA_FIELD_HUE << 6),
+          "plugin light: sliders for the level, the white and the colour");
+    CHECK(count_text(1, RF_HA_TEXT_RANGE) == 0, "plugin light: no range as text, it goes with the state");
+
+    static const struct { int cmd; const char *name; unsigned thousandths; const char *want; } k_values[] = {
+        { 1, "White", 0, "2000" }, { 1, "White", 250, "3125" }, { 1, "White", 1000, "6500" },
+        { 2, "Color", 0, "0" }, { 1, "White", 252, "3134" }, { 2, "Color", 131, "47" },
+        { 2, "Color", 333, "120" }, { 2, "Color", 667, "240" }, { 2, "Color", 1000, "360" },
+    };
+    int arrived = 1;
+    for (size_t i = 0; i < sizeof(k_values) / sizeof(k_values[0]); i++) {
+        if (value_frame("2", k_values[i].cmd, RF_HA_KIND_SLIDER, k_values[i].thousandths, k_values[i].name) == RF_HA_VALUE_SENT &&
+            s_cmds == 1 && strcmp(s_cmd, k_values[i].name) == 0 && strcmp(s_value, k_values[i].want) == 0) continue;
+        printf("    %s %u: \"%s\", not %s\n", k_values[i].name, k_values[i].thousandths, s_value, k_values[i].want);
+        arrived = 0;
+    }
+    CHECK(arrived, "plugin light: a drag arrives in kelvin and in degrees, without the bridge");
+
+    radio_start();
+    rf_ha_reset();
+    rf_ha_start();
+    int n = count_type(1, RF_MSG_HA_STATE);
+    post_states(ST_STRIP("\"color_temp\":0.25,\"hue\":null"));
+    int came = one_more_state(n);
+    const frame_t *st = last_state(1, '2');
+    CHECK(came && st && u16(&st->p[6]) == 500 && u16(&st->p[12]) == 250 && u16(&st->p[14]) == RF_HA_LEVEL_NONE &&
+          u16(&st->p[16]) == 2000 && u16(&st->p[18]) == 6500, "plugin light: in white, with the manifest's range in kelvin");
+    n = count_type(1, RF_MSG_HA_STATE);
+    post_states(ST_STRIP("\"color_temp\":null,\"hue\":0.5"));
+    came = one_more_state(n);
+    st = last_state(1, '2');
+    CHECK(came && st && u16(&st->p[12]) == RF_HA_LEVEL_NONE && u16(&st->p[14]) == 500 && u16(&st->p[16]) == 2000,
+          "plugin light: in colour");
+    /* an update of the plugin: the remote shows the white in the new kelvin */
+    rf_ha_tick(); /* the first look at the files after the start */
+    usleep(200000);
+    n = count_type(1, RF_MSG_HA_STATE);
+    write_file(AC_MANIFEST_FILE, LIGHT_MANIFEST("[2700, 10000]"));
+    rf_ha_tick();
+    came = one_more_state(n);
+    st = last_state(1, '2');
+    CHECK(came && st && u16(&st->p[14]) == 500 && u16(&st->p[16]) == 2700 && u16(&st->p[18]) == 10000,
+          "plugin light: another range in the manifest alone goes out");
+    int low = value_frame("2", 1, RF_HA_KIND_SLIDER, 0, "White") == RF_HA_VALUE_SENT && strcmp(s_value, "2700") == 0;
+    CHECK(low && value_frame("2", 1, RF_HA_KIND_SLIDER, 1000, "White") == RF_HA_VALUE_SENT && strcmp(s_value, "10000") == 0,
+          "plugin light: and a drag counts in it");
+    radio_stop();
+    unlink(AC_MANIFEST_FILE);
+    g_remote_versions[0].caps = was_caps;
+    g_remote_versions[0].caps9 = was_caps9;
+}
+
 #define ST_AC(more) "{\"device\":\"2\",\"source\":\"plugin\",\"available\":true,\"power\":\"unknown\",\"level\":0.393," \
                     "\"volume\":0.5,\"mode\":\"Cool\"" more "}"
 #define ST_LAMP "{\"device\":\"3\",\"source\":\"ha\",\"available\":true,\"power\":\"on\",\"level\":0.5}"
@@ -1774,6 +1848,7 @@ int main(void) {
 
     test_plugin_pages();
     test_plugin_states();
+    test_plugin_light();
     test_plugin_budget();
 
     if (s_fail)
