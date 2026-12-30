@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 hub_util ota-verify, the check update.sh runs before it installs anything, on a real release: the
-manifest of 4.1.3 and its signature as published (tests/fixtures/ota), checked with the release key
+manifest of 4.2.1.1 and its signature as published (tests/fixtures/ota), checked with the release key
 built into hub_util, and one file of that release against its SHA-256. A changed manifest,
 signature or file is refused with the reason.
 
@@ -51,10 +51,10 @@ def main():
     try:
         bad = os.path.join(tmp, "changed")
         check("the release and its file are accepted", ["--class", manifest, sig, FILE_KEY + "=" + file],
-              0, "4.1.3 release\n")
+              0, "4.2.1.1 release\n")
         # the version's last digit: still valid JSON, a changed release
         with open(manifest, "rb") as f:
-            digit = f.read().index(b"4.1.3") + 4
+            digit = f.read().index(b"4.2.1.1") + 6
         check("a changed manifest is refused", [flip_byte(manifest, bad, digit), sig], 1, "signature")
         check("a changed signature is refused", [manifest, flip_byte(sig, bad, 0)], 1, "signature")
         check("a changed file is refused", [manifest, sig, FILE_KEY + "=" + flip_byte(file, bad, 0)], 1, FILE_KEY)
