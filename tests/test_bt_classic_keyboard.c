@@ -35,7 +35,8 @@ int main(void) {
     CHECK(bt_classic_keyboard_addr_str()[0] == '\0', "starts unregistered");
 
     /* Pair flow via inquiry */
-    bt_classic_keyboard_pair_start(NULL, false);
+    const bd_addr_t zero = {0};
+    bt_classic_keyboard_pair_start(zero, false);
     CHECK(bt_classic_keyboard_pairing() && bt_classic_keyboard_scanning(), "pairing starts inquiry");
     bt_classic_keyboard_inquiry_result(SPEAKER, 0x240404, "Speaker", -50);
     CHECK(!bt_classic_keyboard_is_ours(SPEAKER), "speaker ignored during pairing");
