@@ -129,11 +129,28 @@ exit $rc
 """
 
 
+RESERVED: list[socket.socket] = []
+
+
 def free_ports(count: int) -> list[int]:
-    socks = [socket.socket() for _ in range(count)]
-    for s in socks:
+    """Ports that no other test of this file gets while this one runs: they run side by side, each in its
+    own process, and a port is free again until the service of its test starts. With one port for two
+    tests, the old hub_daemon of the second ends at once, and the new one starts before the settings are kept"""
+    ports: list[int] = []
+    socks = []
+    while len(ports) < count:
+        s = socket.socket()
+        socks.append(s)   # open until the end: the next one is another port
         s.bind(("127.0.0.1", 0))
-    ports = [s.getsockname()[1] for s in socks]
+        port = s.getsockname()[1]
+        mark = socket.socket(socket.AF_UNIX)
+        try:
+            mark.bind(f"\0harmony_test_update_trial_{port}")   # no file; it goes with this process
+        except OSError:
+            mark.close()
+            continue
+        RESERVED.append(mark)
+        ports.append(port)
     for s in socks:
         s.close()
     return ports
@@ -584,6 +601,8 @@ class UpdateTrial(unittest.TestCase):
 
     def not_counted(self, broken: str, off: str):
         self.service(broken, "old", "crash")
+        # it does not even start: one that crashes runs for a moment, and hub_btstack only has to run
+        (self.data / "bin" / broken).chmod(0o644)
         for name in ("hub_btstack", "hub_rf"):
             self.service(name, "new", "crash")
         self.start_services()

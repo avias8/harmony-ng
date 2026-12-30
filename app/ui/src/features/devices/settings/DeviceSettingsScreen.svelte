@@ -13,6 +13,7 @@
     type SnackbarService,
   } from '../../../lib/components/snackbar.svelte.js';
   import Stepper from '../../../lib/components/Stepper.svelte';
+  import Suggestion from '../../../lib/components/Suggestion.svelte';
   import SwitchRow from '../../../lib/components/SwitchRow.svelte';
   import { t } from '../../../lib/i18n/index.svelte';
   import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
@@ -39,6 +40,8 @@
     formChanges,
     formProblem,
     PRESS_REPEATS,
+    setSteadyVolume,
+    suggestsSteadyVolume,
     type DeviceForm,
   } from './device-form';
   import { hasStepRules } from '../../activities/step-rules';
@@ -46,6 +49,7 @@
   import PowerSection from './PowerSection.svelte';
   import StateSection from './StateSection.svelte';
   import InputsSection from './InputsSection.svelte';
+  import LinkedDevicesSection from './LinkedDevicesSection.svelte';
   import { hubInputError } from './device-inputs';
 
   /**
@@ -56,7 +60,8 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: Pick<HubStore, 'btStatus'> & Partial<Pick<HubStore, 'snapshot' | 'rfStatus'>>;
+    hub?: Pick<HubStore, 'btStatus'> &
+      Partial<Pick<HubStore, 'snapshot' | 'rfStatus' | 'deviceStates'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     snackbar?: Pick<SnackbarService, 'show'>;
   }
@@ -89,7 +94,7 @@
   let pluginReads = 0;
 
   const kinds = $derived(base && deviceKinds(base));
-  const changes = $derived(base && form ? formChanges(base, form) : {});
+  const changes = $derived(base && form ? formChanges(base, form, inventory.devices) : {});
   const dirty = $derived(Object.keys(changes).length > 0);
   const problem = $derived(base && form ? formProblem(base, form) : null);
   // A push to the remotes carries this device's settings: it waits for them to be saved.
@@ -170,6 +175,15 @@
     await inventory.load();
   }
 
+  let perHoldRow = $state<HTMLElement>();
+
+  /** Its button goes with the suggestion: the switch it turned on, just above, gets the focus. */
+  function takeSteadyVolume(): void {
+    if (!form) return;
+    setSteadyVolume(form);
+    perHoldRow?.querySelector('button')?.focus();
+  }
+
   function deleted(): void {
     // Nothing is left to save: leaving asks nothing. The list it goes back to is read again.
     base = form = null;
@@ -212,6 +226,7 @@
         bind:form
         inventory={inventory.devices ?? []}
         rules={hasStepRules(hub)}
+        states={hub.deviceStates}
       />
 
       <section aria-labelledby="ds-timing">
@@ -231,18 +246,36 @@
                 bind:value={form.pressMinRepeats}
               />
             </li>
-            <li>
+            <li bind:this={perHoldRow}>
               <SwitchRow
                 label={t('device_settings.repeat_per_hold')}
                 description={t('device_settings.repeat_per_hold_detail')}
                 bind:checked={form.repeatPerHold}
               />
             </li>
+            <!-- Below the two settings: when it goes, they stay where the finger is. -->
+            {#if suggestsSteadyVolume(base, form)}
+              <li class="suggestion">
+                <Suggestion
+                  text={t('device_settings.volume_jumps', {
+                    frames: t('device_settings.press_repeats'),
+                    hold: t('device_settings.repeat_per_hold'),
+                  })}
+                  action={{
+                    label: t('device_settings.volume_jumps_take'),
+                    onclick: takeSteadyVolume,
+                  }}
+                />
+              </li>
+            {/if}
           {/if}
         </ListGroup>
       </section>
 
       <StateSection device={base} {kinds} bind:form />
+      {#if hub.snapshot?.hub.capabilities.includes('linked_devices')}
+        <LinkedDevicesSection device={base} devices={inventory.devices ?? []} bind:form />
+      {/if}
       <InputsSection
         device={base}
         {kinds}
@@ -373,6 +406,10 @@
 
   .field {
     padding: var(--space-2) var(--space-4) var(--space-3);
+  }
+
+  .suggestion {
+    padding-block-end: var(--space-3);
   }
 
   .help {

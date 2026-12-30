@@ -18,6 +18,7 @@
   import type { ScreenProps } from '../../../lib/router/routes';
   import { getActivities } from '../../../lib/services/activities';
   import { getPlugins } from '../../../lib/services/plugins';
+  import { getSequences } from '../../../lib/services/sequences';
   import { appHubHttp, appInventory } from '../../../lib/services/app-hub';
   import {
     copySlot,
@@ -51,6 +52,7 @@
   import type {
     Activity,
     InstalledPlugin,
+    GlobalSequence,
     RemoteSlotConfig,
     RemoteSlotMap,
     RfRemoteConfig,
@@ -73,6 +75,7 @@
     type RemoteSettings as Settings,
   } from './remote-config';
   import { remoteModel } from './remote-drawings';
+  import { readRemoteApps, type RemoteApp } from './remote-apps';
   import { rememberSlot } from './remote-page';
   import RemoteSettings from './RemoteSettings.svelte';
   import RemoteTabs from './RemoteTabs.svelte';
@@ -87,7 +90,7 @@
   interface Props extends ScreenProps {
     http?: Pick<HubHttpClient, 'get' | 'post' | 'baseUrl'>;
     hub?: Pick<HubStore, 'rfStatus' | 'configChanged' | 'staleFiles' | 'markFresh'> &
-      Partial<Pick<HubStore, 'lastButton' | 'btStatus'>>;
+      Partial<Pick<HubStore, 'lastButton' | 'btStatus' | 'snapshot'>>;
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'follow'>;
     snackbar?: Pick<SnackbarService, 'show'>;
     loadRenderer?: typeof loadRemoteRenderer;
@@ -125,6 +128,8 @@
   const settingsOnly = $derived(tabbed && view === 'settings');
 
   let activities = $state<Activity[]>([]);
+  let sequences = $state<GlobalSequence[]>([]);
+  let apps = $state.raw<RemoteApp[] | null>(null);
   /** The activity the map shows: the address's at first, kept when another slot is picked. */
   let activityId = $state(untrack(() => params['activity'] ?? OFF_ID));
   /** For the Matter bridge's state; none when the Hub has no plugins or refuses the list. */
@@ -159,12 +164,14 @@
   // svelte-ignore state_referenced_locally
   inventory.follow();
 
-  /** One read of the slot: its map, the activities and its settings. */
+  /** One read of the slot: its map, the activities, its settings and the remote's apps. */
   interface Read {
     readonly run: number;
     readonly map: RemoteSlotMap;
     readonly activities: Activity[];
+    readonly sequences: GlobalSequence[];
     readonly config: RfRemoteConfig | null;
+    readonly apps: RemoteApp[] | null;
   }
 
   /** Only the touch remotes have settings; a slot without them still has its map. */
@@ -174,10 +181,12 @@
     const run = ++reads;
     const asked = slot;
     try {
-      const [map, list, config] = await Promise.all([
+      const [map, list, seqList, config, apps] = await Promise.all([
         getButtonMap(http, asked),
         getActivities(http),
+        getSequences(http).catch(() => []),
         readConfig(asked),
+        readRemoteApps(http, asked),
       ]);
       void getPlugins(http).then(
         (list) => run === reads && (plugins = Array.isArray(list?.plugins) ? list.plugins : []),
@@ -187,7 +196,9 @@
         run,
         map,
         activities: Array.isArray(list?.activities) ? list.activities : [],
+        sequences: seqList,
         config,
+        apps,
       };
     } catch (error) {
       const reason = errorMessage(error);
@@ -217,6 +228,8 @@
   function show(answer: Read): void | false {
     if (answer.run !== reads) return false;
     activities = answer.activities;
+    sequences = answer.sequences;
+    apps = answer.apps;
     // An old link may name a deleted activity: the map opens on Off rather than store keys
     // under that id.
     if (!activities.some(({ id }) => String(id) === activityId)) activityId = OFF_ID;
@@ -610,9 +623,12 @@
           {remote}
           config={shownConfig}
           {activities}
+          {sequences}
           devices={inventory.devices ?? []}
           {http}
           {loadRenderer}
+          {apps}
+          opensApps={hub.snapshot?.hub.capabilities.includes('open_app_key') === true}
           bind:activityId
           button={hub.lastButton ?? null}
           {plugins}

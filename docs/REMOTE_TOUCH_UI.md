@@ -27,11 +27,17 @@ The three palettes adapt the artwork colours from [@taylormadearmy’s Aurora, D
 - **Active** uses green and a signal mark. With confirmation enabled, the same target turns amber and asks for the second tap or OK. A short list leaves space below the last item.
 - **Devices** has its own title. Tap a device for commands. Tap the heading or swipe right to return to the previous position. On a device with a Pair action, its part of the heading is reserved for pairing.
 - **Running activity** shows its configured keys. Without keys, the activity name and icon sit above its equipment. The overview shows up to four devices and a count for any others. Use Devices to reach the full list of equipment.
-- **Settings** uses a symbol and a short description for each group. Values align on the opposite edge from their names. The unpair prompt puts Cancel under the original button and gives it keyboard focus.
+- **Settings** uses a symbol and a short description for each group. Values align on the opposite edge from their names. The unpair prompt puts Cancel under the original button and gives it keyboard focus. `Unpair anyway`, offered when the Hub did not answer, asks again with Cancel in its place.
 
 The Settings lists fit five or six rows below the back heading. Each target is 38–47 px high. Thin dividers separate related groups. In Display, light and timeout controls sit above text size, layout and theme. Power groups the wake controls together. In System, the divider separates pairing and logging from restart and reset. The two actions on a confirmation screen have a 10 px gap.
 
 Colour, Day theme and Night theme open the same two-column picker. Each 54 px target previews the installed theme’s own background, text and accent. Moving focus or leaving the page preserves the saved choices. Picking a manual colour turns off automatic switching.
+
+### The receiver's state
+
+![The receiver's level, sound mode, input and signal on four pages, and the panel in other themes](images/remote_receiver_info.png)
+
+What the device on the volume keys reports (`RF_MSG_RECEIVER_INFO`) is in the device's own row on the running activity. A page of keys, the number pad and the device's own page have a panel instead: the level over a thin meter at the left, the sound mode over the input and the signal at the right. The meter shows the volume in percent. A panel of one line has no meter, nor has a device that reports no percentage. Mute turns the level red and empties the meter. When a line is too long, the input goes first, then the signal. While an activity runs, the device's own page also opens with the panel's room once a strip has shown the receiver, and keeps it while it is open, so its commands stay where they are when the receiver is switched off there; with everything off it opens without an empty gap. Render it with `--receiver "45.5/A.F.D. Multi/Dolby D+ 5.1/TV/42"`.
 
 ### Type and artwork
 

@@ -1,15 +1,12 @@
 #define _GNU_SOURCE
+#include "harmony_limits.h"
 #include "plugin_mgr.h"
 #include "plugin_stage.h"
-#include "plugin_config.h"
 #include "plugin_defs.h"
 #include "atomic_file.h"
-
-/* Left by firmware that installed ps3-bd-remote on its own and remembered its removal.
- * Nothing is installed on its own now: the marker is cleared at start. */
-#define BD_LEGACY_REMOVED HARMONY_PLUGINS_DIR "/.ps3-bd-remote.removed"
 #include "http_util.h"
 #include "config_store.h"
+#include "cmd_control.h"
 #include "cmd_range.h"
 #include "cmd_ir_alt.h"
 #include "config_sanitize.h"
@@ -85,11 +82,8 @@ static int is_safe_plugin_id(const char *id) {
 }
 
 /* Download limits. /tmp is RAM (30 MB in total on the Hub, a few MB free) and /data is 5 MB of
- * flash shared with the configuration. Leave room for a staged update as well. */
-#define FETCH_ARCHIVE_MAX_BYTES (1L * 1024 * 1024)
+ * flash shared with the configuration: the largest published plugin archive is 58 KB. (FETCH_ARCHIVE_MAX_BYTES, harmony_limits.h) */
 #define FETCH_ARCHIVE_MAX_MS    120000
-#define FETCH_FILE_MAX_BYTES    (512L * 1024)
-#define FETCH_SMALL_MAX_BYTES   (256L * 1024)
 #define FETCH_SMALL_MAX_MS      20000
 
 /* A URL handed to wget. URLs come from the network (repositories, manifests) and from API
@@ -177,18 +171,14 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
              archive_path, list_path);
     int ok = (system(cmd) == 0);
     FILE *f = ok ? fopen(list_path, "r") : NULL;
-    if (!f) ok = 0;
     char line[1024];
     while (ok && f && fgets(line, sizeof(line), f)) {
         if (line[0] != '-' && line[0] != 'd') ok = 0;
         /* BusyBox tar lists a hard link as a plain file ("-rw-r--r-- ... name -> target") */
         if (strstr(line, " -> ")) ok = 0;
         unsigned long long sz = 0;
-        if (!strchr(line, '\n') || sscanf(line, "%*s %*s %llu", &sz) != 1 ||
-            sz > UINT64_MAX - *unpacked) ok = 0;
-        if (ok) *unpacked += sz;
+        if (ok && sscanf(line, "%*s %*s %llu", &sz) == 1) *unpacked += sz;
     }
-    if (f && ferror(f)) ok = 0;
     if (f) fclose(f);
     if (ok) {
         snprintf(cmd, sizeof(cmd),
@@ -196,9 +186,7 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
                  archive_path, list_path);
         ok = (system(cmd) == 0);
         f = ok ? fopen(list_path, "r") : NULL;
-        if (!f) ok = 0;
         while (ok && f && fgets(line, sizeof(line), f)) {
-            if (!strchr(line, '\n')) ok = 0;
             line[strcspn(line, "\r\n")] = '\0';
             const char *name = line;
             while (name[0] == '.' && name[1] == '/') name += 2;
@@ -210,7 +198,6 @@ static int archive_entries_safe(const char *archive_path, const char *list_path,
                 if (*c == '/') c++;
             }
         }
-        if (f && ferror(f)) ok = 0;
         if (f) fclose(f);
     }
     unlink(list_path);
@@ -240,8 +227,7 @@ static int is_stopped_by_request(const char *plugin_id) {
 /* The plugins hub_daemon started: hub_daemon forks and execs each one itself and keeps its
  * pid. A pid file written by the plugin used to decide what was running and what got killed;
  * a stale one named another process. Only waitpid() on a pid of this table: other threads
- * run system(), and a waitpid(-1) would take their child's status. */
-#define MAX_CHILDREN 16
+ * run system(), and a waitpid(-1) would take their child's status. (MAX_CHILDREN, harmony_limits.h) */
 static struct {
     char id[64];
     pid_t pid;
@@ -250,22 +236,26 @@ static struct {
     int on_demand;
     unsigned events; /* 1 << PLUGIN_EV_*: the manifest's "events", read at the start */
     unsigned all;    /* those of them with ":all" */
+    int apps;        /* the manifest's "apps", read at the start */
 } s_kids[MAX_CHILDREN];
 static unsigned s_events_wanted; /* the events of all running plugins (atomic) */
 static pthread_mutex_t s_kids_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* In-memory plugin metadata cache so key-path lookups (on_demand, enabled) never read flash.
- * Refreshed on init, install/update, enable/disable, and uninstall. Leaf lock only. */
-#ifndef MAX_PLUGIN_META
-#define MAX_PLUGIN_META 64
-#endif
+ * Refreshed on init, install/update, enable/disable, and uninstall. Leaf lock only. (MAX_PLUGIN_META, harmony_limits.h) */
 typedef struct {
     char id[64];
     int on_demand;
     int enabled;
     int runnable; /* built for this Hub, and its program is there */
+#if HARMONY_NOW_PLAYING_V2
+    int media_source; /* manifest "capabilities" contains "media_source" */
+#endif
 } plugin_meta_t;
 static plugin_meta_t s_meta[MAX_PLUGIN_META];
+/* the sliders and selects of the plugin in the same slot of s_meta (cmd_controls_of_manifest()),
+ * NULL for a plugin without any */
+static cJSON *s_meta_controls[MAX_PLUGIN_META];
 static int s_meta_ready = 0;
 static pthread_mutex_t s_meta_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -274,9 +264,6 @@ static pthread_mutex_t s_meta_lock = PTHREAD_MUTEX_INITIALIZER;
  * do_start() holds s_kids_lock across fork(). */
 static char s_busy[MAX_CHILDREN][64];
 static pthread_mutex_t s_busy_lock = PTHREAD_MUTEX_INITIALIZER;
-
-static int pm_pending(const char *id);
-static void busy_drop(const char *id);
 
 static int busy_take(const char *id) {
     int slot = -1;
@@ -290,10 +277,6 @@ static int busy_take(const char *id) {
     }
     if (slot >= 0) snprintf(s_busy[slot], sizeof(s_busy[slot]), "%s", id);
     pthread_mutex_unlock(&s_busy_lock);
-    if (slot >= 0 && pm_pending(id)) {
-        busy_drop(id);
-        return 0; /* unresolved settings transaction: do not start, remove or replace */
-    }
     return slot >= 0;
 }
 
@@ -453,8 +436,7 @@ static int tracked_group(pid_t pgid) {
 #define PLUGIN_TERM_GRACE_S 8
 #endif
 
-/* Plugin processes no slot tracks that were sent SIGTERM, and when the SIGKILL is due */
-#define MAX_LEFTOVERS 32
+/* Plugin processes no slot tracks that were sent SIGTERM, and when the SIGKILL is due (MAX_LEFTOVERS, harmony_limits.h) */
 static struct {
     pid_t pid;
     time_t kill_at;
@@ -637,6 +619,7 @@ static int installed_remote(const char *plugin_id) {
 
 static int is_plugin_enabled(const char *plugin_id);
 static int is_stopped_by_request(const char *plugin_id);
+static int is_official_repo_url(const char *url);
 
 /* An output plugin is data only too: a device the Hub drives on its own transport (plugin_defs.h) */
 static int is_output_manifest(const cJSON *m) {
@@ -717,6 +700,16 @@ int plugin_mgr_is_running(const char *plugin_id) {
     return running_pid(plugin_id) > 0;
 }
 
+int plugin_mgr_takes_apps(const char *plugin_id) {
+    int takes = 0;
+    if (!is_safe_plugin_id(plugin_id)) return 0;
+    pthread_mutex_lock(&s_kids_lock);
+    int i = kid_find_locked(plugin_id);
+    if (i >= 0 && kid_alive_locked(i)) takes = s_kids[i].apps;
+    pthread_mutex_unlock(&s_kids_lock);
+    return takes;
+}
+
 int plugin_mgr_output_plugin_state(const char *plugin_id) {
     if (!is_safe_plugin_id(plugin_id)) return 0;
     pthread_mutex_lock(&s_output_lock);
@@ -762,9 +755,11 @@ static int read_manifest_launch(const char *plug_dir, char *entry_out, size_t en
 static const char *manifest_platform(const cJSON *m);
 static int platform_ok(const char *p);
 
-/* What the cache holds for an installed plugin, from its folder; -1 without a readable manifest */
-static int meta_read_disk(const char *id, plugin_meta_t *m) {
+/* What the cache holds for an installed plugin, from its folder; -1 without a readable manifest.
+ * controls: its sliders and selects too, which the caller deletes, or NULL */
+static int meta_read_disk(const char *id, plugin_meta_t *m, cJSON **controls) {
     memset(m, 0, sizeof(*m));
+    if (controls) *controls = NULL;
     if (!is_safe_plugin_id(id)) return -1;
     cJSON *root = installed_manifest(id);
     if (!root) return -1;
@@ -777,19 +772,33 @@ static int meta_read_disk(const char *id, plugin_meta_t *m) {
         m->on_demand = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "on_demand")) ? 1 : 0;
         m->runnable = platform_ok(manifest_platform(root)) && access(exe, X_OK) == 0;
     }
+#if HARMONY_NOW_PLAYING_V2
+    const cJSON *caps = cJSON_GetObjectItemCaseSensitive(root, "capabilities");
+    if (cJSON_IsArray(caps)) {
+        const cJSON *ci = NULL;
+        cJSON_ArrayForEach(ci, caps) {
+            if (cJSON_IsString(ci) && ci->valuestring && strcmp(ci->valuestring, "media_source") == 0) {
+                m->media_source = 1;
+                break;
+            }
+        }
+    }
+#endif
+    if (controls) *controls = cmd_controls_of_manifest(root, id);
     cJSON_Delete(root);
     return 0;
 }
 
 static int is_plugin_on_demand_disk(const char *plugin_id) {
     plugin_meta_t m;
-    return meta_read_disk(plugin_id, &m) == 0 && m.on_demand;
+    return meta_read_disk(plugin_id, &m, NULL) == 0 && m.on_demand;
 }
 
 /* Reads an installed plugin into the cache, after every change of its folder */
 static void meta_load(const char *id) {
     plugin_meta_t m;
-    if (meta_read_disk(id, &m) != 0) return;
+    cJSON *controls = NULL;
+    if (meta_read_disk(id, &m, &controls) != 0) return;
     pthread_mutex_lock(&s_meta_lock);
     int slot = -1;
     for (int i = 0; i < MAX_PLUGIN_META; i++) {
@@ -800,9 +809,16 @@ static void meta_load(const char *id) {
         if (!s_meta[i].id[0] && slot < 0) slot = i;
     }
     int full = slot < 0 && s_meta_ready;
-    if (slot >= 0) s_meta[slot] = m;
-    else s_meta_ready = 0; /* what is not in the cache is read from its folder */
+    if (slot >= 0) {
+        cJSON *old = s_meta_controls[slot];
+        s_meta[slot] = m;
+        s_meta_controls[slot] = controls;
+        controls = old;
+    } else {
+        s_meta_ready = 0; /* what is not in the cache is read from its folder */
+    }
     pthread_mutex_unlock(&s_meta_lock);
+    cJSON_Delete(controls);
     if (full) printf("[!] More than %d plugins: the manifests of the others are read at each use\n", MAX_PLUGIN_META);
 }
 
@@ -811,6 +827,8 @@ static void meta_remove(const char *id) {
     for (int i = 0; i < MAX_PLUGIN_META; i++) {
         if (strcmp(s_meta[i].id, id) == 0) {
             memset(&s_meta[i], 0, sizeof(s_meta[i]));
+            cJSON_Delete(s_meta_controls[i]);
+            s_meta_controls[i] = NULL;
             break;
         }
     }
@@ -820,6 +838,10 @@ static void meta_remove(const char *id) {
 static void meta_refresh_all(void) {
     pthread_mutex_lock(&s_meta_lock);
     memset(s_meta, 0, sizeof(s_meta));
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        cJSON_Delete(s_meta_controls[i]);
+        s_meta_controls[i] = NULL;
+    }
     s_meta_ready = 1;
     pthread_mutex_unlock(&s_meta_lock);
 
@@ -844,13 +866,95 @@ static int meta_get(const char *id, plugin_meta_t *m) {
         found = 1;
     }
     pthread_mutex_unlock(&s_meta_lock);
-    return found || (!ready && meta_read_disk(id, m) == 0);
+    return found || (!ready && meta_read_disk(id, m, NULL) == 0);
+}
+
+/* Checks value against the control with this keyCode, or says that there is none */
+static cmd_value_result_t controls_take(const cJSON *controls, const char *key_code, const cJSON *value, int at_save,
+                                        cmd_control_value_t *out) {
+    cmd_control_t control;
+    const cJSON *entry = cmd_controls_find(controls, key_code);
+    if (!entry || cmd_control_read(entry, &control) != NULL) return CMD_VALUE_PLAIN;
+    return cmd_control_take(&control, value, at_save, out);
+}
+
+cmd_value_result_t plugin_mgr_control_value(const char *plugin_id, const char *key_code, const cJSON *value,
+                                            int at_save, cmd_control_value_t *out) {
+    cmd_value_result_t result = CMD_VALUE_NOT_INSTALLED;
+    memset(out, 0, sizeof(*out));
+    if (!plugin_id || !key_code || !is_safe_plugin_id(plugin_id)) return result;
+    int found = 0;
+    pthread_mutex_lock(&s_meta_lock);
+    int ready = s_meta_ready;
+    for (int i = 0; i < MAX_PLUGIN_META && !found; i++) {
+        if (strcmp(s_meta[i].id, plugin_id) != 0) continue;
+        result = controls_take(s_meta_controls[i], key_code, value, at_save, out);
+        found = 1;
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+    if (found || ready) return result;
+
+    /* more plugins than the cache holds */
+    plugin_meta_t m;
+    cJSON *controls = NULL;
+    if (meta_read_disk(plugin_id, &m, &controls) == 0) result = controls_take(controls, key_code, value, at_save, out);
+    cJSON_Delete(controls);
+    return result;
+}
+
+/* A copy of the control with this keyCode without the keyCode, NULL when there is none */
+static cJSON *controls_copy_fields(const cJSON *controls, const char *key_code) {
+    const cJSON *entry = cmd_controls_find(controls, key_code);
+    cJSON *fields = entry ? cJSON_Duplicate(entry, 1) : NULL;
+    cJSON_DeleteItemFromObjectCaseSensitive(fields, "keyCode");
+    return fields;
+}
+
+cJSON *plugin_mgr_control_fields(const char *plugin_id, const char *key_code) {
+    if (!plugin_id || !key_code || !is_safe_plugin_id(plugin_id)) return NULL;
+    cJSON *fields = NULL;
+    pthread_mutex_lock(&s_meta_lock);
+    int ready = s_meta_ready;
+    for (int i = 0; i < MAX_PLUGIN_META; i++) {
+        if (strcmp(s_meta[i].id, plugin_id) != 0) continue;
+        fields = controls_copy_fields(s_meta_controls[i], key_code);
+        break;
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+    if (fields || ready) return fields;
+
+    /* more plugins than the cache holds */
+    plugin_meta_t m;
+    cJSON *controls = NULL;
+    if (meta_read_disk(plugin_id, &m, &controls) == 0) fields = controls_copy_fields(controls, key_code);
+    cJSON_Delete(controls);
+    return fields;
 }
 
 int plugin_mgr_is_on_demand(const char *plugin_id) {
     plugin_meta_t m;
     return meta_get(plugin_id, &m) && m.on_demand;
 }
+
+#if HARMONY_NOW_PLAYING_V2
+int plugin_mgr_is_media_source(const char *plugin_id) {
+    plugin_meta_t m;
+    return meta_get(plugin_id, &m) && m.media_source;
+}
+
+int plugin_mgr_get_media_sources(char ids[][64], int max_ids) {
+    if (!ids || max_ids <= 0) return 0;
+    int n = 0;
+    pthread_mutex_lock(&s_meta_lock);
+    for (int i = 0; i < MAX_PLUGIN_META && n < max_ids; i++) {
+        if (s_meta[i].id[0] && s_meta[i].enabled && s_meta[i].media_source) {
+            snprintf(ids[n++], 64, "%s", s_meta[i].id);
+        }
+    }
+    pthread_mutex_unlock(&s_meta_lock);
+    return n;
+}
+#endif
 
 static int meta_is_enabled(const char *plugin_id) {
     plugin_meta_t m;
@@ -1288,7 +1392,7 @@ static void plugin_dir_platform(const char *plug_dir, char *out, size_t out_sz) 
 
 /* What a manifest's "needs" may name: parts of the system that stay off until a plugin needs
  * them. Anything else is refused at install (validate_manifest): the plugin would not work. */
-static const char *const s_known_needs[] = { "ipv6", PLUGIN_CONFIG_NEED, NULL };
+static const char *const s_known_needs[] = { "ipv6", NULL };
 
 static int is_known_need(const char *what) {
     for (int i = 0; s_known_needs[i]; i++)
@@ -1320,9 +1424,11 @@ const char *plugin_mgr_event_name(plugin_event_t ev) {
 
 /* The events a starting plugin asks for: the masks of s_kids, and text for HARMONY_EVENTS (each name once,
  * as the manifest writes it). One this Hub does not know is left out and logged: the plugin was made
- * for a newer one, and sees in HARMONY_EVENTS that it has to go without. */
-static void dir_events(const char *plug_dir, const char *plugin_id, unsigned *events, unsigned *all, char *text, size_t text_sz) {
+ * for a newer one, and sees in HARMONY_EVENTS that it has to go without. *apps: whether it takes the
+ * questions of the remotes' apps. */
+static void dir_events(const char *plug_dir, const char *plugin_id, unsigned *events, unsigned *all, int *apps, char *text, size_t text_sz) {
     cJSON *root = dir_manifest(plug_dir);
+    *apps = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "apps"));
     const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "events"), *e = NULL;
     unsigned bare = 0;
     size_t len = 0;
@@ -1377,7 +1483,7 @@ static pthread_mutex_t s_ipv6_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* Whether this Hub can load IPv6 (HARMONY_IPV6_PROC, HARMONY_MODULES_DEP in plugin_mgr.h): stock
  * and older firmware has no ipv6.ko, and a plugin that needs it would start without it */
-int plugin_mgr_ipv6_available(void) {
+static int ipv6_available(void) {
     if (access(HARMONY_IPV6_PROC, F_OK) == 0) return 1;  /* built in, or loaded already */
     if (access(HARMONY_MODPROBE, X_OK) != 0) return 0;
     char dep[160];
@@ -1623,8 +1729,9 @@ static int do_start(const char *plugin_id) {
     snprintf(e_hub_sock, sizeof(e_hub_sock), "HARMONY_HUB_SOCKET=%s/hub.sock", HARMONY_PLUGINS_RUN_DIR);
     snprintf(e_data, sizeof(e_data), "HARMONY_PLUGIN_DATA=%s", data_dir);
     unsigned events, all;
+    int apps;
     char ev_names[192], e_events[sizeof(ev_names) + 16]; /* 8 names of at most 18 characters */
-    dir_events(plug_dir, plugin_id, &events, &all, ev_names, sizeof(ev_names));
+    dir_events(plug_dir, plugin_id, &events, &all, &apps, ev_names, sizeof(ev_names));
     snprintf(e_events, sizeof(e_events), "HARMONY_EVENTS=%s", ev_names);
     snapshot_env();
     if (!s_env_path || !s_env_ldpath) return -1;
@@ -1697,6 +1804,7 @@ static int do_start(const char *plugin_id) {
             s_kids[slot].on_demand = on_demand;
             s_kids[slot].events = events;
             s_kids[slot].all = all;
+            s_kids[slot].apps = apps;
             events_wanted_locked();
         }
     }
@@ -1832,10 +1940,7 @@ static void delete_dir_recursive(const char *dir_path) {
     rmdir(dir_path);
 }
 
-/* Space kept free on /data for the configuration: an install that leaves less is refused */
-#ifndef PLUGIN_FLASH_RESERVE
-#define PLUGIN_FLASH_RESERVE (256ULL * 1024)
-#endif
+/* Space kept free on /data for the configuration: an install that leaves less is refused (PLUGIN_FLASH_RESERVE, harmony_limits.h) */
 
 /* a host test points these at /proc (0 blocks, like ramfs) and a meminfo file of its own */
 #ifndef PLUGIN_TMP_STATFS_PATH
@@ -1944,59 +2049,13 @@ static int plugin_space(uint64_t need, char *err, size_t cap) {
     return -1;
 }
 
-#include "plugin_migration.h"
-
 static void recover_replaced_dir(const char *id);
 #define START_FAILED_MARK ".start-failed"
-
-static cJSON *installed_source(const char *plugin_id);
-static int proxy_source(const char *id, const char *version, const char *sha,
-                         char url[512], char repo[512]);
-
-/* A local or raw development package can never request a settings rewrite.
- * Bind the request to the exact release, not merely an id or an author name. */
-static int same_update_source(const char *id, const cJSON *manifest, const char *sha,
-                              const char *url, const char *repo) {
-    const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(manifest, "version"));
-    if (!url || !*url || !repo || !*repo || !sha || !*sha || !v) return 0;
-    cJSON *src = installed_source(id);
-    const char *prior = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
-    int trusted = prior && !strcmp(prior, repo) && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(src, "dev"));
-    cJSON_Delete(src);
-    if (!trusted) return 0;
-    char listed_url[512] = {0}, listed_repo[512] = {0};
-    if (proxy_source(id, v, sha, listed_url, listed_repo)) return 0;
-    return !strcmp(url, listed_url) && !strcmp(repo, listed_repo);
-}
-
-static int plan_settings(struct plugin_edit *edit, const char *id, int had_old, const cJSON *m,
-                         const char *sha, const char *url, const char *repo, char *err, size_t cap) {
-    if (!had_old) return pc_schema(m) ? pm_plan(edit, id, m, NULL, 1, err, cap) : 0;
-    char path[300];
-    snprintf(path, sizeof(path), "%s/%s/manifest.json", HARMONY_PLUGINS_DIR, id);
-    char *txt = read_file_text_alloc(path, 32768, NULL);
-    cJSON *old = txt ? cJSON_Parse(txt) : NULL;
-    free(txt);
-    const char *previous_id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(old, "id"));
-    const cJSON *rules;
-    int rc = 0;
-    if (!previous_id || strcmp(previous_id, id) || pc_select(old, m, &rules)) {
-        rc = pm_fail(err, cap, "No compatible settings migration from this plugin version. Keep the installed version.");
-    } else if (pc_schema(old) != pc_schema(m)) {
-        if (!same_update_source(id, m, sha, url, repo))
-            rc = pm_fail(err, cap, "Settings changes require a matching release from the installed plugin's repository.");
-        else
-            rc = pm_plan(edit, id, m, rules, 0, err, cap);
-    }
-    cJSON_Delete(old);
-    return rc;
-}
 
 /* The install lock serializes package changes; the per-plugin lock also keeps
  * start/stop/disable and the watchdog out of this one replacement. */
 static int replace_plugin_dir(const char *plug_id, const char *src_dir, const char *source_url,
-                              const char *source_repo, int dev, const cJSON *manifest, const char *sha,
-                              char *err_msg, size_t err_msg_sz) {
+                              const char *source_repo, int dev, char *err_msg, size_t err_msg_sz) {
     char dest_dir[256], new_dir[256], old_dir[256];
     snprintf(dest_dir, sizeof(dest_dir), "%s/%s", HARMONY_PLUGINS_DIR, plug_id);
     snprintf(new_dir, sizeof(new_dir), "%s/.%s.new", HARMONY_PLUGINS_DIR, plug_id);
@@ -2012,8 +2071,7 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     struct stat st;
     int had_old = lstat(dest_dir, &st) == 0;
     if ((had_old ? !S_ISDIR(st.st_mode) : errno != ENOENT) ||
-        !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT ||
-        pm_pending(plug_id)) {
+        !lstat(old_dir, &st) || errno != ENOENT || !lstat(new_dir, &st) || errno != ENOENT) {
         busy_drop(plug_id);
         if (err_msg) snprintf(err_msg, err_msg_sz, "A previous plugin update could not be recovered; check the plugin folder and try again");
         return -1;
@@ -2023,10 +2081,7 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
     int start = !was_disabled && !(had_old && is_stopped_by_request(plug_id));
     int on_demand = 0;
     struct plugin_stage stage;
-    struct plugin_edit edit = {0};
-    if (plugin_space(0, err_msg, err_msg_sz) ||
-        plan_settings(&edit, plug_id, had_old, manifest, sha, source_url, source_repo,
-                      err_msg, err_msg_sz)) goto done;
+    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
     if (stage_plan(&stage, src_dir, new_dir, had_old ? dest_dir : NULL) ||
         write_source(new_dir, source_url, source_repo, dev)) goto write_failed;
     if (was_disabled) {
@@ -2034,22 +2089,20 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         snprintf(path, sizeof(path), "%s/disabled", new_dir);
         if (atomic_file_write(path, "", 0)) goto write_failed;
     }
-    if (stage.copy_bytes > UINT64_MAX - edit.bytes) goto write_failed;
-    uint64_t need = stage.copy_bytes + edit.bytes;
-    if (plugin_space(need, NULL, 0)) {
+    if (plugin_space(stage.copy_bytes, NULL, 0)) {
         if (!had_old || !stage_window_available(HARMONY_PLUGINS_DIR) ||
-            plugin_space(STAGE_WINDOW + edit.bytes, NULL, 0)) {
-            plugin_space(need, err_msg, err_msg_sz);
+            plugin_space(STAGE_WINDOW, NULL, 0)) {
+            plugin_space(stage.copy_bytes, err_msg, err_msg_sz);
             goto done;
         }
-        stage.protected_bytes = PLUGIN_FLASH_RESERVE + edit.bytes;
+        stage.protected_bytes = PLUGIN_FLASH_RESERVE;
     }
     if (stage_tree(&stage, STAGE_COPY, 0, 0)) {
         if (!stage.shortfall) goto write_failed;
         if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough flash space after checking the update in batches. The installed version is unchanged.");
         goto done;
     }
-    if (plugin_space(edit.bytes, err_msg, err_msg_sz)) goto done;
+    if (plugin_space(0, err_msg, err_msg_sz)) goto done;
     atomic_file_sync_dir(new_dir);
 
     if (had_old && do_stop(plug_id) != 0) {
@@ -2060,7 +2113,6 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         if (err_msg) snprintf(err_msg, err_msg_sz, "Plugin files changed during update; try again");
         goto restart_old;
     }
-    if (pm_begin(&edit, err_msg, err_msg_sz)) goto restart_old;
     if (had_old && rename(dest_dir, old_dir)) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to replace the installed version");
         goto restart_old;
@@ -2070,26 +2122,15 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
         goto restore_old;
     }
     atomic_file_sync_dir(dest_dir);
-    int migrated = edit.tree != NULL;
-    if (migrated) {
-        if (config_store_save_devices_checked(edit.tree, pm_validate, &edit)) {
-            if (err_msg) snprintf(err_msg, err_msg_sz, "Could not verify or save plugin settings. Update cancelled.");
-            if (rename(dest_dir, new_dir)) goto recovery;
-            goto restore_old;
-        }
-        edit.tree = NULL; /* the store took ownership */
-    }
     on_demand = is_plugin_on_demand_disk(plug_id);
     if (start && !on_demand && do_start(plug_id) != 0) {
         /* A first install stays installed and not running; the watchdog tries again, as before.
          * An update goes back to the installed version; the mark tells recovery which tree did
          * not start. */
         if (!had_old) {
-            if (migrated && pm_revert(&edit)) goto recovery;
             printf("[!] Plugin '%s' was installed but could not start\n", plug_id);
         } else {
             char mark[300];
-            if (migrated && pm_revert(&edit)) goto recovery;
             if (err_msg) snprintf(err_msg, err_msg_sz, "The new version could not start; the installed version was put back");
             snprintf(mark, sizeof(mark), "%s/" START_FAILED_MARK, dest_dir);
             if (atomic_file_write(mark, "", 0)) {
@@ -2099,7 +2140,6 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
             goto restore_old;
         }
     }
-    if (pm_clear(&edit)) goto recovery;
     if (had_old) delete_dir_recursive(old_dir);
     meta_load(plug_id);
     rc = 0;
@@ -2108,10 +2148,6 @@ static int replace_plugin_dir(const char *plug_id, const char *src_dir, const ch
 restore_old:
     if (had_old && rename(old_dir, dest_dir)) goto recovery;
 restart_old:
-    if (edit.pending) {
-        atomic_file_sync_dir(dest_dir);
-        if (pm_clear(&edit)) goto recovery;
-    }
     if (had_old) {
         meta_load(plug_id);
         if (start && !is_plugin_on_demand_disk(plug_id) && do_start(plug_id) != 0 && err_msg)
@@ -2124,8 +2160,7 @@ recovery:
 write_failed:
     if (err_msg) snprintf(err_msg, err_msg_sz, "Failed to stage the plugin files; the installed version is unchanged");
 done:
-    pm_finish(&edit);
-    if (rc != 0 && !edit.pending) delete_dir_recursive(new_dir);
+    if (rc != 0) delete_dir_recursive(new_dir);
     output_ids_refresh(plug_id);
     busy_drop(plug_id);
     ipv6_marker_refresh();
@@ -2148,7 +2183,6 @@ static void recover_replaced_dir(const char *id) {
     snprintf(dest, sizeof(dest), "%s/%s", HARMONY_PLUGINS_DIR, id);
     snprintf(nw, sizeof(nw), "%s/.%s.new", HARMONY_PLUGINS_DIR, id);
     snprintf(old, sizeof(old), "%s/.%s.old", HARMONY_PLUGINS_DIR, id);
-    if (pm_recover(id, dest, nw, old)) return;
     struct stat st;
     if (lstat(dest, &st) != 0) {
         if (errno != ENOENT) return;
@@ -2189,8 +2223,7 @@ static void recover_replaced_dirs(void) {
     while ((de = readdir(d)) != NULL && n < 32) {
         size_t l = strlen(de->d_name);
         if (de->d_name[0] != '.' || l < 6 || l >= sizeof(names[0])) continue;
-        if (strcmp(de->d_name + l - 4, ".new") && strcmp(de->d_name + l - 4, ".old") &&
-            strcmp(de->d_name + l - 4, ".txn")) continue;
+        if (strcmp(de->d_name + l - 4, ".new") != 0 && strcmp(de->d_name + l - 4, ".old") != 0) continue;
         snprintf(names[n++], sizeof(names[0]), "%s", de->d_name);
     }
     closedir(d);
@@ -2218,7 +2251,6 @@ int plugin_mgr_init(void) {
     meta_refresh_all();
     unlink(CLASSIC_INPUT_PATH);
     unlink(CLASSIC_OWNER_PATH);
-    unlink(BD_LEGACY_REMOVED);
 
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
     if (!d) return 0;
@@ -2266,7 +2298,6 @@ void plugin_mgr_shutdown(void) {
 /* Restarts of a plugin that keeps dying: 20 s, 40 s, ... up to 5 min apart */
 #define WD_SLOTS 16
 #define WD_MAX_DELAY_S 300
-#define PLUGIN_LOG_MAX_BYTES (256 * 1024)
 static struct {
     char id[64];
     int restarts;
@@ -2324,10 +2355,7 @@ void plugin_mgr_tick(void) {
     closedir(d);
 }
 
-/* Safety runtime cap for on-demand plugins (overridden in host tests) */
-#ifndef PLUGIN_ON_DEMAND_MAX_RUN_S
-#define PLUGIN_ON_DEMAND_MAX_RUN_S 120
-#endif
+/* Safety runtime cap for on-demand plugins (overridden in host tests) (PLUGIN_ON_DEMAND_MAX_RUN_S, harmony_limits.h) */
 
 void plugin_mgr_watchdog_tick(void) {
     DIR *d = opendir(HARMONY_PLUGINS_DIR);
@@ -2396,10 +2424,6 @@ void plugin_mgr_watchdog_tick(void) {
     closedir(d);
 }
 
-static const char *fork_format(const char *id);
-static int installed_fork(const char *id, const char *version, const cJSON *src);
-static int installed_official(const cJSON *src);
-
 cJSON *plugin_mgr_get_installed_json(void) {
     cJSON *arr = cJSON_CreateArray();
     if (!arr) return NULL;
@@ -2450,11 +2474,6 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON_AddNumberToObject(p_obj, "restarts", wd_restarts(de->d_name));
         char why[128];
         int compatible = plugin_mgr_platform_ok(manifest, why, sizeof(why)) == 0;
-        if (pm_pending(de->d_name)) {
-            cJSON_AddBoolToObject(p_obj, "update_pending", 1);
-            snprintf(why, sizeof(why), "Plugin settings verification pending. Keep both versions until recovery completes.");
-            compatible = 0;
-        }
         cJSON_AddBoolToObject(p_obj, "compatible", compatible);   /* false: not started, update it */
         if (!compatible) cJSON_AddStringToObject(p_obj, "incompatible_reason", why);
         if (pid > 0) cJSON_AddNumberToObject(p_obj, "pid", (double)pid);
@@ -2462,16 +2481,6 @@ cJSON *plugin_mgr_get_installed_json(void) {
         cJSON *dev_def = cJSON_GetObjectItemCaseSensitive(manifest, "device_definition");
         if (dev_def) {
             cJSON_AddItemReferenceToObject(p_obj, "device_definition", dev_def);
-        }
-        /* A pin can be offered even when no catalog was fetched. Report the
-         * source check to Setup without exposing the recorded URL. */
-        if (fork_format(de->d_name)) {
-            cJSON *src = installed_source(de->d_name);
-            cJSON_DeleteItemFromObjectCaseSensitive(manifest, "fork_source");
-            cJSON_AddBoolToObject(manifest, "fork_source", installed_fork(de->d_name, cJSON_GetStringValue(j_ver), src));
-            cJSON_DeleteItemFromObjectCaseSensitive(manifest, "official_source");
-            cJSON_AddBoolToObject(manifest, "official_source", installed_official(src));
-            cJSON_Delete(src);
         }
         cJSON_AddItemToObject(p_obj, "manifest", manifest);
 
@@ -2661,8 +2670,6 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest missing version");
         return -1;
     }
-    if (!pc_valid_manifest(m))
-        return pm_fail(err_msg, err_msg_sz, "Invalid plugin settings schema or migration declaration");
     if (plugin_mgr_version_ok(m, err_msg, err_msg_sz) != 0) return -1;
     /* The plugin's binaries must match the Hub's platform (see manifest_platform) */
     if (plugin_mgr_platform_ok(m, err_msg, err_msg_sz) != 0) return -1;
@@ -2763,6 +2770,15 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest on_demand must be a boolean");
         return -1;
     }
+    const cJSON *j_apps = cJSON_GetObjectItemCaseSensitive(m, "apps");
+    if (j_apps && !cJSON_IsBool(j_apps)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "Manifest apps must be a boolean");
+        return -1;
+    }
+    if (cJSON_IsTrue(j_od) && cJSON_IsTrue(j_apps)) {
+        if (err_msg) snprintf(err_msg, err_msg_sz, "An on_demand plugin cannot have apps: it does not run when they ask");
+        return -1;
+    }
     if (cJSON_IsTrue(j_od) && cJSON_GetObjectItemCaseSensitive(m, "events")) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "An on_demand plugin cannot have events: it does not run when they come");
         return -1;
@@ -2814,7 +2830,7 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
             }
             /* a known need this Hub cannot meet is refused too: "ipv6" on stock or older firmware
              * (no ipv6.ko), else the plugin would start without it */
-            if (!is_known_need(n->valuestring) || (strcmp(n->valuestring, "ipv6") == 0 && !plugin_mgr_ipv6_available())) {
+            if (!is_known_need(n->valuestring) || (strcmp(n->valuestring, "ipv6") == 0 && !ipv6_available())) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "The plugin needs %.40s, which this Hub does not provide (update the Hub software)",
                                       n->valuestring);
                 return -1;
@@ -2861,8 +2877,16 @@ static int validate_manifest(const cJSON *m, const char *src_dir, char *err_msg,
         const cJSON *dc = dd ? cJSON_GetObjectItemCaseSensitive(dd, cmd_keys[i]) : NULL;
         const cJSON *c = NULL;
         cJSON_ArrayForEach(c, (cJSON_IsArray(dc) ? dc : NULL)) {
+            const char *why = cmd_control_check_entry(dd, j_id->valuestring, c);
+            if (why) {
+                const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(c, "name"));
+                if (err_msg) snprintf(err_msg, err_msg_sz, "Command '%.40s' in %s: %s", name ? name : "", cmd_keys[i], why);
+                return -1;
+            }
+            /* the range of a slider has its own rules, checked above */
+            int is_control = cmd_control_field(c, "kind") != NULL;
             const cJSON *r = cJSON_GetObjectItemCaseSensitive(c, "range");
-            if (r && !cmd_range_valid(r)) {
+            if (r && !is_control && !cmd_range_valid(r)) {
                 if (err_msg) snprintf(err_msg, err_msg_sz, "An entry in %s has a range that must be [min, max] (integers, min <= max)", cmd_keys[i]);
                 return -1;
             }
@@ -2896,8 +2920,12 @@ static int check_sha256(const char *path, const char *want, char *err_msg, size_
 }
 
 /* /tmp is RAM: an unpack that leaves less than this free has taken hub_rf and hub_daemon
- * down with it (OOM killer) */
-#define TMP_RAM_MARGIN (2ULL * 1024 * 1024)
+ * down with it (OOM killer) (TMP_RAM_MARGIN, harmony_limits.h) */
+
+static int pm_fail(char *err, size_t cap, const char *why) {
+    if (err) snprintf(err, cap, "%s", why);
+    return -1;
+}
 
 /* The official repository's old URL is its current one: else a Hub that saved it would take the
  * official catalog as an unsigned community one, and plugins installed from it got no updates */
@@ -2923,70 +2951,6 @@ static cJSON *installed_source(const char *plugin_id) {
     return src;
 }
 
-/* Catalog entries of the official repository exist only when its signature was valid (a catalog
- * without one is rejected as a whole), so its URL as a selected entry's repository is proof enough */
-static int is_official_repo_url(const char *url) {
-    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
-}
-
-static int is_fork_repo_url(const char *url) {
-    return url && strcmp(url, HARMONY_FORK_REPO_URL) == 0;
-}
-
-/* The release URL pattern of a fork-reserved plugin for one platform (NULL: no such build) */
-static const char *fork_platform_format(const char *id, const char *platform) {
-    int time64 = !strcmp(platform, "v4-time64");
-    if (!time64 && strcmp(platform, "v4")) return NULL;
-    if (!strcmp(id, "apple-tv"))
-        return time64 ? "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin-v4-time64.tar.gz"
-                      : "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v%s/apple-tv-plugin.tar.gz";
-    if (!strcmp(id, "harmony-matter"))
-        return time64 ? "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter-v4-time64.tar.gz"
-                      : "https://github.com/avias8/harmony-matter/releases/download/v%s/harmony-matter.tar.gz";
-    return NULL;
-}
-
-/* Non-NULL when the id is reserved: it comes from the fork's own releases or the signed official
- * catalog, never from a community feed or an unnamed URL. Once the official catalog carries every
- * fork change of a plugin, its patterns above can go and it becomes a plugin like any other. */
-static const char *fork_format(const char *id) {
-    return fork_platform_format(id, "v4");
-}
-
-/* A pinned release works even when the marketplace is unreachable. Match the
- * actual release URL, not the homepage shared by multiple distributions. */
-static int fork_platform_release(const char *id, const char *platform, const char *version, const char *url) {
-    const char *fmt = fork_platform_format(id, platform);
-    if (!fmt || !url || !version || strlen(version) > 32) return 0;
-    const char *p = version;
-    for (int i = 0; i < 3; i++) {
-        size_t digits = strspn(p, "0123456789");
-        if (!digits || (digits > 1 && *p == '0')) return 0;
-        p += digits;
-        if (i < 2 && *p++ != '.') return 0;
-    }
-    char expected[192];
-    snprintf(expected, sizeof(expected), fmt, version);
-    return !*p && !strcmp(url, expected);
-}
-
-/* A release of either platform: the install's platform check refuses the wrong one */
-static int fork_release(const char *id, const char *version, const char *url) {
-    return fork_platform_release(id, "v4", version, url) || fork_platform_release(id, "v4-time64", version, url);
-}
-
-static int installed_fork(const char *id, const char *version, const cJSON *src) {
-    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
-    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "url"));
-    return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev")) &&
-           (!repo || !strcmp(repo, HARMONY_FORK_REPO_URL)) && fork_release(id, version, url);
-}
-
-static int installed_official(const cJSON *src) {
-    return !cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(src, "dev")) &&
-           is_official_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository")));
-}
-
 static int installed_repo(const char *id, char repo[512]) {
     repo[0] = '\0';
     cJSON *src = installed_source(id);
@@ -2995,14 +2959,6 @@ static int installed_repo(const char *id, char repo[512]) {
     if (ok) strcpy(repo, r);
     cJSON_Delete(src);
     return ok;
-}
-
-/* Whether the installed plugin's binaries are for this Hub's platform (see manifest_platform) */
-static int installed_platform_ok(const char *id) {
-    char dir[256], pf[32];
-    snprintf(dir, sizeof(dir), "%s/%s", HARMONY_PLUGINS_DIR, id);
-    plugin_dir_platform(dir, pf, sizeof(pf));
-    return platform_ok(pf);
 }
 
 static int repo_is_configured(const char *repo) {
@@ -3020,86 +2976,18 @@ static int repo_is_configured(const char *repo) {
     return found;
 }
 
-/* Checked again under the install lock before replacing any files. An installed catalog
- * package stays bound to its repository while that repository is still configured. Once it
- * has been removed, another configured repository may take over. This does not promote a
- * checksum-only file to a trusted marketplace release. A plugin from the fork catalog may move to
- * the signed official catalog, never to an older version: that is how the fork's plugins go
- * upstream without an uninstall. A reserved plugin moves between those two only. */
-static int release_ok(const char *id, const char *version, const char *url, const char *repo,
-                      char *err, size_t size) {
-    int reserved = fork_format(id) != NULL;
-    int official = is_official_repo_url(repo);
-    if (reserved && !official &&
-        (!fork_release(id, version, url) || (repo && *repo && !is_fork_repo_url(repo)))) {
-        if (err) snprintf(err, size, "This plugin installs only from the Harmony-NG or fork plugin catalog");
-        return -1;
-    }
-    char path[256];
-    snprintf(path, sizeof(path), "%s/%s", HARMONY_PLUGINS_DIR, id);
-    if (access(path, F_OK) != 0) return 0;
-    cJSON *src = installed_source(id);
-    const char *old_repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(src, "repository"));
-    cJSON *old = plugin_mgr_get_manifest_item(id, "version");
-    const char *v = cJSON_GetStringValue(old);
-    int to_official = official && is_fork_repo_url(old_repo);
-    int conflict = reserved ? !installed_fork(id, v, src) && !installed_official(src) :
-                              (!to_official && old_repo && *old_repo &&
-                               (!repo || !*repo || (strcmp(old_repo, repo) && repo_is_configured(old_repo))));
-    /* An installed build of another platform cannot run on this Hub (an OTA crossed from v4 to
-     * v4-time64 under it) and its own repository may have no build for this one. The fork
-     * catalog's build of the same plugin may replace it, so the user is not left uninstalling (which deletes the
-     * plugin's settings and pairings in plugin-data; an install keeps them). */
-    if (conflict && !reserved && is_fork_repo_url(repo) && !installed_platform_ok(id))
-        conflict = 0;
-    int downgrade = (reserved || to_official) && v && harmony_version_compare(v, version) > 0;
-    cJSON_Delete(old);
-    cJSON_Delete(src);
-    if (!conflict && !downgrade) return 0;
-    if (err) snprintf(err, size, "%s", conflict ? "Installed plugin has another or unknown source" :
-                                                 "A newer release is already installed");
-    return -1;
-}
-
-int plugin_mgr_offer_ok(const cJSON *entry, char *err, size_t size) {
-    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "id"));
-    if (!is_safe_plugin_id(id)) {
-        if (err) snprintf(err, size, "Invalid plugin ID");
-        return -1;
-    }
-    if (!strcmp(id, "harmony-matter") && !plugin_mgr_ipv6_available()) {
-        if (err) snprintf(err, size, "Matter needs IPv6 support on this Hub");
-        return -1;
-    }
-    return release_ok(id,
-        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version")),
-        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url")),
-        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository")), err, size);
-}
-
-void plugin_mgr_show_once(cJSON *cat) {
-    cJSON *fork = cat ? cat->child : NULL;
-    while (fork) {
-        cJSON *next = fork->next, *official = NULL;
-        const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "id"));
-        const char *v = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "version"));
-        if (id && v && is_fork_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(fork, "repository"))))
-            cJSON_ArrayForEach(official, cat) {
-                const char *oid = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "id"));
-                if (oid && !strcmp(id, oid) && is_official_repo_url(
-                        cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "repository")))) break;
-            }
-        const char *ov = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(official, "version"));
-        if (ov) {
-            int fork_ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(fork, "compatible"));
-            int official_ok = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(official, "compatible"));
-            int keep_fork = fork_ok != official_ok ? fork_ok : harmony_version_compare(v, ov) > 0;
-            cJSON *drop = keep_fork ? official : fork;
-            if (drop == next) next = next->next;
-            cJSON_Delete(cJSON_DetachItemViaPointer(cat, drop));
-        }
-        fork = next;
-    }
+/* An installed catalog package stays bound to its repository while that
+ * repository is still configured. Switching to another configured repository is
+ * allowed once the previous repository has been removed. This does not promote a
+ * checksum-only file to a trusted marketplace release. */
+static int check_repository(const char *id, const char *repo, char *err, size_t size) {
+    char old[512];
+    if (!installed_repo(id, old)) return 0;
+    if (repo && *repo && strcmp(old, repo) == 0) return 0;
+    if (repo && *repo && !repo_is_configured(old)) return 0;
+    char msg[256];
+    snprintf(msg, sizeof(msg), "Installed plugin has another source (%.160s)", old);
+    return pm_fail(err, size, msg);
 }
 
 /* Browser proxy installs only carry the verified bytes and digest. Recover the
@@ -3226,7 +3114,7 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         if (err_msg) snprintf(err_msg, err_msg_sz, "Archive unreadable, or has a link, absolute or '..' entry");
         return -1;
     }
-    if (unpacked > UINT64_MAX - TMP_RAM_MARGIN || unpacked + TMP_RAM_MARGIN > tmp_free_bytes()) {
+    if (unpacked + TMP_RAM_MARGIN > tmp_free_bytes()) {
         if (err_msg) snprintf(err_msg, err_msg_sz, "Not enough free RAM in /tmp to unpack %llu KB",
                               (unsigned long long)(unpacked / 1024));
         return -1;
@@ -3236,8 +3124,7 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
     /* The full unpacked size is a RAM cost. The flash cost depends on which
      * files in this verified release can be linked from the existing version. */
     if (plugin_space(0, err_msg, err_msg_sz)) return -1;
-    if (mkdir(tmp_unpack, 0700))
-        return pm_fail(err_msg, err_msg_sz, "Could not create a temporary folder for the plugin");
+    mkdir(tmp_unpack, 0755);
 
     char cmd[512];
     snprintf(cmd, sizeof(cmd),
@@ -3250,9 +3137,6 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
         return -1;
     }
 
-    /* Only the internal URL downloader owns this temporary archive. Release
-     * its RAM before parsing device settings and starting the new version. */
-    if (source_url) unlink(archive_path);
     char mpath[256];
     snprintf(mpath, sizeof(mpath), "%s/manifest.json", tmp_unpack);
     if (access(mpath, R_OK) != 0) {
@@ -3338,17 +3222,13 @@ static int install_archive_unlocked(const char *archive_path, const char *sha256
             }
             if (rc) rc = pm_fail(err_msg, err_msg_sz, (match == CATALOG_AMBIGUOUS || match == CATALOG_MIRRORED)
                                  ? AMBIGUOUS_RELEASE : "Plugin ID or version differs from the selected release");
-            else rc = release_ok(plug_id, version, source_url, source_repo, err_msg, err_msg_sz);
-            if (rc == 0 && fork_format(plug_id) && !is_official_repo_url(source_repo))
-                source_repo = HARMONY_FORK_REPO_URL;
-            /* Whatever its catalog entry says, a remote plugin from a repository must come from
-             * the fork's own catalog or the signed official one. A local upload or a checksum-pinned URL names no repository. */
+            else rc = check_repository(plug_id, source_repo, err_msg, err_msg_sz);
             if (rc == 0 && is_remote_manifest(manifest) && source_repo && source_repo[0] &&
-                !is_fork_repo_url(source_repo) && !is_official_repo_url(source_repo))
-                rc = pm_fail(err_msg, err_msg_sz, "Remote plugins install only from the Harmony-NG plugin catalog");
+                !is_official_repo_url(source_repo))
+                rc = pm_fail(err_msg, err_msg_sz, "Remote plugins install only from the official Harmony-NG plugin catalog");
         }
-        if (rc == 0) rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev,
-                                            manifest, sha256_hex, err_msg, err_msg_sz);
+        if (rc == 0)
+            rc = replace_plugin_dir(plug_id, src_dir, source_url, source_repo, dev, err_msg, err_msg_sz);
     }
     cJSON_Delete(manifest);
     delete_dir_recursive(tmp_unpack);
@@ -3404,11 +3284,6 @@ int plugin_mgr_install_from_url(const char *url, const char *sha256_hex, char *e
                     selected = narrowed_rel;
                 }
             }
-        }
-        /* Only a shared archive needs the snapshot during download and unpack. */
-        if (match != CATALOG_SHARED) {
-            cJSON_Delete(cat);
-            cat = NULL;
         }
     }
     if (!is_safe_url(url)) rc = pm_fail(err_msg, err_msg_sz, "Invalid URL (http/https, plain characters only)");
@@ -3501,8 +3376,8 @@ static int install_dev_raw_unlocked(const char *url, const char *expected_id,
 
     char plug_id[64] = {0};
     snprintf(plug_id, sizeof(plug_id), "%s", cJSON_GetObjectItemCaseSensitive(manifest, "id")->valuestring);
-    const cJSON *ep = cJSON_GetObjectItemCaseSensitive(manifest, "entrypoint");
-    const char *entry = ep ? ep->valuestring : "manifest.json";
+    const char *entry = cJSON_GetObjectItemCaseSensitive(manifest, "entrypoint")->valuestring;
+
     if (expected_id && strcmp(expected_id, plug_id)) {
         cJSON_Delete(manifest);
         delete_dir_recursive(tmp_dev);
@@ -3571,9 +3446,14 @@ static int install_dev_raw_unlocked(const char *url, const char *expected_id,
     cJSON_Delete(only_entry);
     /* the entrypoint must be among the downloaded files */
     rc = validate_manifest(manifest, tmp_dev, err_msg, err_msg_sz);
-    if (rc == 0) rc = replace_plugin_dir(plug_id, tmp_dev, url, NULL, 1,
-                                         manifest, NULL, err_msg, err_msg_sz);
     cJSON_Delete(manifest);
+    if (rc != 0) {
+        delete_dir_recursive(tmp_dev);
+        return -1;
+    }
+
+    /* 3. Install into /data/harmony/plugins/<plug_id> */
+    rc = replace_plugin_dir(plug_id, tmp_dev, url, NULL, 1, err_msg, err_msg_sz);
     delete_dir_recursive(tmp_dev);
     return rc;
 }
@@ -3622,26 +3502,11 @@ int plugin_mgr_pull(const char *plugin_id, char *err_msg, size_t err_msg_sz) {
             rc = -1;
         } else {
             int pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, repo, NULL, &selected);
-            /* A build for another platform whose repository has none for this one (see
-             * release_ok): the fork catalog's build of the same plugin replaces it */
-            if (pmatch == -1 && strcmp(repo, HARMONY_FORK_REPO_URL) && !installed_platform_ok(plugin_id) &&
-                !fork_format(plugin_id) &&
-                (pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, HARMONY_FORK_REPO_URL, NULL, &selected)) != -1)
-                snprintf(repo, sizeof(repo), "%s", HARMONY_FORK_REPO_URL);
-            /* The fork catalog drops a plugin once the official one carries it: go on there
-             * (release_ok refuses an older version) */
-            else if (pmatch == -1 && is_fork_repo_url(repo) &&
-                     (pmatch = catalog_lookup(cat, NULL, plugin_id, NULL, HARMONY_DEFAULT_REPO_URL, NULL, &selected)) != -1)
-                snprintf(repo, sizeof(repo), "%s", HARMONY_DEFAULT_REPO_URL);
             if (!pmatch || pmatch == CATALOG_SHARED) {
                 if (pmatch == CATALOG_SHARED) {
                     selected.version[0] = '\0';
                     strcpy(selected.repo, repo);
                     selected.catalog = cat;
-                } else {
-                    /* Only a shared archive needs the snapshot during download and unpack. */
-                    cJSON_Delete(cat);
-                    cat = NULL;
                 }
                 rc = download_release(&selected, err_msg, err_msg_sz);
             } else if (pmatch == CATALOG_AMBIGUOUS || pmatch == CATALOG_MIRRORED) {
@@ -3803,8 +3668,6 @@ cJSON *plugin_mgr_get_repositories(void) {
     if (root) cJSON_Delete(root);
 
     cJSON *def = cJSON_CreateArray();
-    /* Prefer our preview plugins on new installations. Preserve explicit user lists. */
-    cJSON_AddItemToArray(def, cJSON_CreateString(HARMONY_FORK_REPO_URL));
     cJSON_AddItemToArray(def, cJSON_CreateString(HARMONY_DEFAULT_REPO_URL));
     return def;
 }
@@ -3854,24 +3717,16 @@ int plugin_mgr_remove_repository(const char *url) {
     return res;
 }
 
-/* Reserve these IDs for the fork and official catalogs even if the fork feed is unreachable or the cached
- * catalog predates the migration. Other plugins can come from community feeds. */
+static int is_official_repo_url(const char *url);
+
+/* Whatever its catalog entry says, a remote plugin from a repository must come from
+ * the official catalog (signed). A local upload, dev install, or checksum-pinned URL
+ * names no repository. */
 static int allowed_catalog_entry(const cJSON *entry) {
-    const cJSON *id = cJSON_GetObjectItemCaseSensitive(entry, "id");
-    if (!cJSON_IsString(id)) return 0;
-    const char *repo = current_repo_url(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository")));
-    int official = is_official_repo_url(repo) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "verified"));
-    /* A remote plugin takes over the BD remote channel: only the fork's own catalog and the
-     * signed official one list one */
-    if ((is_remote_manifest(entry) || input_string_is(entry, "kind", "remote")) &&
-        !is_fork_repo_url(repo) && !official) return 0;
-    if (!fork_format(id->valuestring) || official) return 1;
-    const char *version = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "version"));
-    const char *url = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "download_url"));
-    const char *sha = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "sha256"));
-    return is_fork_repo_url(repo) &&
-           sha && strlen(sha) == 64 && strspn(sha, "0123456789abcdefABCDEF") == 64 &&
-           fork_platform_release(id->valuestring, manifest_platform(entry), version, url);
+    if (!cJSON_IsObject(entry) || !cJSON_IsString(cJSON_GetObjectItemCaseSensitive(entry, "id"))) return 0;
+    if (!is_remote_manifest(entry) && !input_string_is(entry, "kind", "remote")) return 1;
+    const char *repo = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(entry, "repository"));
+    return is_official_repo_url(repo) && cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "verified"));
 }
 
 static cJSON *read_catalog_cache(const char *cache_path) {
@@ -3887,10 +3742,9 @@ static cJSON *read_catalog_cache(const char *cache_path) {
     cJSON *entry = c_root->child;
     while (entry) {
         cJSON *next = entry->next;
+        update_repo_field(entry);
         if (!allowed_catalog_entry(entry)) {
             cJSON_Delete(cJSON_DetachItemViaPointer(c_root, entry));
-        } else {
-            update_repo_field(entry);
         }
         entry = next;
     }
@@ -3910,7 +3764,11 @@ int plugin_mgr_verify_repo_sig(const char *repo_bytes, size_t repo_len, const ch
         sig_buf[copy_len] = '\0';
         if (!ota_parse_sig_hex(sig_buf, sig)) return 0;
     }
-    return ota_verify_plugin_catalog_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
+    return ota_verify_signature((const unsigned char *)repo_bytes, repo_len, sig) == 1 ? 1 : 0;
+}
+
+static int is_official_repo_url(const char *url) {
+    return url && strcmp(url, HARMONY_DEFAULT_REPO_URL) == 0;
 }
 
 /* Adds the official entries of a cached catalog whose signature was valid to out (NULL: only
@@ -4033,7 +3891,6 @@ cJSON *plugin_mgr_get_marketplace_catalog(int force_reload) {
     char *cat_str = cJSON_PrintUnformatted(catalog);
     if (cat_str) {
         mkdir(HARMONY_PLUGINS_RUN_DIR, 0755);
-        /* Readers checking a migration must see a complete catalog. */
         (void)atomic_file_write_str(cache_path, cat_str);
         free(cat_str);
     }

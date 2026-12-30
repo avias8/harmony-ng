@@ -390,6 +390,16 @@ static void test_bt_link(void) {
     bt(A, 0, "hub", 163000, 1, 163000);
     CHECK(ent("2")->power == DS_P_UNKNOWN && !ent("2")->available, "closed by the Hub itself: unknown, not available");
     CHECK(device_state_link(A) == 0, "but the link is known to be down");
+    long long real = mono_ms(); /* what a power off waits for the device to end the connection (#1268) */
+    bt(A, 0, "hub", real - 2000, 1, real);
+    uint32_t rest = device_state_link_close_rest(A, 5000);
+    CHECK(rest > 1000 && rest <= 3000, "closed by the Hub 2 s ago: the rest of the 5 s");
+    bt(A, 0, "hub", real - 6000, 1, real);
+    CHECK(device_state_link_close_rest(A, 5000) == 0, "6 s ago: nothing");
+    bt(A, 0, "timeout", real, 1, real);
+    CHECK(device_state_link_close_rest(A, 5000) == 0, "not closed by the Hub: nothing");
+    bt(A, 1, NULL, real - 90000, 1, real);
+    CHECK(device_state_link_close_rest(A, 5000) == 5000, "up: all of it");
     bt(A, 1, NULL, 164000, 1, 164000);
     bt(A, 0, "host", 165000, 1, 165000);
     bt(A, 0, "failed", 166000, 1, 166000);
@@ -1543,9 +1553,27 @@ static void test_report_media(void) {
     CHECK(cJSON_GetArraySize(au) == 0, "a device that reports no sound state is not in hub_rf's list");
     cJSON_Delete(au);
     now += 2000;
-    CHECK(rep(502, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"off\", \"volume\": 0.45}]", now) == 200, "off with a volume");
+    CHECK(rep(502, 4, "[{\"device\": \"1\", \"available\": true, \"power\": \"on\", \"volume\": 0.45}]", now) == 200, "on with a volume");
+    write_audio_file(); /* device_state_tick() calls it: tests/test_device_state_reports.py */
+    char file[128] = "";
+    FILE *af = fopen(DS_AUDIO_FILE, "r");
+    if (af) {
+        file[fread(file, 1, sizeof(file) - 1, af)] = '\0';
+        fclose(af);
+    }
+    CHECK(strcmp(file, "[{\"device\":\"1\",\"volume\":0.45}]") == 0, "the file holds the list (%s)", file);
+    now += 2000;
+    g_audio_dirty = 0;
+    CHECK(rep(502, 5, "[{\"device\": \"1\", \"available\": true, \"power\": \"off\", \"volume\": 0.45}]", now) == 200 && g_audio_dirty,
+          "off with the same volume: the file is written again");
     au = ds_audio_locked();
     CHECK(cJSON_GetArraySize(au) == 0, "a device that is off is not in it either");
+    cJSON_Delete(au);
+    now += 2000;
+    CHECK(rep(502, 6, "[{\"device\": \"1\", \"available\": false, \"power\": \"on\", \"volume\": 0.45}]", now) == 200 &&
+          (ent("1")->rep.set & DS_F_VOLUME), "not available, with a volume");
+    au = ds_audio_locked();
+    CHECK(cJSON_GetArraySize(au) == 0, "nor a device its reporter cannot see");
     cJSON_Delete(au);
     reset_reporter();
 
@@ -1712,6 +1740,70 @@ static const ds_cmd_t *cmd_of(const char *dev, const char *name) {
 }
 static int cmd_power(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->power : -1; }
 static int cmd_level(const char *dev, const char *name) { const ds_cmd_t *c = cmd_of(dev, name); return c ? c->level : -2; }
+
+/* One report of the plugin "aircon" for its device 31; the HTTP code */
+static int assumed_report(const char *values, int seq, long long now) {
+    char body[600];
+    cJSON *ans = NULL;
+    snprintf(body, sizeof(body), "{\"reporter\":\"aircon\",\"session\":1,\"seq\":%d,\"states\":[{\"device\":\"31\",%s}]}", seq, values);
+    cJSON *r = cJSON_Parse(body);
+    int code = ds_report(r, DEVICE_STATE_SENDER_PLUGIN, now, &ans);
+    char *text = cJSON_PrintUnformatted(ans);
+    snprintf(s_ans, sizeof(s_ans), "%s", text ? text : "");
+    free(text);
+    cJSON_Delete(ans);
+    cJSON_Delete(r);
+    return code;
+}
+
+/* Rule 2: values a plugin sent and its device never confirmed */
+static void test_report_assumed(void) {
+    printf("[-] 13.4 assumed values of a plugin\n");
+    long long now = 95000000;
+    load("{\"devices\":[{\"id\":\"31\",\"plugin\":\"aircon\",\"stateSource\":\"plugin\",\"inputs\":[{\"name\":\"HDMI 1\",\"command\":\"I1\"}]},"
+         "{\"id\":\"2\",\"type\":\"HomeAssistant\",\"stateSource\":\"ha\"}]}", now);
+#define VALUES "\"available\":true,\"power\":\"on\",\"input\":\"HDMI 1\",\"level\":0.4286,\"volume\":0.3,\"mode\":\"Cool\",\"commands\":{\"Light\":\"on\"}"
+    CHECK(assumed_report(VALUES ",\"assumed\":true", 1, now) == 200 && strstr(s_ans, "\"accepted\":1"), "taken (%s)", s_ans);
+    CHECK(strcmp(field_str("31", "assumed"), "true") == 0 && strcmp(field_str("31", "available"), "true") == 0 &&
+          strcmp(field_str("31", "level"), "0.4286") == 0 && strcmp(field_str("31", "mode"), "Cool") == 0,
+          "marked, with its display fields");
+    CHECK(strcmp(field_str("31", "power"), "unknown") == 0 && strcmp(field_str("31", "input"), "null") == 0,
+          "power unknown and input null, whatever the report says");
+    char *text = ds_cmd_file_text_locked();
+    cJSON *audio = ds_audio_locked();
+    CHECK(text && !text[0] && cJSON_GetArraySize(audio) == 0, "the state marks and the volume line, which cannot mark them, get none (%s)", text ? text : "NULL");
+    free(text);
+    cJSON_Delete(audio);
+
+    g_cmd_dirty = 0;
+    ent("31")->dirty = 0;
+    CHECK(assumed_report(VALUES, 2, now + 2000) == 200 && ent("31")->dirty && g_cmd_dirty, "the same values, confirmed: a change");
+    cJSON *entries = ds_entries_locked("31", now + 2000, WALL);
+    CHECK(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(entries, 0), "assumed"), "assumed is left out then");
+    cJSON_Delete(entries);
+    CHECK(strcmp(field_str("31", "power"), "on") == 0 && strcmp(field_str("31", "input"), "HDMI 1") == 0, "power and input count again");
+    text = ds_cmd_file_text_locked();
+    CHECK(text && strstr(text, "Light"), "and hub_rf gets the command states");
+    free(text);
+    ent("31")->dirty = 0;
+    CHECK(assumed_report(VALUES ",\"assumed\":false", 3, now + 4000) == 200 && !ent("31")->dirty, "false is as left out");
+
+    CHECK(assumed_report("\"available\":true,\"power\":\"on\",\"input\":\"Tuner\",\"assumed\":true", 4, now + 6000) == 200 &&
+          !strstr(s_ans, "inputs_dropped"), "an input that does not count is not called dropped (%s)", s_ans);
+    ds_tick_locked(now + 6000 + DS_REPORT_STALE_MS);
+    entries = ds_entries_locked("31", now + 6000 + DS_REPORT_STALE_MS, WALL);
+    CHECK(!cJSON_GetObjectItemCaseSensitive(cJSON_GetArrayItem(entries, 0), "assumed") && !ent("31")->available,
+          "rule 3: unknown after 90 s, nothing assumed any more");
+    cJSON_Delete(entries);
+    CHECK(assumed_report(VALUES ",\"assumed\":\"yes\"", 5, now + 200000) == 200 &&
+          strstr(s_ans, "assumed must be true or false"), "another value rejects the entry (%s)", s_ans);
+
+    /* Home Assistant knows what it reports: the field is ignored there */
+    reset_reporter();
+    CHECK(rep(900, 1, "[{\"device\":\"2\",\"available\":true,\"power\":\"on\",\"assumed\":true}]", now + 300000) == 200 &&
+          strcmp(field_str("2", "power"), "on") == 0, "ignored from ha (%s)", s_ans);
+#undef VALUES
+}
 
 static void test_report_commands(void) {
     printf("[-] 13.4 commands: the state of single commands of a device\n");
@@ -2096,6 +2188,7 @@ int main(void) {
     test_command_file();
     test_input_follow_list();
     test_input_dropped();
+    test_report_assumed();
     test_report_commands();
     test_view();
     cJSON_Delete(s_root);

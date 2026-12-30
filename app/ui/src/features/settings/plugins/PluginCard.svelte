@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Badge from '../../../lib/components/Badge.svelte';
   import Button from '../../../lib/components/Button.svelte';
   import Dialog from '../../../lib/components/Dialog.svelte';
   import { appSnackbar } from '../../../lib/components/snackbar.svelte.js';
@@ -9,6 +10,7 @@
   import {
     pluginAction,
     pluginPairing,
+    pluginSetup,
     pluginState,
     pullPlugin,
     uninstallPlugin,
@@ -16,7 +18,7 @@
     type PluginState,
   } from '../../../lib/services/plugins';
   import type { InstalledPlugin } from '../../../lib/services/types';
-  import { addDeviceHref } from './device-wizard';
+  import { addDeviceHref, pluginSetupHref } from './device-wizard';
   import PairingSheet from './PairingSheet.svelte';
   import PluginFrame from './PluginFrame.svelte';
   import { errorMessage } from '../../../lib/util/errors';
@@ -27,12 +29,14 @@
     plugin: InstalledPlugin;
     /** Pulling the files again needs sign-in on, as an install does. */
     canInstall: boolean;
+    /** Available update from the marketplace catalog, when already loaded. */
+    updateAvailable?: { version: string; rebuild?: boolean } | null;
     onchanged: () => Promise<void>;
     /** Shows this plugin in the marketplace, where its build for this Hub is offered. */
     onupdate?: () => void;
   }
 
-  let { http, plugin, canInstall, onchanged, onupdate }: Props = $props();
+  let { http, plugin, canInstall, updateAvailable = null, onchanged, onupdate }: Props = $props();
 
   const states: Record<PluginState, { tone: StatusTone; key: MessageKey }> = {
     running: { tone: 'live', key: 'plugins.state_running' },
@@ -59,6 +63,7 @@
   const portField = $derived(
     plugin.device_definition?.config_fields?.find((field) => field.key === 'port'),
   );
+  const setupHref = $derived(pluginSetup(plugin) ? pluginSetupHref(plugin.id) : null);
   const deviceHref = $derived(plugin.device_definition ? addDeviceHref(plugin.id) : null);
   const docsUrl = $derived(
     plugin.manifest?.homepage && /^https?:\/\//i.test(plugin.manifest.homepage)
@@ -118,12 +123,20 @@
 
 <PluginFrame name={plugin.name} {meta}>
   {#snippet status()}
-    <StatusDot
-      tone={stateView.tone}
-      label={plugin.running && plugin.pid
-        ? t('plugins.state_running_pid', { pid: plugin.pid })
-        : t(stateView.key)}
-    />
+    <span class="statuses">
+      {#if updateAvailable}
+        <Badge
+          active
+          label={t(updateAvailable.rebuild ? 'updates.rebuild' : 'updates.available')}
+        />
+      {/if}
+      <StatusDot
+        tone={stateView.tone}
+        label={plugin.running && plugin.pid
+          ? t('plugins.state_running_pid', { pid: plugin.pid })
+          : t(stateView.key)}
+      />
+    </span>
   {/snippet}
   {#if plugin.description}<p class="text">{plugin.description}</p>{/if}
   {#if plugin.compatible === false && plugin.incompatible_reason}
@@ -206,6 +219,15 @@
         {pairing.button_label || t('plugins.pair')}
       </Button>
     {/if}
+    {#if setupHref}
+      <a class="link" href={setupHref}>{t('plugins.setup')}</a>
+    {/if}
+    {#if updateAvailable}
+      <!-- Plugins update after the Hub, from the Updates screen (docs/UI_DESIGN.md 10.2). -->
+      <Button context={nameId} size="small" variant="text" href="#/settings/updates">
+        {t('plugins.update_in_updates', { version: updateAvailable.version })}
+      </Button>
+    {/if}
     {#if deviceHref}
       <a class="link" href={deviceHref}>{t('plugins.add_device')}</a>
     {/if}
@@ -251,3 +273,12 @@
     onclose={() => (pairingOpen = false)}
   />
 {/if}
+
+<style>
+  .statuses {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+</style>

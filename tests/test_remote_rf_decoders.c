@@ -705,6 +705,20 @@ int main(void) {
     sp[24] = (uint8_t)(RF_SET_UI_OPTS_VALID | RF_SET_NUMPAD_DISABLED);
     hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
     CHECK(g_font_size == RF_FONT_NORMAL && !g_numpad_enabled, "and Normal with the number pad off");
+    /* Key Backlight Level (bits 4..6): 0 or missing valid bit keeps stored level; 1..5 updates */
+    g_btn_backlight_level = 3;
+    sp[24] = 0;
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_btn_backlight_level == 3, "byte 24 of 0 keeps Key Backlight Level");
+    sp[24] = RF_SET_UI_OPTS_VALID;
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_btn_backlight_level == 3, "byte 24 with valid bit and key bl 0 keeps Key Backlight Level");
+    sp[24] = (uint8_t)(RF_SET_UI_OPTS_VALID | (2 << RF_SET_KEY_BL_SHIFT));
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_btn_backlight_level == 2, "byte 24 with key bl 2 sets Key Backlight Level to 2");
+    sp[24] = (uint8_t)(RF_SET_UI_OPTS_VALID | (6 << RF_SET_KEY_BL_SHIFT));
+    hub(RF_MSG_SETTINGS_PUSH, RF_FLAG_ACK_REQ, sp, sizeof(sp));
+    CHECK(g_btn_backlight_level == 2, "byte 24 with out-of-range key bl 6 keeps Key Backlight Level");
     sp[24] = 0;
 
     /* The blob frames go to their receiver: a START by its kind (plugin packages to
@@ -750,9 +764,10 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_KEY_FEEDBACK) >> 16);
+    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_PLUGIN_CONTROLS |
+                                         RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
-          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_PLUGIN_CONTROLS, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
     /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
@@ -761,7 +776,9 @@ int main(void) {
         ssize_t n;
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
             if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; fork = r[7 + RF_CAP_FORK_BYTE]; }
-        CHECK(caps9 >= 0 && caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE), "version report payload[9] 0x%02X: every bit this remote knows", caps9);
+        CHECK(caps9 >= 0 && caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE | RF_CAP9_ACT_PAGES | RF_CAP9_ACT_APPS), "version report payload[9] 0x%02X: every bit this remote knows", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_PAGES), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_PAGES", caps9);
+        CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_APPS), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_APPS", caps9);
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
         CHECK(fork == rf_fork_caps_byte(RF_CAP_FORK_MASK), "payload[24] 0x%02X: the fork's own capabilities", fork);
     }
@@ -879,6 +896,41 @@ int main(void) {
               s_acked[RF_MSG_BUTTON_PRESS]);
         CHECK(rc == 0 && status == RF_BLOB_OK && s_acked[RF_MSG_BLOB_START] == 1,
               "an acknowledged upload ended with %d (status 0x%02X, %d starts)", rc, status, s_acked[RF_MSG_BLOB_START]);
+    }
+
+    /* RF_MSG_RECEIVER_INFO: shown when every part is there, the texts kept while only the level moves */
+    {
+        uint8_t level[25] = {RF_RCV_PART_LEVEL, 7, RF_RCV_SHOWN | RF_RCV_HAS_MODE | RF_RCV_HAS_SIGNAL | RF_RCV_HAS_INPUT, 45, '4'};
+        uint8_t mode[25] = {RF_RCV_PART_MODE, 7}, signal[25] = {RF_RCV_PART_SIGNAL, 7}, stale[25] = {RF_RCV_PART_MODE, 6},
+                input[25] = {RF_RCV_PART_INPUT, 7, 'T', 'V'};
+        memcpy(&level[8], "45.5", 4);
+        memcpy(&mode[2], "A.F.D. Multi", 12);
+        memcpy(&signal[2], "Dolby D+ 5.1", 12);
+        memcpy(&stale[2], "Stereo", 6);
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        uint8_t ack[32] = {0};
+        CHECK(recv(s_hub, ack, sizeof(ack), MSG_DONTWAIT) >= 32 && ack[5] == RF_MSG_ACK, "receiver info was not acknowledged (type 0x%02X)", ack[5]);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, mode, 25);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, stale, 25);
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, signal, 25);
+        CHECK(!g_receiver.shown, "receiver info shown before its last part");
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, input, 25);
+        CHECK(g_receiver.shown && !g_receiver.muted && g_receiver.percent == 45 && !strcmp(g_receiver.device_id, "4") &&
+              !strcmp(g_receiver.level, "45.5") && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.signal, "Dolby D+ 5.1") &&
+              !strcmp(g_receiver.input, "TV"),
+              "receiver info: %d%% %s, %s, %s", g_receiver.percent, g_receiver.level, g_receiver.mode, g_receiver.signal);
+        level[1] = 8;
+        level[2] = RF_RCV_SHOWN | RF_RCV_MUTED | RF_RCV_SAME_TEXTS;
+        level[3] = 200;
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        CHECK(g_receiver.muted && g_receiver.percent == RF_RCV_NO_VOLUME && !strcmp(g_receiver.mode, "A.F.D. Multi") && !strcmp(g_receiver.input, "TV"),
+              "one frame did not mute and keep the texts");
+        level[1] = 9;
+        level[2] = 0;
+        hub(RF_MSG_RECEIVER_INFO, RF_FLAG_ACK_REQ, level, 25);
+        CHECK(!g_receiver.shown, "a frame without RF_RCV_SHOWN left the receiver on the screen");
+        while (recv(s_hub, discard, sizeof(discard), MSG_DONTWAIT) > 0) {}
     }
 
     g_running = false;

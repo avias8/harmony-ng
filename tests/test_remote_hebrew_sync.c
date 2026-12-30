@@ -18,6 +18,7 @@ int main(void) {
     assert((((unsigned)report[12] << 8) | report[11]) & RF_CAP_BUTTON_LABELS);
     assert(rf_report_caps(&report[7]) & RF_CAP_NAV_KEYS);
     assert((rf_report_caps(&report[7]) & RF_CAP_FORK_MASK) == RF_CAP_FORK_MASK);
+    assert(report[7 + 12] == RF_MAX_ACTIVITIES); /* the activities it keeps */
     close(radio[0]);
     close(radio[1]);
     g_rf_fd = -1;

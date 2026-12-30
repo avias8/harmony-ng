@@ -118,8 +118,8 @@ jobs:
             if [ -n "$INPUT_VERSION" ]; then
               TARGET_VER="$INPUT_VERSION"
             else
-              # --next only prints: --bump would write the files and raise versionCode, and the
-              # --version below raises it again (the repository then had +2, the APK +1)
+              # --next only prints: --bump would write the files, which the --version
+              # below does
               TARGET_VER=$(python scripts/bump_version.py --next "$INPUT_BUMP")
             fi
             # "v4.0.0" typed in the dispatch form: the tag, release and VERSION get one "v" only
@@ -198,8 +198,7 @@ jobs:
         with:
           node-version: '26'
           cache: 'npm'
-          cache-dependency-path: |
-            app/ui/package-lock.json
+          cache-dependency-path: app/ui/package-lock.json
       - name: Set up Emscripten
         uses: mymindstorm/setup-emsdk@v15
         with:
@@ -620,7 +619,7 @@ jobs:
             (cd artifacts/webui-assets && zip -r "${RELEASE_DIR}/harmony-webui-v${VERSION}.zip" .)
             tar -czvf "${RELEASE_DIR}/harmony-webui-v${VERSION}.tar.gz" -C artifacts/webui-assets .
           fi
-          
+
           # 4. The payload of the portable installer (installer-app.yml, scripts/package_installer.py):
           # the Hub bundle as is, with the remote bundle in remote/, so that tools/install_hub.py
           # and remote/deploy_remote.py find their files as in the two bundles

@@ -818,7 +818,6 @@ def extract_remote_icons(
                     tar.add(png_file, arcname=f"icons/{png_file.relative_to(asset_root).as_posix()}")
             print(f"[+] Successfully built: {archive_path} ({archive_path.stat().st_size:,} bytes)")
 
-
         return extracted_count
     finally:
         if temp_squash.is_file():
@@ -1059,6 +1058,7 @@ def main():
         "--archive",
         help="Optional destination path to generate compressed icons.tar.gz archive directly",
     )
+
     # 4. flash / install
     sub_flash = subparsers.add_parser("flash", aliases=["install"], help="Flash firmware bundle directly over USB HID")
     sub_flash.add_argument("--target", choices=["auto", "hub", "remote", "elite"], default="auto",

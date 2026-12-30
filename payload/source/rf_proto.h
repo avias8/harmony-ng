@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "harmony_limits.h"
 
 #define RF_REPORT_ID 0x20
 #define RF_FRAME_SIZE 32
@@ -22,12 +23,9 @@
 #define RF_DEVICE_PAIRABLE         0x80  /* DEVICE_LIST_CHUNK payload[1], low 7 bits = count */
 #define RF_MSG_DEVICE_LIST_CHUNK   0x0C  /* One device entry (ACK'd) */
 #define RF_MSG_BUTTON_LIST_CHUNK   0x0D  /* One button entry (ACK'd) */
-#define RF_BUTTON_LIST_MAX         255   /* button entries per push: the entry index is one byte */
-#define RF_MAX_ACTIVITIES          24    /* max activities synced to RF remotes (matches Hub MAX_ACTIVITIES) */
+/* RF_BUTTON_LIST_MAX, RF_MAX_ACTIVITIES, RF_MAX_DEVICES, RF_LEGACY_MAX_DEVICES and
+ * RF_CONFIRM_KEYS_MAX live in harmony_limits.h (override via -D or HARMONY_LIMITS_OVERRIDE). */
 #define RF_SLEEP_TRIGGERS_MAX      RF_MAX_ACTIVITIES /* Sleep Timer hard-key entries a push carries after the start/stop and Help keys: a key of the fallback layout takes one per activity */
-#define RF_MAX_DEVICES             32    /* max devices synced to RF remotes (RF_CAP_ACT_UI_OPTS) */
-#define RF_LEGACY_MAX_DEVICES      16    /* to a remote without RF_CAP_ACT_UI_OPTS */
-#define RF_CONFIRM_KEYS_MAX        64    /* RF_MSG_CONFIRM_KEY entries a remote keeps (MAX_CONFIRM_KEYS): the Hub sends no more */
 #define RF_MSG_SETTINGS_PUSH       0x0E  /* Remote display settings (ACK'd) */
 #define RF_MSG_CONFIG_END          0x0F  /* Start/end config push (ACK'd) */
 #define RF_MSG_TIME_SYNC           0x10  /* Time & Timezone sync (epoch + tz) */
@@ -83,6 +81,17 @@
 #define RF_OTA_HDR_DATA            0x60
 #define RF_OTA_HDR_ACK             0x10
 #define RF_OTA_DATA_BYTES          26
+/* The same frame with 59 data bytes. It goes in bursts, which need a radio on both sides that has
+ * them: the nRF52840 dongle's bulk channel, or a CC2544 with changed firmware (not the stock one). The remote's
+ * frames are 21 <number> <0x60 | idx[3:0] | ack> <idx[11:4]> <data[59]>. A remote_ui that takes them
+ * puts RF_LARGE_DATA_BYTES in payload[9] of its START ACK and the chunk to resume from, in chunks of this
+ * size, in [10..12]. It does not know its CC2544's loop: a Hub that gets no answer to large frames
+ * sends the small ones. */
+#define RF_LARGE_FRAME_ID          0x21
+/* In <number>: the bytes after it are mixed with a pattern. The CC2544 loses some contents nearly every
+ * time, so the dongle sends every second round this way. */
+#define RF_LARGE_MIXED             0x40
+#define RF_LARGE_DATA_BYTES        59
 /* Chunk size of the stop-and-wait transfer (RF_MSG_OTA_CHUNK: index, length, 22 data bytes) */
 #define RF_OTA_CHUNK_BYTES         22
 /* Largest OTA image: chunk counts are 16-bit and the stop-and-wait chunks are the smallest */
@@ -102,6 +111,8 @@
 #define RF_ICON_STATUS_OK              0x00  /* Ready for chunk streaming */
 #define RF_ICON_STATUS_ALREADY_EXISTS  0x04  /* Remote already possesses exact icon */
 #define RF_ICON_STATUS_BAD_ID         0x05  /* Remote refused the icon id (see rf_icon_id_valid) */
+#define RF_ICON_BY_BLOB               0xF3  /* ICON_START ACK payload[2], status OK: the remote takes the icon as
+                                               RF_BLOB_KIND_ICON in place of ICON_CHUNK and ICON_END */
 #define RF_ICON_ID_MAX                 19    /* ICON_START payload[5..24]: id + terminating zero */
 #define RF_ICON_MAX_BYTES              16384 /* largest icon file either side accepts */
 
@@ -315,11 +326,12 @@
 #define RF_MSG_HA_TEXT             0x3B  /* Hub -> Remote: its group, area, a long label or a select option (push, ACK'd) */
 #define RF_MSG_HA_BRIDGE           0x3C  /* Hub -> Remote: payload[0] 1 the bridge is connected, 0 not (ACK'd) */
 #define RF_MSG_HA_VALUE            0x3D  /* Remote -> Hub: a slider or select value from a device page (ACK'd) */
-#define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant device's state (ACK'd) */
+#define RF_MSG_HA_STATE            0x3E  /* Hub -> Remote: a HomeAssistant or plugin device's state (ACK'd) */
 #define RF_HA_LEVEL_NONE           0xFFFF /* RF_MSG_HA_STATE payload[6..7] level, [8..9] volume, [12..13] white, [14..15] hue: none known */
 #define RF_HA_STATE_UNKNOWN        2      /* RF_MSG_HA_STATE payload[5] power, [10] muted: not known (0 no, 1 yes) */
 #define RF_HA_INPUT_NONE           0xFF   /* RF_MSG_HA_STATE payload[11] input, [20] mode, [21] fan mode: no option of its select */
 #define RF_HA_TEMP_NONE            0x7FFF /* RF_MSG_HA_STATE payload[22..23], the room in tenths of a degree, signed: none known */
+#define RF_HA_STATE_ASSUMED        0x01   /* RF_MSG_HA_STATE payload[24]: a plugin's values its device never confirmed */
 
 /* The icons the user chose on the Hub for the Home Assistant levels (docs/API.md 12.6,
  * `/api/ha-bridge/icons`), one RF_MSG_HA_BRIDGE icon id each, in this order: the "Home Assistant"
@@ -341,6 +353,7 @@ static inline int rf_ha_icon_index(const char *group) {
 }
 /* RF_MSG_HA_DEVICE payload[1] */
 #define RF_HA_DEV_OWN_ORDER        0x01  /* the page has screen_buttons: drawn in that order */
+#define RF_HA_DEV_PLUGIN           0x02  /* a plugin device: listed among the other devices, no bridge */
 #define RF_HA_KIND_BUTTON          0
 #define RF_HA_KIND_SWITCH          1
 #define RF_HA_KIND_SLIDER          2
@@ -425,7 +438,6 @@ static inline int rf_ha_icon_index(const char *group) {
 #define RF_FIXF_INPUT              0x01  /* an input fix, else a power fix */
 #define RF_FIXF_NEEDED             0x02  /* the device's state says it is needed */
 #define RF_FIXF_NOT_NEEDED         0x04  /* the device's state says it is not; neither bit: not known */
-#define RF_FIX_MAX                 32    /* entries of a list */
 
 /* Remote plugins and themes (docs/REMOTE_PLUGINS.md, docs/HARMONY_RF_PROTOCOL.md 5.1). Types
  * 0x37-0x3F are taken or reserved by others (the table in HARMONY_RF_PROTOCOL.md 5.1); 0x43 is
@@ -550,10 +562,15 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_BLOB_KIND_IR_CONFIG     0x03  /* Hub -> Remote: the codes and bindings the remote sends (ir_remote_config.h) */
 #define RF_BLOB_KIND_IR_LEARNED    0x04  /* Remote -> Hub: a code learned on the remote (raw timings, text) */
 #define RF_BLOB_KIND_SYSTEM        0x05  /* Hub -> Remote: kernel, root file system and their installer (remote_system.h) */
+#define RF_BLOB_KIND_PICTURE       0x06  /* one or more whole pictures, MPEG-1 video or one JPEG: shown full screen (remote_picture.c) */
+#define RF_BLOB_KIND_ICON          0x07  /* Hub -> Remote: the PNG of the RF_MSG_ICON_START before it (RF_ICON_BY_BLOB) */
+#define RF_BLOB_KIND_CONFIG        0x08  /* Hub -> Remote: the frames of a config push, after its CONFIG_END clear, as records:
+                                            type, payload length n (its zeros at the end left out), n payload bytes */
 #define RF_BLOB_FMT_TGZ            0x01  /* tar.gz */
 #define RF_BLOB_FMT_RAW            0x02  /* as it is (the IR kinds: the blob names its own format) */
 #define RF_BLOB_FMT_TAR            0x03  /* tar, not compressed (what is in it is) */
 #define RF_BLOB_MAX_BYTES          (16u * 1024u * 1024u) /* the largest blob either side takes */
+#define RF_PICTURE_MAX_BYTES       (64u * 1024u)
 #define RF_PLUGIN_MAX_BYTES        (4u * 1024u * 1024u)  /* the largest plugin package (received in RAM) */
 #define RF_BLOB_STOP_WAIT_MAX_BYTES (65535u * RF_BLOB_CHUNK_BYTES) /* RF_MSG_BLOB_CHUNK has a 16-bit index */
 #define RF_BLOB_CHUNK_BYTES        22    /* data bytes of one RF_MSG_BLOB_CHUNK */
@@ -566,6 +583,7 @@ static inline int rf_plugin_id_valid(const char *id) {
 #define RF_BLOB_INSTALL_FAILED     0x07  /* payload[2] says why (RF_PLUGIN_ERR_*) */
 #define RF_BLOB_HAVE               0x08  /* START: the receiver holds this blob (size and CRC32) already: nothing follows */
 #define RF_BLOB_NO_POWER           0x09  /* RF_BLOB_KIND_SYSTEM: only on the cradle or a charger */
+#define RF_BLOB_CLOSED             0x0A  /* RF_BLOB_KIND_PICTURE: the user closed the picture, send no more of them */
 /* RF_BLOB_KIND_SYSTEM, payload[2] of RF_BLOB_INSTALL_FAILED: the exit status of the bundle's
  * install.sh (build/kernel6_remote/system_install.sh) */
 #define RF_SYS_ERR_BUNDLE          0x01  /* a file is missing or damaged */
@@ -638,6 +656,19 @@ static inline int rf_plugin_id_valid(const char *id) {
  * list. A remote that predates it ignores it and keeps one list. */
 #define RF_ACT_FLAG_MUSIC              0x40
 
+/* Hub -> Remote: a page of the activity list with a name of the user's ("page" of the activities), sent
+ * after the activities to a remote that reports RF_CAP9_ACT_PAGES, none when no activity has a page
+ * (ACK'd, counted as a config chunk). payload[0] = page, payload[1] = pages, payload[2..5] = its
+ * activities, LE, bit n for activity n of RF_MSG_ACTIVITY_LIST_CHUNK, payload[6..24] = its name in UTF-8. */
+#define RF_MSG_ACT_PAGE                0x4D
+/* RF_ACT_PAGES_MAX and RF_ACT_PAGE_NAME_SIZE live in harmony_limits.h. */
+
+/* Hub -> Remote: the app that opens when the remote started an activity ("startApp" of the activity in
+ * the remote map), one frame per activity that names one, only to a remote that reports RF_CAP9_ACT_APPS
+ * (ACK'd, counted as a config chunk). payload[0] = the activity, n of RF_MSG_ACTIVITY_LIST_CHUNK,
+ * payload[1..16] = the app's id, NUL-padded. */
+#define RF_MSG_ACT_APP                 0x4E
+
 /* The screen actions a physical key can do (navKeys in the remote map, RF_ACT_FLAG_NAV_KEYS) */
 #define RF_NAV_ROLE_UP                 0
 #define RF_NAV_ROLE_DOWN               1
@@ -686,6 +717,8 @@ static inline const char *rf_nav_legacy_key_name(int role) {
 #define RF_SET_FONT_MASK           0x03
 #define RF_SET_NUMPAD_DISABLED     0x04  /* bit 2: 0 = enabled (default), 1 = disabled */
 #define RF_SET_KEY_ACK_ENABLED     0x08  /* bit 3: 1 = remote sets RF_FLAG_ACK_REQ on press/release */
+#define RF_SET_KEY_BL_SHIFT        4     /* bits 4..6: key backlight level 1..5 (0 = unspecified/keep) */
+#define RF_SET_KEY_BL_MASK         0x70
 #define RF_SET_UI_OPTS_VALID       0x80  /* SETTINGS_PUSH payload[24] only: a Hub that knows the byte sets
                                             it; from an older Hub (0) the remote keeps its own values */
 
@@ -757,6 +790,9 @@ static inline const char *rf_nav_legacy_key_name(int role) {
                                                 SETTINGS_PUSH payload[23] = RF_NAV_KEYS_PER_ACTIVITY */
 #define RF_CAP_KEY_FEEDBACK        0x200000  /* gives a pulse on RF_MSG_KEY_FEEDBACK */
 #define RF_CAP_IR_RX               0x400000  /* learns IR (the ALSA capture): sends RF_BLOB_KIND_IR_LEARNED */
+#define RF_CAP_PLUGIN_CONTROLS     0x800000  /* draws the sliders and selects of plugin devices (5.3); reports
+                                                RF_CAP_HA_DEVICES and RF_CAP9_HA_CLIMATE too */
+
 /* This fork's own capabilities, kept above upstream's 24 bits so that neither can read the other's.
  * VERSION_REPORT payload[24] carries them as RF_CAP_FORK_TAG | bits 24 to 27; an upstream remote
  * sends 0 there and an upstream Hub does not read it. */
@@ -831,6 +867,9 @@ static inline uint32_t rf_caps_from_file(uint32_t caps, int schema) {
 #define RF_CAP9_HA_CLIMATE         0x20  /* knows a thermostat (5.3): a slider with a range and a step
                                             (RF_HA_TEXT_RANGE), the state fields mode and fan mode and the
                                             room's temperature; an update to it brings a push */
+#define RF_CAP9_ACT_PAGES          0x40  /* takes RF_MSG_ACT_PAGE; an update to it brings a push */
+#define RF_CAP9_ACT_APPS           0x80  /* takes RF_MSG_ACT_APP; an update to it brings a push */
+
 static inline uint8_t rf_report_caps9(const uint8_t *p) {
     if (rf_report_is_old_fork(p)) return p[9] == 0xB3 ? RF_CAP9_DEVICE_ICONS : 0; /* 0xB1: without icons */
     return p[9];
@@ -843,18 +882,14 @@ static inline uint8_t rf_report_caps9(const uint8_t *p) {
 #define RF_KEY_SWIPE_LEFT          0x0FF8
 #define RF_KEY_SWIPE_RIGHT         0x0FF9
 #define RF_KEY_TAP                 0x0FFA
-#define RF_WARMUP_STEPS_MAX        4     /* Warmup steps per start sequence (one per device, longest first) */
 
 /* Screen timeout of the remote settings, in seconds: 0 kept the screen on (and the remote awake)
- * until the battery was empty. The remote's own Settings screen offers 10 to 120 s. */
-#define RF_SCREEN_TIMEOUT_MIN      5
-#define RF_SCREEN_TIMEOUT_MAX      600
+ * until the battery was empty. The remote's own Settings screen offers 10 to 120 s. (RF_SCREEN_TIMEOUT_MIN, RF_SCREEN_TIMEOUT_MAX, harmony_limits.h) */
 static inline int rf_clamp_screen_timeout(int s) {
     return s < RF_SCREEN_TIMEOUT_MIN ? RF_SCREEN_TIMEOUT_MIN : (s > RF_SCREEN_TIMEOUT_MAX ? RF_SCREEN_TIMEOUT_MAX : s);
 }
 
-/* Activity and device names, including the NUL, on remotes that report RF_CAP_LONG_NAMES */
-#define RF_NAME_SIZE               40
+/* Activity and device names, including the NUL, on remotes that report RF_CAP_LONG_NAMES (RF_NAME_SIZE, harmony_limits.h) */
 
 /* Flags */
 #define RF_FLAG_ACK_REQ  0x01
@@ -908,8 +943,9 @@ static inline uint8_t rf_key_counter_next(uint8_t c) {
 #define RF_MSG_LAST                RF_MSG_NOW_PLAYING
 
 /* Helper: validate received frame. A new message type must be added here (the last ones are
-   RF_MSG_UI_STATE, RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST, RF_MSG_FIX_STATUS and the fork's RF_MSG_LAST),
-   or the Hub and the remote drop it before any handler sees it. */
+   RF_MSG_UI_STATE, RF_MSG_STEP_STATE, RF_MSG_FIX_REQUEST, RF_MSG_FIX_STATUS, RF_MSG_ACT_PAGE,
+   RF_MSG_ACT_APP and the fork's RF_MSG_LAST), or the Hub and the remote drop it before any
+   handler sees it. */
 static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
     if (len >= 32 && raw[0] == RF_REPORT_ID && RF_IS_HUB_SUBID(raw[2])) {
         if ((raw[4] & 0xE0) == 0x40 || (raw[4] & 0xE0) == 0x60) {
@@ -919,8 +955,8 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t >= RF_MSG_FORK_FIRST && t <= RF_MSG_LAST) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO || t == RF_MSG_KEY_FEEDBACK ||
-                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_RECEIVER_INFO) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_ACT_APP) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -934,8 +970,8 @@ static inline int rf_is_valid_frame(const uint8_t *raw, size_t len) {
                    (t >= RF_MSG_OTA_START && t <= RF_MSG_UI_STATE) ||
                    (t >= RF_MSG_FORK_FIRST && t <= RF_MSG_LAST) ||
                    (t >= RF_MSG_BLOB_START && t <= RF_MSG_PLUGIN_DATA) || /* blobs, IR_PLAY (0x43), plugins */
-                   t == RF_MSG_DEVICE_CMD_ICONS || t == RF_MSG_RECEIVER_INFO || t == RF_MSG_KEY_FEEDBACK ||
-                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_FIX_STATUS) ||
+                   (t == RF_MSG_DEVICE_CMD_ICONS) || (t == RF_MSG_KEY_FEEDBACK) || (t == RF_MSG_RECEIVER_INFO) ||
+                   (t >= RF_MSG_STEP_STATE && t <= RF_MSG_ACT_APP) ||
                    (t >= RF_MSG_HA_DEVICE && t <= RF_MSG_HA_STATE) ||
                    (t == RF_MSG_ACK || t == RF_MSG_PING);
         }
@@ -1000,6 +1036,15 @@ static inline void rf_put_contig(uint8_t *payload, uint32_t c) { /* a data ACK *
     payload[3] = (uint8_t)(c >> 8);
     payload[5] = (uint8_t)(c >> 16);
 }
+/* The ACK of a windowed data frame has 4 bits of a chunk number where others have the number of the frame
+ * they answer: with this mark a Hub does not take a late one for the answer to its START or END. The START
+ * was then refused or not there yet, and the remote dropped every chunk of the blob until the Hub gave up.
+ * payload[14]: the data bytes of the chunks it counts (0 from older remotes). */
+static inline void rf_mark_data_ack(uint8_t *payload, uint16_t chunk_bytes) {
+    payload[13] = 0xDA;
+    payload[14] = (uint8_t)chunk_bytes;
+}
+static inline bool rf_is_data_ack(const uint8_t *payload) { return payload[13] == 0xDA; }
 static inline uint32_t rf_get_contig(const uint8_t *payload) {
     return (uint32_t)payload[2] | (uint32_t)payload[3] << 8 | (uint32_t)payload[5] << 16;
 }
@@ -1010,6 +1055,22 @@ static inline void rf_put_resume(uint8_t *payload, uint32_t c) { /* the ACK of a
 }
 static inline uint32_t rf_get_resume(const uint8_t *payload) {
     return (uint32_t)payload[6] | (uint32_t)payload[7] << 8 | (uint32_t)payload[8] << 16;
+}
+
+static inline void rf_large_unmix(uint8_t *data, size_t len) {
+    uint8_t x = 0x5A;
+    for (size_t i = 0; i < len; i++, x = (uint8_t)(x * 109u + 89u)) data[i] ^= x;
+}
+
+/* A START ACK's offer of large frames, with the chunk to resume from in those */
+static inline void rf_put_large_resume(uint8_t *payload, uint32_t c) {
+    payload[9] = RF_LARGE_DATA_BYTES;
+    payload[10] = (uint8_t)c;
+    payload[11] = (uint8_t)(c >> 8);
+    payload[12] = (uint8_t)(c >> 16);
+}
+static inline uint32_t rf_get_large_resume(const uint8_t *payload) {
+    return (uint32_t)payload[10] | (uint32_t)payload[11] << 8 | (uint32_t)payload[12] << 16;
 }
 
 static inline void rf_build_ack(rf_frame_t *f, uint8_t dev_slot, uint8_t acked_seq, uint8_t status) {

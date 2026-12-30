@@ -1,20 +1,26 @@
 <script lang="ts">
+  import moreIcon from '@phosphor-icons/core/assets/regular/dots-three-vertical.svg?raw';
   import Banner from '../../lib/components/Banner.svelte';
   import Button from '../../lib/components/Button.svelte';
   import Dialog from '../../lib/components/Dialog.svelte';
   import EmptyState from '../../lib/components/EmptyState.svelte';
   import HubImage from '../../lib/components/HubImage.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import ListGroup from '../../lib/components/ListGroup.svelte';
+  import ListRow from '../../lib/components/ListRow.svelte';
+  import Menu from '../../lib/components/Menu.svelte';
   import Progress from '../../lib/components/Progress.svelte';
   import SectionLabel from '../../lib/components/SectionLabel.svelte';
   import SwitchRow from '../../lib/components/SwitchRow.svelte';
   import TextField from '../../lib/components/TextField.svelte';
-  import { t } from '../../lib/i18n/index.svelte';
+  import { formatNumber, t } from '../../lib/i18n/index.svelte';
   import {
     clearCatalogCache,
     getCatalogCacheInfo,
     loadOnlineCatalog,
     type CatalogCacheInfo,
   } from '../../lib/icons/onlineCatalog';
+  import { phosphorPaths } from '../../lib/icons/phosphor';
   import { appHubHttp, appSession } from '../../lib/services/app-hub';
   import {
     DEFAULT_CUSTOM_ICON_LIMITS,
@@ -35,6 +41,8 @@
   } from '../../lib/services/types';
   import IconPickerSheet from './IconPickerSheet.svelte';
 
+  const morePaths = phosphorPaths(moreIcon);
+
   let icons = $state<CustomIconEntry[]>([]);
   let limits = $state<CustomIconLimits>(DEFAULT_CUSTOM_ICON_LIMITS);
   let usbStatus = $state<UsbStorageStatus | null>(null);
@@ -48,6 +56,7 @@
 
   let loading = $state(true);
   let error = $state('');
+  let errorAction = $state<'load' | 'catalog'>('load');
   let notice = $state('');
   let pickerOpen = $state(false);
   let pendingDelete = $state<CustomIconEntry | null>(null);
@@ -65,11 +74,17 @@
   );
   const isUsbStorage = $derived(usbStatus?.mode === 'usb');
   const usedBytes = $derived(icons.reduce((sum, item) => sum + (item.size || 0), 0));
-  const usedKb = $derived((usedBytes / 1024).toFixed(1));
-  const maxKb = $derived((limits.max_total_bytes / 1024).toFixed(0));
-  const freeUsbMb = $derived(
-    usbStatus?.free_kb !== undefined ? (usbStatus.free_kb / 1024).toFixed(0) : '0',
-  );
+  const usedKb = $derived(oneDecimal(usedBytes / 1024));
+  const maxKb = $derived(wholeNumber(limits.max_total_bytes / 1024));
+  const freeUsbMb = $derived(wholeNumber((usbStatus?.free_kb ?? 0) / 1024));
+
+  function oneDecimal(value: number): string {
+    return formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  }
+
+  function wholeNumber(value: number): string {
+    return formatNumber(value, { maximumFractionDigits: 0 });
+  }
 
   $effect(() => {
     void loadAll();
@@ -78,6 +93,7 @@
   async function loadAll(): Promise<void> {
     loading = true;
     error = '';
+    errorAction = 'load';
     try {
       const [iconsRes, activeLimits, usbRes, cache, settings] = await Promise.all([
         listCustomIcons(appHubHttp),
@@ -106,6 +122,7 @@
     savingLimits = true;
     notice = '';
     error = '';
+    errorAction = 'load';
     try {
       const next: CustomIconLimits = {
         max_icon_bytes:
@@ -137,9 +154,15 @@
     }
   }
 
+  function act(icon: CustomIconEntry, action: string): void {
+    if (action === 'delete') pendingDelete = icon;
+    else void handlePush(icon);
+  }
+
   async function handlePush(icon: CustomIconEntry): Promise<void> {
     notice = '';
     error = '';
+    errorAction = 'load';
     try {
       const id = icon.id || icon.filename.replace(/\.[^/.]+$/, '').replace(/^custom_/, '');
       await pushIconToRemotes(appHubHttp, id, icon.type || 'activity', 0);
@@ -155,6 +178,7 @@
     pendingDelete = null;
     notice = '';
     error = '';
+    errorAction = 'load';
     try {
       await deleteCustomIcon(appHubHttp, target.filename);
       notice = t('icons.deleted', { name: target.filename });
@@ -167,6 +191,7 @@
   async function handleRefreshCatalog(): Promise<void> {
     refreshingCache = true;
     error = '';
+    errorAction = 'catalog';
     notice = '';
     try {
       await loadOnlineCatalog({ forceRefresh: true });
@@ -174,9 +199,15 @@
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       error = t('icons.online_error', { error: message });
+      errorAction = 'catalog';
     } finally {
       refreshingCache = false;
     }
+  }
+
+  function retryError(): void {
+    if (errorAction === 'catalog') void handleRefreshCatalog();
+    else void loadAll();
   }
 
   /**
@@ -186,6 +217,7 @@
   async function setArchiveKeep(keep: boolean): Promise<void> {
     savingArchive = true;
     error = '';
+    errorAction = 'load';
     try {
       archive = await saveHubSettings(appHubHttp, { icon_archive_keep: keep });
     } catch (err) {
@@ -204,7 +236,7 @@
 
 <section class="icons-settings">
   <div class="header-row">
-    <SectionLabel label={t('icons.title')} />
+    <SectionLabel label={t('icons.title')} id="icons-label" />
     <Button variant="filled" onclick={() => (pickerOpen = true)}>
       {t('icons.add_icon')}
     </Button>
@@ -217,7 +249,7 @@
       <Banner
         tone="error"
         message={error}
-        action={{ label: t('actions.retry'), onclick: loadAll }}
+        action={{ label: t('actions.retry'), onclick: retryError }}
       />
     {/if}
     {#if notice}
@@ -306,7 +338,7 @@
         <p class="muted">
           {archive.icon_archive_installed
             ? t('icons.archive_installed', {
-                size: ((archive.icon_archive_bytes ?? 0) / (1024 * 1024)).toFixed(1),
+                size: oneDecimal((archive.icon_archive_bytes ?? 0) / (1024 * 1024)),
               })
             : t('icons.archive_absent')}
         </p>
@@ -329,25 +361,30 @@
         {/snippet}
       </EmptyState>
     {:else}
-      <div class="icon-list">
+      <ListGroup labelledby="icons-label">
         {#each icons as icon (icon.filename)}
-          <div class="icon-row">
-            <HubImage src={icon.url} alt={icon.filename} size={40} />
-            <div class="icon-info">
-              <span class="icon-name">{icon.filename}</span>
-              <span class="muted">{(icon.size / 1024).toFixed(1)} KB</span>
-            </div>
-            <div class="row-actions">
-              <Button variant="text" size="small" onclick={() => handlePush(icon)}>
-                {t('icons.push_remote')}
-              </Button>
-              <Button variant="text" size="small" onclick={() => (pendingDelete = icon)}>
-                {t('actions.delete')}
-              </Button>
-            </div>
-          </div>
+          <ListRow
+            title={icon.filename}
+            subtitle={t('backup_gist.size_kb', { size: oneDecimal(icon.size / 1024) })}
+          >
+            {#snippet leading()}
+              <HubImage src={icon.url} alt="" size={40} />
+            {/snippet}
+            {#snippet trailing()}
+              <Menu
+                label={t('devices.more', { name: icon.filename })}
+                items={[
+                  { id: 'push', label: t('icons.push_remote') },
+                  { id: 'delete', label: t('actions.delete') },
+                ]}
+                onselect={(action) => act(icon, action)}
+              >
+                {#snippet trigger()}<Icon paths={morePaths} />{/snippet}
+              </Menu>
+            {/snippet}
+          </ListRow>
         {/each}
-      </div>
+      </ListGroup>
     {/if}
   {/if}
 </section>
@@ -382,6 +419,7 @@
 
   .header-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -423,39 +461,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-  }
-
-  .icon-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .icon-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-    border: 1px solid var(--outline);
-    border-radius: var(--radius-key);
-    background: var(--key);
-  }
-
-  .icon-info {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .icon-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .row-actions {
-    display: flex;
-    gap: 4px;
   }
 </style>

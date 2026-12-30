@@ -47,8 +47,8 @@ const SMART_VARIANTS = [
 ] as const;
 
 /**
- * The stock icons' names, categories and search words (from the legacy UI's
- * `android-app/src/icon-metadata.json`, without the GUID words). Loaded when the picker opens: they
+ * The stock icons' names, categories and search words (from the retired
+ * legacy UI's icon metadata, without the GUID words). Loaded when the picker opens: they
  * are not part of the first load.
  */
 export async function loadStockIcons(): Promise<StockIcons> {
@@ -140,9 +140,9 @@ export function iconFileKey(file: string): string {
 const imageUrl = (baseUrl: string, path: string) => `${baseUrl.replace(/\/+$/, '')}${path}`;
 
 /**
- * Every icon to offer: the uploaded ones first, then the stock ones by name. A stock icon has an
- * image only when the Hub lists it (it holds the archive); the others are drawn by the app.
- * Set `includeUnserved: false` to hide stock entries the Hub does not serve images for.
+ * Every icon to offer: the uploaded ones first, then the stock icons the Hub serves, by name.
+ * Stock icons whose file or archive is not on the Hub are omitted; `stock` provides names,
+ * categories and search words for the ones the Hub serves.
  */
 export function buildCatalog(options: {
   stock: StockIcons;
@@ -156,12 +156,9 @@ export function buildCatalog(options: {
    * `immutable`, so the browser's copy is told from the new one by it.
    */
   revision: number;
-  /** When false, omit stock icons whose images the Hub does not serve. Defaults to true. */
-  includeUnserved?: boolean;
 }): CatalogIcon[] {
-  const { stock, hubNames, custom, baseUrl, revision, includeUnserved = true } = options;
+  const { stock, hubNames, custom, baseUrl, revision } = options;
   const customKeys = new Set(custom.map((icon) => iconFileKey(icon.filename)));
-  const served = new Set(hubNames.map(iconFileKey));
   const uploaded = custom.map<CatalogIcon>((icon) => {
     const label = iconFileLabel(icon.filename);
     return {
@@ -172,10 +169,8 @@ export function buildCatalog(options: {
       image: imageUrl(baseUrl, `${icon.url}?v=${revision}`),
     };
   });
-  const stockFiles = new Set([...Object.keys(stock), ...hubNames]);
-  const stockIcons = [...stockFiles]
+  const stockIcons = [...new Set(hubNames)]
     .filter((file) => !customKeys.has(iconFileKey(file)))
-    .filter((file) => includeUnserved || served.has(iconFileKey(file)))
     .map<CatalogIcon>((file) => {
       const [name = iconFileLabel(file), category, words = ''] = Object.hasOwn(stock, file)
         ? stock[file]
@@ -185,9 +180,7 @@ export function buildCatalog(options: {
         label: name,
         category: stockCategory(file, name, category),
         text: `${name} ${file} ${words}`.toLowerCase(),
-        ...(served.has(iconFileKey(file)) && {
-          image: imageUrl(baseUrl, `/assets/icons/${encodeURIComponent(file)}`),
-        }),
+        image: imageUrl(baseUrl, `/assets/icons/${encodeURIComponent(file)}`),
       };
     });
   const byLabel = (a: CatalogIcon, b: CatalogIcon) =>

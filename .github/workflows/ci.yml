@@ -143,7 +143,7 @@ jobs:
           tr -s ' ' '\n' <<< "${DOCS_TESTS:-tests/test_release_bundle_docs.py}" | bash tests/run_docs_tests.sh
 
   build-webui:
-    name: Build WebUI & Validate Assets
+    name: Build Remote Renderer (WebAssembly)
     needs: changes
     # a failed or missing check runs the job anyway; only "false" skips it
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
@@ -314,11 +314,15 @@ jobs:
           test -s build/tmp/activities.png
 
   build-hub:
+    # After the build, a few of the firmware tests run on these programs under QEMU (tests/mips.sh);
+    # the "Firmware Tests" jobs test builds for the CI machine. In this job, so without a second
+    # build or another runner.
     name: Compile Hub MIPS Binaries
     needs: changes
     # a failed or missing check runs the job anyway; only "false" skips it
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
-    runs-on: ubuntu-latest
+    # a pinned image, as for the firmware tests: it keeps QEMU from changing under these tests
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -342,6 +346,14 @@ jobs:
           ./build/compile_all.sh hub
           file payload/bin/hub_daemon payload/bin/hub_rf
           ls -lh payload/bin/hub_*
+      - name: Install QEMU
+        run: |
+          # as in build-kernels: a failing source of the runner image does not stop the step
+          sudo apt-get -o Acquire::Retries=3 update || echo "::warning::apt-get update: a source failed; installing from the lists it read"
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends qemu-user-static
+      - name: Run tests on the Hub's MIPS programs (QEMU)
+        timeout-minutes: 5
+        run: SUITE_MIPS=1 bash tests/run_mock_suite.sh
 
   test-mock-system:
     # Firmware code (Hub daemons, remote UI, device scripts, web UI) built and run on the host

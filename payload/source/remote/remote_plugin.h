@@ -37,9 +37,8 @@
 /* Free space kept on /data after an install, for a remote firmware update (remote_ui.new and
  * its backup, the package scripts). Phase 0 of the plan measures the real need; until then a
  * generous value. */
-#define RPLUGIN_DATA_RESERVE  (4u * 1024u * 1024u)
-/* Free RAM kept in /tmp besides the blob and its unpacked files */
-#define RPLUGIN_TMP_RESERVE   (2u * 1024u * 1024u)
+#include "harmony_limits.h"
+/* RPLUGIN_DATA_RESERVE and RPLUGIN_TMP_RESERVE live in harmony_limits.h. */
 /* The theme step of a remote firmware update over RF (remote_rf_ota.c), as a shell command: each
  * theme of the update replaces /data/themes/<name>, except one the user removed
  * (/data/themes/.<name>.removed) or replaced with a package (a manifest.json without "bundled").
@@ -60,8 +59,9 @@
 
 /* RF thread: a frame of RF_MSG_BLOB_START/CHUNK/END or RF_MSG_PLUGIN_CTRL. True when handled. */
 bool remote_plugin_handle_frame(const rf_frame_t *f);
-/* RF thread: a windowed data frame (header RF_OTA_HDR_DATA) while a blob is open; true when taken */
-bool remote_plugin_blob_data(const uint8_t *pkt);
+/* RF thread: a windowed data frame from its header RF_OTA_HDR_DATA on, with <bytes> data bytes, while a
+ * blob is open; true when taken */
+bool remote_plugin_blob_data(const uint8_t *d, uint16_t bytes);
 /* A blob transfer is open (the streamed config push leaves the power mode alone then) */
 bool remote_plugin_blob_active(void);
 /* Main loop: drops a blob that went quiet */

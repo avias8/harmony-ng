@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "rf_plugin.h"
 
 bool rf_plugin_busy(void) { return false; }
@@ -19,10 +20,18 @@ int rf_plugin_ctrl(int slot, uint8_t op, uint8_t arg, const char *id, uint8_t *s
 int rf_plugin_list(int slot, rf_plugin_entry_t *out, int max, int timeout_ms) {
     (void)slot; (void)out; (void)max; (void)timeout_ms; return -1;
 }
+bool rf_plugin_open_app(uint8_t slot, const char *id) { (void)slot; (void)id; return false; }
 void rf_plugin_space(int slot, rf_plugin_space_t *out) { (void)slot; *out = (rf_plugin_space_t){ 0 }; }
 int rf_plugin_app_state(int slot, char *id, size_t id_sz) { (void)slot; if (id_sz) id[0] = '\0'; return 0; }
 void rf_plugin_note_ctrl(uint8_t slot, const rf_frame_t *f) { (void)slot; (void)f; }
 void rf_plugin_note_data(uint8_t slot, const rf_frame_t *f) { (void)slot; (void)f; }
-int rf_plugin_send_data(int slot, const uint8_t *msg, size_t len) { (void)slot; (void)msg; (void)len; return -1; }
+static size_t g_stub_sent_len; /* the last message for an app: "<id>\\0<text>" */
+static uint8_t g_stub_sent[RF_PLUGIN_ID_MAX + 1 + RF_PLUGIN_MSG_MAX];
+int rf_plugin_send_data(int slot, const uint8_t *msg, size_t len) {
+    (void)slot;
+    g_stub_sent_len = len;
+    if (len <= sizeof(g_stub_sent)) memcpy(g_stub_sent, msg, len);
+    return 0;
+}
 #endif
 #endif

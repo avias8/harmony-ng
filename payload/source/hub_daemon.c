@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "harmony_limits.h"
 #include "config_store.h"
 #include "platform.h"
 #include "orchestrator.h"
@@ -7,6 +8,7 @@
 #include "ir_i2s.h"
 #include "hw_action.h"
 #include "hw_macro.h"
+#include "sequence_store.h"
 #include "bt_script.h"
 #include "http_server.h"
 #include "plugin_events.h"
@@ -15,6 +17,7 @@
 #include "ws_server.h"
 #include "state_watch.h"
 #include "device_state.h"
+#include "http_api_media.h"
 #include "hub_events.h"
 #include "remote_plugin_gateway.h"
 #include "hub_info.h"
@@ -41,6 +44,7 @@
 #include "ota_autocheck.h"
 #include "backup_gist_daemon.h"
 #include "hub_key_channel.h"
+#include "cmd_worker.h"
 #include "key_latency.h"
 #include "net_action.h"
 #include "bt_ack.h"
@@ -83,7 +87,6 @@ static void write_pid(void) {
     }
 }
 
-#define MAX_HTTP_CLIENT_THREADS 8
 static int g_active_http_threads = 0;
 static pthread_mutex_t g_http_thread_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -236,6 +239,27 @@ static void on_switch_progress(const char *activity_id, orch_state_t state, int 
     activity_progress(activity_id, state, step, total, desc, step_error, failed_steps, user_data);
 }
 
+/* Between two items of the clients' thread: the step of a queued job and of the macros that is due */
+static void client_work_tick(void) {
+    hub_mqtt_queue_tick();
+    if (hw_macro_active_count() > 0) hw_macro_tick();
+    /* a burst of commands without gaps (Home Assistant's) must not fill the events' ring before the
+     * main loop empties it */
+    for (int i = 0; i < 5 && hub_events_waiting() > 8; i++) usleep(10000);
+}
+
+/* A cancel came while an item ran: the macro, script or job it started since then goes too */
+static void client_work_cancelled(int switches) {
+    if (switches) orch_cancel();
+    hw_macro_cancel_all();
+    bt_script_cancel(NULL);
+    hub_mqtt_queue_clear();
+}
+
+static void on_sequences_changed(void) {
+    state_watch_notify_config_changed("sequences");
+}
+
 int main(int argc, char **argv) {
     /* hub_fetch (run for every TLS download and HTTPS device command) and the plugins load
      * libbearssl.so.0 from here: the stock ld-uClibc ignores rpath. Set before any thread. */
@@ -355,6 +379,7 @@ int main(int argc, char **argv) {
     hw_set_bt_script_handler(bt_script_start_to);
     hw_set_remote_ir_handler(hub_cmd_remote_ir_send); /* "RF remote" commands (IR_PORT_REMOTE) */
     hw_macro_set_mqtt_login(hub_mqtt_broker_has_login);
+    sequence_store_set_change_listener(on_sequences_changed);
     orch_set_mqtt_login(hub_mqtt_broker_has_login);
     ir_i2s_init();
     ir_i2s_set_capture_state_listener(hub_cmd_ir_capture_state_changed, NULL);
@@ -455,6 +480,10 @@ int main(int argc, char **argv) {
     int orch_on_thread = orch_thread_start(hub_events_waiting) == 0;
     if (!orch_on_thread) HUB_LOG_WARN("Orch: no thread for the activity steps, the main loop sends them");
 
+    /* What clients send, their queued jobs and the steps of device macros: a thread too */
+    if (cmd_worker_start(client_work_tick, hub_mqtt_queue_next_ms, client_work_cancelled) != 0)
+        HUB_LOG_WARN("No thread for the clients' commands, the main loop sends them");
+
     HUB_LOG_NOTICE("Entering master non-blocking event loop...");
 
     /* A key held when the previous hub_daemon died (a deploy, the OOM killer) stays pressed on
@@ -496,6 +525,13 @@ int main(int argc, char **argv) {
         int client_fds[WS_MAX_CLIENTS];
         int client_count = ws_get_clients(client_fds, WS_MAX_CLIENTS);
         for (int i = 0; i < client_count; i++) {
+            /* one with many commands waiting is read again when one of them is done; a Logitech
+             * client, which has no cancel, when all are: what it asks next keeps its place */
+            if (cmd_worker_waiting(client_fds[i], ws_client_gen(client_fds[i])) >=
+                (ws_is_client_legacy(client_fds[i]) ? 1 : CMD_LANE_MAX)) {
+                ws_client_not_read(client_fds[i]);
+                continue;
+            }
             if (client_fds[i] < FD_SETSIZE) {
                 FD_SET(client_fds[i], &rset);
                 if (client_fds[i] > max_fd) max_fd = client_fds[i];
@@ -535,13 +571,16 @@ int main(int argc, char **argv) {
 
         if (!orch_on_thread) orch_tick();
         /* Tick device command macros (hw_macro.c) */
-        hw_macro_tick();
+        if (!cmd_worker_running()) hw_macro_tick();
+        else if (hw_macro_active_count() > 0) cmd_worker_wake(); /* client_work_tick() */
         /* Sleep timer: its warning, and the power off when it runs out */
         sleep_timer_tick();
         /* The front light's night window (hub_led_night.c) */
         hub_led_tick();
         /* Device state: a rebuild after a config change, Bluetooth holds, its events */
         device_state_tick();
+        /* Now Playing v2: media_watch notices, held-session resume window, waiting key */
+        http_api_media_tick();
         /* hub_rf's copy of the Home Assistant states: all of them after the start */
         ha_bridge_daemon_tick();
         /* WebSocket clients whose credential ended are closed before this pass's events go out */
@@ -585,6 +624,7 @@ int main(int argc, char **argv) {
     }
 
     HUB_LOG_NOTICE("Shutting down hub_daemon...");
+    cmd_worker_stop();
     plugin_events_shutdown();
     plugin_mgr_shutdown();
     plugin_ipc_shutdown();

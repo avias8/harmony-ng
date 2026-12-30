@@ -49,6 +49,7 @@ def check(cond, name, detail=""):
 
 def plugin_archive(path, pid, version, min_version=None):
     """A plugin archive (manifest.json at the top, as build_plugins.sh packs it); its SHA-256"""
+    import hashlib
     import io
     import tarfile
     manifest = {"id": pid, "name": pid, "version": version, "entrypoint": "run.sh", "files": ["manifest.json", "run.sh"]}
@@ -168,7 +169,6 @@ def main():
     # Authentication off (the default): installs, pulls and repository changes are refused
     with HubHarness(port=PORT_NOAUTH) as hub:
         for path, body in (("/api/plugins/install", {"url": "http://127.0.0.1:9/p.tar.gz", "sha256": "0" * 64}),
-                           ("/api/plugins/install", {"bundled": "ps3-bd-remote"}),
                            ("/api/plugins/pull", {"id": "x"}),
                            ("/api/plugins/repositories", {"action": "add", "url": "https://example.com/r.json"})):
             st, res = hub.http_post(path, body)
@@ -206,26 +206,10 @@ def main():
             check(st == 200 and not res.get("running"), "remote plugin disabled", str(res))
             st, res = hub.http_post("/api/bt-classic-input", {"action": "pair"})
             check(st == 409 and "plugin" in str(res), "pair needs the plugin turned on", str(res))
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
-            check(st == 409 and "plugin" in str(res), "the apps' old route name answers the same", str(res))
             st, res = hub.http_post("/api/bt-classic-input", {"action": "forget"})
             check(st == 200, "forget is available while disabled", str(res))
             st, res = hub.http_post("/api/plugins/uninstall", {"id": remote})
             check(st == 200, "remote plugin uninstalled", str(res))
-
-            # The plugin as the fork's catalog had it before (transport bluetooth-bd-v1) still works
-            legacy = io.BytesIO()
-            with tarfile.open(fileobj=legacy, mode="w:gz", format=tarfile.USTAR_FORMAT) as tar:
-                tar.add(manifest.with_name("manifest-bd-v1.json"), arcname="manifest.json")
-            st, res = hub.http_post("/api/plugins/install", {
-                "archive_base64": base64.b64encode(legacy.getvalue()).decode("ascii"),
-                "sha256": hashlib.sha256(legacy.getvalue()).hexdigest(),
-            })
-            check(st == 200, "remote plugin with the old transport name installs", str(res))
-            st, res = hub.http_post("/api/bt-bd-remote", {"action": "pair"})
-            check(st == 200, "and pairs through the old route", str(res))
-            st, res = hub.http_post("/api/plugins/uninstall", {"id": remote})
-            check(st == 200, "old remote plugin uninstalled", str(res))
 
             # Data-only output plugin (ps3): create a device, send by keyCode over BT pipe
             ps3_manifest = {
@@ -317,6 +301,12 @@ def main():
                 check(st == 200, "ps3 device saved as Combined", str((st, res)))
                 st, res, pipe_data = send_ps3("PS3:54")
                 check(st == 200 and "PS3 54" in pipe_data, "a Combined device's PS3: command reaches the pipe",
+                      str((st, res, pipe_data)))
+                st, res = hub.http_post("/api/plugins/action", {"id": "ps3", "action": "disable"})
+                check(st == 200 and not res.get("running"), "ps3 output plugin disabled again", str(res))
+                st, res, pipe_data = send_ps3("PS3:54")
+                check(st != 200 and "PS3" not in pipe_data,
+                      "a disabled output plugin refuses a Combined device's command, and nothing reaches the pipe",
                       str((st, res, pipe_data)))
                 hub.http_post("/api/device-delete", {"id": ps3_dev["id"]})
             hub.http_post("/api/plugins/uninstall", {"id": "ps3"})

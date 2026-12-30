@@ -3,6 +3,7 @@
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
+#include "rf_blob.h"
 #include "rf_sync.h"
 #include "rf_pairing.h"
 #include "rf_config_push.h"
@@ -20,6 +21,7 @@
 #include <fcntl.h>
 #include <errno.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
@@ -214,6 +216,8 @@ cJSON *rf_api_key_run(const char *buf) {
         cJSON_AddStringToObject(o, "activity", res.activity);
     } else if (res.kind == RF_KEY_SLEEP_TIMER) {
         cJSON_AddNumberToObject(o, "minutes", res.sleep_minutes);
+    } else if (res.kind == RF_KEY_SEQUENCE) {
+        cJSON_AddStringToObject(o, "sequenceId", res.sequence_id);
     }
     return o;
 }
@@ -668,6 +672,78 @@ int rf_api_body_status(const char *buf, size_t n, size_t cap) {
     return (hdr_len + (size_t)want > cap) ? 413 : 400;
 }
 
+/* A request for a remote's app holds up to 4 KB of JSON as a JSON string: twice that when each
+ * character is a quote. Every other route keeps to 4 KB. */
+#define REQ_MAX      4096
+#define REQ_SEND_MAX (2 * RF_PLUGIN_MSG_MAX + 1024)
+static size_t req_cap(const char *buf) {
+    return (route_is(buf, "POST /api/rf/plugin-send") ? REQ_SEND_MAX : REQ_MAX) - 1;
+}
+
+/* POST /api/rf/picture: the MPEG-1 video frame in RF_PICTURE_FILE to a remote's screen. On a thread of its own, which
+ * answers once the remote has it and decoded the one before, so a video source sends its next frame at the pace of the radio. */
+#define RF_PICTURE_FILE "/tmp/rf_picture.jpg"
+static volatile int s_picture_in_progress = 0;
+typedef struct {
+    int fd;
+    uint8_t slot;
+    char keys[RF_PICTURE_KEYS_MAX]; /* "": none */
+} picture_req_t;
+
+static void *picture_worker(void *arg) {
+    picture_req_t r = *(picture_req_t *)arg;
+    free(arg);
+    char err[96] = "no picture", res[320];
+    rf_picture_keys_set(r.slot, r.keys);
+    uint8_t status = 0;
+    rf_blob_result_t rc = RF_BLOB_LOCAL;
+    int fd = open(RF_PICTURE_FILE, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd >= 0) {
+        FILE *f = fdopen(fd, "rb");
+        if (f) {
+            struct stat st;
+            if (fstat(fileno(f), &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size <= (off_t)RF_PICTURE_MAX_BYTES)
+                rc = rf_blob_send(f, (uint32_t)st.st_size, r.slot, RF_BLOB_KIND_PICTURE, RF_BLOB_FMT_RAW, NULL, "picture",
+                                  &status, NULL, err, sizeof(err));
+            fclose(f);
+        } else {
+            // cppcheck-suppress doubleFree ; fdopen() failed, so fd is still ours to close, once
+            close(fd);
+        }
+    }
+    bool ok = rc == RF_BLOB_SENT;
+    if (!ok || status == RF_BLOB_CLOSED) rf_picture_keys_set(r.slot, NULL);
+    __sync_lock_release(&s_picture_in_progress); /* after the keys: the next request sets its own */
+    int n = snprintf(res, sizeof(res),
+        "HTTP/1.1 %s\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
+        "{\"ok\":%s,\"closed\":%s,\"error\":\"%s\"}",
+        ok ? "200 OK" : "409 Conflict", ok ? "true" : "false", status == RF_BLOB_CLOSED ? "true" : "false", ok ? "" : err);
+    if (write(r.fd, res, (size_t)n) < 0) { /* the caller left */ }
+    close(r.fd);
+    return NULL;
+}
+
+/* 1: the thread has the connection and closes it, 0: busy, -1: out of memory / pthread failed */
+static int picture_start(int fd, int slot, const char *keys) {
+    if (!__sync_bool_compare_and_swap(&s_picture_in_progress, 0, 1)) return 0;
+    picture_req_t *r = malloc(sizeof(*r));
+    if (!r) {
+        __sync_lock_release(&s_picture_in_progress);
+        return -1;
+    }
+    r->fd = fd;
+    r->slot = (uint8_t)slot;
+    snprintf(r->keys, sizeof(r->keys), "%s", keys);
+    pthread_t t;
+    if (rf_create_thread(&t, 64 * 1024, picture_worker, r) != 0) {
+        free(r);
+        __sync_lock_release(&s_picture_in_progress);
+        return -1;
+    }
+    pthread_detach(t);
+    return 1;
+}
+
 void *api_server_worker(void *arg) {
     (void)arg;
     int srv = socket(AF_INET, SOCK_STREAM, 0);
@@ -702,15 +778,16 @@ void *api_server_worker(void *arg) {
          * keep reading until the Content-Length body has arrived. */
         struct timeval rtv = { .tv_sec = 1, .tv_usec = 0 };
         setsockopt(cli, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
-        char buf[4096];
-        ssize_t n = read(cli, buf, sizeof(buf) - 1);
-        while (n > 0 && (size_t)n < sizeof(buf) - 1) {
+        static char buf[REQ_SEND_MAX];
+        ssize_t n = read(cli, buf, REQ_MAX - 1);
+        while (n > 0) {
             buf[n] = '\0';
+            if ((size_t)n >= req_cap(buf)) break;
             char *hdr_end = strstr(buf, "\r\n\r\n");
             char *cl = strcasestr(buf, "Content-Length:");
             if (hdr_end && (!cl || cl > hdr_end)) break;
             if (hdr_end && (hdr_end + 4 - buf) + atol(cl + 15) <= n) break;
-            ssize_t more = read(cli, buf + n, sizeof(buf) - 1 - (size_t)n);
+            ssize_t more = read(cli, buf + n, req_cap(buf) - (size_t)n);
             if (more <= 0) break;
             n += more;
         }
@@ -719,7 +796,7 @@ void *api_server_worker(void *arg) {
         int body_status = 0;
         if (n > 0) {
             buf[n] = '\0';
-            body_status = rf_api_body_status(buf, (size_t)n, sizeof(buf) - 1);
+            body_status = rf_api_body_status(buf, (size_t)n, req_cap(buf));
         }
         if (body_status) {
             const char *res = (body_status == 413)
@@ -1044,7 +1121,7 @@ void *api_server_worker(void *arg) {
                         fclose(f);
                     } else {
                         snprintf(res_body, sizeof(res_body),
-                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
+                            "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"btnBacklightLevel\":5,\"btn_backlight_level\":5,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
                     /* navKeysActive: the slot's map has navigation keys (navKeys), so the remote's
@@ -1102,6 +1179,8 @@ void *api_server_worker(void *arg) {
                             if (!jrm) jrm = cJSON_GetObjectItem(root, "remote_mode");
                             cJSON *jbb = cJSON_GetObjectItem(root, "btnBacklight");
                             if (!jbb) jbb = cJSON_GetObjectItem(root, "btn_backlight");
+                            cJSON *jbbl = cJSON_GetObjectItem(root, "btnBacklightLevel");
+                            if (!jbbl) jbbl = cJSON_GetObjectItem(root, "btn_backlight_level");
                             cJSON *jns = cJSON_GetObjectItem(root, "nightStart");
                             if (!jns) jns = cJSON_GetObjectItem(root, "night_start");
                             cJSON *jne = cJSON_GetObjectItem(root, "nightEnd");
@@ -1168,6 +1247,23 @@ void *api_server_worker(void *arg) {
                             int touch_sens = (jts && jts->valueint >= 1 && jts->valueint <= 3) ? jts->valueint : 2;
                             int remote_mode = 0;
                             int btn_backlight = (jbb && jbb->valueint >= 0 && jbb->valueint <= 2) ? jbb->valueint : 2;
+                            char path[64];
+                            snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
+
+                            /* Read existing config to compute diff for pending push banner if push fails */
+                            char old_cfg[4096] = {0};
+                            FILE *cur_f = fopen(path, "r");
+                            if (cur_f) {
+                                size_t cr = fread(old_cfg, 1, sizeof(old_cfg) - 1, cur_f);
+                                old_cfg[cr] = '\0';
+                                fclose(cur_f);
+                            }
+
+                            /* A client that does not know the key level leaves it out: the stored one stays */
+                            cJSON *old_root = jbbl ? NULL : cJSON_Parse(old_cfg);
+                            if (!jbbl) jbbl = cJSON_GetObjectItem(old_root, "btnBacklightLevel");
+                            int btn_backlight_level = (jbbl && jbbl->valueint >= 1 && jbbl->valueint <= 5) ? jbbl->valueint : 5;
+                            cJSON_Delete(old_root);
                             int night_start = (jns && jns->valueint >= 0 && jns->valueint <= 23) ? jns->valueint : 22;
                             int night_end = (jne && jne->valueint >= 0 && jne->valueint <= 23) ? jne->valueint : 7;
                             int usbeth = (jue && (cJSON_IsTrue(jue) || (cJSON_IsNumber(jue) && jue->valueint != 0))) ? 1 : 0;
@@ -1220,6 +1316,8 @@ void *api_server_worker(void *arg) {
                             cJSON_AddNumberToObject(norm, "remote_mode", remote_mode);
                             cJSON_AddNumberToObject(norm, "btnBacklight", btn_backlight);
                             cJSON_AddNumberToObject(norm, "btn_backlight", btn_backlight);
+                            cJSON_AddNumberToObject(norm, "btnBacklightLevel", btn_backlight_level);
+                            cJSON_AddNumberToObject(norm, "btn_backlight_level", btn_backlight_level);
                             cJSON_AddNumberToObject(norm, "nightStart", night_start);
                             cJSON_AddNumberToObject(norm, "night_start", night_start);
                             cJSON_AddNumberToObject(norm, "nightEnd", night_end);
@@ -1248,18 +1346,6 @@ void *api_server_worker(void *arg) {
                             /* a request that names the switch decided it: false turns a kept one off */
                             if (!jpn) rf_nav_keep_legacy_switch(slot, norm);
 
-                            char path[64];
-                            snprintf(path, sizeof(path), "/data/harmony/remote_slot%d_config.json", slot);
-
-                            /* Read existing config to compute diff for pending push banner if push fails */
-                            char old_cfg[4096] = {0};
-                            FILE *cur_f = fopen(path, "r");
-                            if (cur_f) {
-                                size_t cr = fread(old_cfg, 1, sizeof(old_cfg) - 1, cur_f);
-                                old_cfg[cr] = '\0';
-                                fclose(cur_f);
-                            }
-
                             char *norm_str = cJSON_Print(norm);
                             if (norm_str) {
                                 if (strcmp(old_cfg, norm_str) != 0 && atomic_file_write_str(path, norm_str) != 0) {
@@ -1273,7 +1359,7 @@ void *api_server_worker(void *arg) {
                                                        confirm_act, touch_sens, remote_mode,
                                                        btn_backlight, night_start, night_end, usbeth, no_screen,
                                                        cap_buttons, power_debug, lang_id, theme, layout, physical_nav,
-                                                       font_size, numpad_enabled);
+                                                       font_size, numpad_enabled, btn_backlight_level);
                             if (push_res == 0) {
                                 /* ACKed by the remote: a notice for this slot goes, unless its buttons wait too */
                                 rf_pending_settings_sent((uint8_t)slot);
@@ -1409,6 +1495,27 @@ void *api_server_worker(void *arg) {
                         ok ? "202 Accepted" : "500 Internal Server Error", ok ? "waking" : "error", slot, ok ? "true" : "false");
                 }
                 write(cli, res, rlen);
+            } else if (route_is(buf, "POST /api/rf/picture")) {
+                int slot = qslot > 0 ? qslot : 1;
+                char keys[RF_PICTURE_KEYS_MAX];
+                bool has_keys = query_param(buf, "keys", keys, sizeof(keys));
+                if (slot < 1 || slot > MAX_PAIRED_REMOTES || !g_paired_remotes[slot - 1].active || is_companion_slot((uint8_t)slot)) {
+                    const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"invalid or screenless slot\"}";
+                    write(cli, res, strlen(res));
+                } else if (has_keys && strlen(keys) >= sizeof(keys) - 1) {
+                    const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"keys list too long\"}";
+                    write(cli, res, strlen(res));
+                } else if (g_config_push_running) {
+                    const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"config push running\"}";
+                    write(cli, res, strlen(res));
+                } else {
+                    int prc = picture_start(cli, slot, has_keys ? keys : "");
+                    if (prc == 1) continue;
+                    const char *res = (prc == 0)
+                        ? "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"busy\"}"
+                        : "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"no memory\"}";
+                    write(cli, res, strlen(res));
+                }
             } else if (route_is(buf, "POST /api/rf/ota-start") || route_is(buf, "POST /api/rf/system-ota-start")) {
                 /* system-ota-start: the remote's kernel and root file system instead of remote_ui */
                 void *(*ota_worker)(void *) = route_is(buf, "POST /api/rf/ota-start") ? rf_ota_sender_worker : rf_system_ota_worker;

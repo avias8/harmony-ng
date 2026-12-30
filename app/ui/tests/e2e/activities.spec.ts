@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type WebSocketRoute } from '@playwright/test';
+import { deviceStateOnFixture } from '../../src/test/fixtures/deviceState.ts';
 import { snapshotWith } from '../../src/test/fixtures/snapshot.ts';
 import { rfStatus } from './support/rf-hub.ts';
 import { pendingPushEvent } from './support/rf-status.ts';
@@ -144,7 +145,7 @@ test('creates an activity in six steps and finds it in the list', async ({ page 
   await page.getByRole('button', { name: 'Next: Buttons' }).click();
   await expect(page.getByRole('combobox', { name: 'Volume' })).toHaveValue('1');
   await page.getByRole('button', { name: 'Next: Steps' }).click();
-  await page.getByRole('button', { name: 'Add a delay' }).click();
+  await page.getByRole('button', { name: 'Add a wait' }).click();
   await page.getByRole('button', { name: 'Next: Review' }).click();
   await page.getByRole('button', { name: 'Save activity' }).click();
 
@@ -415,6 +416,52 @@ test('waits for the state of a device that has a source, on a phone', async ({ p
   ]);
 });
 
+test('suggests to wait for the state beside a fixed wait, on a small phone', async ({ page }) => {
+  const hub = await fakeHub(page);
+  const step = { type: 'Command', deviceId: '3', command: 'PowerOn', delay: 5000 };
+  const off = { ...step, command: 'PowerOff' };
+  hub.activities[0]!.startSequence = [step];
+  hub.activities[0]!.stopSequence = [off];
+  const tv = { ...devices[1]!, stateSource: 'ha', commands: ['PowerOn', 'PowerOff'] };
+  await page.route('**/api/inventory', (route) =>
+    route.fulfill({ json: { devices: [devices[0], tv, devices[2]] } }),
+  );
+  const state = { ...deviceStateOnFixture, device: '3', power: 'off', input: null };
+  await page.routeWebSocket('**/ws', (socket) =>
+    socket.send(JSON.stringify({ ...snapshotWith('fsm'), device_state: [state] })),
+  );
+  await page.setViewportSize({ width: 320, height: 720 });
+  await page.goto('/#/activities/2/edit');
+  await page.getByRole('button', { name: 'Steps', exact: true }).click();
+  await expect(page.getByText(/^After this command the Hub only waits 5 s/)).toBeVisible();
+  const take = page.getByRole('button', { name: 'Also wait for the state' });
+  await take.focus();
+  await page.keyboard.press('Enter');
+
+  await expect(take).toHaveCount(0);
+  await expect(page.locator('summary')).toBeFocused();
+  await expect(page.locator('summary')).toHaveText('Waits for the state “On”');
+  await expect(page.getByRole('spinbutton', { name: 'Wait after (ms)' })).toHaveValue('5000');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+
+  await page.getByRole('tab', { name: 'Turn off' }).click();
+  await take.click();
+  await expect(page.locator('summary')).toHaveText('Waits for the state “Off”');
+  expect(hub.posts).toEqual([]);
+
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page).toHaveURL(/#\/activities$/);
+  const verified = (condition: string) => ({
+    complete: 'verified',
+    verify: { condition, timeout_ms: 45000 },
+  });
+  expect(hub.posts[0]!.body.startSequence).toEqual([{ ...step, ...verified('on') }]);
+  expect(hub.posts[0]!.body.stopSequence).toEqual([{ ...off, ...verified('off') }]);
+});
+
 test('tests the turn-on steps live, as edited and unsaved', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities/2/edit');
@@ -448,7 +495,7 @@ test('makes a condition with a step in a branch, also on a small phone', async (
   const then = page.getByRole('region', { name: 'Step 3: Then' });
   await then.getByRole('button', { name: 'Add a command' }).click();
   await then.getByRole('combobox', { name: 'Command' }).selectOption('Mute');
-  await then.getByRole('button', { name: 'Add a delay' }).click();
+  await then.getByRole('button', { name: 'Add a wait' }).click();
   await then.getByRole('button', { name: 'Move step 3.2 up' }).click();
   // Nothing sticks out to the side, which would scroll the whole page.
   expect(
@@ -477,7 +524,7 @@ test('edits and saves both Power Off sequences', async ({ page }) => {
   const hub = await fakeHub(page);
   await page.goto('/#/activities/-1/edit');
 
-  await page.getByRole('button', { name: 'Add a delay' }).click();
+  await page.getByRole('button', { name: 'Add a wait' }).click();
   await page.getByRole('tab', { name: 'When leaving Power Off' }).click();
   await page.getByRole('button', { name: 'Add a command' }).click();
   await page.getByRole('combobox', { name: 'Device' }).selectOption('TV');
@@ -774,9 +821,9 @@ test('simulates a transition from Power off and back, for every role', async ({ 
   // Music's older text steps: its input and the wait (docs/API.md 4.6).
   await expect(result.getByRole('listitem')).toHaveText([
     /1\. Power on Receiver\s*Send PowerOn to Receiver \(500 ms, at 0\.0 s\)\s*Command/,
-    /2\. Warm-up\s*Wait 1,500 ms \(0\.5 s to 2\.0 s\)\s*Delay/,
+    /2\. Warm-up\s*Wait 1,500 ms \(0\.5 s to 2\.0 s\)\s*Wait/,
     /3\. Enter Music\s*Send InputCd to Receiver \(300 ms, at 2\.0 s\)\s*Command/,
-    /4\. Enter Music\s*Wait 1,500 ms \(2\.3 s to 3\.8 s\)\s*Delay/,
+    /4\. Enter Music\s*Wait 1,500 ms \(2\.3 s to 3\.8 s\)\s*Wait/,
     /The remote and the app switch to Music at 3\.8 s \(3,800 ms\)\s*Switched/,
   ]);
   await expect(page.getByText('4 steps', { exact: true })).toBeVisible();
@@ -820,7 +867,7 @@ test("keeps a snackbar off the editor's bar, also at the end of the page", async
   await page.goto('/#/activities/2/edit');
   await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('Music');
   hub.socket!.send(pendingPushEvent(1));
-  await page.getByRole('button', { name: 'Push to remote' }).click();
+  await page.getByRole('button', { name: 'Send to remote' }).click();
   await scrollToEnd(page);
 
   const bar = page.locator('.bar').filter({ has: page.getByRole('button', { name: /^Next/ }) });

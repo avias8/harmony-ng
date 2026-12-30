@@ -8,7 +8,7 @@ typedef struct {
     const char *language;
     int settings_page;
     const char *root;    /* directory laid out like the remote's filesystem */
-    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|ha-groups|ha-areas (the Home Assistant groups, by domain or area)|ha-group (the group at select)|ha-slider (a Home Assistant device, its slider held at 60 %)|ha-options (the options of its first select)|ha-device (one with the sample states)|settings|pairing|unpair|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on */
+    const char *view;    /* activities|menu|hint|link|commands|devices|device (the device at select)|ha-groups|ha-areas (the Home Assistant groups, by domain or area)|ha-group (the group at select)|ha-slider (a Home Assistant device, its slider held at 60 %)|ha-options (the options of its first select)|ha-device (one with the sample states)|settings|pairing|unpair|unpair-asking|unpair-no-answer|unpair-anyway|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on */
     const char *theme;   /* theme name (a directory under /data/themes), or "classic" */
     const char *layout;  /* home layout: list, grid or carousel; the theme's when unset or "theme" */
     const char *icons;   /* activity icon directory on the remote's filesystem, or "classic" */
@@ -18,6 +18,7 @@ typedef struct {
     int battery;
     bool usb;
     bool charging;
+    int battery_display; /* BATTERY_DISPLAY_*, 0 the icon */
     bool no_hub;
     int link_loss;       /* percent of link reports and Hub replies lost; 0 shows four bars */
     bool hub_silent;     /* the link is up but the Hub doesn't answer */
@@ -37,6 +38,7 @@ typedef struct {
                              "bN=off" for button entry N, "dD.C=on" for command C of device D;
                              "on45" is on at 45 % */
     int skin;            /* the remote's skin id (0x64 the Ultimate, 0x70 the 950); 0 unknown, drawn as the Elite */
+    const char *receiver; /* LEVEL/MODE/SIGNAL[/INPUT] of the running activity's last device, as if the volume keys reached it (LEVEL "muted" too) */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

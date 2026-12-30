@@ -1,6 +1,7 @@
 #ifndef HARMONY_RF_SPI_H
 #define HARMONY_RF_SPI_H
 
+#include "harmony_limits.h"
 #include "rf_state.h"
 
 #ifdef __cplusplus
@@ -18,6 +19,14 @@ unsigned rf_radio_queued(uint8_t slot, uint32_t *reports);
 void rf_radio_queue_reset(uint8_t slot);
 /* One RF_OTA_DATA frame (windowed OTA): 26-byte chunk idx, ack_req sets the ACK request bit */
 int rf_send_ota_data(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *data, size_t len);
+/* Chunks idx and idx + 1 in one report, where the radio takes that: rf_radio_pairs(). len is of both,
+ * more than one chunk's */
+int rf_send_ota_data_pair(uint8_t slot, uint32_t idx, bool ack_req, bool ack_req2, const uint8_t *data, size_t len);
+bool rf_radio_pairs(void);
+/* The radio has a channel for large frames (RF_LARGE_DATA_BYTES). rf_send_ota_large(): 1 = taken, 0 = no
+ * room now, -1 = the channel is gone. */
+bool rf_radio_large(void);
+int rf_send_ota_large(uint8_t slot, uint32_t idx, bool ack_req, const uint8_t *data, size_t len);
 /* CC2544 power mode (RF_PM_ACTIVE / RF_PM_TRANSFER); writes only on change */
 int rf_set_power_mode(uint8_t mode);
 int rf_send_frame(rf_frame_t *frame);
@@ -33,8 +42,7 @@ void query_paired_devices(void);
 void rf_request_paired_devices_query(void);
 void *rx_worker(void *arg);
 /* Read errors in a row (100 ms apart) after which rx_worker() sets g_rf_read_failed and stops
- * hub_rf (g_running false): main() then exits with 1 and the supervisor restarts it */
-#define RF_READ_ERRORS_MAX 50
+ * hub_rf (g_running false): main() then exits with 1 and the supervisor restarts it (RF_READ_ERRORS_MAX, harmony_limits.h) */
 extern volatile bool g_rf_read_failed;
 
 /* Top-level frame handler defined in rf_main.c */

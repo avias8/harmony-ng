@@ -385,22 +385,12 @@ fi
 mkdir -p /cache/www/assets/icons 2>/dev/null || true
 [ -L /data/harmony/www ] || ln -sfn /cache/www /data/harmony/www 2>/dev/null || true
 
-# Prune unreferenced/orphaned web UI bundles in /cache/www/assets
-if [ -f /cache/www/index.html ] && [ -d /cache/www/assets ]; then
-  _ajs=$(sed -n 's/.*src=["'\'']\.\/assets\/\(index-[^"'\'']*\.js\)["'\''].*/\1/p' /cache/www/index.html 2>/dev/null)
-  _acss=$(sed -n 's/.*href=["'\'']\.\/assets\/\(index-[^"'\'']*\.css\)["'\''].*/\1/p' /cache/www/index.html 2>/dev/null)
-  if [ -n "$_ajs" ] && [ -n "$_acss" ]; then
-    _ajsb="${_ajs%.js}"
-    _acssb="${_acss%.css}"
-    for _f in /cache/www/assets/index-*.js* /cache/www/assets/index-*.css*; do
-      [ -f "$_f" ] || continue
-      _fn="${_f##*/}"
-      case "$_fn" in
-        "${_ajsb}"*|"${_acssb}"*) ;;
-        *) rm -f "$_f" ;;
-      esac
-    done
-  fi
+# The old web UI, replaced by the app. Removed here and not in update.sh: the first update to a
+# version without it is done by the update.sh of the version before
+if [ -f /cache/www/app/index.html ] || [ -f /cache/www/app/index.html.gz ]; then
+  rm -f /cache/www/index.html /cache/www/index.html.gz /cache/www/favicon.png /cache/www/favicon.png.gz \
+    /cache/www/assets/index-*.js* /cache/www/assets/index-*.css* /cache/www/assets/web-*.js* \
+    /cache/www/assets/favicon-*.png 2>/dev/null || true
 fi
 
 # 3. Shell Profile & Extended BusyBox (Installed strictly into /cache/bin; /bin/sh is NEVER touched)
@@ -975,6 +965,28 @@ cap_log() {
       _delay_rf=0
       _pid_rf=""
     else
+      # Automatic recovery when CC2544 answers only 0xff (#1146): GPIO 15 is shared with CSR8811
+      # (Bluetooth), so stop hub_btstack, hub_rf, hciattach and a bccmd
+      # that still loads PSKEYs (it would go on with the rest of them) before pulsing the reset sysfs attr.
+      # Then section 6.3 loads the chip's PSKEYs and attaches it again (it does so when hciattach is
+      # gone) and 6.4 starts hub_rf. Bounded to 2 resets per boot, 60 s apart, and not while a helper
+      # such as ps5-wake uses the Bluetooth chip (/tmp/hub_btstack.lock).
+      _rf_rst=/sys/bus/spi/devices/spi0.1/reset
+      if [ -w "$_rf_rst" ] && [ "${_rf_resets:-0}" -lt 2 ] && [ ! -f /tmp/hub_btstack.lock ]; then
+        _rf_bad=$(cat "$_rf_rst" 2>/dev/null || echo 0)
+        case "$_rf_bad" in ''|*[!0-9]*) _rf_bad=0 ;; esac
+        if [ "$_rf_bad" -ge 10 ] && [ "$_now" -ge "${_rf_rst_after:-0}" ]; then
+          _rf_resets=$(( ${_rf_resets:-0} + 1 ))
+          _rf_rst_after=$(( _now + 60 ))
+          echo "$(date) CC2544 stuck (bad_0xff=$_rf_bad): coordinated GPIO 15 reset ($_rf_resets/2)..." >> "$LOG"
+          killall -15 hub_btstack hub_rf 2>/dev/null || true
+          sleep 1
+          killall -9 hub_btstack hub_rf hciattach bccmd 2>/dev/null || true
+          echo 1 > "$_rf_rst" 2>/dev/null || true
+          _started_btstack=0; _delay_btstack=0; _backoff_btstack=5; _pid_btstack=""
+          _started_rf=0; _delay_rf=0; _backoff_rf=5; _pid_rf=""
+        fi
+      fi
       if [ -n "$_rf_bin" ]; then
         if { [ -n "$_pid_rf" ] && [ "/proc/$_pid_rf/exe" -ef "$_rf_bin" ]; } || pidof hub_rf >/dev/null 2>&1; then
           if [ "$_started_rf" -gt 0 ]; then

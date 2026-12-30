@@ -1,10 +1,14 @@
 #define _GNU_SOURCE
 #include "http_server.h"
 #include "platform.h"
+#include "harmony_limits.h"
+#include "hub_info.h"
 #include "http_util.h"
 #include "http_auth.h"
 #include "http_oidc.h"
 #include "http_api_activities.h"
+#include "http_api_media.h"
+#include "http_api_sequences.h"
 #include "http_api_devices.h"
 #include "http_api_device_combine.h"
 #include "http_api_commands.h"
@@ -47,11 +51,8 @@
 _Static_assert(WS_CRED_MAX >= HTTP_AUTH_CRED_MAX, "WS_CRED_MAX must hold a credential of HTTP_AUTH_CRED_MAX bytes");
 
 #define HTTP_REQ_BUF_SIZE 8192
-/* 64 slots: bound the combined cache of UI assets, icons and plugin pages */
-#define STATIC_CACHE_MAX_ENTRIES 64
-#define STATIC_CACHE_MAX_SIZE (384 * 1024)
-#define STATIC_CACHE_SMALL_FILE (64 * 1024)
-#define STATIC_CACHE_SMALL_TOTAL (256 * 1024)
+/* 64 slots: the web app has about 25+ active files, next to icons and plugin pages
+ * (STATIC_CACHE_*, harmony_limits.h) */
 #ifndef STATIC_CACHE_MEMINFO
 #define STATIC_CACHE_MEMINFO "/proc/meminfo"
 #endif
@@ -282,24 +283,23 @@ static int is_http_keep_alive(const char *req) {
  * into memory and copied again by the handlers: the config import and the icon upload keep the
  * old 2 MB, the saves that carry a whole button map or the web remote layouts get 256 KB,
  * everything else HTTP_BODY_MAX. */
-#define HTTP_BODY_MAX (64 * 1024)
-#define HTTP_BODY_MAX_MAP REMOTE_MAP_FILE_MAX
-#define HTTP_BODY_MAX_LARGE (2 * 1024 * 1024 - 1)
-/* an encrypted backup: a 2 MB bundle grows by a third in base64 */
-#define HTTP_BODY_MAX_SEALED (3 * 1024 * 1024 - 1)
+/* HTTP_BODY_MAX* live in harmony_limits.h; large-storage (>1 GiB) systems scale dynamically. */
 static long http_body_limit(const char *req) {
-    static const struct { const char *route; long max; } limits[] = {
-        { "POST /import", HTTP_BODY_MAX_LARGE },
-        /* an encrypted backup (docs/API.md 9.3) of a bundle up to the 2 MB an import takes */
+    struct harmony_effective_limits lim;
+    harmony_limits_compute(&lim, 0, 0, 0, hub_info_ram_mb());
+    const struct { const char *route; long max; } limits[] = {
+        { "POST /import", (long)lim.http_body_max_large },
+        { "POST /api/backup/import-stock", (long)lim.http_body_max_large },
+        /* an encrypted backup (docs/API.md 9.3) (GIST_FILE_MAX) */
         { "POST /api/backup/decrypt", HTTP_BODY_MAX_SEALED },
-        { "POST /api/custom-icons", HTTP_BODY_MAX_LARGE },
+        { "POST /api/custom-icons", (long)lim.http_body_max_large },
         /* a plugin archive sent as base64 JSON: the android-tv archive alone is over 64 KB */
-        { "POST /api/plugins/install", HTTP_BODY_MAX_LARGE },
-        /* a remote plugin package as base64 JSON (2 MB of body: about 1.5 MB of package) */
-        { "POST /api/remote-plugins/install", HTTP_BODY_MAX_LARGE },
-        { "POST /api/rf-mapping-save", HTTP_BODY_MAX_MAP },
-        { "POST /api/remote-mapping-save", HTTP_BODY_MAX_MAP },
-        { "POST /api/ui-remote-layout", HTTP_BODY_MAX_MAP },
+        { "POST /api/plugins/install", (long)lim.http_body_max_large },
+        /* a remote plugin package as base64 JSON */
+        { "POST /api/remote-plugins/install", (long)lim.http_body_max_large },
+        { "POST /api/rf-mapping-save", REMOTE_MAP_FILE_MAX },
+        { "POST /api/remote-mapping-save", REMOTE_MAP_FILE_MAX },
+        { "POST /api/ui-remote-layout", REMOTE_MAP_FILE_MAX },
     };
     for (size_t i = 0; i < sizeof(limits) / sizeof(limits[0]); i++) {
         size_t n = strlen(limits[i].route);
@@ -666,8 +666,10 @@ static void http_process_request(int client_fd, const char *req) {
     /* Requests from other web sites (a page opened in a browser on the LAN) are refused before
      * any route runs: forms, images and scripts of another site must not drive the Hub. The
      * OpenID Connect callback is the exception: the provider's page sends the browser there, and
-     * its one-time state value ties it to a login this Hub started (http_oidc.c). */
-    if (http_request_is_cross_site(req) && !http_oidc_is_cross_site_route(method, clean_path)) {
+     * its one-time state value ties it to a login this Hub started (http_oidc.c). So is the setup
+     * page of a plugin in a frame of the app, which has a one-time ticket instead. */
+    int by_ticket = http_api_plugins_take_page_ticket(method, clean_path, query);
+    if (http_request_is_cross_site(req) && !by_ticket && !http_oidc_is_cross_site_route(method, clean_path)) {
         const char *refused =
             "HTTP/1.1 403 Forbidden\r\n"
             "Content-Type: application/json\r\n"
@@ -691,8 +693,8 @@ static void http_process_request(int client_fd, const char *req) {
 
     /* Check HTTP authentication & RBAC permissions */
     if (strcmp(clean_path, "/api/auth/token") == 0 || http_oidc_is_open_route(method, clean_path) ||
-        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0)) {
-        /* Open login endpoints */
+        (strcmp(method, "GET") == 0 && strcmp(clean_path, "/api/auth/providers") == 0) || by_ticket) {
+        /* Open login endpoints, and the setup page an admin got a ticket for */
     } else if (strncmp(clean_path, "/api/", 5) == 0 || strcmp(clean_path, "/wifi") == 0 ||
         strcmp(clean_path, "/ethernet") == 0 || strcmp(clean_path, "/import") == 0 ||
         strncmp(clean_path, "/export/", 8) == 0 || strncmp(clean_path, "/ir/", 4) == 0 ||
@@ -743,6 +745,8 @@ static void http_process_request(int client_fd, const char *req) {
     if (http_oidc_handle(client_fd, method, clean_path, body, req, client_ip, auth_role)) return;
     if (http_api_auth_handle(client_fd, method, clean_path, query, body, req, client_ip, auth_role)) return;
     if (http_api_activities_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_media_handle(client_fd, method, clean_path, query, body, req)) return;
+    if (http_api_sequences_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_device_combine_handle(client_fd, method, clean_path, body)) return;
     if (http_api_devices_handle(client_fd, method, clean_path, query, body, req)) return;
     if (http_api_commands_handle(client_fd, method, clean_path, query, body, req)) return;

@@ -63,11 +63,12 @@ int rf_send_settings_push_slot_ex(uint8_t slot, int bright, int timeout, int tou
                                   int confirm_act, int touch_sens, int remote_mode, int btn_backlight, int night_start,
                                   int night_end, int usbeth, int no_screen, int cap_buttons, int power_debug,
                                   int language, int theme, int layout, int physical_nav, int font_size,
-                                  int numpad_enabled) {
+                                  int numpad_enabled, int btn_backlight_level) {
     (void)slot; (void)bright; (void)timeout; (void)touch; (void)gyro; (void)nav_key; (void)nav_mode;
     (void)confirm_act; (void)touch_sens; (void)remote_mode; (void)btn_backlight; (void)night_start;
     (void)night_end; (void)usbeth; (void)no_screen; (void)cap_buttons; (void)power_debug; (void)language;
     (void)theme; (void)layout; (void)physical_nav; (void)font_size; (void)numpad_enabled;
+    (void)btn_backlight_level;
     return 0;
 }
 void rf_sync_cache_invalidate(void) {}
@@ -333,6 +334,31 @@ int main(void) {
     cJSON_Delete(o);
     write_file(s_act_path, "-1\n");
     refusal("favorite-list with nothing running: no_activity", "/api/rf/favorite-list", "{\"slot\":1}", "no_activity");
+
+    /* An answer for a remote's app is JSON in a JSON string: at the 4 KB an app may get, its quotes make
+     * the request twice as long. It arrives whole; any other route keeps to 4 KB. */
+    static char text[RF_PLUGIN_MSG_MAX + 2], req[3 * RF_PLUGIN_MSG_MAX];
+    for (int len = RF_PLUGIN_MSG_MAX; len <= RF_PLUGIN_MSG_MAX + 1; len++) {
+        memset(text, '"', (size_t)len);
+        text[len] = '\0';
+        cJSON *b = cJSON_CreateObject();
+        cJSON_AddStringToObject(b, "plugin", "music-library-16");
+        cJSON_AddStringToObject(b, "message", text);
+        expect(cJSON_PrintPreallocated(b, req, sizeof(req), 0) && strlen(req) > 2 * RF_PLUGIN_MSG_MAX, "the request is built", "");
+        cJSON_Delete(b);
+        g_stub_sent_len = 0;
+        o = post("/api/rf/plugin-send?slot=1", req, &st, raw, sizeof(raw));
+        if (len == RF_PLUGIN_MSG_MAX)
+            expect(st == 200 && o && is_ok(o) && g_stub_sent_len == 17 + RF_PLUGIN_MSG_MAX &&
+                   memcmp(g_stub_sent + 17, text, RF_PLUGIN_MSG_MAX) == 0,
+                   "plugin-send: a message of 4 KB, all quotes, whole", raw);
+        else
+            expect(st == 400 && g_stub_sent_len == 0, "plugin-send: one byte more is refused", raw);
+        cJSON_Delete(o);
+    }
+    o = post("/api/rf/key-run", req, &st, raw, sizeof(raw));
+    expect(st == 413, "another route keeps to 4 KB", raw);
+    cJSON_Delete(o);
 
     /* hub_rf's own requests to the daemon: an answer larger than its usual buffer comes whole to a
      * caller with room for it (the fixes of Help), and cut to a caller without */

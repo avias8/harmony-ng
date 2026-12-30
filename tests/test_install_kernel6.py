@@ -190,7 +190,7 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
             inst.stop_services = lambda: calls.append("stop")
 
             def make_room(top, need, prefix, always, if_short, first=""):
-                calls.append(("make_room", first))
+                calls.append(("make_room", first, if_short))
                 raise Stop
             inst.make_room = make_room
             with self.assertRaises(Stop):
@@ -198,6 +198,7 @@ class StockHubWithoutHarmonyNG(unittest.TestCase):
         self.assertEqual(calls[0], "stop")
         self.assertIn(ik.STOCK_ERA_BIN, calls[1][1])
         self.assertIn(ik.STOCK_COPIES_RM, calls[1][1])
+        self.assertEqual(calls[1][2][-1], "/pkg/moosehead")   # only when still short, and last (#1134)
 
 
 LS_WITHOUT_R = """#!/bin/sh
@@ -230,7 +231,7 @@ class LocalHub:
         if remote.startswith("walk()"):
             env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}")
             cmd = remote.replace("'/data'", f"'{self.root}/data'")
-            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/"):
+            for prefix in ("/data/", "/mnt/", "/usr/", "/opt/", "/pkg/"):
                 cmd = cmd.replace(f"'{prefix}", f"'{self.root}{prefix}")
             out = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env=env, check=False).stdout
             return out.replace(str(self.root), "")   # the paths as on the Hub
@@ -318,6 +319,21 @@ class RoomCheck(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 inst.from_stock_room()
             self.assertIn("Nothing was changed", str(ctx.exception))
+
+    def test_unused_stock_package_counted(self):
+        # /pkg/moosehead (#1134) is removed last and counts like the other files
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            v3_data_tree(root)
+            (root / "harmony-hub-rootfs.sqfs").write_bytes(b"R" * (3000 * 1024))
+            inst = ik.Installer(LocalHub(root, free="2000"), root, root, None, root / "bk")
+            inst.rescue_bb = None
+            with self.assertRaises(SystemExit) as ctx:   # 2000 + 600 < 3256
+                inst.from_stock_room()
+            self.assertIn("Nothing was changed", str(ctx.exception))
+            (root / "pkg" / "moosehead").mkdir(parents=True)
+            (root / "pkg" / "moosehead" / "fw.bin").write_bytes(b"m" * 1400 * 1024)
+            self.assertEqual(inst.from_stock_room(), 3256)   # 2000 + (1200 + 1400) / 2 = 3300
 
     def test_busybox_not_counted_in_the_switch(self):
         # the rescue BusyBox (1.3 MB) is staged only when it fits after the image, else after the
@@ -559,7 +575,7 @@ class InstallUbootNg(unittest.TestCase):
     def test_nothing_written(self):
         """U-Boot-NG is optional: a refusal is a warning and the run goes on (no SystemExit), so
         install_hub.py deploys Harmony-NG all the same"""
-        hub, restart, err = self.run_install("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n")
+        hub, restart, err = self.run_install("ubootng-install: /cache/kernel6 has no room\nrc=3\n")
         self.assertIsNone(err)
         self.assertFalse(restart)
         self.assertTrue(any("init.sh start" in c for c in hub.cmds), "the services run again")
@@ -593,7 +609,7 @@ class InstallUbootNg(unittest.TestCase):
         """LED_WRITING for the write; on the paths that go on without a restart the light goes back
         to hub_daemon's (it writes it only on a change); exit 5 keeps the "do not unplug" light"""
         for answer, back in (("ubootng-install: U-Boot-NG updated, 2 blocks rewritten and verified\nrc=0\n", True),
-                             ("ubootng-install: this is a Hub Pro 2400 (skin 115)\nrc=3\n", True),
+                             ("ubootng-install: /cache/kernel6 has no room\nrc=3\n", True),
                              ("ubootng-install: an earlier install was cut\nrc=4\n", True),
                              ("ubootng-install: erase failed. Do not restart: run it again\nrc=5\n", False)):
             hub, _restart, _err = self.run_install(answer)

@@ -455,6 +455,27 @@ static bool control_icon(const char *label, char *out, size_t len) {
     return true;
 }
 
+/* True if a lower-case name has the color as a word, or joined to key, button or color ("keyred",
+ * "red_button", "color_blue"): "Più freddo", "Shared" and "Infrared" are not red. */
+static bool names_color(const char *low, const char *color) {
+    static const char *const joined[] = { "key", "button", "btn", "color", "colour" };
+    size_t n = strlen(color);
+    for (const char *p = strstr(low, color); p; p = strstr(p + 1, color)) {
+        bool before = p == low || !isalpha((unsigned char)p[-1]);
+        bool after = !isalpha((unsigned char)p[n]);
+        for (size_t i = 0; i < sizeof(joined) / sizeof(joined[0]); i++) {
+            size_t k = strlen(joined[i]);
+            if ((size_t)(p - low) >= k && strncmp(p - k, joined[i], k) == 0) before = true;
+            if (strncmp(p + n, joined[i], k) == 0) after = true;
+        }
+        /* UTF-8: a byte of an accented letter is part of the word */
+        if (p > low && ((unsigned char)p[-1] & 0x80)) before = false;
+        if ((unsigned char)p[n] & 0x80) after = false;
+        if (before && after) return true;
+    }
+    return false;
+}
+
 bool resolve_button_icon(const char *icon_key, const char *label, char *out_path, size_t max_len) {
     if (!out_path || max_len == 0) return false;
     out_path[0] = '\0';
@@ -508,7 +529,8 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/106.png");
     } else if (strstr(low, "stop")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/footer/close.png");
-    } else if (rf_has_word(low, "ff") || strstr(low, "fastforward") || strstr(low, "fwd")) {
+    } else if (rf_has_word(low, "ff") || rf_has_word(low, "ffw") || strstr(low, "fforward") || strstr(low, "fwd") ||
+               strstr(low, "fastforward") || strstr(low, "fast forward")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/76.png");
     } else if (strstr(low, "rew") || strstr(low, "rewind")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/131.png");
@@ -562,13 +584,13 @@ bool resolve_button_icon(const char *icon_key, const char *label, char *out_path
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/numpad.png");
     } else if (strstr(low, "seq") || strstr(low, "macro")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/sequence.png");
-    } else if (rf_has_word(low, "red")) {
+    } else if (names_color(low, "red")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/127.png");
-    } else if (rf_has_word(low, "green")) {
+    } else if (names_color(low, "green")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/83.png");
-    } else if (rf_has_word(low, "yellow")) {
+    } else if (names_color(low, "yellow")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/172.png");
-    } else if (rf_has_word(low, "blue")) {
+    } else if (names_color(low, "blue")) {
         snprintf(out_path, max_len, "/opt/luadraws/appscommon/asset/commands/40.png");
     } else {
         return false;
@@ -600,7 +622,7 @@ void load_activities(void) {
     if (acts && cJSON_IsArray(acts)) {
         cJSON *item = NULL;
         cJSON_ArrayForEach(item, acts) {
-            if (g_activity_count >= MAX_ACTIVITIES - 1) break;
+            if (g_activity_count >= MAX_ACTIVITIES) break;
             cJSON *j_name = cJSON_GetObjectItem(item, "name");
             cJSON *j_id = cJSON_GetObjectItem(item, "id");
             cJSON *j_type = cJSON_GetObjectItem(item, "type");
@@ -618,7 +640,7 @@ void load_activities(void) {
                 const char *img_key = (j_icon && j_icon->valuestring) ? j_icon->valuestring : (j_type ? j_type->valuestring : "");
                 resolve_activity_icon_for_id(id, 0, img_key, name, g_activities[g_activity_count].icon_path,
                                              sizeof(g_activities[0].icon_path));
-                g_activities[g_activity_count].music = false;
+                g_activities[g_activity_count].page = 0;
                 g_activity_count++;
             }
         }
@@ -683,6 +705,7 @@ void save_rf_config(void) {
         if (g_rf_activities[i].ui_flags) {
             cJSON_AddNumberToObject(a, "ui_flags", g_rf_activities[i].ui_flags);
         }
+        if (g_rf_activities[i].start_app[0]) cJSON_AddStringToObject(a, "start_app", g_rf_activities[i].start_app);
         for (int r = 0; r < RF_NAV_ROLE_COUNT; r++) {
             if (!g_rf_activities[i].nav_keys[r]) continue;
             cJSON *jn = cJSON_AddArrayToObject(a, "nav_keys");
@@ -691,6 +714,14 @@ void save_rf_config(void) {
             break;
         }
         cJSON_AddItemToArray(acts, a);
+    }
+
+    cJSON *jpages = g_rf_act_page_count ? cJSON_AddArrayToObject(root, "pages") : NULL;
+    for (int i = 0; i < g_rf_act_page_count; i++) {
+        cJSON *jp = cJSON_CreateObject();
+        cJSON_AddStringToObject(jp, "name", g_rf_act_pages[i].name);
+        cJSON_AddNumberToObject(jp, "activities", g_rf_act_pages[i].activities);
+        cJSON_AddItemToArray(jpages, jp);
     }
 
     cJSON *devs = cJSON_AddArrayToObject(root, "devices");
@@ -900,6 +931,8 @@ void load_rf_config(void) {
                 }
                 cJSON *juif = cJSON_GetObjectItem(a, "ui_flags");
                 ra->ui_flags = (juif && cJSON_IsNumber(juif)) ? (uint8_t)juif->valueint : 0;
+                cJSON *jsa = cJSON_GetObjectItem(a, "start_app");
+                copy_str(ra->start_app, sizeof(ra->start_app), cJSON_IsString(jsa) ? jsa->valuestring : "");
                 memset(ra->nav_keys, 0, sizeof(ra->nav_keys));
                 cJSON *jnk = cJSON_GetObjectItem(a, "nav_keys");
                 for (int k = 0; k < RF_NAV_ROLE_COUNT && cJSON_IsArray(jnk); k++) {
@@ -909,6 +942,16 @@ void load_rf_config(void) {
                 g_rf_activity_count++;
             }
         }
+    }
+
+    g_rf_act_page_count = 0;
+    cJSON *jp = NULL;
+    cJSON_ArrayForEach(jp, cJSON_GetObjectItem(root, "pages")) {
+        cJSON *jn = cJSON_GetObjectItem(jp, "name"), *ja = cJSON_GetObjectItem(jp, "activities");
+        if (g_rf_act_page_count >= RF_ACT_PAGES_MAX || !cJSON_IsString(jn) || !cJSON_IsNumber(ja)) continue;
+        rf_act_page_t *pg = &g_rf_act_pages[g_rf_act_page_count++];
+        copy_str(pg->name, sizeof(pg->name), jn->valuestring);
+        pg->activities = ja->valuedouble > 0 && ja->valuedouble <= UINT32_MAX ? (uint32_t)ja->valuedouble : 0;
     }
 
     cJSON *devs = cJSON_GetObjectItem(root, "devices");
@@ -1106,6 +1149,28 @@ static int activity_index_of(const char *id) {
     return -1;
 }
 
+/* The page of activity i of the push: the Hub's, else 1 for music */
+static int rf_activity_page(int i) {
+    if (!g_rf_act_page_count) return (g_rf_activities[i].ui_flags & RF_ACT_FLAG_MUSIC) != 0;
+    for (int p = 1; p < g_rf_act_page_count; p++)
+        if (g_rf_act_pages[p].activities & (1u << i)) return p;
+    return 0;
+}
+
+/* Leaves out the pages without an activity, and names the others */
+static void number_pages(void) {
+    int n = 0;
+    for (int p = 0; p < RF_ACT_PAGES_MAX; p++) {
+        bool used = false;
+        for (int i = 0; i < g_activity_count; i++) {
+            if (g_activities[i].page != p) continue;
+            g_activities[i].page = (uint8_t)n;
+            used = true;
+        }
+        if (used) g_home_page_names[n++] = g_rf_act_pages[p].name;
+    }
+}
+
 void build_activity_list(void) {
     /* The home selection and a pending confirmation are indexes into this list: keep them on the
        same activity, since the new list can be shorter or in another order */
@@ -1124,9 +1189,10 @@ void build_activity_list(void) {
                                      g_rf_activities[i].icon, g_rf_activities[i].name,
                                      g_activities[g_activity_count].icon_path,
                                      sizeof(g_activities[0].icon_path));
-        g_activities[g_activity_count].music = (g_rf_activities[i].ui_flags & RF_ACT_FLAG_MUSIC) != 0;
+        g_activities[g_activity_count].page = (uint8_t)rf_activity_page(i);
         g_activity_count++;
     }
+    number_pages();
     sort_activity_list();
 
     int sel = activity_index_of(sel_id);
@@ -1168,11 +1234,11 @@ void load_activity_usage(void) {
     fclose(f);
 }
 
-/* Whether a belongs before b, which the Hub sent first. With Activity Pages on, music comes last,
+/* Whether a belongs before b, which the Hub sent first. With Activity Pages on, the pages follow each other,
  * so each page is one run of the list; in it (or in the one list) the most used come first when
  * that order is chosen. */
 static bool activity_before(const activity_item_t *a, const activity_item_t *b) {
-    if (g_activity_pages && a->music != b->music) return b->music;
+    if (g_activity_pages && a->page != b->page) return a->page < b->page;
     return g_activity_order == ACTIVITY_ORDER_MOST_USED && activity_uses(a->id) > activity_uses(b->id);
 }
 
@@ -1353,6 +1419,7 @@ void load_settings_conf(void) {
                 }
             }
             else if (strcmp(key, "btn_backlight") == 0) g_btn_backlight_mode = (val >= 0 && val <= 2) ? val : 2;
+            else if (strcmp(key, "btn_backlight_level") == 0) g_btn_backlight_level = (val >= 1 && val <= 5) ? val : 5;
             else if (strcmp(key, "battery_display") == 0) { if (val >= 0 && val < BATTERY_DISPLAY_COUNT) g_battery_display = val; }
             else if (strcmp(key, "clock_format") == 0) { if (val >= 0 && val < CLOCK_FORMAT_COUNT) g_clock_format = val; }
             else if (strcmp(key, "clean_wake") == 0) g_clean_wake = (val != 0);
@@ -1449,6 +1516,7 @@ void save_settings_conf(void) {
         "gyro=%d\n"
         "deep_standby=%d\n"
         "btn_backlight=%d\n"
+        "btn_backlight_level=%d\n"
         "battery_display=%d\n"
         "clock_format=%d\n"
         "clean_wake=%d\n"
@@ -1491,6 +1559,7 @@ void save_settings_conf(void) {
         g_gyro_enabled ? 1 : 0,
         g_deep_standby_min,
         g_btn_backlight_mode,
+        g_btn_backlight_level,
         g_battery_display,
         g_clock_format,
         g_clean_wake ? 1 : 0,

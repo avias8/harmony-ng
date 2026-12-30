@@ -11,6 +11,8 @@ import {
   orderedTransports,
   powerMode,
   powerModeSteps,
+  setSteadyVolume,
+  suggestsSteadyVolume,
 } from './device-form';
 
 const [tv, player, projector, receiver, lamp] = inventoryFixture.devices as Device[];
@@ -156,6 +158,17 @@ describe('deviceForm', () => {
 });
 
 describe('formChanges', () => {
+  it('leaves out the links to devices the Hub no longer has, once its list is known', () => {
+    const linked: Device = { ...tv, linkedDevices: ['2002', '3001'] };
+    const form = { ...deviceForm(linked), linkedDevices: ['2002', '3002'] };
+    expect(formChanges(linked, form, inventoryFixture.devices)).toEqual({});
+    expect(formChanges(linked, form, null)).toEqual({ linkedDevices: ['2002', '3002'] });
+    form.linkedDevices = ['2002', '2003', '3002'];
+    expect(formChanges(linked, form, inventoryFixture.devices)).toEqual({
+      linkedDevices: ['2002', '2003'],
+    });
+  });
+
   it.each([tv, player, projector, receiver, lamp, plugged])(
     'sends nothing for an untouched form of $name',
     (device) => {
@@ -643,5 +656,45 @@ describe('deviceKinds', () => {
     expect(deviceKinds(player)).toMatchObject({ ir: false, bluetooth: true });
     expect(deviceKinds(receiver)).toMatchObject({ combined: true, ir: true, network: true });
     expect(deviceKinds(lamp)).toMatchObject({ ha: true, ir: false });
+  });
+});
+
+describe('suggestsSteadyVolume', () => {
+  const suggested = (device: Device) => suggestsSteadyVolume(device, deviceForm(device));
+  const code = { keyCode: '0000 006d ...' };
+  const amp: Device = { ...tv, commands: [{ name: 'VolumeUp', ...code }] };
+
+  it('is for infrared volume commands, however they are written', () => {
+    for (const name of ['VolumeUp', 'Volume -', 'VOL+', 'vol_down']) {
+      expect(suggested({ ...tv, commands: [{ name, ...code }] }), name).toBe(true);
+    }
+    expect(suggested(tv)).toBe(false);
+    expect(suggested({ ...tv, commands: [{ name: 'Mute', ...code }] })).toBe(false);
+  });
+
+  it('leaves out volume commands that do not go by infrared', () => {
+    expect(suggested({ ...player, commands: [{ name: 'VolumeUp', keyCode: 'HID:0C:00E9' }] })).toBe(
+      false,
+    );
+    expect(suggested({ ...amp, commands: [{ name: 'VolumeUp', transport: 'macro' }] })).toBe(false);
+    const over = (transport: string): Device => ({
+      ...receiver,
+      commands: [{ id: 'c_00000001', name: 'VolumeUp', transport }],
+    });
+    expect(suggested(over('tcp'))).toBe(false);
+    expect(suggested(over('ir'))).toBe(true);
+  });
+
+  it('is only for the defaults, stored or not', () => {
+    expect(suggested({ ...amp, pressMinRepeats: 3 })).toBe(true);
+    expect(suggested({ ...amp, pressMinRepeats: 2 })).toBe(false);
+    expect(suggested({ ...amp, repeatPerHold: true })).toBe(false);
+  });
+
+  it('is done once taken, and a save sends the two settings', () => {
+    const form = deviceForm(amp);
+    setSteadyVolume(form);
+    expect(suggestsSteadyVolume(amp, form)).toBe(false);
+    expect(formChanges(amp, form)).toEqual({ pressMinRepeats: 0, repeatPerHold: true });
   });
 });

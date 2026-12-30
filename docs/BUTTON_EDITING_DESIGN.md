@@ -1,11 +1,10 @@
 # Editing the buttons in place
 
-Design document, version 0.3 (2026-12-26). Status: **steps 1 to 7 and 9 of section 5 are on
-`main`**; the copy (step 8), the last one, is #1217. It covers two requests:
-change a button where it is, on the remote itself (discussion #997), and reach the physical remotes'
-buttons quickly (discussions #997 and #848). What the app and the Hub do today is always introduced by
-"today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the pages belongs to
-`UI_DESIGN.md` (version 0.3); this document answers its open question on editing in place (section 19).
+Design document, version 0.3 (2026-12-26). Status: **every step of section 5 is on `main`**. It covers
+two requests: change a button where it is, on the remote itself (discussion #997), and reach the
+physical remotes' buttons quickly (discussions #997 and #848). What the app and the Hub do today is
+always introduced by "today"; sections 1, 4.1 and 4.2 describe them before step 1. The layout of the
+pages belongs to `UI_DESIGN.md`, whose sections 3.2, 7.3 and 7.6 follow this document.
 
 Version 0.2 follows montezumeflex's proposal in #997, which alexdelprete and iranl agreed to there:
 two buttons on the Remote screen instead of one picker for every remote, one page for the physical
@@ -366,8 +365,8 @@ compact JSON, with names of 10 to 15 characters:
 | The same, on plugin commands of combined devices (three more fields per button) | about 10600 |
 | Legacy, its 40 places filled | about 4800, 7800 on such devices |
 
-The Hub runs up to 24 activities. With a full legacy layout for each, 24 ordinary new records make
-about 167000 bytes in all, which fits. 24 full ones make about 270000, which does not: the limit is
+The Hub runs up to 32 activities. With a full legacy layout for each, 32 ordinary new records make
+about 223000 bytes in all, which fits. 24 full ones make about 270000, which does not: the limit is
 then at 23 activities, or 14 on combined devices. The layouts of devices, legacy ones today and
 `web_device_<id>` later, take from the same room. So the limit is far for most Hubs, but it can be
 reached.
@@ -503,11 +502,8 @@ The same comment closed the two points that were open:
 
 **Phones and tablets:** montezumeflex sent
 [ideas](https://github.com/Harmony-NG/harmony-ng/discussions/997#discussioncomment-20693335) on
-2026-12-24, and #1130 takes them up.
+2026-12-24, and #1130 took them up.
 
 The "split" remote layout has the arrows on its first page and the grid on the second. With step 9 the
 volume keys, under both until then, go above both pages, and the three places are on the first page,
 below the arrows.
-
-Once agreed, `UI_DESIGN.md` 7.3, 7.4 and 7.6 and its colour rules point here, in a pull request of
-their own.

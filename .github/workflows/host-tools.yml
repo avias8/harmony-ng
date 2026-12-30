@@ -25,13 +25,10 @@ on:
       - 'VERSION'
       # the firmware and app files the tools share a format or a number with
       # (tests/test_ci_workflow_paths.py keeps this list whole)
-      - 'android-app/android/app/build.gradle'
-      - 'android-app/package.json'
-      - 'android-app/package-lock.json'
-      - 'android-app/src/app/app_icons_ui.js'
       - 'app/core/src/remote/system.rs'
       - 'app/desktop/assets/hub-files.json'
       - 'payload/source/config_sanitize.c'
+      - 'payload/source/harmony_limits.h'
       - 'payload/source/harmony_version.h'
       - 'payload/source/hub_btstack/bt_ps3.c'
       - 'payload/source/icon_trim.c'
