@@ -265,8 +265,9 @@ void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, co
 static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     if (psm != PSM_HID_CONTROL && psm != PSM_HID_INTERRUPT) return false;
     if (bt_classic_input_is_ours(addr)) return true;
-    if (g_host_pairing && g_pairing_profile == BT_PROFILE_PS3) return true;
-    return host_profile_load(addr) == BT_PROFILE_PS3;
+    if (g_host_pairing && (g_pairing_profile == BT_PROFILE_PS3 || g_pairing_profile == BT_PROFILE_SWITCH)) return true;
+    uint8_t prof = host_profile_load(addr);
+    return prof == BT_PROFILE_PS3 || prof == BT_PROFILE_SWITCH;
 }
 
 /* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
