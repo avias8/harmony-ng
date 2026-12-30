@@ -1830,7 +1830,7 @@ class DoApplyKernel6(unittest.TestCase):
         """When MemAvailable < kernel_kb + 4096 and flash has room, kernel stages in /cache/kernel6/uImage.tmp and is removed"""
         self.low_ram()
         r = self.root
-        self.u.write(r / "proc/meminfo", "MemTotal: 28096 kB\nMemAvailable: 3000 kB\n")
+        self.u.write(r / "proc_meminfo", "MemTotal: 28096 kB\nMemAvailable: 3000 kB\n")
         man = r / "serve/manifest.json"
         self.u.write(man, man.read_text().replace(
             '"kernel6/harmony-hub-flash.uImage": {}',

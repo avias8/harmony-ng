@@ -175,6 +175,8 @@ const he: InstallerCatalog = {
     start: 'התקן בשלט הזה',
     stopped: 'התקנת השלט הופסקה.',
     plug_direct: 'ליציאה של המחשב עצמו: מפצל, תחנת עגינה או מסך עלולים להאט מאוד את הגיבוי',
+    uboot_ng_hint:
+      'מומלץ. טוען אתחול המאפשר לתקן שלט שאינו מופעל עוד באמצעות USB. עדכוני מערכת דרך ה-Hub דורשים אותו. הוא גם מפנה מקום נוסף לנתונים. בפעם הראשונה התהליך ארוך יותר והשלט מופעל מחדש כמה פעמים: השאר אותו מחובר לכבל ה-USB.',
   },
   recovery: {
     open: 'Repair',
@@ -376,6 +378,9 @@ const he: InstallerCatalog = {
       remote_preparing: 'התקנה של מה שהמתג צריך על הקרנל המקורי',
       remote_done: 'השלט מריץ את מערכת Linux 6.18',
       remote_unchanged: 'השלט כבר כולל את הליבה ומערכת הקבצים הזו',
+      remote_uboot_ng: 'השלט מריץ את מערכת Linux 6.18, עם שחזור USB (U-Boot-NG)',
+      remote_uboot_ng_refused: 'השלט מריץ את מערכת Linux 6.18; שחזור USB (U-Boot-NG) לא הותקן',
+      remote_uboot_ng_installing: 'מתקין שחזור USB (U-Boot-NG): השאר את השלט מחובר לכבל',
     },
     deploy: {
       deploying: 'התקנת Harmony-NG',

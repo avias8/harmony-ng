@@ -1016,7 +1016,6 @@ const es: Catalog = {
     },
     readyware_not_json: 'Elige una exportación JSON de HarmonyNG de menos de 4 MB.',
     readyware_none: 'El archivo no tiene comandos infrarrojos.',
-
   },
   remotes: {
     edit: 'Editar mandos',

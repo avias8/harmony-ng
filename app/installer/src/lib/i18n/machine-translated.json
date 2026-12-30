@@ -3511,6 +3511,10 @@
     "recovery.address_hint",
     "script.prompt.fastboot_password",
     "script.prompt.fastboot_password_again",
-    "script.hint.recovery_no_start_net"
+    "script.hint.recovery_no_start_net",
+    "remote.uboot_ng_hint",
+    "script.kernel6.remote_uboot_ng",
+    "script.kernel6.remote_uboot_ng_refused",
+    "script.kernel6.remote_uboot_ng_installing"
   ]
 }
