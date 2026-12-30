@@ -11,6 +11,7 @@
 #include "bt_pin.h"
 #include "bt_ps3.h"
 #include "bt_classic_input.h"
+#include "bt_classic_keyboard.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
 #include "bt_identity.h"
@@ -489,6 +490,11 @@ void update_status(const char *state_str) {
     snprintf(v.classic_input_addr, sizeof(v.classic_input_addr), "%s", bt_classic_input_addr_str());
     v.classic_input_connected = bt_classic_input_connected();
     v.classic_input_pairing = bt_classic_input_pairing();
+    snprintf(v.classic_keyboard_addr, sizeof(v.classic_keyboard_addr), "%s", bt_classic_keyboard_addr_str());
+    snprintf(v.classic_keyboard_name, sizeof(v.classic_keyboard_name), "%s", bt_classic_keyboard_name());
+    v.classic_keyboard_connected = bt_classic_keyboard_connected();
+    v.classic_keyboard_pairing = bt_classic_keyboard_pairing();
+    v.classic_keyboard_scanning = bt_classic_keyboard_scanning();
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));

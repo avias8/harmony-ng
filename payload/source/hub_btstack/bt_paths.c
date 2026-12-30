@@ -27,6 +27,7 @@ static const char *const s_btp_legacy[BT_P_COUNT] = {
     [BT_P_HOST_TARGET] = BT_LEGACY_HOST_TARGET,
     [BT_P_BD_ADDR] = BT_LEGACY_BD_ADDR_FILE,
     [BT_P_CLASSIC_INPUT] = BT_LEGACY_CLASSIC_INPUT,
+    [BT_P_CLASSIC_KEYBOARD] = BT_LEGACY_CLASSIC_KEYBOARD,
 };
 
 /* sun_path is 108 bytes: every path stays well below that */

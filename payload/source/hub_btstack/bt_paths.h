@@ -26,6 +26,7 @@
 #define BT_LEGACY_HOST_TARGET     "/data/harmony/bthid_host_target"
 #define BT_LEGACY_BD_ADDR_FILE    "/data/harmony/bt_bd_addr.conf"
 #define BT_LEGACY_CLASSIC_INPUT   "/data/harmony/bt_classic_input"
+#define BT_LEGACY_CLASSIC_KEYBOARD "/data/harmony/bt_classic_keyboard"
 /* CMD_SOCK: HUB_BTSTACK_SOCK of ../bt_sockets.h */
 
 typedef enum {
@@ -47,6 +48,7 @@ typedef enum {
     BT_P_HOST_TARGET,
     BT_P_BD_ADDR,
     BT_P_CLASSIC_INPUT,
+    BT_P_CLASSIC_KEYBOARD,
     BT_P_COUNT
 } bt_path_id_t;
 

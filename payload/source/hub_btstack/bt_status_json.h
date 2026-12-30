@@ -86,6 +86,12 @@ typedef struct {
     char classic_input_addr[BT_STATUS_ADDR_LEN];
     bool classic_input_connected;
     bool classic_input_pairing;
+    /* Classic HID keyboard (bt_classic_keyboard.c): written only when registered, pairing, or scanning */
+    char classic_keyboard_addr[BT_STATUS_ADDR_LEN];
+    char classic_keyboard_name[64];
+    bool classic_keyboard_connected;
+    bool classic_keyboard_pairing;
+    bool classic_keyboard_scanning;
     int nhosts;
     bt_status_host_t hosts[BT_STATUS_MAX_HOSTS];
 } bt_status_view_t;

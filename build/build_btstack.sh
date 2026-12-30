@@ -166,6 +166,7 @@ payload/source/hub_btstack/bt_pin_hci.c
 payload/source/hub_btstack/bt_ps3.c
 payload/source/hub_btstack/bt_switch.c
 payload/source/hub_btstack/bt_classic_input.c
+payload/source/hub_btstack/bt_classic_keyboard.c
 payload/source/hub_btstack/bt_pages.c
 payload/source/hub_btstack/bt_paths.c
 payload/source/hub_btstack/bt_instance.c

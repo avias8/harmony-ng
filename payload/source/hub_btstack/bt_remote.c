@@ -1656,7 +1656,7 @@ static void keyboard_watch(btstack_timer_source_t *ts) {
     btstack_run_loop_add_timer(ts);
 }
 
-static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
+static bool keyboard_input_from(const bd_addr_t src_addr, const uint8_t *val, uint16_t len, bool hids) {
     /* A reload command can be lost. Check before dispatch so a stale map
      * cannot authorize a press or expose input to remote report logging. */
     bool changed = map_identity.st_ino && !keyboard_file_current(MAP_FILE, &map_identity);
@@ -1667,7 +1667,7 @@ static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
     cJSON *source = cJSON_GetObjectItemCaseSensitive(keyboard, "source");
     bd_addr_t addr;
     if (!cJSON_IsString(source) || !parse_bd_addr(source->valuestring, addr) ||
-        is_null_bd_addr(addr) || memcmp(remote_device.addr, addr, 6)) {
+        is_null_bd_addr(addr) || memcmp(src_addr, addr, 6)) {
         if (!keyboard_wait_up) return false;
         const uint8_t *held = ble_keyboard_report(val, len, hids);
         if (held && !memcmp(held, (uint8_t[8]){0}, 8)) keyboard_wait_up = false;
@@ -1720,6 +1720,14 @@ static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
     if (!keyboard_file_current(MAP_FILE, &map_identity) || !bt_hid_keyboard_live(keyboard_cid, keys)) keyboard_end();
     else memcpy(keyboard_last, keys, 8);
     return true;
+}
+
+static bool keyboard_input(const uint8_t *val, uint16_t len, bool hids) {
+    return keyboard_input_from(remote_device.addr, val, len, hids);
+}
+
+bool bt_remote_keyboard_report(const bd_addr_t src_addr, const uint8_t *val, uint16_t len, bool hids) {
+    return keyboard_input_from(src_addr, val, len, hids);
 }
 
 /* Writes a report to the Bluetooth log while BT_DEBUG_FLAG exists */

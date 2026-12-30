@@ -25,6 +25,7 @@ void handle_gatt_notification_event(uint8_t packet_type, uint16_t channel, uint8
 void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
 void bt_remote_on_disconnect(void);
 void bt_remote_invalidate_map(void);
+bool bt_remote_keyboard_report(const bd_addr_t src_addr, const uint8_t *val, uint16_t len, bool hids);
 
 #ifdef __cplusplus
 }

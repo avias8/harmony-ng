@@ -28,6 +28,7 @@
 #include "bt_ps3.h"
 #include "bt_switch.h"
 #include "bt_classic_input.h"
+#include "bt_classic_keyboard.h"
 #include "bt_reply.h"
 #include "bt_wake_send.h"
 
@@ -248,7 +249,8 @@ void bt_set_pairing_profile(uint8_t profile) {
 
 static bool hid_raw_data_cb(uint16_t hid_cid, const uint8_t *packet, uint16_t size) {
     if (bt_switch_handle_raw(hid_cid, packet, size)) return true;
-    return bt_classic_input_report(hid_cid, packet, size);
+    if (bt_classic_input_report(hid_cid, packet, size)) return true;
+    return bt_classic_keyboard_report(hid_cid, packet, size);
 }
 
 /* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
@@ -704,19 +706,33 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case GAP_EVENT_INQUIRY_RESULT: {
             bd_addr_t iq_addr;
             gap_event_inquiry_result_get_bd_addr(packet, iq_addr);
-            bt_classic_input_inquiry_result(iq_addr, gap_event_inquiry_result_get_class_of_device(packet));
+            uint32_t iq_cod = gap_event_inquiry_result_get_class_of_device(packet);
+            int iq_rssi = gap_event_inquiry_result_get_rssi_available(packet)
+                          ? (int8_t)gap_event_inquiry_result_get_rssi(packet) : 0;
+            char iq_name[64] = "";
+            if (gap_event_inquiry_result_get_name_available(packet)) {
+                int nlen = gap_event_inquiry_result_get_name_len(packet);
+                if (nlen > (int)sizeof(iq_name) - 1) nlen = (int)sizeof(iq_name) - 1;
+                if (nlen > 0) {
+                    memcpy(iq_name, gap_event_inquiry_result_get_name(packet), (size_t)nlen);
+                    iq_name[nlen] = '\0';
+                }
+            }
+            bt_classic_input_inquiry_result(iq_addr, iq_cod);
+            bt_classic_keyboard_inquiry_result(iq_addr, iq_cod, iq_name, iq_rssi);
             break;
         }
 
         case GAP_EVENT_INQUIRY_COMPLETE:
             bt_classic_input_inquiry_complete();
+            bt_classic_keyboard_inquiry_complete();
             break;
 
         case HCI_EVENT_PIN_CODE_REQUEST: {
             bd_addr_t pin_addr;
             hci_event_pin_code_request_get_bd_addr(packet, pin_addr);
-            if (bt_classic_input_pin_request(pin_addr)) {
-                /* the Classic HID input being registered (bt_classic_input.c): PIN from plugin */
+            if (bt_classic_input_pin_request(pin_addr) || bt_classic_keyboard_pin_request(pin_addr)) {
+                /* Classic HID remote or keyboard being registered */
             } else if (host_profile_load(pin_addr) == BT_PROFILE_PS3) {
                 /* a PS3 authenticates its BD Remote with the remote's fixed legacy PIN */
                 log_msg("Classic BT: the PS3 asks for the BD Remote PIN, answering 0000");
@@ -733,7 +749,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_USER_CONFIRMATION_REQUEST: {
             bd_addr_t conf_addr;
             hci_event_user_confirmation_request_get_bd_addr(packet, conf_addr);
-            if (g_host_pairing) {
+            if (bt_classic_keyboard_confirm_request(conf_addr)) {
+                gap_ssp_confirmation_response(conf_addr);
+            } else if (g_host_pairing) {
                 log_msg("Classic BT: SSP User Confirmation Request -> auto-accepting");
                 gap_ssp_confirmation_response(conf_addr);
             } else {
@@ -746,7 +764,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_USER_PASSKEY_REQUEST: {
             bd_addr_t pass_addr;
             hci_event_user_passkey_request_get_bd_addr(packet, pass_addr);
-            if (g_host_pairing) {
+            if (bt_classic_keyboard_passkey_request(pass_addr)) {
+                gap_ssp_passkey_response(pass_addr, 0);
+            } else if (g_host_pairing) {
                 log_msg("Classic BT: SSP Passkey Request -> auto-replying 0");
                 gap_ssp_passkey_response(pass_addr, 0);
             } else {
@@ -759,7 +779,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_LINK_KEY_NOTIFICATION: {
             bd_addr_t lk_addr;
             reverse_bd_addr(&packet[2], lk_addr);
-            if (bt_classic_input_is_ours(lk_addr)) break; /* the Classic HID input is not a host */
+            if (bt_classic_input_is_ours(lk_addr) || bt_classic_keyboard_is_ours(lk_addr)) break; /* not a host */
             memcpy(g_host_addr, lk_addr, sizeof(bd_addr_t));
             pin_on_link_key(lk_addr);
             if (g_host_pairing) {
@@ -816,8 +836,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     uint16_t cid = hid_subevent_connection_opened_get_hid_cid(packet);
                     bd_addr_t conn_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, conn_addr);
-                    /* the Classic HID input (bt_classic_input.c) is not a host */
-                    if (bt_classic_input_on_opened(status, cid, conn_addr)) {
+                    /* the Classic HID input (bt_classic_input.c) and keyboard (bt_classic_keyboard.c) are not hosts */
+                    if (bt_classic_input_on_opened(status, cid, conn_addr) ||
+                        bt_classic_keyboard_on_opened(status, cid, conn_addr)) {
                         if (status == ERROR_CODE_SUCCESS)
                             bt_link_policy_input_opened(hid_subevent_connection_opened_get_con_handle(packet));
                         break;
@@ -952,6 +973,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 case HID_SUBEVENT_CONNECTION_CLOSED: {
                     uint16_t cid = hid_subevent_connection_closed_get_hid_cid(packet);
                     if (bt_classic_input_on_closed(cid)) break;
+                    if (bt_classic_keyboard_on_closed(cid)) break;
                     g_host_connecting = false;
                     bt_hid_link_closed(cid);
                     bt_switch_link_closed(cid);
@@ -1320,6 +1342,7 @@ int main(int argc, const char *argv[]) {
     l2cap_set_security_exempt_handler(ps3_security_exempt);
     gap_ssp_set_force_bonding_handler(switch_force_bonding);
     bt_classic_input_init(dispatch_bd_button_event);
+    bt_classic_keyboard_init();
     hid_device_register_raw_data_callback(hid_raw_data_cb);
     bt_hid_queue_init();
 

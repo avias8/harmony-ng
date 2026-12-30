@@ -8,6 +8,7 @@
 #include "bt_ps3.h"
 #include "bt_switch.h"
 #include "bt_classic_input.h"
+#include "bt_classic_keyboard.h"
 #include "bt_reply.h"
 #include "bt_paths.h"
 
@@ -869,6 +870,22 @@ void execute_btstack_cmd(const char *cmd_in) {
         bt_classic_input_pair_start();
     } else if (strncasecmp(cmd, "classic_input_forget", 20) == 0) {
         bt_classic_input_forget();
+    } else if (strncasecmp(cmd, "classic_keyboard_scan", 21) == 0) {
+        bt_classic_keyboard_scan_start();
+    } else if (strncasecmp(cmd, "classic_keyboard_pair", 21) == 0) {
+        bd_addr_t tgt = {0};
+        const char *arg = cmd + 21;
+        while (*arg == ' ') arg++;
+        bool has_addr = (*arg != '\0') && parse_bd_addr(arg, tgt);
+        if (*arg != '\0' && !has_addr) {
+            log_msg("classic_keyboard_pair: invalid BD_ADDR argument");
+        } else {
+            bt_classic_keyboard_pair_start(tgt, has_addr);
+        }
+    } else if (strncasecmp(cmd, "classic_keyboard_connect", 24) == 0) {
+        bt_classic_keyboard_connect();
+    } else if (strncasecmp(cmd, "classic_keyboard_forget", 23) == 0) {
+        bt_classic_keyboard_forget();
     } else if (strncasecmp(cmd, "pair_host_off", 13) == 0) {
         pairing_mode_off("requested");
     } else if (strncasecmp(cmd, "pin_reply", 9) == 0 || strncasecmp(cmd, "pin_cancel", 10) == 0) {
