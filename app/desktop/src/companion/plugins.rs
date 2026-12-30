@@ -619,8 +619,7 @@ mod tests {
             r#"{"hub_id":"desk","role":"user"}"#,
             r#"{"hub_id":"desk","role":"admin","auth_enabled":false}"#,
         ] {
-            let (client, worker) =
-                plugin_fixture(vec![STATUS, EMPTY, MARKET, EMPTY, MARKET, last]);
+            let (client, worker) = plugin_fixture(vec![STATUS, EMPTY, MARKET, EMPTY, MARKET, last]);
             assert!(client
                 .change_plugin("desk", Some((entry(EMPTY), Change::Install)))
                 .is_err());
