@@ -21,9 +21,27 @@ import Testing
   let rows = try #require(root["rows"] as? [Row])
   #expect(bridge["id"] as? String == "harmony-matter")
   #expect(bridge["setupReady"] as? Bool == true)
+  #expect(root["officialCatalog"] as? Bool == false)
   #expect(!rows.contains { $0["id"] as? String == "harmony-matter" })
   #expect(rows.contains { $0["id"] as? String == "ps3-bd-remote" && $0["input"] as? Bool == true })
-  #expect(rows.contains { $0["id"] as? String == "apple-tv" && $0["input"] as? Bool == false })
+  #expect(!rows.contains { $0["id"] as? String == "apple-tv" })
+
+  let officialMarket: [String: Any] = [
+    "marketplace": [[
+      "id": "apple-tv", "name": "Apple TV", "version": "1.1.4", "kind": "device",
+      "compatible": true, "verified": true,
+      "repository": "https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json",
+      "homepage": "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+      "download_url": "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+      "sha256": "e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d",
+    ]]
+  ]
+  let onlineWire = try JSONSerialization.data(
+    withJSONObject: ["catalog": ["hub": inventory, "market": officialMarket]])
+  let onlineRoot = try #require(try JSONSerialization.jsonObject(with: renderInput(onlineWire)) as? Row)
+  let onlineRows = try #require(onlineRoot["rows"] as? [Row])
+  #expect(onlineRoot["officialCatalog"] as? Bool == true)
+  #expect(onlineRows.contains { $0["id"] as? String == "apple-tv" && $0["input"] as? Bool == false })
 }
 
 /// The plan a row offers, sent as it is and checked against the Hub's own list.

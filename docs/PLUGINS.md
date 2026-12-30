@@ -74,7 +74,7 @@ Core generally takes code that many kinds of devices can use. What one brand or 
 
 An input that does not send standard HID reports needs an issue first. We decide there where its decoder goes.
 
-A change to core, the web app and the legacy web UI included, follows these rules:
+A change to core, the web app included, follows these rules:
 
 1. **No new values for one brand or model in core.** A new core pull request carries no names, vendor or product ids or key lists that only one brand or model needs: a template, a plugin or the user's settings bring them. Names from published standards, such as the HID usage tables, are not brand values. Core has such code from before this rule (the PS3 BD Remote profile, the default Harmony identity). It stays, and it is not a precedent. When something for one brand can only run inside a core daemon, we decide in the issue how much of it goes in core.
 2. **What works today keeps working.** A new setting changes nothing on a Hub that does not set it. Names, maps and stored settings keep their meaning. A value in a stored file that cannot be used is left out, and the default applies.
@@ -82,7 +82,7 @@ A change to core, the web app and the legacy web UI included, follows these rule
 4. **A setting lives with what it describes.** What a Bluetooth host must see is a setting of that host's device in `devices.json`; what a remote sends belongs to that remote's input slot (agreed in [#906](https://github.com/Harmony-NG/harmony-ng/issues/906), not built yet). A setting is Hub-wide only when it is the same for every device.
 5. **Users can set it without a template.** A field a template fills in can also be set in the web app and through the API. The API answers `400` for a value it refuses, also when a template sent it.
 6. **Both sides are documented.** The core pull request updates `docs/API.md` and `docs/openapi.yaml` as [CONTRIBUTING.md](../CONTRIBUTING.md#code-and-documentation) asks. The template or plugin pull request documents the new field and says which Hub releases read it (before that release exists: the last release that does not), since older Hubs ignore it. A plugin that needs the hook sets `min_harmony_version`.
-7. **No screen for one brand or model.** The web app and the legacy web UI draw a plugin's settings from its manifest (`config_fields`), its pairing dialog from `pairing`, and a template's setup form from `setup.fields`. A core hook gets a generic screen, as the advertised identity of [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) did under **Device settings → Bluetooth**. The web app has such screens from before this rule (the Homatics B25 pages under **Settings → Bluetooth → Bluetooth remote**). They stay, and they are not a precedent.
+7. **No screen for one brand or model.** The web app draws a plugin's settings from its manifest (`config_fields`), its pairing dialog from `pairing`, and a template's setup form from `setup.fields`. A core hook gets a generic screen, as the advertised identity of [#932](https://github.com/Harmony-NG/harmony-ng/pull/932) did under **Device settings → Bluetooth**. The web app has such screens from before this rule (the Homatics B25 pages under **Settings → Bluetooth → Bluetooth remote**). They stay, and they are not a precedent.
 
 To propose one:
 
@@ -99,8 +99,6 @@ To propose one:
 ### Accessing the Marketplace
 Open the web app (`http://<YOUR_HUB_IP>:8089`) and go to **Settings**, **Plugins**.
 
-In the legacy web UI (`/index.html`) and the Android companion app: tap the **Menu Drawer** in the upper left and select **Plugins & Marketplace** (or the card on the Settings Overview screen).
-
 ### Installing & Managing Plugins
 The Plugins page has three tabs, **Installed**, **Marketplace** and **Repositories**:
 - **Installed**: Shows all installed plugin daemons, their running state, PID, version, and controls:
@@ -112,7 +110,7 @@ The Plugins page has three tabs, **Installed**, **Marketplace** and **Repositori
   - If a newer version is released, an **Update to v…** button appears automatically.
   - **Dual-Path Resilience**: The installer attempts direct download on the Hub. If the Hub cannot download the archive (HTTP 502: no route to the host), the web app downloads it in the browser and uploads it with the catalog's SHA-256, which the Hub checks. This works only where the host allows cross-origin reads (`raw.githubusercontent.com` does, GitHub release assets do not). A refusal (checksum, authentication, flash space) or a timeout is never retried from the browser.
 - **Repositories**: The catalogs the marketplace reads. Paste the address of a `repository.json` and click **Add repository**.
-- **Upload an archive**: In the web app, use **Upload an archive** under **Install another way**; in the legacy web UI, click **Upload Archive (.tar.gz)** in the top bar. It installs a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
+- **Upload an archive**: In the web app, use **Upload an archive** under **Install another way**. It installs a custom plugin `.tar.gz` package directly. An upload without a SHA-256 is a dev install. The archive may be at most 1 MB.
 - **Authentication**: a plugin runs as root on the Hub. Install, pull and repository changes are refused (HTTP 403) while authentication is off. All plugin routes, `GET /api/plugins` included, need the admin role, except `GET /api/plugins/app-themes` (any signed-in user: see [App themes](#app-themes)).
 - **Space**. The complete download and unpacked files still have to fit in temporary storage. The Hub stages the replacement beside the installed version and keeps a 256 KiB reserve on the plugin partition. Only one install can run at a time (HTTP 409 for a second one).
 
@@ -237,9 +235,11 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `on_demand` | `boolean` | *(Optional)* When `true`, the plugin is not started at boot or restarted by the watchdog; it is started on demand when a command or pairing request arrives and exits when done. Not together with `events`. See [On-Demand Lifecycle](#on-demand-lifecycle-on_demand-true). |
 | `files` | `array` | *(Dev installs)* Relative paths the dev install downloads next to `manifest.json`. |
 | `pairing` | `object` | *(Optional)* Pairing: `supported`, `type` (`pin_display`, the default, `confirm` or `listen`), `requires_host` (default true; false for `listen`), `timeout_s` (default 15, at most 60) and the dialog texts (`title`, `button_label`, `description`, `instructions`, `host_label`, `prompt`, `pin_length`). See [Pairing Protocol](#pairing-protocol). |
-| `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the legacy web UI's device editor picker; `optional_commands` are selectable in the legacy web UI's device editor picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below) and an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
+| `setup` | `object` | *(Optional)* Custom setup page in the web app (`/settings/plugins/:id/setup`): `mode` (`"schema"` or `"page"`), `title`, inline `schema`, browser-fetched `schema_url` (+ optional `schema_sha256` integrity pin), or plugin-bundled `page` (`setup.html` / `setup.html.gz`). See [Setup Pages](#setup-pages). |
+| `device_definition` | `object` | *(Optional)* Schema for devices created using this plugin. `config_fields`, when present, is an array of objects, each with a string `key`. `default_commands` are added to newly created devices and shown in the web app's command picker; `optional_commands` are selectable in the web app's command picker without being added to new devices by default. Firmware older than this feature ignores `optional_commands`, so they do not appear there; also note `manifest.json` is capped at 32 KB (a larger one is refused with "manifest.json is larger than 32 KB"; a development install downloads at most 256 KB of it, and a larger download fails with "Failed to download manifest.json from URL"). Entries in either list may have `"range": [min, max]` (see `value` below), describe a slider or a select (see [Sliders and selects](#sliders-and-selects-kind)), and have an infrared alternative, `irKeyCode` and `irWhen` (see [Infrared alternative of a command](#infrared-alternative-of-a-command-irkeycode-irwhen)). |
 | `requires_libs` | `array` | *(Optional)* File names of the Hub's shared libraries the binary links, e.g. `["libbearssl.so.0"]` (see "Using TLS: the shared BearSSL" below). |
 | `needs` | `array` | *(Optional)* Parts of the Hub that are off until a plugin needs them. `"ipv6"`: IPv6 is not loaded on a Hub until a plugin that needs it starts. The start then writes `/data/harmony/ipv6`, so IPv6 loads at every boot, and loads it at once (addresses come with the next router advertisement). Its addresses are random and new at each boot (and when a USB network adapter is plugged in again), not built from the MAC: do not count on a fixed address. When no enabled plugin needs it any more (the last one is disabled, uninstalled, or updated to a version without the need), the marker goes and IPv6 is off from the next boot. A Hub Pro 2400 gets IPv6 only from the next boot after the first start (its Ethernet bridge loads the module disabled). Harmony-NG itself stays on IPv4, but once IPv6 is on any installed plugin that listens on `[::]` is reachable over it too, also one that does not need it (see [Security](#security)). A Hub that cannot load IPv6 (stock or older firmware, or programs newer than its kernel) refuses the plugin at install, as it does any other value. A Hub from before this field ignores it and starts the plugin without IPv6, so set `min_harmony_version` to the first release with `needs`. |
+| `apps` | `boolean` | *(Optional)* `true`: the plugin answers the questions of the remotes' apps. Not together with `on_demand`, not for theme, remote input and output plugins. See [Questions of Remote Apps](#optional-questions-of-remote-apps-the-app-command). A Hub that does not know the field ignores it. |
 | `events` | `array` | *(Optional)* The events the Hub sends to the plugin's socket, e.g. `["config_changed", "command_sent", "device_state"]`. 1 to 16 names of at most 63 bytes, else the install is refused. Not for theme, remote input and output plugins. See [Events from the Hub](#events-from-the-hub). A Hub without the capability `plugin_events` ignores the field. |
 | `min_harmony_version` | `string` | *(Optional)* The oldest Harmony-NG the plugin runs on, e.g. `"4.0.0"` (a build for the Linux 6.18 system). An older Hub refuses to install or update it, and the marketplace shows "Needs Harmony-NG ..." instead of the install button (the entry gets `compatible: false`). Digits and dots only: any other value (`4`, `"four"`) is refused. Put it in the repository entry too, so the marketplace shows it before a download (the Hub decides on the manifest of the downloaded archive). |
 | `platform` | `string` | *(Optional)* The platform the plugin's binaries were built for: `"v4"` (Bootlin 2017.05, uClibc-ng 1.0.24, 32-bit `time_t`) or `"v4-time64"` (Bootlin 2026.08-1, uClibc-ng 1.0.59, 64-bit `time_t`); no field means `"v4"`. The Hub installs and starts only a plugin of its own platform, so after an update to the other platform an installed plugin is not started until it is updated. The marketplace offers the build for the Hub's platform as that update also at the same version, so a rebuild for the other platform needs no version bump. The 64-bit `time_t` is an ABI break the loader cannot catch (the library names are unchanged). A plugin with no binary of its own (shell script, remote input data, or output plugin data) sets `"any"`. Put the field in the repository entry's release block too, with `min_harmony_version`: Hubs from before this field ignore it and check only the version. |
@@ -248,15 +248,14 @@ The `manifest.json` file defines the plugin identity and how it appears in the W
 | `output_definition` | `object` | *(Output plugins)* Data-only device plugin whose commands are sent over a Hub-implemented transport (`bluetooth-bd-v1`). See [Output plugins](#output-plugins). |
 | `app_theme` | `object` | *(App themes)* Data-only theme for the web and mobile app: `base` and `tokens`. See [App themes](#app-themes). |
 
-The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, a device plugin missing a valid `entrypoint` in the archive (or a data-only remote/output plugin declaring `entrypoint`), an invalid `remote_definition` or `mapper.image` that is not a 64-char lowercase hex SHA-256, an invalid `output_definition`, a non-boolean `on_demand`, or `"on_demand": true` together with `events`, malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), a sequence with wrong steps (see [Command sequences](#command-sequences-macrosteps)), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`), or a `needs` entry the Hub does not provide, or an `events` field that is not an array of 1 to 16 strings of 1 to 63 bytes.
+The Hub refuses an install whose manifest has no safe `id` or a reserved id (`ha`, `hub`), no `version`, a device plugin missing a valid `entrypoint` in the archive (or a data-only remote/output plugin declaring `entrypoint`), an invalid `remote_definition` or `mapper.image` that is not a 64-char lowercase hex SHA-256, an invalid `output_definition`, a non-boolean `on_demand` or `apps`, or `"on_demand": true` together with `events` or `"apps": true`, malformed `config_fields`, a `default_commands` or `optional_commands` range that is not two integers with min <= max, a `default_commands` or `optional_commands` `irKeyCode` that is not a non-empty string or `irWhen` that is not a config key (letters, digits, `_` or `-`, at most 63), a sequence with wrong steps (see [Command sequences](#command-sequences-macrosteps)), or a `requires_libs` entry that is not in `/data/harmony/lib` (a Hub on older firmware: update it first), or a `platform` that is not the Hub's own (or `any`), or a `needs` entry the Hub does not provide, or an `events` field that is not an array of 1 to 16 strings of 1 to 63 bytes.
 
 #### Remote input plugins
 
-A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-only archive containing only `manifest.json`. It has no `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, or `device_definition`. The Hub parses `remote_definition` into a bounded lookup table (`remote_input_t`) published in tmpfs (`/tmp/plugins/classic-input.bin`, owner in `/tmp/plugins/classic-input.owner`) and decodes incoming reports directly in `hub_btstack` (`bt_classic_input.c`). Data-only plugins install from an archive, not the raw dev-install URL path.
+A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-only archive containing only `manifest.json`. It has no `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, `apps`, or `device_definition`. The Hub parses `remote_definition` into a bounded lookup table (`remote_input_t`) published in tmpfs (`/tmp/plugins/classic-input.bin`, owner in `/tmp/plugins/classic-input.owner`) and decodes incoming reports directly in `hub_btstack` (`bt_classic_input.c`). Data-only plugins install from an archive, not the raw dev-install URL path.
 
 - **Transport**: Only `"classic-hid-input-v1"` (Classic Bluetooth HID input channel) is supported today. One remote input plugin holds the Classic HID channel at a time; a second valid one starts queued (`running: false`) and the watchdog activates it when the holder stops.
 - **Fields**: `report` (`id`, `length` <= 64, `key_offset` >= 2, `state_offset` >= 2, `down`, `no_key`), `buttons` (up to 64 two-digit lowercase hex codes -> `[a-z0-9_-]` names, 1–23 chars), optional `code_space` (what the key codes mean: `"ps3-bd"` for the BD Remote's own codes, which `"classic:*"` passthrough needs; 1–23 of `[a-z0-9_-]`), optional `pairing` (`cod` 0..`0x1FFF` default `0x050C`, `inquiry` `"limited"`/`"general"` default `"limited"`, optional `pin` 1–16 ASCII digits), and optional `mapper` (`version: 1`, optional `image` lowercase 64-char hex SHA-256, optional `labels`/`layout`).
-- **Default layout** (`default_bindings`, optional): what each button does before anyone maps it, so the remote works in most activities as soon as it is paired. Each entry is a button name and 1 to 8 command names (up to 48 bytes), the best first: `"back": ["Back", "Return", "Exit"]`. The Hub sends the first one that fits the running activity ([API.md 6.2d](API.md#62d-default-keys-of-a-remote-input-plugin)); people can still map every button. Use the names devices have (`DirectionUp`, `Select`, `Play`, `Number1`, `VolumeUp`) and list the usual alternatives after them. Name no device, activity or brand. Leave out a button with no obvious meaning, and Power: an activity is turned off by its own key.
 - **Catalog policy**: Community repositories cannot list remote plugins (checked by manifest content, not just `kind`); only the verified official repository (`Harmony-NG/harmony-ng-plugins`) may advertise them. Admin local uploads and checksum-pinned URLs remain supported.
 - **Lifecycle**: `GET /api/plugins` reports `kind: "remote"` and `running: true|false` without a `pid`. Disabling or uninstalling stops decoding and retains the saved handset address and remote key map.
 
@@ -264,7 +263,7 @@ A **remote input plugin** (`"kind": "remote"`, `"platform": "any"`) is a data-on
 
 An **output plugin** is a data-only **device** plugin (`"kind": "device"`, `"platform": "any"`) whose archive contains only `manifest.json` and whose commands the Hub sends on a transport it implements itself. For `"transport": "bluetooth-bd-v1"`, the Hub pairs with a PlayStation 3 as Sony's BD Remote Control (`pairing_profile: "ps3"`) and each command in `device_definition.default_commands` has a `keyCode` of the form `PS3:<2 hex digits>` (the `ps3-bd` code space of remote input plugins).
 
-- No `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, `requires_libs`, `remote_definition`, or `optional_commands` are allowed. Data-only output plugins also install from an archive, not the raw dev-install URL path.
+- No `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, `apps`, `requires_libs`, `remote_definition`, or `optional_commands` are allowed. Data-only output plugins also install from an archive, not the raw dev-install URL path.
 - Nothing runs as a process: an enabled output plugin reports `running: true` with no `pid`. Stopping or disabling an output plugin blocks sends to its `PS3:` commands until started/enabled again.
 - With a remote input plugin whose `code_space` is `"ps3-bd"`, `"classic:*"` passthrough forwards keys directly by `keyCode` ([API.md 6.2c](API.md#62c-classic-hid-remote-passed-through-to-a-compatible-output-device)).
 
@@ -290,11 +289,25 @@ An **app theme** is a data-only plugin (`"platform": "any"`) whose archive conta
 
 - `base` is `"dark"` or `"light"`: the built-in theme the tokens go over. A token the theme leaves out keeps the base theme's value.
 - `tokens`: 1 to 96 CSS custom properties. A name is `--` and lower case letters, digits and hyphens; a value is at most 64 characters of letters, digits, spaces and `# % . , ( ) / -`, with no function but `rgb()`, `rgba()`, `hsl()` and `hsla()`, and a `#` only as a whole hex colour of 3, 4, 6 or 8 digits (`#12345` is refused at install). So a theme cannot load a file, reach another property or break out of its value. The app applies only the tokens it lets a theme set (`APP_THEME_TOKENS` in `app/ui/src/lib/design/app-theme.ts`: the colour tokens and `--radius-chip`, `--radius-key`, `--radius-card`, `--radius-sheet` of `tokens.css`) and ignores the others, so a theme made for a later app still works. It also leaves out a value the browser does not take for the token (`CSS.supports`: a colour, or a length for a radius), which then keeps the base theme's value: a wrong value would otherwise make every rule that uses the token invalid.
-- Readability is the author's part: the Hub and the app do not check contrast. Keep these pairs readable (at least 4.5:1 for text, 3:1 for the focus ring and borders; docs/UI_DESIGN.md 3.1 has the ratios of the built-in themes): `--text` and `--text-variant` on `--canvas` and `--card`, `--on-primary` on `--primary`, `--on-primary-container` on `--primary-container`, `--on-power-container` on `--power-container`, `--on-inverse` on `--inverse`, and `--primary` (the focus ring) against `--canvas`.
-- No `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, `requires_libs`, `device_definition`, `remote_definition` or `output_definition`. App themes install from an archive, not the dev-install URL path.
+- Readability is the author's part: the Hub does not check contrast. The app does when the user picks the theme: below 4.5:1 for text or 3:1 for borders, it lists what is hard to read and asks before it applies the theme. It does not ask again for a theme already chosen, not even when an update changes its colours. Keep these pairs readable (at least 4.5:1 for text, 3:1 for the focus ring and borders; docs/UI_DESIGN.md 3.1 has the ratios of the built-in themes): `--text` and `--text-variant` on `--canvas` and `--card`, `--on-primary` on `--primary`, `--on-primary-container` on `--primary-container`, `--on-power-container` on `--power-container`, `--on-inverse` on `--inverse`, and `--primary` (the focus ring) against `--canvas`.
+- No `entrypoint`, `files`, `dev_files`, `needs`, `events`, `on_demand`, `apps`, `requires_libs`, `device_definition`, `remote_definition` or `output_definition`. App themes install from an archive, not the dev-install URL path.
 - Nothing runs: an enabled theme reports `kind: "app-theme"` and `running: true` with no `pid` in `GET /api/plugins`. Stopping or disabling it takes it out of the app's list.
 - `GET /api/plugins/app-themes` lists the enabled, valid themes for every signed-in user, not only admins (`{"ok": true, "themes": [{"id", "name", "version", "base", "tokens"}]}`). The Hub checks each manifest again for this list, so one changed by hand after the install is left out.
 - The app offers them under **Settings → App → Theme**, after the built-in themes. The choice is kept on each device (`plugin:<id>`), as the built-in themes are. When the Hub does not list the chosen theme (uninstalled, disabled, or only for the moment of an update), the app shows System but keeps the choice: the theme comes back as soon as the Hub lists it again. The page shows it meanwhile as a theme that is not available; choosing System or another theme ends that.
+
+##### Try a theme without the Hub
+
+**Settings → App → Theme → Import a theme** takes a theme from a JSON file: the plugin's `manifest.json`, or only its `app_theme` with a `name`:
+
+```json
+{
+  "name": "Ocean",
+  "base": "dark",
+  "tokens": { "--canvas": "#06141f", "--card": "#0d2433", "--primary": "#3cc8f0", "--on-primary": "#002233" }
+}
+```
+
+The theme stays on that device, beside the others, until it is replaced by another file or removed. The rules above apply (at most 96 tokens, the same values, unknown tokens ignored), in a file of at most 64 KiB, but a value the app cannot use refuses the file and names the token. The app checks its contrast as for a plugin's theme, before it keeps the theme, with the base theme's value for a token left out.
 
 #### Config Field Types
 
@@ -391,7 +404,8 @@ When a user triggers an action (via WebUI, touchscreen remote, Companion remote,
 | `hub_name` | `string` | The Hub's name from its settings (`hub_name`, "Hub Name" in the web UI), or `Harmony-NG Hub` when none was set (also for the old stored default `Harmony Hub`, the stock Logitech name). A plugin that registers the Hub on its device under a name (a Samsung TV's list of allowed devices) uses this one, so the user sees the Hub as they named it. A rename reaches the next datagram, without a restart. Older firmware sends no `hub_name`: fall back to `Harmony-NG Hub`. |
 | `command` | `string` | Command name to execute (e.g. `Home`, `PowerOff`, `VolumeUp`). |
 | `action` | `string` | Action lifecycle verb: `"tap"`, `"press"`, `"repeat"`, or `"release"`. |
-| `value` | `number` | Numeric argument of the command, 0 when none was given. Set by `POST /api/ir-send` (`"value"`) and by an MQTT `command/<device>/<command>` payload that is a plain integer. A command with `"range": [min, max]` only receives values in that range: the Hub refuses others. |
+| `value` | `number` | Numeric argument of the command, 0 when none was given. Set by `POST /api/ir-send` (`"value"`) and by an MQTT `command/<device>/<command>` payload that is a plain integer. A command with `"range": [min, max]` only receives values in that range: the Hub refuses others. For a [slider](#sliders-and-selects-kind) it is a number in its own unit, which can have a fraction, also from an MQTT payload such as `21.5`. |
+| `option` | `string` | The chosen text of a [select](#sliders-and-selects-kind), also from an MQTT payload such as `Cool`. Left out for every other command. |
 | `ts` | `number` | When `hub_daemon` queued the datagram: `CLOCK_MONOTONIC` in milliseconds (same clock in the plugin). A plugin may drop a `repeat` that waited too long. |
 | `config` | `object` | Configuration dictionary defined by the user in Device Studio. A device without a `config` object sends its own fields here, except `commands` and `inputs`. |
 
@@ -415,9 +429,32 @@ A plugin may confirm or refuse a command by sending an `AF_UNIX` `SOCK_DGRAM` JS
 | `ok` | `boolean` | **Required.** `true` if the device accepted the command, `false` if refused or failed. |
 | `reason` | `string` | Optional human-readable error/refusal reason (max 127 bytes, control characters stripped). |
 
-Two things in the Hub wait for the reply: a sequence step with `stopOnError` (up to 2 s), and a step of an activity or a power sequence with `"complete": "acked"` (up to 5 s, `docs/API.md` 4.6). For the second, `ok` `true` completes the step, and `ok` `false` is a failure the user can have retried, asked about, or end the switch. A `"complete": "verified"` step waits for the device's state instead, but an `ok` `false` ends its wait as a failure. So send the reply when the device answered, not when the datagram arrived.
+Three things in the Hub wait for the reply: a sequence step with `stopOnError` (up to 2 s, up to 5 s when an activity or a power sequence runs the sequence), a step of an activity or a power sequence with `"complete": "acked"` (up to 5 s, `docs/API.md` 4.6), and the [question of a remote's app](#optional-questions-of-remote-apps-the-app-command) (up to 5 s). For the second, `ok` `true` completes the step, and `ok` `false` is a failure the user can have retried, asked about, or end the switch. A `"complete": "verified"` step waits for the device's state instead, but an `ok` `false` ends its wait as a failure. So send the reply when the device answered, not when the datagram arrived.
 
 Every other step of an activity or a power sequence listens for the reply without waiting: an `ok` `false` within 5 s counts as a failed step (`failedSteps`), and a power command refused that way does not count its device as switched. A plugin that sends no replies loses nothing: its commands count as sent.
+
+#### Optional Questions of Remote Apps (the `app` command)
+An app on a screen remote can ask a running plugin with `plugin.call` (`docs/REMOTE_PLUGINS.md`, section 8). A plugin gets such questions only with `"apps": true` in its manifest, which the Hub reads when it starts the plugin; for every other plugin the Hub refuses the call and sends nothing. The app's manifest names the plugins it asks, and an admin accepts them. The question is a datagram with `"command": "app"`:
+
+```json
+{
+  "id": "42",
+  "request_id": "42",
+  "plugin_id": "roon",
+  "command": "app",
+  "action": "ask",
+  "ask": "zones",
+  "app": "roon",
+  "slot": 2,
+  "params": { "at": 0 }
+}
+```
+
+`ask` (1 to 63 characters) and `params` (any JSON, absent when the app gave none) are the app's words: check them as input from outside. All other keys are the Hub's, `app` and `slot` (the remote) too, and come before `params`, so a plugin that looks for a key by its text in the whole datagram finds the Hub's first. Such a plugin must not take a key of `params` for one of the Hub's (`host`, `pin`): test for the command `app` before anything else.
+
+The answer is the reply datagram above with one more key, `data` (any JSON): `{"id": "42", "ok": true, "data": {"zones": []}}`. It has to come within 5 s; `"ok": false` with a `reason` refuses the question. Reply also to a question the plugin does not know, so the app does not wait for nothing.
+
+Keep answers small. The app gets at most 4 KB, and the radio brings only 200 to 450 bytes a second: 3 KB take 7 to 15 s, in which `hub_rf` answers nothing else. Aim for 450 bytes or less, and give a long list in parts. The question's datagram is up to about 110 bytes longer than the app's call, which is at most 4 KB: a plugin that reads 4095 bytes loses a question near that size.
 
 #### Optional Device State Datagram (to `HARMONY_HUB_SOCKET`)
 A plugin whose device has `"stateSource": "plugin"` may report device state (`available`, `power`, `input`, and display fields) to `HARMONY_HUB_SOCKET` using the exact `device_state` report format documented in `docs/API.md` section 13.4:
@@ -447,8 +484,9 @@ A plugin whose device has `"stateSource": "plugin"` may report device state (`av
 }
 ```
 
-Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`. Optional media metadata fields (`title`, `artist`, `album`, up to 127 bytes UTF-8 without control characters; `elapsed`, `duration`, integers 0 to 2147483647 seconds; capability `device_state_media`) travel inside the same `states[]` entry so rate limiting, heartbeat, and stale expiry stay in one place. The Hub stamps `elapsedAt` (wall-clock ms, output only) alongside `elapsed` and suppresses events/MQTT republishes for smooth `elapsed` progression (emitting only when `elapsed` jumps by more than 2 s from the extrapolated position, or when another field changes). A receiver or soundbar can add `volumeText` (its own scale, up to 11 bytes: `"45.5"`, `"-34 dB"`), `soundMode` (`"A.F.D. Multi"`) and `signal` (`"Dolby D+ 5.1"`), up to 23 bytes each (capability `device_state_audio`); the remotes show them for the device on their volume keys. Report `volume` (0 to 1) and `muted` with them.
-Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`. Optional media metadata fields (`title`, `artist`, `album`, up to 127 bytes UTF-8 without control characters; `elapsed`, `duration`, integers 0 to 2147483647 seconds; capability `device_state_media`) travel inside the same `states[]` entry so rate limiting, heartbeat, and stale expiry stay in one place. The Hub stamps `elapsedAt` (wall-clock ms, output only) alongside `elapsed` and suppresses events/MQTT republishes for smooth `elapsed` progression (emitting only when `elapsed` jumps by more than 2 s from the extrapolated position, or when another field changes). An optional `commands` object (capability `device_state_commands`) gives the state of single commands of the device, by command name, which the touchscreen remotes draw on the buttons that send them.
+Rules follow `docs/API.md` section 13.4: `reporter` must be the plugin's own ID (never `"ha"`), `session` increases on each plugin start, `seq` increases per report, reports are rate-limited to at most 1/sec per plugin, a heartbeat is expected at least every 30 s, and 90 s of silence marks the plugin's devices `unknown`. Optional media metadata fields (`title`, `artist`, `album`, up to 127 bytes UTF-8 without control characters; `elapsed`, `duration`, integers 0 to 2147483647 seconds; capability `device_state_media`) travel inside the same `states[]` entry so rate limiting, heartbeat, and stale expiry stay in one place. The Hub stamps `elapsedAt` (wall-clock ms, output only) alongside `elapsed` and suppresses events/MQTT republishes for smooth `elapsed` progression (emitting only when `elapsed` jumps by more than 2 s from the extrapolated position, or when another field changes). A receiver or soundbar can add `volumeText` (its own scale, up to 11 bytes: `"45.5"`, `"-34 dB"`), `soundMode` (`"A.F.D. Multi"`) and `signal` (`"Dolby D+ 5.1"`), up to 23 bytes each (capability `device_state_audio`); the remotes show them for the device on their volume keys. Report `volume` (0 to 1) and `muted` with them. An optional `commands` object (capability `device_state_commands`) gives the state of single commands of the device, by command name, which the touchscreen remotes draw on the buttons that send them.
+
+When the Hub is built with capability `now_playing` (`HARMONY_NOW_PLAYING_V2=1`, `docs/NOW_PLAYING_DESIGN.md`), plugins that support Now Playing v2 may declare `"capabilities": ["media_source"]` in `manifest.json`. Those plugins receive `{"type": "media_watch", "plugin_id": "<id>", "active": true|false, "devices": [...], "ts": <unix_sec>}` datagrams (sent on change, repeated every 60 s while active, 30 s tail before switching false) and standard control datagrams carrying `"control": "<ControlName>"` alongside `"command"` (with `"value": -1` for toggles). If a state report exceeds the 8192-byte datagram limit, the plugin drops `cover` fields (longest first) until it fits; the Hub never logs or re-emits `cover` URLs and rate-limits invalid-cover logs to at most once a minute.
 
 **The reported `input` is checked against the device's inputs** (`docs/API.md` 3.2, capability `device_inputs`). When the device has an input list, `input` must be one of its names, compared without case for ASCII letters, and it is stored as the list spells it. Any other name is dropped: the entry is applied with `input` null, `power` and the display fields as reported (the Hub logs the device and the reason, `"input is not one of the device's inputs"`; a datagram gets no answer). An `input` that is empty, longer than 63 bytes or not UTF-8 text still rejects that device's whole entry: the device goes to `unknown` until a report the Hub takes. A device without a list takes any name of 1 to 63 bytes. The user sets the names, so a plugin reads them instead of assuming its own: `GET http://127.0.0.1:8089/api/inventory` gives each device with its `inputs` (`[{"name", "command"}]`). A request from `127.0.0.1` needs no token, with or without authentication. Map the device's own input to one of those names (for example by the command the entry names), and send `"input": null` when none of them matches; read the list at each plugin start, and again when the configuration changes (the WebSocket event `config_changed`, `docs/API.md` 10.10, or the [plugin event](#events-from-the-hub) of that name).
 
@@ -541,50 +579,6 @@ When it comes:
 2. The TV's plugin reports `on`. The Hub sends the soundbar plugin `device_state` with `"device": "3"` and `"linkedTo": ["7"]`.
 3. The soundbar plugin reads device `7` now and reports what it finds. It sends the soundbar no command.
 
-#### Optional Media / Now Playing Datagram (to `HARMONY_HUB_SOCKET`)
-Any plugin (`apple-tv`, `roku-ecp`, `android-tv`, `lg-webos`, `openwebif`, etc.) can report live media playback metadata to `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`) using `"now_playing"` (or alias `"media"`):
-
-```json
-{
-  "reporter": "apple-tv",
-  "now_playing": {
-    "device_id": "8",
-    "host": "<DEVICE_IP>",
-    "state": "playing",
-    "title": "Severance",
-    "artist": "S2E4 · Woe's Hollow",
-    "album": "",
-    "app": "Apple TV",
-    "elapsed_s": 1340,
-    "duration_s": 2940
-  }
-}
-```
-
-| Field | Type | Description |
-| :--- | :--- | :--- |
-| `reporter` | `string` | **Required.** Your plugin ID (must own the target device). |
-| `device_id` | `string` | Hub device ID (from the inbound command datagram's `device_id`). Optional if `host` matches a device's `config.host`/`config.ip_address` or the plugin owns a single device. |
-| `host` | `string` | Optional IP/hostname hint used to match a device when `device_id` is omitted. |
-| `state` | `string` | `"playing"`, `"paused"`, `"loading"` (alias `"seeking"`), or `"stopped"` (alias `"idle"`). |
-| `title` | `string` | Primary media title (up to 45 UTF-8 bytes relayed to RF remotes). |
-| `artist` | `string` | Artist, episode, or subtitle (alias `"subtitle"`, up to 46 UTF-8 bytes relayed to RF remotes). |
-| `album` | `string` | Optional album/collection name (available on `/api/now-playing` and `/ws`). |
-| `app` | `string` | Display name of the app/channel (up to 17 UTF-8 bytes relayed to RF remotes). |
-| `elapsed_s` | `number` | Current playback position in seconds. |
-| `duration_s` | `number` | Total duration in seconds (`0` for live streams or unknown). |
-
-**Behavior:**
-- `hub_daemon` keeps a RAM-only table keyed by `device_id`, rejects cross-plugin device spoofing, and expires silent entries after 15 minutes.
-- When multiple devices report media, the Hub automatically resolves the active one for the currently running activity's `deviceIds` (`playing` > `loading` > `paused`, newest update wins).
-- Changes broadcast on WebSocket event `now_playing`, are readable at `GET /api/now-playing[?device=<id>]`, and relay compactly over `RF_MSG_NOW_PLAYING` (`0x85`) to paired touchscreen remotes reporting `RF_CAP_NOW_PLAYING`. When only `elapsed_s`/`duration_s` changes for the same item, the Hub sends a single `PART_TIME` frame.
-
-Minimal shell example:
-```sh
-printf '{"reporter":"my-plugin","now_playing":{"device_id":"%s","state":"playing","title":"Track","artist":"Artist","app":"Spotify","elapsed_s":12,"duration_s":210}}' "$DEV_ID" \
-  | nc -u -U "$HARMONY_HUB_SOCKET"
-```
-
 #### KeyCode Overrides
 For custom keybindings, commands can specify a direct keycode override in the format:
 ```
@@ -634,12 +628,132 @@ A `default_commands` or `optional_commands` entry with `"transport": "macro"` is
 ```
 
 - 1 to 32 steps. A command step names an entry of `default_commands` that is not a sequence itself; leave `transport`, `plugin` and `commandId` out, the Hub fills them in. The install is refused otherwise.
-- `"stopOnError": true` ends the sequence when the command cannot be sent to the plugin or the plugin replies `"ok": false` (see [the reply datagram](#optional-reply-datagram-to-harmony_hub_socket)) within 2 s. Without a reply in that time the sequence goes on, so a command made to guard the following steps must reply.
+- `"stopOnError": true` ends the sequence when the command cannot be sent to the plugin or the plugin replies `"ok": false` (see [the reply datagram](#optional-reply-datagram-to-harmony_hub_socket)) within 2 s (5 s when an activity or a power sequence runs the sequence). Without a reply in that time the sequence goes on, so a command made to guard the following steps must reply.
 - On a device made from a template, a command name exists once: when the template has its own command (infrared, HTTP) with the name of one of yours, that one can take its place, and a step with that name sends it. `stopOnError` then waits for no reply.
 - A `delay` is 1 to 120000 ms.
 - Firmware older than this feature sends the entry to the plugin as a plain command: set `min_harmony_version`. Development builds made after v4.0.0 that have sequences but not this feature run the sequence without `stopOnError`.
 
+#### Sliders and selects (`kind`)
+
+A Hub with the capability `plugin_controls` (`docs/API.md` 1.2) has them. A touchscreen remote draws them on the device page after an update of its firmware and a new config push.
+
+A command of `default_commands` or `optional_commands` may describe a control instead of a plain button. The fields have the names and the meaning they have for a Home Assistant device (`docs/API.md` 12.2):
+
+```json
+"default_commands": [
+  { "name": "PowerOn", "keyCode": "PLUGIN:my-aircon:PowerOn" },
+  { "name": "PowerOff", "keyCode": "PLUGIN:my-aircon:PowerOff" },
+  { "name": "TempUp", "keyCode": "PLUGIN:my-aircon:TempUp" },
+  { "name": "TempDown", "keyCode": "PLUGIN:my-aircon:TempDown" },
+  { "name": "Temperature", "keyCode": "PLUGIN:my-aircon:Temperature",
+    "kind": "slider", "stateField": "level", "range": [16, 30], "step": 0.5, "unit": "°C" },
+  { "name": "Mode", "keyCode": "PLUGIN:my-aircon:Mode",
+    "kind": "select", "stateField": "mode", "options": ["Auto", "Heat", "Cool", "Dry"] },
+  { "name": "Vane", "keyCode": "PLUGIN:my-aircon:Vane",
+    "kind": "select", "options": ["Auto", "Up", "Middle", "Down"] }
+]
+```
+
+| Field | For | Values |
+| :--- | :--- | :--- |
+| `kind` | both | `slider` or `select`. A command without `kind` is a plain button and works as before. |
+| `stateField` | both | The field of the [state datagram](#optional-device-state-datagram-to-harmony_hub_socket) the control shows. `slider`: `level` (default), `volume` or `none`. `select`: `mode`, `fan_mode` or `none` (default). A control with `none` is drawn without a state, like `Vane` above. Each field other than `none` may appear only once in `default_commands` and `optional_commands` together, else the install is refused: give a second slider, such as a timer or the bass, `"stateField": "none"`. |
+| `range`, `step`, `unit` | `slider` | All three or none. `range` is two numbers from -999 to 9999, the lower one first; `step` is what one press of "+" adds, from a thousandth of the range to all of it; `unit` is 1 to 15 bytes of text. Fractions are allowed in `range` and `step`. A slider without them is a percentage: whole numbers from 0 to 100. A percentage, whatever its `stateField`, may have exactly `"range": [0, 100]` without `step` and `unit`. It means the same, and an older Hub then still checks the value. Any other `range`, and every `step` or `unit`, is refused on a slider with `volume`. |
+| `options` | `select` | **Required.** 1 to 16 distinct texts of 1 to 31 bytes. |
+
+Texts have no `<`, `>` or control characters. The Hub refuses the install of a manifest that breaks one of these rules. It also refuses a `kind` on a sequence (`macroSteps`) and together with `irKeyCode`, since an infrared code cannot carry the value.
+
+The manifest is the only source of these fields: the Hub looks them up by the command's `keyCode` and does not store them with the device. So a command the user renamed keeps its control, and an update of the plugin can change the options.
+
+- The `keyCode` of an entry with a `kind` may appear only once in `default_commands` and `optional_commands` together, else the install is refused. An entry without a `keyCode` counts as `PLUGIN:<id>:<name>`, the code the web app gives its command. Plain buttons may still share a `keyCode`.
+- The `range` of an entry with a `kind` is not copied to the device, unlike that of a plain command. One that an older version stored there is ignored.
+- A client does not have to read the manifest, which needs the admin role: the Hub adds the fields to the command in `GET /api/devices` and `GET /api/inventory` (`docs/API.md` 3.1).
+
+##### What the plugin receives
+A slider sends `value`, a select sends `option`:
+
+```json
+{ "command": "Temperature", "action": "tap", "value": 21.5, "...": "..." }
+{ "command": "Mode", "action": "tap", "value": 0, "option": "Cool", "...": "..." }
+```
+
+- `value` is in the slider's **own unit**, 21.5 for 21.5 °C, not 0 to 1. The Hub has moved it to the nearest step, counted from the start of the range. The end of the range is always allowed, also when it is no whole step away, and the Hub never goes past it: with the `range` `[16, 30]` and the `step` 4 the values are 16, 20, 24, 28 and 30. It can have a fraction, so read it as a decimal number. A percentage is always a whole number: 35.4 arrives as 35.
+- `option` is the text exactly as in `options`.
+- `action` is always `tap`: a command with a `kind` arrives once, without a `release`, also from a key that is held.
+- The Hub refuses a value outside the range, an option that is not in the list, and a send without a value. The plugin gets no datagram then.
+
+##### `range` with and without `kind`
+In both cases the Hub refuses a value outside the `range`. What differs:
+
+| Command | `range` | `value` |
+| :--- | :--- | :--- |
+| without `kind` | two integers | an integer |
+| `slider` with a unit | two numbers, with `step` and `unit` | a number in the slider's unit, on its steps |
+| `slider`, a percentage | none, or `[0, 100]` | a whole number from 0 to 100 |
+
+For a Home Assistant slider, `range` only says what 0 and 1 stand for, and 0 to 1 is sent (`docs/API.md` 12.2). A plugin gets the number itself.
+
+##### Showing the state
+The device needs `"stateSource": "plugin"`, and the plugin reports the fields the controls name:
+
+- **`level` is 0 to 1, not the value itself:** `level = (value - min) / (max - min)`. With the `range` `[16, 30]`, 22 °C is (22 - 16) / (30 - 16) = 0.4286. The Hub shows the nearest step, so four decimals are enough.
+- `volume` is 0 to 1 as well: 35 % is 0.35.
+- `mode` and `fan_mode` are one of the `options` of their select.
+- **A state expires.** After 90 s without a report every device of the plugin is `unknown` and its controls are drawn without a state (`docs/API.md` 13.4, rule 3). So report at least every 30 s, also when nothing changed.
+- After a restart of the Hub the state is `unknown` until the first report. A plugin that keeps its last values in `HARMONY_PLUGIN_DATA` reports them at its start.
+- An [on-demand](#on-demand-lifecycle-on_demand-true) plugin exits after each command and cannot keep a state shown. Its controls work without a state, except two kinds of slider that do nothing on a touchscreen remote then: one with a `unit` whose `stateField` is `level` (the default), because "-" and "+" need the current value, and one with the `stateField` `volume`. Give a slider with a `unit` the `stateField` `none`: it then has a track to drag. For the volume add plain commands, such as `VolumeUp` and `VolumeDown`.
+
+##### A device that never confirms
+An infrared device tells nobody what it did. Its plugin may still report what it last sent, when it marks the entry with `"assumed": true`:
+
+```json
+{ "device": "4", "available": true, "assumed": true, "power": "unknown", "level": 0.4286, "mode": "Cool", "fan_mode": "Auto" }
+```
+
+`power` stays `unknown`, because the activity engine is meant to rely on it: somebody may have used the device's own remote. The rules are in `docs/API.md` 13.4.
+
+##### Where the controls appear
+- **Touchscreen remote:** the device page draws them like those of a Home Assistant device: a slider with a unit as "- 21.5 °C +", or with a track when its `stateField` is `none`, a percentage with a track, a select as a list. The device stays at its place in the device list and does not depend on the Home Assistant bridge. An assumed value has a "~" in front of it. While the state is unknown, "-" and "+" send nothing, and neither does a slider with `volume`: these two need regular reports.
+  - "+" stops at the last whole step. With the `range` `[16, 30]` and the `step` 4 that is 28: the 30 can only be sent from a key, an activity step or the web app. Choose a `step` that divides the range evenly to avoid this.
+  - The remote shows at most two decimals. With a `step` below 0.01 the number can look the same after a press, although the value changed.
+- **Keys, screen buttons and activity steps** send a fixed value, chosen in the web app (`docs/API.md` 12.4, "Fixed values in bindings"). A held key sends it once. When an update of the plugin no longer allows a saved value, the binding keeps it, but a press sends nothing.
+- **Web app:** its fields for that value and its web remote take the number in the slider's unit or one of the options.
+- **On a remote with older firmware,** the device page shows plain buttons. It has no value to send, so a slider or a select does nothing there. Keep plain commands for what matters most, such as `TempUp` and `TempDown` above.
+- **An older Hub** refuses a manifest whose `range` has fractions, and treats other controls as plain commands. Set `min_harmony_version` when the plugin needs its controls.
+
 ---
+
+### Setup Pages
+
+Plugins may declare an optional top-level `setup` object in `manifest.json` to expose a lightweight setup screen at `/settings/plugins/:id/setup` in the web app:
+
+- **Declarative JSON schema** (`schema` inline or `schema_url` fetched directly by the browser with optional `schema_sha256` hex digest): rendered natively by `app/ui` with zero extra JS/HTML shipped or cached on the Hub.
+  - Supports `version`, `title`, `description`, `init_action`, and `sections[]` with `fields[]` (`text`, `number`, `password`, `boolean`, `select`) and `actions[]` (`id`, `label`, `primary`).
+- **Plugin-bundled static page** (`page`, e.g. `"setup.html"` or `"setup.html.gz"`): streamed straight from `/data/harmony/plugins/<id>/` via `GET /api/plugins/:id/setup-page` (never kept in the Hub's static RAM cache, admin-only). With only the `.gz` there, a client that does not send `Accept-Encoding: gzip` gets `406`; every browser sends it.
+  - Rendered inside `<iframe sandbox="allow-scripts">` (opaque origin; Hub auth tokens are never exposed to plugin JS), with the `Content-Security-Policy` the Hub sends with it: inline scripts and styles and `data:` images only, no requests of its own.
+  - The frame's address comes from `POST /api/plugins/:id/setup-page` (admin-only), which answers `{ "ok": true, "url": "/api/plugins/<id>/setup-page?ticket=..." }`. The ticket replaces the sign-in for one `GET` within 30 seconds, so a page cannot reload itself.
+  - Communicates with `app/ui` via `postMessage`:
+    - `{ id, type: "rpc", action, params?, timeoutMs? }` → replies `{ id, ok, reason?, data? }`
+    - `{ id, type: "save_device_config", config }` → filters to declared `device_definition.config_fields`
+    - `{ id, type: "resize", height }` → adjusts iframe height (200–2000 px)
+
+#### Setup RPC Endpoint (`POST /api/plugins/:id/setup`)
+
+Requires the **admin role**. Accepts `{ "action": "<name>", "params": { ... }, "timeout_ms": 10000 }` (clamped to `500..15000` ms) and forwards a JSON datagram to `/tmp/plugins/<id>.sock`:
+
+```json
+{
+  "plugin_id": "<id>",
+  "command": "setup",
+  "action": "<name>",
+  "request_id": "<req_id>",
+  "params": { ... }
+}
+```
+
+Two setup calls can wait for an answer at a time, over all plugins: a further one is refused with `409`, so that setup pages cannot take every HTTP worker of the Hub. `413`: the datagram would be larger than 8192 bytes. `504`: no answer in time. `400`: the plugin does not run, takes no setup commands, or answered `"ok": false` (then with its `reason`).
+
+The plugin replies on `HARMONY_HUB_SOCKET` (`/tmp/plugins/hub.sock`) with `{ "id": "<req_id>", "ok": true|false, "reason": "...", "data": { ... } }` (within the 8192-byte datagram limit). When `data.values` is returned to a declarative schema, form fields update automatically; when `data.device_config` is returned, keys matching `device_definition.config_fields` are kept for the plugin's next "Add device": its settings are filled in with them, once. The same goes for `save_device_config` of a bundled page. They stay in the app's memory only.
 
 ### Pairing Protocol
 
@@ -671,31 +785,6 @@ A plugin that finds its device itself (it hears the device's own radio packets, 
 ```
 
 A status may also carry `"qr"`, a text of at most 180 bytes that the web app shows as a QR code under the message, for a pairing that another app scans (a Matter setup code, a link). Put the code to type in `message` too: a Harmony-NG without this field shows only the message. The Hub passes the text on as it is.
-
-#### Pick lists (`"picker"`)
-A setting that names several things the plugin can find (consoles, speakers, bulbs) may declare a picker on its field. The user then ticks what the device controls instead of typing it:
-
-```json
-"config_fields": [
-  { "key": "hosts", "label": "Addresses", "type": "string",
-    "picker": { "source": "pairing", "button": "Find" } }
-]
-```
-
-The field stays a `string` that the user can edit. `source` is `pairing`: the list comes from the plugin's own search, whose status adds `items`:
-
-```json
-{ "ok": true, "action": "start_pair", "stage": "done", "message": "Found 2",
-  "config": { "hosts": "192.168.1.31, 192.168.1.32" },
-  "items": [ { "id": "192.168.1.31", "label": "PlayStation 3", "detail": "192.168.1.31" },
-             { "id": "192.168.1.32", "label": "PlayStation 3", "detail": "192.168.1.32" } ] }
-```
-
-- The Hub passes on at most 32 items, each with an `id` (up to 63 bytes) and optionally a `label` (63) and a `detail` (95). Other keys are dropped. The whole status stays within 4,096 bytes.
-- `id` is what the field stores. The field's value is a list separated by commas. Named groups (`left=a, b; right=c`) are kept: an id already in the value stays where it is, and a new one goes at the end, outside any group, so a target that counts from the start keeps naming the same one. An `id` has no comma, semicolon, `=` or space.
-- A client with a pick list shows the saved ids together with the found ones, ticks the saved ones, and changes the field only when the user saves. It ignores `config` for that field, which keeps filling the field for clients without a pick list. An id that is saved but not found stays ticked until the user unticks it.
-- In the pairing session (`/api/pair-session`), pairing a saved device of such a plugin ends at `done` with `pick: true` and saves nothing. `items` is then the saved ids followed by the other found ones, each with `picked` and `found`. `{"action": "pick", "device_id": "4", "add": [ids], "remove": [ids]}` saves the choice (`saved: true`). The `net-pair` remote app shows this list; a remote's built-in pairing screen says to use the web app.
-- A device without a `config.host` is in `/api/pair-session/devices` only with `?pick=1`, which the remotes use.
 
 #### Pairing confirmed on the device (`"type": "confirm"`)
 For a device that asks the user to accept the Hub on its own screen (a Samsung or LG TV) and then gives the plugin a token: `"pairing": {"supported": true, "type": "confirm", "timeout_s": 45}`. It runs as `listen` above (the route answers within 1 s, here with `stage: confirm_on_device`, and the UIs poll `status`), but a `host` is needed (the device's `host` config field) and no PIN is asked. Keep the token the device gives in `HARMONY_PLUGIN_DATA`, not in the status `config`: `config` is for values the user may see and edit.
@@ -924,8 +1013,7 @@ that older Hubs refuse it, and its other platforms in `next`.
 - A plugin runs as root. Installing one runs its code as root, so the install, pull and repository routes need authentication to be on and the admin role.
 - **IPv6 (`"needs": ["ipv6"]`)**: the Hub gets a global IPv6 address, with no NAT in front of it, and its kernel has no firewall (no netfilter). Whatever the plugin listens on with `[::]` can then be reached from the internet wherever the router does not filter IPv6, and so can any other installed plugin's `[::]` listener (or one opened with `getaddrinfo(NULL, ...)`, `AF_UNSPEC` and `AI_PASSIVE`), also a plugin that does not need IPv6. Listen on IPv6 only for what needs it, protect it (Matter's PASE and CASE sessions are encrypted and authenticated), and say in the plugin's documentation what it opens.
 - **What the authentication gate does not stop**: while authentication is off, any client on the LAN can turn it on with an account of its own (`POST /api/system-action`, action `auth`), sign in and install a plugin. The gate makes that visible (the owner is locked out of the Hub afterwards), it does not prevent it. Turn authentication on yourself before the Hub is on a network you do not control. Real protection against an untrusted LAN needs signed catalogs and archives (roadmap task 1.3).
-- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `Harmony-NG/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature (`ota_verify_plugin_catalog_signature()`): the release keys of Harmony-NG/harmony-ng, listed in `ota_keys.h` as `OTA_PLUGIN_CATALOG_PUBKEYS`, or this firmware's own. In this fork those upstream keys sign that catalog only, never firmware. A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. The repository's former URL (`iranl/harmony-ng-plugins`) is read as this one: it needs the signature too, and the repository list shows only the new URL. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
-- **From the fork's catalog to the official one**: a plugin installed from the fork's catalog updates from the official catalog once that has the same or a newer version, and `pull` continues there when the fork's catalog no longer lists the plugin. Its settings and pairings stay. An older version, and a move to any other repository, are refused. The marketplace shows a plugin that both catalogs carry once: the entry this Hub takes, else the newer one, else the official one. `harmony-matter` and `apple-tv` install only from these two catalogs or from the fork's own release URLs. To hand a plugin over, publish it upstream with a higher version, then remove it from the fork's catalog.
+- **What the SHA-256 protects against, and what not**: the checksum catches a damaged or cut download. For the official `Harmony-NG/harmony-ng-plugins` repository, the Hub also fetches `repository.json.sig` and verifies its Ed25519 signature against the firmware's release keys (`ota_verify_signature()`). A catalog whose signature is missing or wrong is refused, and the last verified one since the Hub started stays. The repository's former URL (`iranl/harmony-ng-plugins`) is read as this one: it needs the signature too, and the repository list shows only the new URL. Community repositories without a signature are still accepted (`"verified": false`); add only community repositories you trust.
 
 ---
 

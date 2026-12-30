@@ -40,6 +40,7 @@ void send_cjson_resp(int fd, int code, cJSON *obj) {
                             (code == 404) ? "Not Found" :
                             (code == 409) ? "Conflict" :
                             (code == 413) ? "Payload Too Large" :
+                            (code == 502) ? "Bad Gateway" :
                             (code == 503) ? "Service Unavailable" : "Internal Server Error";
     char *json = obj ? cJSON_PrintUnformatted(obj) : NULL;
     size_t body_len = json ? strlen(json) : 0;
@@ -425,7 +426,8 @@ int run_argv_limited(char *const argv[], const char *watch_path, long max_bytes,
             }
             return verdict;
         }
-        usleep(50000);
+        /* a device command over TLS takes 40 ms: look often at first, so little is added to it */
+        usleep(run_ms_now() - start < 1000 ? 5000 : 50000);
     }
 }
 

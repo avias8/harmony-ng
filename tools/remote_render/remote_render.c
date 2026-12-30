@@ -38,7 +38,7 @@ static void usage(void) {
         "  --skin ID         remote skin id (0x64 Ultimate, 0x70 950): keys named as printed; default Elite\n"
         "  --settings-page N settings subpage 0..11 (10 schedule, 11 colour)\n"
         "  --root DIR        directory laid out like the remote's filesystem\n"
-        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|numpad|favorites|gestures|\n                    help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on|\n                    ha-groups|ha-areas|ha-group|ha-device|ha-slider|ha-options (render; help and sleep views need --active)\n"
+        "  --view NAME       activities|menu|hint|link|charging|commands|devices|device|settings|pairing|unpair|unpair-asking|unpair-no-answer|unpair-anyway|not-paired|switching|switching-step|switching-failed|switching-ask|power-off|ota|sync|numpad|favorites|gestures|\n                    help-loading|help-list|help-list-sent|help-list-silent|help-no-list|help-wait|help-question|help-done|sleep|sleep-on|\n                    ha-groups|ha-areas|ha-group|ha-device|ha-slider|ha-options (render; help and sleep views need --active)\n"
         "  --select N        selected list row (render)\n"
         "  --active ID       running activity ID\n"
         "  --ui-state SPEC   reported command states: bN=on|off|onPCT (button entry N), dD.C=... (device D, command C)\n"
@@ -53,9 +53,11 @@ static void usage(void) {
         "  --battery PCT     battery level (default 80)\n"
         "  --usb             show USB power\n"
         "  --charging        show the battery charging\n"
+        "  --battery-display N  0 icon, 1 percent, 2 filled with the number, 3 icon with the number\n"
         "  --no-hub          show the RF link as lost\n"
         "  --link-loss PCT   share of link reports and Hub replies lost (default 0: four bars)\n"
         "  --hub-silent      show the link up but the Hub not answering\n"
+        "  --receiver L/M/S/I/P  what the running activity's last device reports: level (or muted), sound mode, signal, input, percent\n"
         "  --sync DONE/TOTAL config sync progress (with --view sync)\n"
         "  --set LABEL=DIR   icon set for compare (repeatable)\n"
         "  --scale N         integer upscale of the output (default 1)\n"
@@ -281,9 +283,15 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--battery")) { TAKE(); o.battery = atoi(v); }
         else if (!strcmp(a, "--usb")) { o.usb = true; }
         else if (!strcmp(a, "--charging")) { o.charging = true; }
+        else if (!strcmp(a, "--battery-display")) {
+            TAKE();
+            int mode = atoi(v);
+            if (mode >= 0 && mode < BATTERY_DISPLAY_COUNT) o.battery_display = mode;
+        }
         else if (!strcmp(a, "--no-hub")) { o.no_hub = true; }
         else if (!strcmp(a, "--link-loss")) { TAKE(); o.link_loss = atoi(v); }
         else if (!strcmp(a, "--hub-silent")) { o.hub_silent = true; }
+        else if (!strcmp(a, "--receiver")) { TAKE(); o.receiver = v; }
         else if (!strcmp(a, "--sync")) { TAKE(); if (sscanf(v, "%d/%d", &o.sync_done, &o.sync_total) != 2) usage(); }
         else if (!strcmp(a, "--set")) { TAKE(); if (set_count < 16) sets[set_count++] = v; }
         else if (!strcmp(a, "--scale")) { TAKE(); scale = atoi(v) > 0 ? atoi(v) : 1; }

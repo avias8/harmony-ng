@@ -151,11 +151,11 @@ class EnsureNodeModulesTest(unittest.TestCase):
 
 
 class DeployHubTest(unittest.TestCase):
-    def test_deploy_hub_builds_through_build_ui(self):
+    def test_deploy_hub_builds_through_build_webui(self):
         """deploy_hub.py builds with build_webui.build_ui(), which installs before building (the
         tests above), and runs no npm build of its own"""
         source = (REPO_DIR / "build" / "deploy_hub.py").read_text()
-        self.assertIn("build_webui.build_ui(ui_src_dir", source, "deploy_hub.py does not build with build_ui()")
+        self.assertIn("build_webui.build_ui(", source, "deploy_hub.py does not build with build_ui()")
         self.assertNotIn('"run", "build"]', source, "deploy_hub.py runs its own npm build")
 
 

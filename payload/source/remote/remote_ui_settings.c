@@ -114,7 +114,7 @@ static int settings_cat_h(int n) {
 #define SETTINGS_UPDATE_INFO_Y (SETTINGS_LIST_Y + 5)
 #define SETTINGS_UPDATE_INFO_H 36
 
-/* Five to seven whole rows. Leave one pixel between neighbours and a little
+/* Five to eight whole rows. Leave one pixel between neighbours and a little
  * more at the group boundaries. Theme has three pairs (choice, colours,
  * times). System groups pairing, logging and the clock above restart and reset. */
 #define SETTINGS_GROUP_GAP 6
@@ -720,6 +720,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
         case SETTINGS_VIEW_DISPLAY: {
             const char *labels[SETTINGS_DISPLAY_COUNT] = {
                 tr(STR_DISPLAY_BRIGHTNESS), tr(STR_DISPLAY_TIMEOUT), tr(STR_BTN_BACKLIGHT),
+                tr(STR_BTN_BACKLIGHT_LEVEL),
                 tr(STR_FONT_SIZE), tr(STR_HOME_LAYOUT), tr(STR_DISPLAY_THEME), tr(STR_SNAP_ROWS)
             };
             const char *const layouts[HOME_LAYOUT_COUNT] = {
@@ -732,6 +733,7 @@ static void render_settings_view(settings_subview_t page, int selected) {
             snprintf(values[SETTINGS_DISPLAY_TIMEOUT], sizeof(values[0]), tr(STR_DETAIL_FORMAT_DS), g_timeout_seconds);
             snprintf(values[SETTINGS_DISPLAY_KEYS], sizeof(values[0]), "%s", g_btn_backlight_mode == 0 ?
                      tr(STR_DETAIL_OFF) : (g_btn_backlight_mode == 1 ? tr(STR_DETAIL_ON) : tr(STR_DETAIL_NIGHT)));
+            snprintf(values[SETTINGS_DISPLAY_KEYS_LEVEL], sizeof(values[0]), tr(STR_DETAIL_FORMAT_LVL_D), g_btn_backlight_level);
             snprintf(values[SETTINGS_DISPLAY_FONT], sizeof(values[0]), "%s", font_val);
             snprintf(values[SETTINGS_DISPLAY_LAYOUT], sizeof(values[0]), "%s",
                      nav_keys_lock_list() ? tr(STR_DETAIL_LIST) : layouts[g_home_layout]);
@@ -741,13 +743,14 @@ static void render_settings_view(settings_subview_t page, int selected) {
             uint16_t cols[SETTINGS_DISPLAY_COUNT] = {
                 RGB_TEAL, RGB_TEAL, g_btn_backlight_mode == 0 ? RGB_TEXT_MUTED :
                     (g_btn_backlight_mode == 1 ? RGB_TEAL : RGB_YELLOW),
-                RGB_TEAL, RGB_TEAL, RGB_TEAL,
+                RGB_TEAL, RGB_TEAL, RGB_TEAL, RGB_TEAL,
                 g_snap_rows ? RGB_GREEN : RGB_TEAL
             };
             static const setting_icon_t icons[SETTINGS_DISPLAY_COUNT] = {
                 { NULL, "hue/brightness" },
                 { NULL, "commands/145" },
                 { "settings/lights", "juniperHomeAutomation/lamp_on" },
+                { NULL, "hue/brightness" },
                 { "settings/type", "footer/settings" },
                 { NULL, "footer/menu" },
                 { "settings/theme", "hue/color" },
@@ -811,7 +814,9 @@ static void render_settings_view(settings_subview_t page, int selected) {
             /* Voltage and charging details remain available by tapping Battery level. */
             read_remote_battery();
             snprintf(values[SETTINGS_POWER_BATTERY], sizeof(values[0]), "%d%%", g_battery_info.percent);
-            const remote_str_id_t modes[] = { STR_BATTERY_ICON, STR_BATTERY_PERCENT };
+            const remote_str_id_t modes[] = { STR_BATTERY_ICON, STR_BATTERY_PERCENT, STR_BATTERY_FILLED,
+                                              STR_BATTERY_LEVEL_NUMBER };
+            _Static_assert(sizeof(modes) / sizeof(modes[0]) == BATTERY_DISPLAY_COUNT, "a name for every battery display");
             snprintf(values[SETTINGS_POWER_BATTERY_DISPLAY], sizeof(values[0]), "%s", tr(modes[g_battery_display]));
             uint16_t cols[SETTINGS_POWER_COUNT] = {
                 g_gyro_enabled ? RGB_TEAL : RGB_TEXT_MUTED,

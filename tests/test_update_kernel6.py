@@ -114,6 +114,7 @@ class ApplyKernel6(unittest.TestCase):
                                                   "kernel6_store", "room_need_kb",
                                                   "kpkg_mark_synced"))
         func = re.sub(r"(?<![\w/.-])/(proc|cache|tmp|data|etc|usr/lib/kernel6)/", lambda m: f"{r}{m.group(0)}", func)
+        func = func.replace(" /dev/$_fh_m", f" {r}/dev/$_fh_m")   # flash_holds
         harness = f"""
 TMPDIR='{r}/tmpdir'
 STAGE_DIR='{r}/cache/kernel6/stage'
@@ -716,6 +717,58 @@ class ApplyKernel6Packages(ApplyKernel6):
         self.stick()
         self.assertIn("room=356", self.run_it(), "df counts what is on flash already")
 
+    def flash_holds_the_image(self):
+        """The release has the running kernel build, and the flash holds its images already"""
+        self.release(self.BUILD)
+        r = self.root
+        m = json.loads((r / "tmpdir/manifest.json").read_text())
+        images = {n: (r / "serve" / n).read_bytes() for n in ("harmony-hub-flash.uImage", "harmony-hub-rootfs.sqfs")}
+        for n, d in images.items():
+            m["files"][f"kernel6/{n}"] = {"size": len(d), "sha256": hashlib.sha256(d).hexdigest()}
+        (r / "tmpdir/manifest.json").write_text(json.dumps(m, indent=2))
+        (r / "dev").mkdir()
+        kernel = images["harmony-hub-flash.uImage"]
+        (r / "dev/mtd1").write_bytes(kernel[:600])
+        (r / "dev/mtd2").write_bytes(kernel[600:] + b"\xff" * 100)
+        (r / "dev/mtd3").write_bytes(images["harmony-hub-rootfs.sqfs"] + b"\xff" * 100)
+
+    def test_same_image_without_a_required_package_takes_the_whole_path(self):
+        self.flash_holds_the_image()
+        self.stick()
+        out = self.run_it()
+        self.assertNotIn("not written again", out)
+        self.assertIn("rc=0", out)
+        self.assertTrue((self.new_pkg("usb-storage", self.BUILD) / "PACKAGE").exists(), out)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_same_image_brings_the_packages_asked_for(self):
+        self.flash_holds_the_image()
+        self.asked_for("usb-wifi")
+        out = self.run_it()
+        self.assertIn("not written again", out)
+        self.assertTrue((self.new_pkg("usb-wifi", self.BUILD) / "PACKAGE").exists(), out)
+        self.assertEqual(self.calls(), [])
+        self.assertFalse(self.staged().exists())
+
+    def test_same_image_with_programs_staged_before_a_cut(self):
+        for name in ("stage", "stage.old"):
+            with self.subTest(name):
+                self.tearDown()
+                self.setUp()
+                self.flash_holds_the_image()
+                (self.root / "cache/kernel6" / name).mkdir()
+                self.assertNotIn("not written again", self.run_it())
+                self.assertEqual(len(self.calls()), 1)
+
+    def test_same_image_in_one_kernel_partition(self):
+        self.flash_holds_the_image()
+        r = self.root
+        (r / "proc/mtd").write_text('dev:    size   erasesize  name\nmtd1: 001e0000 00010000 "kernel"\n'
+                                    'mtd3: 00400000 00010000 "root"\n')
+        (r / "dev/mtd1").write_bytes((r / "serve/harmony-hub-flash.uImage").read_bytes() + b"\xff" * 100)
+        self.assertIn("not written again", self.run_it())
+        self.assertEqual(self.calls(), [])
+
     def test_required_package_missing_stops_before_anything(self):
         for use, name, why in ((self.stick, "usb-storage", "USB stick"), (self.switch, "usb-wifi", "Hub uses the usb-wifi package")):
             with self.subTest(name=name):
@@ -1282,6 +1335,23 @@ class DoApplyKernel6(unittest.TestCase):
             "pending root": lambda: self.u.write(self.root / "cache/kernel6/rootfs.sqfs", "another root"),
             "staged programs": lambda: (self.root / "cache/kernel6/stage").mkdir(parents=True),
             "incomplete kernel": lambda: self.mark.write_text(""),
+            "manifest missing size": lambda: self.u.write(
+                self.root / "serve/manifest.json",
+                json.dumps({
+                    **(m := json.loads((self.root / "serve/manifest.json").read_text())),
+                    "files": {
+                        **m["files"],
+                        "kernel6/harmony-hub-rootfs.sqfs": {
+                            "sha256": m["files"]["kernel6/harmony-hub-rootfs.sqfs"]["sha256"],
+                        },
+                    },
+                }, indent=2),
+            ),
+            "missing mtd partition": lambda: self.u.write(
+                self.root / "proc/mtd",
+                'dev:    size   erasesize  name\nmtd1: 000f0000 00010000 "kernel"\n'
+                'mtd2: 00300000 00010000 "kernel2"\n',
+            ),
         }
         for name, change in cases.items():
             with self.subTest(name):
@@ -1291,6 +1361,7 @@ class DoApplyKernel6(unittest.TestCase):
                 change()
                 a = self.apply()
                 self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+                self.assertNotIn("system image already", a.stdout)
                 self.assertIn("Linux 6.18 kernel written", a.stdout)
                 self.assertEqual((self.root / "cache/kernel6/rootfs.sqfs").read_text(), "R" * 4096)
 
@@ -1336,6 +1407,42 @@ class DoApplyKernel6(unittest.TestCase):
         self.assertIn("waits in RAM", a.stdout)
         self.assertEqual(icons.read_bytes(), self.old_icons)
         self.assertFalse((self.root / "tmp/ota_icons.tar.gz").exists())
+
+    def test_stick_system_does_not_skip_when_flash_holds_the_image(self):
+        """On a Hub booted from a USB stick, matching flash partitions must not skip writing the
+        new kernel and root file system to the stick"""
+        r = self.root
+        self.flash()
+        self.u.write(r / "proc/cmdline", "console=ttyS0,115200 harmony.usb=main rootwait\n")
+        man = json.loads((r / "serve/manifest.json").read_text())
+        man["files"]["kernel6/harmony-hub-usb.uImage"] = {}
+        self.u.write(r / "serve/manifest.json", json.dumps(man, indent=2))
+        (r / "serve/kernel6/harmony-hub-usb.uImage").write_bytes(b"U" * 24 + b"\x12\xab\x00\x7f" + b"U" * 972)
+        s = r / "usb/harmony/main"
+        s.mkdir(parents=True, exist_ok=True)
+        (s / "uImage").write_bytes(b"O" * 100)
+        (s / "rootfs.sqfs").write_bytes(b"o" * 100)
+        a = self.u.run_apply(extra_env={"K6_USB_MNT": str(r / "usb")})
+        self.assertEqual(a.returncode, 0, a.stdout + a.stderr)
+        self.assertNotIn("system image already", a.stdout)
+        self.assertEqual((s / "uImage").read_bytes()[24:28], b"\x12\xab\x00\x7f")
+        self.assertEqual((s / "rootfs.sqfs.new").read_bytes(), b"R" * 4096)
+
+    def test_build_util_uses_util_date_matching_build_rootfs6(self):
+        """build_util uses UTIL_DATE whose commit-path list matches build_rootfs6.sh SOURCE_DATE_EPOCH"""
+        compile_sh = (SCRIPT.parents[2] / "build/compile_all.sh").read_text()
+        rootfs_sh = (SCRIPT.parents[2] / "build/build_rootfs6.sh").read_text()
+        m_util = re.search(r"(?ms)^build_util\(\) \{.*?^\}", compile_sh)
+        self.assertIsNotNone(m_util)
+        self.assertIn("-UHUB_BUILD_DATE_UTC -DHUB_BUILD_DATE_UTC=$UTIL_DATE", m_util.group(0))
+        self.assertIn('date -u -d "@$UTIL_EPOCH"', compile_sh)
+        m_c = re.search(r'UTIL_EPOCH=.*?\$\(git\b.*?-- ([^)]+?)\s*2>/dev/null', compile_sh, re.S)
+        m_r = re.search(r'SOURCE_DATE_EPOCH=.*?\$\(git\b.*?-- ([^)]+?)\s*2>/dev/null', rootfs_sh, re.S)
+        self.assertIsNotNone(m_c)
+        self.assertIsNotNone(m_r)
+        c_paths = re.sub(r"\\\s*", " ", m_c.group(1)).split()
+        r_paths = re.sub(r"\\\s*", " ", m_r.group(1)).split()
+        self.assertEqual(c_paths, r_paths)
 
     def test_package_and_root_that_fit_are_installed(self):
         self.budget(2050)
@@ -1676,7 +1783,7 @@ class PruneWww(unittest.TestCase):
     def test_unused_bundles_go_used_ones_stay(self):
         self.gz("index.html.gz", '<script src="./assets/index-CURRENT1.js"></script>'
                                  '<link href="./assets/index-CSSNOW12.css">')
-        # the bundle imports the language chunk statically (android-app/vite.config.js)
+        # the bundle imports the language chunk statically
         self.gz("assets/index-CURRENT1.js.gz", 'import "./web-languages-LANGNOW1.js"; import("./web-LAZYNOW1.js"); '
                                                'fetch("remote_render.wasm")')
         for keep in ("index-CSSNOW12.css.gz", "web-LAZYNOW1.js.gz", "web-languages-LANGNOW1.js.gz",

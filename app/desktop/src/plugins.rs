@@ -2131,10 +2131,7 @@ impl Setup {
                         p.matter_direct = true;
                         p.activity_names = Some(vec!["Watch TV".into(), "Play a game".into()]);
                         if state == "plugins-bridge-existing" {
-                            let offer = plugins::built_in()
-                                .into_iter()
-                                .find(|o| o.id == matter::MATTER_ID)
-                                .unwrap();
+                            let offer = sim::official_offer(matter::MATTER_ID, "0.3.1");
                             let (on_hub, entries) = sim::install(&offer).unwrap();
                             p.on_hub = Some(on_hub);
                             p.entries = entries;
@@ -2176,10 +2173,11 @@ impl Setup {
                             "plugins-device-ps5" => "ps5-remote",
                             _ => "sony-bravia",
                         };
-                        let offer = plugins::built_in()
-                            .into_iter()
-                            .find(|o| o.id == id)
-                            .or_else(|| sim::offer(id));
+                        let offer = if id == "apple-tv" {
+                            Some(sim::official_offer("apple-tv", "1.1.2"))
+                        } else {
+                            sim::offer(id)
+                        };
                         if let Some(offer) = offer {
                             let _ = sim::install(&offer);
                         }
@@ -2189,7 +2187,7 @@ impl Setup {
                         self.device_demo(s, id, cx);
                     }
                     s if s == "plugins-installed" || s.starts_with("plugins-matter") => {
-                        let offer = plugins::built_in().remove(0);
+                        let offer = sim::official_offer(matter::MATTER_ID, "0.3.1");
                         if let Ok((on_hub, entries)) = sim::install(&offer) {
                             p.on_hub = Some(on_hub);
                             p.entries = entries;
@@ -3160,6 +3158,37 @@ pub(crate) mod sim {
         )
     }
 
+    pub fn official_offer(id: &str, version: &str) -> Offer {
+        Offer {
+            id: id.to_owned(),
+            kind: plugins::Kind::Device,
+            name: if id == matter::MATTER_ID {
+                "Matter Bridge".to_owned()
+            } else {
+                "Apple TV (network)".to_owned()
+            },
+            version: version.to_owned(),
+            description: String::new(),
+            download_url: format!(
+                "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/{id}-v{version}/{id}-plugin-v4-time64.tar.gz"
+            ),
+            sha256: "a".repeat(64),
+            compatible: true,
+            incompatible_reason: None,
+            unpacked_bytes: Some(if id == matter::MATTER_ID {
+                2_168_993
+            } else {
+                74_549
+            }),
+            pairing: (id == matter::MATTER_ID).then_some(plugins::Pairing::Matter),
+            homepage: Some(format!(
+                "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/{id}"
+            )),
+            author: Some("Harmony-NG".to_owned()),
+            source: plugins::Source::Official,
+        }
+    }
+
     /// The marketplace's offer for `id`.
     pub fn offer(id: &str) -> Option<Offer> {
         market().into_iter().find(|o| o.id == id)
@@ -3503,7 +3532,9 @@ mod tests {
             .unwrap();
         let offer = entry.offer.as_ref().unwrap();
         assert!(entry.can_install() && install_allowed(&hub, offer, None));
-        assert!(!install_allowed(&hub, &plugins::built_in()[0], None));
+        let mut matter_offer = sim::official_offer(matter::MATTER_ID, "0.3.1");
+        matter_offer.source = plugins::Source::Hub;
+        assert!(!install_allowed(&hub, &matter_offer, None));
     }
 
     #[test]
@@ -3529,10 +3560,7 @@ mod tests {
 
     #[test]
     fn setup_rechecks_storage_and_keeps_ram_advisory() {
-        let offer = plugins::built_in()
-            .into_iter()
-            .find(|o| o.id == "apple-tv")
-            .unwrap();
+        let offer = sim::official_offer("apple-tv", "1.1.2");
         let need = offer.unpacked_bytes.unwrap() + plugins::RESERVE;
         let mut hub = OnHub::inventory(&serde_json::json!({
             "platform":"v4","plugins":[],"mem_total_kb":30000,"mem_available_kb":0,
@@ -3551,10 +3579,7 @@ mod tests {
 
     #[test]
     fn setup_rechecks_update_capacity_without_loosening_apple_tv_identity() {
-        let offer = plugins::built_in()
-            .into_iter()
-            .find(|o| o.id == "apple-tv")
-            .unwrap();
+        let offer = sim::official_offer("apple-tv", "1.1.2");
         let mut raw = serde_json::json!({
             "platform":"v4", "plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
                 "size_bytes":64000,"enabled":true,"running":true,
@@ -3580,11 +3605,11 @@ mod tests {
         .unwrap();
         let market = serde_json::json!({"marketplace":[
             {"id":"apple-tv", "name":"Apple TV", "platform":"v4","compatible":true,
-             "repository":plugins::api::PREVIEW_CATALOG,"version":"1.1.3","unpacked_bytes":58626,
+             "version":"1.1.3","unpacked_bytes":58626,
              "homepage":"https://github.com/avias8/harmony-ng-plugins/tree/main/apple-tv",
              "download_url":"https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v1.1.3/apple-tv-plugin.tar.gz","sha256":"a".repeat(64)},
             {"id":"harmony-matter","name":"Matter","platform":"v4","compatible":true,
-             "repository":plugins::api::PREVIEW_CATALOG,"version":"0.3.2","unpacked_bytes":1200000,
+             "version":"0.3.2","unpacked_bytes":1200000,
              "homepage":"https://github.com/avias8/harmony-matter",
              "download_url":"https://github.com/avias8/harmony-matter/releases/download/v0.3.2/harmony-matter.tar.gz","sha256":"b".repeat(64)},
             {"id":"roku-ecp","name":"Roku","version":"1.0.0","compatible":true,
@@ -3592,8 +3617,11 @@ mod tests {
         ]});
         let offers = plugins::api::read_marketplace(200, market.to_string().as_bytes()).unwrap();
         assert_eq!(offers.len(), 3);
-        let rows = plugins::release_library(offers.clone(), &hub);
-        let preview = plugins::library(plugins::built_in(), offers.clone(), &hub);
+        let mut with_official = offers.clone();
+        with_official.push(sim::official_offer("apple-tv", "1.1.2"));
+        with_official.push(sim::official_offer(matter::MATTER_ID, "0.3.1"));
+        let rows = plugins::release_library(with_official, &hub);
+        let preview = plugins::library(offers.clone(), &hub);
         for (id, pin, newer) in [
             ("apple-tv", "1.1.2", "1.1.3"),
             (matter::MATTER_ID, "0.3.1", "0.3.2"),
@@ -3634,10 +3662,7 @@ mod tests {
 
     #[test]
     fn stale_or_private_apple_tv_cannot_pass_the_pre_write_check() {
-        let offer = plugins::built_in()
-            .into_iter()
-            .find(|o| o.id == "apple-tv")
-            .unwrap();
+        let offer = sim::official_offer("apple-tv", "1.1.2");
         let mut hub:OnHub=serde_json::from_value(serde_json::json!({
             "platform":"v4","plugins":[{"id":"apple-tv","name":"Apple TV","version":"1.0.1",
             "enabled":true,"running":true,"manifest":{"homepage":offer.homepage,"author":offer.author}}]
@@ -3674,7 +3699,7 @@ mod tests {
     fn the_simulated_hub_installs_and_removes() {
         let _guard = sim::TEST_FLOW.lock().unwrap_or_else(|e| e.into_inner());
         sim::reset(true);
-        let offer = plugins::built_in().remove(0);
+        let offer = sim::official_offer(matter::MATTER_ID, "0.3.1");
         let (before, _) = sim::lists();
         let (_, entries) = sim::install(&offer).unwrap();
         assert_eq!(entries[0].state(), State::Current);
@@ -3713,7 +3738,7 @@ mod tests {
         sim::bridge_setup(sim::Bridge::NoSsh);
         assert!(sim::bridge(matter::PAIRING_COMMAND).is_none());
         // the official plugins: each simulated manifest parses into a device
-        for offer in plugins::built_in().into_iter().skip(1).chain(
+        for offer in [sim::official_offer("apple-tv", "1.1.2")].into_iter().chain(
             [
                 "ps5-remote",
                 "ps5-wake",
@@ -3739,10 +3764,7 @@ mod tests {
 
     #[test]
     fn apple_tv_install_requires_a_running_device_with_a_four_digit_prompt() {
-        let offer = plugins::built_in()
-            .into_iter()
-            .find(|o| o.id == "apple-tv")
-            .unwrap();
+        let offer = sim::official_offer("apple-tv", "1.1.2");
         let (def, mut manifest) = sim::manifest("apple-tv");
         manifest.as_mut().unwrap().homepage = offer.homepage.clone();
         let mut hub: OnHub = serde_json::from_value(serde_json::json!({"platform":"v4","plugins":[{
@@ -3862,7 +3884,10 @@ mod tests {
         assert_eq!(optional_target(true, true), DEVICE_STEP);
         assert_eq!(optional_target(false, false), DEVICE_STEP);
         assert_eq!(optional_target(false, true), DONE);
-        let entries: Vec<Entry> = plugins::built_in()
+        let entries: Vec<Entry> = [
+            sim::official_offer(matter::MATTER_ID, "0.3.1"),
+            sim::official_offer("apple-tv", "1.1.2"),
+        ]
             .into_iter()
             .map(|offer| Entry {
                 offer: Some(offer),
@@ -3893,7 +3918,10 @@ mod tests {
         input.id = "handset".into();
         let mut update = input.clone();
         update.id = "ps3-bd-remote".into();
-        let entries = plugins::library(plugins::built_in(), vec![input, update], &hub);
+        let entries = plugins::library(
+            vec![sim::official_offer(matter::MATTER_ID, "0.3.1"), sim::official_offer("apple-tv", "1.1.2"), input, update],
+            &hub,
+        );
         let rows = |kind| {
             plugin_entries(&entries, kind)
                 .map(|(i, entry)| (i, entry.id()))
@@ -3914,7 +3942,7 @@ mod tests {
     #[test]
     fn no_remote_download_is_advertised_without_a_catalog_offer() {
         let hub: OnHub = serde_json::from_str(r#"{"plugins":[]}"#).unwrap();
-        let entries = plugins::library(plugins::built_in(), vec![], &hub);
+        let entries = plugins::library(vec![], &hub);
         assert!(plugin_entries(&entries, Kind::Remote).next().is_none());
         assert!(text::remote_plugins(true)
             .detail

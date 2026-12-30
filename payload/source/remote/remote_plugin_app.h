@@ -22,7 +22,8 @@ void remote_plugin_app_forget(const char *id);
 void remote_plugin_app_prepare_data(const char *data_dir);
 /* The app with this id runs (any app when id is NULL) */
 bool remote_plugin_app_running(const char *id);
-/* Starts an installed app; from_hub: the Hub asked (RF_PLUGIN_OP_LAUNCH). 0 or RF_PLUGIN_ERR_* */
+/* Starts an installed app; the menu, Help, the Sleep Timer screen and the Apps picker close.
+ * from_hub: the Hub asked (RF_PLUGIN_OP_LAUNCH). 0 or RF_PLUGIN_ERR_* */
 int remote_plugin_app_launch(const char *id, int entry, const char *args, bool from_hub);
 /* The device page's action: opens the installed app that declares the "device" entry and this
  * permission (the lowest id of several) with args as HNG_ARGS; bt_profile (RPKG_BT_*, 0 none)
@@ -62,6 +63,10 @@ const char *app_page_id(void);    /* the app that is the page; NULL when off or 
 const char *app_page_name(void);  /* its name, or that of the app the setting offers; NULL without one */
 bool app_page_open(void);         /* goes to the page; false when there is none */
 void app_page_toggle(void);       /* off, then each app that can be a page */
+
+/* This remote started the activity act_id, or the user opened it from the list: once it runs, the app it
+ * names (startApp in the remote map) opens over its first page, one time. That app ends with it. */
+void app_open_with(const char *act_id);
 
 /* Installed apps that show in the Apps picker (0 on the stock kernel) */
 int remote_plugin_app_count(void);

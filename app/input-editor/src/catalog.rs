@@ -141,6 +141,15 @@ fn check_transition(current: &OnHub, now: &Value, check: &Value) -> Result<(), &
     Ok(())
 }
 
+fn bridge_source_allowed(installed: &p::Installed, offer: Option<&p::Offer>) -> bool {
+    match offer {
+        Some(o) => p::same_source(installed, o),
+        None => !installed.manifest.as_ref().is_some_and(|m| {
+            m.fork_source == Some(false) && m.official_source != Some(true)
+        }),
+    }
+}
+
 pub fn catalog(request: &Value) -> Result<Value, String> {
     let mut hub = OnHub::inventory(&request["hub"]).map_err(|_| "Invalid plugin inventory")?;
     hub.resources.system(&request["system"]);
@@ -150,9 +159,13 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
     if let Some(check) = request.get("check") {
         check_transition(&hub, &request["hub"], check)?;
     }
+    let entries = p::release_library(market, &hub);
+    let official_catalog = entries
+        .iter()
+        .any(|e| e.offer.as_ref().is_some_and(|o| o.source == p::Source::Official));
     let mut rows = vec![];
     let mut bridge = Value::Null;
-    for entry in p::release_library(market, &hub) {
+    for entry in entries {
         let kind = entry.kind();
         let is_bridge = entry.id() == p::matter::MATTER_ID;
         if kind.is_none() && !is_bridge {
@@ -211,9 +224,7 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
             && match entry.id() {
                 "apple-tv" => hub.active(entry.id()) && entry.device_setup().is_some(),
                 p::matter::MATTER_ID => entry.installed.as_ref().is_some_and(|i| {
-                    i.compatible
-                        && i.enabled
-                        && entry.offer.as_ref().is_some_and(|o| p::same_source(i, o))
+                    i.compatible && i.enabled && bridge_source_allowed(i, entry.offer.as_ref())
                 }),
                 _ => crate::plugin_setup::ready(&hub, &entry),
             };
@@ -249,13 +260,29 @@ pub fn catalog(request: &Value) -> Result<Value, String> {
         }
     }
     Ok(
-        json!({"rows":rows, "bridge":bridge, "storage":hub.storage_usage(), "memory":hub.resources.memory_usage()}),
+        json!({"rows":rows, "bridge":bridge, "officialCatalog":official_catalog, "storage":hub.storage_usage(), "memory":hub.resources.memory_usage()}),
     )
+}
+
+#[cfg(test)]
+fn official_market() -> Value {
+    json!({"marketplace":[
+        {"id":p::matter::MATTER_ID,"name":"Matter bridge","version":"0.4.0","compatible":true,
+         "verified":true,"repository":p::api::OFFICIAL_CATALOG,"unpacked_bytes":2_168_993,
+         "homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+         "download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz",
+         "sha256":"436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4"},
+        {"id":"apple-tv","name":"Apple TV","version":"1.1.4","kind":"device","compatible":true,
+         "verified":true,"repository":p::api::OFFICIAL_CATALOG,"unpacked_bytes":74_549,
+         "homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+         "download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+         "sha256":"e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d"}
+    ]})
 }
 
 #[test]
 fn separate_bundled_input_without_matter() {
-    let v = catalog(&json!({"hub":{"plugins":[],"bundled":["ps3-bd-remote"]}})).unwrap();
+    let v = catalog(&json!({"hub":{"plugins":[],"bundled":["ps3-bd-remote"]},"market":official_market()})).unwrap();
     let rows = v["rows"].as_array().unwrap();
     assert!(rows.iter().all(|r| r["id"] != "harmony-matter"));
     let input = rows.iter().find(|r| r["id"] == PS3_BD_REMOTE_ID).unwrap();
@@ -267,8 +294,9 @@ fn separate_bundled_input_without_matter() {
 #[test]
 fn native_shelf_withholds_install_on_storage_shortage() {
     let v = catalog(
-        &json!({"hub":{"plugins":[],"platform":"v4","ipv6_available":true,
+        &json!({"hub":{"plugins":[],"platform":"v4-time64","ipv6_available":true,
         "storage":{"total_bytes":1048576,"free_bytes":1}},
+        "market":official_market(),
         "system":{"mem_total_kb":32768,"mem_available_kb":1024}}),
     )
     .unwrap();
@@ -304,7 +332,7 @@ fn duplicate_installed_ids_cannot_offer_write_plans() {
 
 #[test]
 fn bridge_is_separate_and_only_a_verified_install_can_pair() {
-    let mut request = json!({"hub":{"platform":"v4","ipv6_available":true,"plugins":[]}});
+    let mut request = json!({"hub":{"platform":"v4-time64","ipv6_available":true,"plugins":[]},"market":official_market()});
     let v = catalog(&request).unwrap();
     assert_eq!(v["bridge"]["id"], p::matter::MATTER_ID);
     assert!(!v["rows"]
@@ -343,20 +371,21 @@ fn bridge_is_separate_and_only_a_verified_install_can_pair() {
 
 #[test]
 fn bridge_write_needs_both_receipt_and_inventory() {
-    let before = json!({"hub":{"platform":"v4","ipv6_available":true,"plugins":[]}});
+    let before = json!({"hub":{"platform":"v4-time64","ipv6_available":true,"plugins":[]},"market":official_market()});
     let row = &catalog(&before).unwrap()["bridge"];
-    let offer = p::built_in()
+    let offer = api::read_marketplace(200, official_market().to_string().as_bytes())
+        .unwrap()
         .into_iter()
         .find(|o| o.id == p::matter::MATTER_ID)
         .unwrap();
-    let mut request = json!({"hub":before["hub"],"check":{
+    let mut request = json!({"hub":before["hub"],"market":official_market(),"check":{
         "phase":"readback","id":p::matter::MATTER_ID,"before":before,
         "plan":row["actions"][0],"receipt":{"ok":true}
     }});
     assert!(catalog(&request).is_err());
     request["hub"]["plugins"] = json!([{
         "id":p::matter::MATTER_ID,"name":"Bridge","version":offer.version,"enabled":true,
-        "running":true,"manifest":{"fork_source":true}
+        "running":true,"manifest":{"official_source":true,"homepage":offer.homepage}
     }]);
     assert!(catalog(&request).is_ok());
     for receipt in [

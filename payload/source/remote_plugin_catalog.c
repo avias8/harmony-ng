@@ -1,4 +1,5 @@
 #define _GNU_SOURCE
+#include "harmony_limits.h"
 #include "remote_plugin_catalog.h"
 #include "remote_plugin_pkg.h"
 #include "http_util.h"
@@ -22,11 +23,9 @@
  * unsigned and their entries marked "verified": false; a package is always checked against the
  * catalog's SHA-256. */
 
-#define CATALOG_MAX_BYTES   (256L * 1024)
 #define CATALOG_MAX_MS      20000
 #define PACKAGE_MAX_MS      120000
 #define CACHE_MAX_AGE_S     600
-#define REPOS_MAX           8
 
 static pthread_mutex_t s_lock = PTHREAD_MUTEX_INITIALIZER;
 
@@ -180,6 +179,14 @@ static cJSON *clean_entry(const cJSON *p, const char *repo, int verified) {
     cJSON_ArrayForEach(x, plist) {
         if (cJSON_IsString(x) && strlen(x->valuestring) < 32 && cJSON_GetArraySize(pa) < RPKG_PERMISSIONS_MAX)
             cJSON_AddItemToArray(pa, cJSON_CreateString(x->valuestring));
+    }
+    const cJSON *hub = cJSON_GetObjectItemCaseSensitive(p, "plugins");
+    if (cJSON_IsArray(hub)) {
+        cJSON *ha = cJSON_AddArrayToObject(e, "plugins");
+        cJSON_ArrayForEach(x, hub) {
+            if (cJSON_IsString(x) && strlen(x->valuestring) < 64 && cJSON_GetArraySize(ha) < RPKG_PLUGINS_MAX)
+                cJSON_AddItemToArray(ha, cJSON_CreateString(x->valuestring));
+        }
     }
     cJSON_AddStringToObject(e, "repository", repo);
     cJSON_AddBoolToObject(e, "verified", verified);

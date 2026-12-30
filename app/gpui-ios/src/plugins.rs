@@ -1,15 +1,13 @@
 //! Plugins on the Hub: what it has, what it can get, install, update and remove (docs/PLUGINS.md),
 //! in step with the desktop setup app's plugin library (`app/desktop/src/plugins.rs` and
 //! `hng_core::hub::plugins` on `app/desktop-gpui`). Both apps read the same catalog,
-//! `app/plugins/plugins.json`, and use the shared library model and source checks in
-//! `hng-plugins`. The phone supplies its own HTTP transport.
+//! `hng-plugins` (from the Hub's signed official catalog). The phone supplies its own HTTP transport.
 //!
 //! - **Sign-in.** A plugin runs as root, so the Hub refuses installs while its authentication is
 //!   off (`403`). The phone already holds an admin token for a Hub with sign-in on; a Hub with it
 //!   off is offered to turn it on with an admin account made here.
-//! - **The library.** The plugins built into the app ([`built_in`]: pinned download URLs and
-//!   SHA-256s), then the Hub's marketplace, then what the Hub has that neither lists, merged by id,
-//!   the first list winning ([`library`]).
+//! - **The library.** The Hub's marketplace (official signed catalog plus community repos), then
+//!   what the Hub has that neither lists, merged by id ([`hng_plugins::library`]).
 //! - **Install and update** are the same request: the Hub downloads the archive itself and checks
 //!   its SHA-256, so the phone needs no TLS client. It needs the unpacked size plus [`RESERVE`]
 //!   free; [`fits`] checks that first.
@@ -28,7 +26,7 @@ use hng_plugins::shown_size;
 use hng_plugins::{Installed, RESERVE, Storage, compare_versions};
 use hng_plugins::{PS3_BD_REMOTE_ID, api, pair};
 #[cfg(test)]
-use hng_plugins::{Pairing, built_in, library};
+use hng_plugins::{Pairing, library};
 use pair::apple_tv::{self, Inventory};
 
 /// The Hub may spend two minutes fetching an archive before unpacking it.
@@ -198,7 +196,7 @@ pub fn install(hub: &Hub, offer: &Offer) -> Result<(), PluginError> {
     if hng_plugins::fits(offer,current.storage).is_err() {
         return Err(HubError::Bad("Not enough space. Refresh the plugin list.".into()).into());
     }
-    if !hng_plugins::library(vec![offer.clone()], vec![], &current)
+    if !hng_plugins::library(vec![offer.clone()], &current)
         .iter()
         .any(|e| e.id() == offer.id && e.can_install())
     {
@@ -330,8 +328,19 @@ mod tests {
             plugins,
             storage: None,
         };
-        let check = |on_hub: &OnHub| matter_on_hub(&hng_plugins::release_library(vec![], on_hub));
-        match check(&hub(Some("v4"), true, vec![])) {
+        let matter = |compatible: bool, reason: Option<&str>| {
+            let mut o = official_offer(hng_plugins::matter::MATTER_ID, "0.4.0");
+            o.compatible = compatible;
+            o.incompatible_reason = reason.map(str::to_owned);
+            o
+        };
+        let check = |market: Vec<Offer>, on_hub: &OnHub| {
+            matter_on_hub(&hng_plugins::release_library(market, on_hub))
+        };
+        match check(
+            vec![matter(true, None)],
+            &hub(Some("v4-time64"), true, vec![]),
+        ) {
             Some(MatterOnHub::Missing(offer)) => {
                 assert_eq!(offer.id, hng_plugins::matter::MATTER_ID);
                 assert_eq!(
@@ -342,19 +351,28 @@ mod tests {
             other => panic!("{other:?}"),
         }
         assert_eq!(
-            check(&hub(
-                Some("v4"),
-                true,
-                vec![installed(hng_plugins::matter::MATTER_ID, "0.3.1")]
-            )),
+            check(
+                vec![matter(true, None)],
+                &hub(
+                    Some("v4-time64"),
+                    true,
+                    vec![installed(hng_plugins::matter::MATTER_ID, "0.4.0")]
+                )
+            ),
             Some(MatterOnHub::Installed)
         );
         assert!(matches!(
-            check(&hub(Some("v4"), false, vec![])),
+            check(
+                vec![matter(false, Some("This plugin needs IPv6"))],
+                &hub(Some("v4-time64"), false, vec![])
+            ),
             Some(MatterOnHub::CannotRun(why)) if why.contains("IPv6")
         ));
         assert!(matches!(
-            check(&hub(None, true, vec![])),
+            check(
+                vec![matter(false, Some("This Hub cannot run it"))],
+                &hub(None, true, vec![])
+            ),
             Some(MatterOnHub::CannotRun(_))
         ));
     }
@@ -370,7 +388,6 @@ mod tests {
         });
         let entries = library(
             vec![offered],
-            vec![],
             &OnHub {
                 resources: Default::default(),
                 platform: Some("v4".into()),
@@ -394,31 +411,69 @@ mod tests {
         assert!(market_offers(&invalid).is_empty());
     }
 
-    #[test]
-    fn the_catalog_is_the_desktop_apps() {
-        let list = built_in();
-        assert_eq!(list[0].id, "harmony-matter", "Matter comes first");
-        assert_eq!(list[0].version, "0.3.1");
-        assert_eq!(
-            list[0].sha256,
-            "e7d99a938537f8f4fb61ca4b8f3adf66d35e93ca1c0c06fbc035d161c4971e9d"
-        );
-        assert_eq!(list[0].pairing, Some(Pairing::Matter));
-        let apple = list.iter().find(|o| o.id == "apple-tv").unwrap();
-        assert_eq!(apple.version, "1.1.2");
-        assert_eq!(
-            apple.sha256,
-            "4d3cd6939b7a16c2b95b0f541f97e6e00eda4350aa02042cd658be1d833ca9bf"
-        );
-        assert!(apple.download_url.starts_with(
-            "https://github.com/avias8/harmony-ng-plugins/releases/download/apple-tv-v"
-        ));
-        for o in &list {
-            assert_eq!(o.sha256.len(), 64, "{}", o.id);
-            assert!(o.sha256.chars().all(|c| c.is_ascii_hexdigit()), "{}", o.id);
-            assert!(o.download_url.starts_with("https://"), "{}", o.id);
-            assert!(o.unpacked_bytes.is_some(), "{}: fits needs it", o.id);
+    fn official_offer(id: &str, version: &str) -> Offer {
+        Offer {
+            id: id.into(),
+            kind: hng_plugins::Kind::Device,
+            name: id.into(),
+            version: version.into(),
+            description: String::new(),
+            download_url: format!(
+                "https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/{id}-v{version}/{id}-plugin-v4-time64.tar.gz"
+            ),
+            sha256: "a".repeat(64),
+            compatible: true,
+            incompatible_reason: None,
+            unpacked_bytes: Some(if id == "harmony-matter" {
+                2_168_993
+            } else {
+                74_549
+            }),
+            pairing: (id == "harmony-matter").then_some(Pairing::Matter),
+            homepage: Some(format!(
+                "https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/{id}"
+            )),
+            author: Some("Harmony-NG".into()),
+            source: hng_plugins::Source::Official,
         }
+    }
+
+    #[test]
+    fn the_catalog_orders_official_matter_first() {
+        let raw = serde_json::json!({"marketplace":[
+            {"id":"apple-tv","name":"Apple TV","version":"1.1.4","kind":"device","verified":true,"compatible":true,
+             "repository":hng_plugins::api::OFFICIAL_CATALOG,
+             "homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/apple-tv",
+             "download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v1.1.4/apple-tv-plugin-v4-time64.tar.gz",
+             "sha256":"e69db89d27fc6499e74eb55d914e705d41a2ef3cd30854068bf9c44e11eaed2d"},
+            {"id":"harmony-matter","name":"Matter bridge","version":"0.4.0","verified":true,"compatible":true,
+             "repository":hng_plugins::api::OFFICIAL_CATALOG,
+             "homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter",
+             "download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz",
+             "sha256":"436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4"}
+        ]});
+        let list = market_offers(&raw);
+        let on_hub = OnHub {
+            resources: Default::default(),
+            platform: Some("v4-time64".into()),
+            ipv6_available: true,
+            bundled: vec![],
+            plugins: vec![],
+            storage: None,
+        };
+        let entries = hng_plugins::release_library(list, &on_hub);
+        assert_eq!(entries[0].id(), "harmony-matter", "Matter comes first");
+        assert_eq!(
+            entries[0].offer.as_ref().unwrap().pairing,
+            Some(Pairing::Matter)
+        );
+        let apple = entries.iter().find(|e| e.id() == "apple-tv").unwrap();
+        assert!(apple
+            .offer
+            .as_ref()
+            .unwrap()
+            .download_url
+            .starts_with("https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/apple-tv-v"));
     }
 
     #[test]
@@ -430,28 +485,31 @@ mod tests {
     }
 
     #[test]
-    fn the_library_merges_by_id_built_in_first() {
+    fn the_library_orders_official_matter_first_and_merges_installed() {
         let on_hub = OnHub {
             resources: Default::default(),
-            platform: Some("v4".into()),
+            platform: Some("v4-time64".into()),
             ipv6_available: true,
             bundled: vec![],
             plugins: vec![
-                installed("harmony-matter", "0.0.9"),
+                installed("harmony-matter", "0.3.1"),
                 installed("local-only", "1.0.0"),
             ],
             storage: None,
         };
         let entries = library(
-            vec![offer("harmony-matter", "0.1.0")],
-            vec![offer("hue", "2.0.0"), offer("harmony-matter", "9.9.9")],
+            vec![
+                offer("hue", "2.0.0"),
+                offer("harmony-matter", "9.9.9"),
+                official_offer("harmony-matter", "0.4.0"),
+            ],
             &on_hub,
         );
         let ids: Vec<&str> = entries.iter().map(Entry::id).collect();
         assert_eq!(ids, ["harmony-matter", "hue", "local-only"]);
         assert_eq!(
             hng_plugins::text::row_line(&entries[0]),
-            "Installed, version 0.0.9 · 0.1.0 is available"
+            "Installed, version 0.3.1 · 0.4.0 is available"
         );
         assert_eq!(
             hng_plugins::text::install_button(&entries[0]),

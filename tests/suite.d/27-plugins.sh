@@ -4,6 +4,10 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_ble_adv_p
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_plugin_config" "$SCRIPT_DIR/test_plugin_config.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_config"
 # the official plugin catalog's keys verify that catalog only, never firmware
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -DOTA_EXTRA_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_pubkey.txt")" -DOTA_EXTRA_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_catalog_pubkey.txt")" -DOTA_EXTRA_PLUGIN_CATALOG_PUBKEY="$(cat "$SCRIPT_DIR/ota_test_plugin_catalog_pubkey.txt")" -o "$BUILD_DIR/test_plugin_catalog_keys" "$SCRIPT_DIR/test_plugin_catalog_keys.c" "$REPO_ROOT/payload/source/ota_verify.c" "$REPO_ROOT/payload/source/tweetnacl.c" "$REPO_ROOT/payload/source/sha256.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_plugin_catalog_keys"
+# the sliders and selects of a manifest: refused entries, the step a value is moved to
+build_test -Wall -Wextra -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_cmd_control" "$SCRIPT_DIR/test_cmd_control.c" "$REPO_ROOT/payload/source/cJSON.c" -lm && "$BUILD_DIR/test_cmd_control"
+# hub_rf adds them to its device list, and notices a manifest that changed
+build_test -Wall -Wextra -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$REPO_ROOT/payload/source" -DHARMONY_PLUGIN_ROOT="\"$BUILD_DIR/rf_controls_root\"" -o "$BUILD_DIR/test_rf_plugin_controls" "$SCRIPT_DIR/test_rf_plugin_controls.c" "$REPO_ROOT"/payload/source/{rf_plugin_controls,cJSON}.c -lm && "$BUILD_DIR/test_rf_plugin_controls"
 # plugin sockets in a short folder of this checkout (a socket path has 108 bytes); a 3 s
 # SIGTERM grace keeps the test short
 PLUGIN_TEST_RUN="/tmp/hhp-$(printf '%s' "$BUILD_DIR" | sha1sum | cut -c1-8)-t"
@@ -21,6 +25,10 @@ python3 "$SCRIPT_DIR/test_plugin_hub_name.py"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_net_discover" "$SCRIPT_DIR/test_net_discover.c" "$REPO_ROOT/payload/source/net_discover.c" && "$BUILD_DIR/test_net_discover"
 python3 "$SCRIPT_DIR/test_pair_session.py"
 python3 "$SCRIPT_DIR/test_plugin_datagrams.py"
+# the setup page of a plugin and the calls it makes
+python3 "$SCRIPT_DIR/test_plugin_setup.py"
+# sliders and selects of a plugin device: what the plugin receives, what is refused, what a save keeps
+python3 "$SCRIPT_DIR/test_plugin_controls.py"
 # the events a manifest names reach the plugin (command_sent, device_state, activity_state, config_changed), the links between devices
 python3 "$SCRIPT_DIR/test_plugin_events.py"
 # their sender: the longest event, a burst to a plugin that reads, one that does not read

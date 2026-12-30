@@ -160,7 +160,7 @@ impl Companion {
         }
         let Some(hub) = self.hub.as_ref() else { return };
         if self.client.is_none() {
-            let raw = serde_json::json!({"platform":"v4","ipv6_available":true,"plugins":[{"id":matter::MATTER_ID,"name":"Matter","version":"0.3.1","enabled":true,"running":true}]});
+            let raw = serde_json::json!({"platform":"v4-time64","ipv6_available":true,"plugins":[{"id":matter::MATTER_ID,"name":"Matter","version":"0.4.0","enabled":true,"running":true,"manifest":{"official_source":true}}]});
             let installed = OnHub::inventory(&raw).unwrap();
             page.catalog = Some(Catalog {
                 entries: p::release_library(vec![], &installed),
@@ -299,9 +299,22 @@ impl Companion {
             body = body.child(small("Checking the Hub… Keep Companion open."))
         } else if let Some(c) = &page.catalog {
             if c.offline && !self.demo() {
-                body = body.child(small(
-                    "Marketplace unavailable. Showing built-in and installed plugins.",
-                ))
+                body = body.child(
+                    line()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(small(
+                            "The Hub could not read the official plugin catalog. Check its internet connection and try again. Showing installed plugins.",
+                        ))
+                        .child(button(
+                            "plugins-retry-catalog",
+                            "Try again",
+                            Style::Normal,
+                            !page.busy,
+                            cx,
+                            |this, _, cx| this.fetch_plugins(false, cx),
+                        )),
+                )
             }
             if let Some((e, a)) = &page.confirm {
                 let warning = if *a == Change::Remove {
@@ -557,13 +570,16 @@ mod tests {
     use super::*;
     use api::tests::plugin_fixture;
     const STATUS: &str = r#"{"hub_id":"desk","role":"admin"}"#;
-    const EMPTY: &str = r#"{"platform":"v4","ipv6_available":true,"plugins":[]}"#;
-    const BRIDGE: &str = r#"{"platform":"v4","ipv6_available":true,"plugins":[{"id":"harmony-matter","name":"Matter","version":"0.3.1","enabled":true,"running":true}]}"#;
+    const EMPTY: &str = r#"{"platform":"v4-time64","ipv6_available":true,"plugins":[]}"#;
+    const BRIDGE: &str = r#"{"platform":"v4-time64","ipv6_available":true,"plugins":[{"id":"harmony-matter","name":"Matter","version":"0.4.0","enabled":true,"running":true,"manifest":{"official_source":true}}]}"#;
+    const MARKET: &str = r#"{"marketplace":[{"id":"harmony-matter","name":"Matter bridge","version":"0.4.0","compatible":true,"verified":true,"repository":"https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json","homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter","download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz","sha256":"436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4"}]}"#;
+    const MARKET_INCOMPAT: &str = r#"{"marketplace":[{"id":"harmony-matter","name":"Matter bridge","version":"0.4.0","compatible":false,"incompatible_reason":"Needs IPv6","verified":true,"repository":"https://raw.githubusercontent.com/Harmony-NG/harmony-ng-plugins/main/repository.json","homepage":"https://github.com/Harmony-NG/harmony-ng-plugins/tree/main/harmony-matter","download_url":"https://github.com/Harmony-NG/harmony-ng-plugins/releases/download/harmony-matter-v0.4.0/harmony-matter-plugin-v4-time64.tar.gz","sha256":"436d211fd83ba9356d7e6455c0b2297ab2ac24d3b4039495dfb6b4c4f2d987a4"}]}"#;
     const ACK: &str = r#"{"ok":true}"#;
 
     fn entry(raw: &str) -> Entry {
         let hub = OnHub::inventory(&serde_json::from_str(raw).unwrap()).unwrap();
-        p::release_library(vec![], &hub)
+        let market = p::api::read_marketplace(200, MARKET.as_bytes()).unwrap();
+        p::release_library(market, &hub)
             .into_iter()
             .find(|e| e.id() == matter::MATTER_ID)
             .unwrap()
@@ -576,12 +592,12 @@ mod tests {
             (ACK, EMPTY, false),
             ("{", EMPTY, false),
         ] {
-            let mut responses = vec![STATUS, EMPTY, "{}", EMPTY, "{}", STATUS, reply];
+            let mut responses = vec![STATUS, EMPTY, MARKET, EMPTY, MARKET, STATUS, reply];
             if reply == ACK {
                 responses.push(installed);
             }
             if ok {
-                responses.extend([STATUS, BRIDGE, "{}", STATUS]);
+                responses.extend([STATUS, BRIDGE, MARKET, STATUS]);
             }
             let (client, worker) = plugin_fixture(responses);
             let result = client.change_plugin("desk", Some((entry(EMPTY), Change::Install)));
@@ -603,7 +619,7 @@ mod tests {
             r#"{"hub_id":"desk","role":"user"}"#,
             r#"{"hub_id":"desk","role":"admin","auth_enabled":false}"#,
         ] {
-            let (client, worker) = plugin_fixture(vec![STATUS, EMPTY, "{}", EMPTY, "{}", last]);
+            let (client, worker) = plugin_fixture(vec![STATUS, EMPTY, MARKET, EMPTY, MARKET, last]);
             assert!(client
                 .change_plugin("desk", Some((entry(EMPTY), Change::Install)))
                 .is_err());
@@ -613,8 +629,11 @@ mod tests {
                 .iter()
                 .all(|(r, _)| r.starts_with("GET ")));
         }
-        let (client, worker) =
-            plugin_fixture(vec![STATUS, r#"{"platform":"v4","plugins":[]}"#, "{}"]);
+        let (client, worker) = plugin_fixture(vec![
+            STATUS,
+            r#"{"platform":"v4-time64","plugins":[]}"#,
+            MARKET_INCOMPAT,
+        ]);
         assert!(client
             .change_plugin("desk", Some((entry(EMPTY), Change::Install)))
             .is_err());
@@ -625,7 +644,7 @@ mod tests {
     fn reopening_pairing_requires_a_running_bridge_after_restart() {
         for after in [BRIDGE, EMPTY] {
             let (client, worker) = plugin_fixture(vec![
-                STATUS, BRIDGE, "{}", STATUS, ACK, STATUS, after, "{}", STATUS,
+                STATUS, BRIDGE, MARKET, STATUS, ACK, STATUS, after, MARKET, STATUS,
             ]);
             let result = client.change_plugin("desk", Some((entry(BRIDGE), Change::Restart)));
             assert_eq!(result.is_ok(), after == BRIDGE);

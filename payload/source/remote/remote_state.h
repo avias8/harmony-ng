@@ -43,6 +43,7 @@ extern "C" {
 #define FB_BLANK_SYSFS          "/sys/class/graphics/fb0/blank"
 #define BACKLIGHT_SYSFS         "/sys/class/backlight/ap3156_backlight/brightness"
 #define BTN_LED_SYSFS           "/sys/class/leds/tps6507x:white/brightness"
+#define BTN_LED_MAX_SYSFS       "/sys/class/leds/tps6507x:white/max_brightness"
 #define BTN_EVENT_DEV           "/dev/input/event0"
 #define GYRO_EVENT_DEV          "/dev/input/event1"
 #define TOUCH_EVENT_DEV         "/dev/input/event2"
@@ -103,11 +104,23 @@ typedef enum {
     VIEW_NUMPAD,         /* the running activity's number pad, right of its commands */
     VIEW_FAVORITES,      /* the running activity's 3x4 favorites grid */
     VIEW_GESTURES,       /* the running activity's gesture screen, pulled up from its commands */
-    VIEW_MUSIC,          /* the activity list's Music page: only a page of ui_top_nav_pages(), never
-                            g_current_view, which is VIEW_ACTIVITIES on both (ui_current_page()) */
+    VIEW_PAGE_2,         /* the activity list's further pages: only pages of ui_top_nav_pages(), never */
+    VIEW_PAGE_3,         /* g_current_view, which is VIEW_ACTIVITIES on all (ui_current_page()) */
+    VIEW_PAGE_4,
     VIEW_APP,            /* the app of a remote plugin as a main page (remote_plugin_app.c) */
     VIEW_COUNT
 } ui_view_t;
+
+_Static_assert(VIEW_PAGE_4 - VIEW_PAGE_2 + 2 == RF_ACT_PAGES_MAX, "a view for each page of the activity list");
+/* Which page of the activity list a view is, -1 none */
+static inline int home_page_index(int view) {
+    return view == VIEW_ACTIVITIES ? 0 : view >= VIEW_PAGE_2 && view <= VIEW_PAGE_4 ? view - VIEW_PAGE_2 + 1 : -1;
+}
+static inline ui_view_t home_page_view(int index) {
+    return index > 0 ? (ui_view_t)(VIEW_PAGE_2 + index - 1) : VIEW_ACTIVITIES;
+}
+#define TOP_NAV_MAX (RF_ACT_PAGES_MAX + 6) /* ui_top_nav_pages(): the pages of the activity list, an app, the
+                                              activity, its number pad and favourites, devices, settings */
 
 typedef enum {
     SETTINGS_VIEW_CATEGORIES = 0,
@@ -132,14 +145,15 @@ typedef struct {
     char name[48];
     char type_str[24];
     char icon_path[128];
-    bool music;           /* RF_ACT_FLAG_MUSIC */
+    uint8_t page;         /* its page of the list, 0.. without a gap: a page of the Hub, else 0 Watch, 1 Music */
 } activity_item_t;
 
+#undef MAX_ACTIVITIES
 #define MAX_ACTIVITIES    RF_MAX_ACTIVITIES
 #define MAX_RF_ACTIVITIES RF_MAX_ACTIVITIES
 #define MAX_RF_DEVICES    RF_MAX_DEVICES
 #define MAX_RF_BUTTONS    RF_BUTTON_LIST_MAX   /* rf_proto.h: the most a push can carry */
-#define MAX_RF_STEPS      64
+#define MAX_RF_STEPS      RF_STEP_LIST_MAX
 /* PwrOff, the Hub's start/stop and Help keys (RF_BUTTON_TRIGGERS_MAX, 15), then its Sleep Timer keys */
 #define MAX_ACT_TRIGGERS  (1 + 15 + RF_SLEEP_TRIGGERS_MAX)
 #define MAX_CONFIRM_KEYS  RF_CONFIRM_KEYS_MAX /* rf_proto.h: the Hub sends no more */
@@ -153,6 +167,7 @@ typedef struct {
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
     uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
     uint16_t nav_keys[RF_NAV_ROLE_COUNT]; /* its physical navigation keys (RF_ACT_FLAG_NAV_KEYS), 0 none */
+    char start_app[RF_PLUGIN_ID_MAX + 1]; /* the app it opens with (RF_MSG_ACT_APP), "" none */
 } rf_activity_t;
 
 typedef struct {
@@ -241,7 +256,20 @@ extern volatile bool g_rf_link_connected;
 extern volatile int g_pairing_state;
 extern uint8_t g_paired_hub_addr[4];
 extern uint8_t g_remote_own_addr[4];
-extern bool g_unpair_confirm_active;
+/* Where the unpair of the pairing screen stands. The pairing goes only once the Hub confirmed, or
+ * when the user says so twice after it did not answer (remote_rf.c) */
+typedef enum {
+    UNPAIR_OFF = 0,
+    UNPAIR_CONFIRM,   /* asks whether to unpair */
+    UNPAIR_ASKING,    /* the Hub is asked; goes on when the user leaves the screen */
+    UNPAIR_NO_ANSWER, /* nothing was deleted: try again, or unpair anyway */
+    UNPAIR_FORCE      /* asks whether to unpair without the Hub */
+} unpair_step_t;
+extern volatile unpair_step_t g_unpair_step;
+/* One of the three questions is on the screen */
+static inline bool unpair_prompt_open(void) {
+    return g_unpair_step == UNPAIR_CONFIRM || g_unpair_step == UNPAIR_NO_ANSWER || g_unpair_step == UNPAIR_FORCE;
+}
 
 extern bool g_update_config_available;
 extern bool g_update_ota_available;
@@ -309,6 +337,11 @@ extern int g_selected_device_cmd;
 extern int g_numpad_sel; /* the number pad key the rocker and OK act on */
 extern rf_activity_t g_rf_activities[MAX_RF_ACTIVITIES];
 extern int g_rf_activity_count;
+/* The Hub's pages of the activity list (RF_MSG_ACT_PAGE), none: Watch and Music */
+typedef struct { char name[RF_ACT_PAGE_NAME_SIZE]; uint32_t activities; } rf_act_page_t;
+extern rf_act_page_t g_rf_act_pages[RF_ACT_PAGES_MAX];
+extern int g_rf_act_page_count;
+extern const char *g_home_page_names[RF_ACT_PAGES_MAX]; /* of activity_item_t.page, with pages of the Hub */
 extern rf_device_t g_rf_devices[MAX_RF_DEVICES];
 extern int g_rf_device_count;
 extern rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
@@ -420,7 +453,8 @@ extern int g_act_trigger_count;
 extern bool g_gyro_enabled;
 extern int g_deep_standby_min;
 extern int g_btn_backlight_mode;
-enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_COUNT };
+extern int g_btn_backlight_level;
+enum { BATTERY_DISPLAY_ICON, BATTERY_DISPLAY_PERCENT, BATTERY_DISPLAY_FILLED, BATTERY_DISPLAY_LEVEL, BATTERY_DISPLAY_COUNT };
 extern int g_battery_display;
 enum { CLOCK_FORMAT_24H, CLOCK_FORMAT_12H, CLOCK_FORMAT_COUNT };
 extern int g_clock_format;
@@ -437,7 +471,7 @@ extern int g_brightness_val;
 extern bool g_confirm_activity;
 extern int g_home_layout;            /* HOME_LAYOUT_*: the theme's, or the user's choice */
 extern char g_app_page[17];         /* the id of the app that is a main page, "" none */
-extern bool g_activity_pages;        /* a Watch and a Music page instead of one activity list */
+extern bool g_activity_pages;        /* pages instead of one activity list: the Hub's, else Watch and Music */
 extern int g_activity_order;         /* ACTIVITY_ORDER_*: the web UI's order, or most used first */
 extern int g_font_size;              /* RF_FONT_NORMAL / _LARGE / _XLARGE */
 enum { ROW_SIZE_NORMAL, ROW_SIZE_LARGE, ROW_SIZE_XLARGE, ROW_SIZE_COUNT };
@@ -519,7 +553,7 @@ uint64_t get_wall_ms(void);
  * and its size limit: past it the file is renamed to <path>.1 (replacing the older one) and a new
  * one is started, so the two never hold more than twice the limit */
 #define REMOTE_UI_LOG "/tmp/remote_ui.log"
-#define REMOTE_UI_LOG_MAX (512L * 1024L)
+/* REMOTE_UI_LOG_MAX lives in harmony_limits.h. */
 /* Rotates path as above when stdout is that file and it is past max_bytes; true when rotated */
 bool remote_log_rotate(const char *path, long max_bytes);
 extern volatile uint64_t g_suspended_ms;
@@ -564,12 +598,17 @@ bool rf_key_requires_confirm(uint16_t rf_code);
 bool rf_activity_key_requires_confirm(uint16_t rf_code);
 bool activity_numpad_enabled(void);
 /* The key (RF code) that does a navigation role (RF_NAV_ROLE_*) now: the running activity's, or
- * the no-activity keys. With the touch screen off, and in Settings and Pairing, a role without a key
- * falls back to its old Physical Button Nav key (rf_nav_legacy_key()) when no other role has it. */
+ * the no-activity keys. With the touch screen off, and in the views of nav_keys_local_view(), every
+ * role has a key this model has: its old Physical Button Nav key (rf_nav_legacy_key()) when the
+ * remote has it and no other role does, else a key of the D-pad, OK and Back. */
 uint16_t nav_role_key(int role);
 /* The role the key (RF code) does now, -1 for none: then it goes to the Hub. With the touch screen off,
- * and in Settings and Pairing, the Back key goes back when no role has it. */
+ * the Back key goes back when no role has it; in the views of nav_keys_local_view() the D-pad and OK
+ * do their role too. */
 int nav_role_of_key(uint16_t rf_code);
+/* Settings, Pairing and "Remote not paired": the keys drive them whatever the configuration, as they
+ * are the way back from a wrong one */
+bool nav_keys_local_view(void);
 /* whether the context has navigation keys of its own (the old switch counts): the screen then
  * shows a selection the keys move */
 bool nav_keys_active(void);
@@ -580,6 +619,8 @@ const char *nav_key_label(uint16_t rf_code);
 /* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
    caller falls back to the commands when that page is off */
 uint8_t activity_start_page(void);
+/* the app the running activity opens with (startApp in the remote map), "" none */
+const char *activity_start_app(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);

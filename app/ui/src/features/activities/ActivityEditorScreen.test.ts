@@ -78,10 +78,12 @@ function fakeHub(
   const posts: string[] = [];
   const slotOf = (path: string) => Number(new URLSearchParams(path.split('?')[1]).get('slot'));
   const http = {
+    baseUrl: '',
     get: vi.fn(async (path: string) => {
       if (path === '/api/inventory') return inventory;
       if (path === '/api/rf/status') return rfStatusFixture;
-      if (path === '/api/icons' || path === '/api/custom-icons') return [];
+      if (path === '/api/icons') return ['212.png'];
+      if (path === '/api/custom-icons') return [];
       if (path.startsWith('/api/rf-mapping')) {
         return structuredClone(options.maps?.[slotOf(path)] ?? { activities: {} });
       }
@@ -232,7 +234,7 @@ describe('ActivityEditorScreen, a new activity', () => {
     await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Device' }), '5');
     await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Command' }), 'Home');
     await userEvent.selectOptions(within(added).getByRole('combobox', { name: 'Press' }), 'hold');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review' }));
     expect(screen.getByText('Steps: 4 on, 0 off')).toBeInTheDocument();
     await next('Save activity');
@@ -309,7 +311,7 @@ describe('ActivityEditorScreen, a new activity', () => {
     await next();
     await next('Next: Buttons');
     await next('Next: Steps');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await next('Next: Review');
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await next('Save activity');
@@ -557,7 +559,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       within(kinds)
         .getAllByRole('option')
         .map((option) => option.textContent),
-    ).toEqual(['Command', 'Delay', 'Switched']);
+    ).toEqual(['Command', 'Wait', 'Switched']);
     expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }));
@@ -845,7 +847,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
   it('tests each Power Off sequence live', async () => {
     const { http } = open({ id: '-1' });
     await screen.findByText('Step 1 of 2');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
 
     expect(http.post).toHaveBeenCalledExactlyOnceWith(
@@ -856,8 +858,8 @@ describe('ActivityEditorScreen, an existing activity', () => {
 
     await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
     expect(screen.getByRole('button', { name: 'Test live' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(screen.getByRole('button', { name: 'Test live' }));
 
     expect(http.post).toHaveBeenLastCalledWith(
@@ -982,7 +984,7 @@ describe('ActivityEditorScreen, an existing activity', () => {
       'true',
     );
     expect(screen.getByText(/each time everything turns off, after the Hub/)).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
 
     await userEvent.click(screen.getByRole('tab', { name: 'When leaving Power Off' }));
     expect(screen.getByText(/once when you start any activity from Power Off/)).toBeVisible();
@@ -1450,7 +1452,7 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
   it('says that a Power Off entry has no name, which no step can give', async () => {
     const { saves } = open({ id: '-1' }, fakeHub([{ ...music, id: '-1', name: '' }]));
     await screen.findByText('Step 1 of 2');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(save());
 
     expect(await screen.findByText('The activity has no name.')).toBeInTheDocument();
@@ -1477,7 +1479,7 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
   it('drops an old refusal when Save opens a problem, which is then solved', async () => {
     open({ id: '2' }, fakeHub([music], { refuse: true }));
     await openStep('Steps');
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(save());
     await waitFor(() => expect(alert()).toBeInTheDocument());
 
@@ -1540,7 +1542,7 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
     const { saves } = open({ id: '-1' });
     await screen.findByText('Step 1 of 2');
     expect(save()).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Add a delay' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add a wait' }));
     await userEvent.click(save());
 
     expect(saves[0]).toMatchObject({ id: '-1', startSequence: [{ type: 'Delay', delay: 1000 }] });
@@ -1573,6 +1575,154 @@ describe('ActivityEditorScreen, Save on every step of an existing activity', () 
     expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('Music room');
     expect(save()).toBeEnabled();
     expect(back).not.toHaveBeenCalled();
+  });
+});
+
+describe('ActivityEditorScreen, the page on the remote', () => {
+  const on = (id: string, page?: string, order = Number(id)): Activity => ({
+    ...music,
+    id,
+    name: `Activity ${id}`,
+    order,
+    ...(page !== undefined && { page }),
+  });
+  const field = () => screen.getByRole('textbox', { name: 'Page on the remote' });
+  const chips = () =>
+    within(screen.getByRole('group', { name: 'Pages in use' })).getAllByRole('button');
+  const save = () => userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+  /** Activity 2 on a Hub with pages. */
+  async function edit(...stored: Activity[]) {
+    const hub = open({ id: '2' }, fakeHub(stored));
+    hub.store.snapshot = snapshotWith('activity_pages');
+    await screen.findByRole('textbox', { name: 'Page on the remote' });
+    return hub;
+  }
+
+  it('is not there on a Hub without pages, and a save keeps the stored one', async () => {
+    const { saves } = open({ id: '2' }, fakeHub([on('2', 'TV')]));
+    await userEvent.type(await screen.findByDisplayValue('Activity 2'), '!');
+    expect(screen.queryByRole('textbox', { name: 'Page on the remote' })).toBeNull();
+    await save();
+
+    expect(saves[0]).toMatchObject({ name: 'Activity 2!', page: 'TV' });
+  });
+
+  it('offers the pages in use, its own among them, and saves the one picked', async () => {
+    const { saves } = await edit(on('1', 'TV'), on('2', 'Theater'), on('3', 'Music'));
+    expect(chips().map((chip) => [chip.textContent?.trim(), chip.ariaPressed])).toEqual([
+      ['TV', 'false'],
+      ['Theater', 'true'],
+      ['Music', 'false'],
+    ]);
+
+    await userEvent.click(chips()[2]!);
+    expect(field()).toHaveValue('Music');
+    expect(chips()[1]).toHaveAttribute('aria-pressed', 'false');
+    await save();
+    expect(saves[0]).toMatchObject({ id: '2', page: 'Music' });
+  });
+
+  it('keeps the page when its chip is pressed again', async () => {
+    await edit(on('1', 'TV'), on('2', 'Theater'));
+    for (let press = 0; press < 2; press++) {
+      await userEvent.click(chips()[1]!);
+      expect(field()).toHaveValue('Theater');
+      expect(chips()[1]).toHaveAttribute('aria-pressed', 'true');
+    }
+  });
+
+  it('takes the activity off its page when the field is emptied', async () => {
+    const { saves } = await edit(on('1', 'TV'), on('2', 'Theater'));
+    await userEvent.clear(field());
+    expect(chips()[1]).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Without a page it is on the first one, TV.')).toBeInTheDocument();
+    await save();
+
+    expect(saves[0]).toMatchObject({ id: '2', page: '' });
+  });
+
+  it('says how to begin while no other activity has a page', async () => {
+    await edit(on('1'), on('2'));
+
+    expect(field()).toHaveAccessibleDescription(/^For example Movies/);
+    expect(screen.queryByRole('group', { name: 'Pages in use' })).toBeNull();
+  });
+
+  it('says that a fifth page leaves the activity on the first one', async () => {
+    await edit(
+      on('1', 'TV'),
+      on('2', '', 6),
+      on('3', 'Theater'),
+      on('4', 'Music'),
+      on('5', 'Kids'),
+    );
+    await userEvent.type(field(), 'Games');
+    expect(field()).toHaveAccessibleDescription(/^There are 4 pages already.*first one, TV\.$/);
+
+    await userEvent.clear(field());
+    await userEvent.type(field(), 'Kids');
+    expect(field()).toHaveAccessibleDescription(/^Up to 4 pages/);
+  });
+
+  it('names the page that an earlier activity pushes out, and follows its display order', async () => {
+    await edit(
+      on('1', 'TV'),
+      on('2', '', 0),
+      on('3', 'Theater'),
+      on('4', 'Music'),
+      on('5', 'Kids'),
+    );
+    await userEvent.type(field(), 'Games');
+    expect(field()).toHaveAccessibleDescription(
+      'Only 4 pages fit: Kids would not be shown, and its activities would be on the first one, Games.',
+    );
+
+    const more = screen.getByRole('button', { name: 'More: Display order' });
+    for (let order = 0; order < 6; order++) await userEvent.click(more);
+    expect(field()).toHaveAccessibleDescription(/^There are 4 pages already.*first one, TV\.$/);
+  });
+
+  it('says so for the fifth page of another activity too', async () => {
+    await edit(
+      ...['TV', 'Theater', 'Music', 'Kids', 'Games'].map((page, i) => on(`${i + 3}`, page)),
+      on('2', '', 9),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Games' }));
+
+    expect(field()).toHaveAccessibleDescription(/^There are 4 pages already.*first one, TV\.$/);
+  });
+
+  it('takes the spelling of the other activities when only the case differs', async () => {
+    const { saves } = await edit(on('1', 'TV'), on('2'));
+    await userEvent.type(field(), 'tv');
+    await save();
+
+    expect(field()).toHaveValue('TV');
+    expect(saves[0]).toMatchObject({ id: '2', page: 'TV' });
+  });
+
+  it('lets the only activity of a page rename it, with four pages in use', async () => {
+    await edit(on('1', 'TV'), on('2', 'Theater'), on('3', 'Music'), on('4', 'Kids'));
+    await userEvent.clear(field());
+    await userEvent.type(field(), 'Cinema');
+
+    expect(field()).toHaveAccessibleDescription(/^Up to 4 pages/);
+  });
+
+  it('refuses a name that is too long: not to the next step, and Save comes back to it', async () => {
+    const { saves } = await edit(on('1', 'TV'), on('2'));
+    await userEvent.type(field(), 'The Very Long Page Name');
+    expect(field()).toBeInvalid();
+    expect(field()).toHaveAccessibleDescription('This name is too long for the remote.');
+    await next();
+    expect(field()).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Inputs' }));
+    await save();
+    expect(await screen.findByText('The name of the page is too long.')).toBeInTheDocument();
+    expect(field()).toHaveFocus();
+    expect(saves).toEqual([]);
   });
 });
 

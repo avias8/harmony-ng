@@ -33,6 +33,7 @@ void orch_get_status(orch_status_t *out) {
     snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
     snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
 }
+int orch_activity_uses(const char *activity_id, const char *device_id) { (void)activity_id; (void)device_id; return 1; }
 /* the MQTT-type device path puts a button event on the daemon's bus */
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 /* HTTP/TCP devices (net_action.c): none in these tests */
@@ -52,6 +53,7 @@ static unsigned note_sent(const char *device, const char *ha_device, sr_kind_t k
     (void)device; (void)ha_device; (void)kind; (void)input; (void)macro;
     return 42;
 }
+cmd_value_result_t plugin_mgr_control_value(const char *plugin_id, const char *key_code, const cJSON *value, int at_save, cmd_control_value_t *out) { (void)plugin_id; (void)key_code; (void)value; (void)at_save; (void)out; return CMD_VALUE_PLAIN; }
 int plugin_mgr_is_on_demand(const char *plugin_id) { return plugin_id && strcmp(plugin_id, "ps5-wake") == 0; }
 int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, plugin_drop_fn drop, const char *req_id, unsigned seq) {
     (void)plugin_id;

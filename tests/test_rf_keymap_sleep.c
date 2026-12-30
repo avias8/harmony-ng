@@ -20,7 +20,8 @@
 int g_log_level = 3; /* hub_log.h: every line, as rf_keymap.c logs with RF_LOG */
 
 volatile bool g_running = true;
-uint64_t get_monotonic_ms(void) { return 0; }
+static uint64_t s_now_ms;
+uint64_t get_monotonic_ms(void) { return s_now_ms; }
 void mark_remote_slot_active(uint8_t slot) { (void)slot; }
 bool is_companion_slot(uint8_t slot) { (void)slot; return false; }
 /* a paired screen remote: the map stays cached until the test invalidates it */
@@ -87,6 +88,15 @@ static void use_map(const char *map) {
     write_file(s_map_path, map);
     write_file(s_act_path, "10\n");
     rf_keymap_invalidate_map(1);
+}
+
+static int s_open_app_calls;
+static uint8_t s_open_app_slot;
+static char s_open_app_id[32];
+static void note_open_app(uint8_t slot, const char *app) {
+    s_open_app_calls++;
+    s_open_app_slot = slot;
+    snprintf(s_open_app_id, sizeof(s_open_app_id), "%s", app);
 }
 
 int main(void) {
@@ -173,16 +183,95 @@ int main(void) {
     handled = rf_keymap_screen_button_action(1, "99", 0);
     expect(!handled && s_sleep_posts == 0, "an activity the map does not have");
 
+    /* a key bound to open an app: its remote opens it, once a press */
+    use_map("{\"activities\":{\"10\":{"
+            "\"Red\":{\"action\":\"open_app\",\"app\":\"weather\"},"
+            "\"Green\":{\"action\":\"open_app\",\"app\":\"Bad/Id\"},"
+            "\"Blue\":{\"action\":\"open_app\"},"
+            "\"Menu\":{\"type\":\"open_app\",\"app\":\"roon\"}},"
+            "\"-1\":{\"Info\":{\"action\":\"open_app\",\"app\":\"lyrion\"}}}}");
+    reset_counts();
+    dispatch_remote_button(1, "Red", "press", NULL);
+    expect(s_open_app_calls == 0, "no callback set: nothing happens");
+    rf_keymap_on_open_app(note_open_app);
+    dispatch_remote_button(1, "Red", "press", NULL);
+    dispatch_remote_button(1, "Red", "hold", NULL);
+    dispatch_remote_button(1, "Red", "release", NULL);
+    wait_posts(1);
+    expect(s_open_app_calls == 1 && s_open_app_slot == 1 && strcmp(s_open_app_id, "weather") == 0,
+           "a key opens its app once, not again while it is held");
+    expect(s_cmd_posts == 0 && s_sleep_posts == 0, "and sends no command");
+    dispatch_remote_button(1, "Red", "release", NULL);
+    expect(s_open_app_calls == 1, "a release whose press was lost opens nothing");
+    dispatch_remote_button(1, "Menu", "press", NULL);
+    expect(s_open_app_calls == 2 && strcmp(s_open_app_id, "roon") == 0, "the action named by its type");
+    dispatch_remote_button(1, "Info", "press", NULL);
+    expect(s_open_app_calls == 3 && strcmp(s_open_app_id, "lyrion") == 0, "a key of Off, in an activity that does not bind it");
+    write_file(s_act_path, "-1\n");
+    dispatch_remote_button(1, "Info", "press", NULL);
+    expect(s_open_app_calls == 4 && strcmp(s_open_app_id, "lyrion") == 0, "and with everything off");
+    write_file(s_act_path, "10\n");
+    dispatch_remote_button(1, "Green", "press", NULL);
+    dispatch_remote_button(1, "Blue", "press", NULL);
+    expect(s_open_app_calls == 4, "an invalid or missing app id opens nothing");
+    rf_key_result_t pressed;
+    rf_api_reason_t reason = rf_keymap_api_key(1, "Red", "tap", &pressed);
+    expect(reason == RF_API_UNBOUND && s_open_app_calls == 4, "a client's press opens nothing on the remote and says so");
+    use_map("{\"activities\":{\"10\":{"
+            "\"Red\":{\"action\":\"open_app\",\"app\":\"weather\","
+            "\"longPress\":{\"action\":\"open_app\",\"app\":\"roon\"},"
+            "\"doublePress\":{\"action\":\"open_app\",\"app\":\"lyrion\"}},"
+            "\"Green\":{\"action\":\"open_app\",\"app\":\"weather\"}}},"
+            "\"layers\":{\"10\":{\"Green\":{\"action\":\"open_app\",\"app\":\"doom\"}}}}");
+    s_open_app_calls = 0;
+    s_now_ms = 100000;
+    dispatch_remote_button(1, "Red", "press", NULL);
+    s_now_ms += 600;
+    rf_keymap_tick_disambig();
+    expect(s_open_app_calls == 1 && strcmp(s_open_app_id, "roon") == 0, "a long press opens its own app");
+    dispatch_remote_button(1, "Red", "release", NULL);
+    s_now_ms += 1000;
+    rf_keymap_tick_disambig();
+    expect(s_open_app_calls == 1, "once, and not the short press's too");
+    for (int i = 0; i < 2; i++) {
+        dispatch_remote_button(1, "Red", "press", NULL);
+        s_now_ms += 60;
+        dispatch_remote_button(1, "Red", "release", NULL);
+        s_now_ms += 60;
+    }
+    s_now_ms += 1000;
+    rf_keymap_tick_disambig();
+    expect(s_open_app_calls == 2 && strcmp(s_open_app_id, "lyrion") == 0, "a double press too");
+    dispatch_remote_button(1, "Red", "press", NULL);
+    s_now_ms += 60;
+    dispatch_remote_button(1, "Red", "release", NULL);
+    s_now_ms += 1000;
+    rf_keymap_tick_disambig();
+    expect(s_open_app_calls == 3 && strcmp(s_open_app_id, "weather") == 0, "and the short press of such a key");
+    expect(rf_keymap_layer_set(1, 1, NULL) == RF_API_OK, "a key layer on");
+    dispatch_remote_button(1, "Green", "press", NULL);
+    expect(s_open_app_calls == 4 && strcmp(s_open_app_id, "doom") == 0, "its key opens the layer's app");
+    rf_keymap_layer_set(1, 0, NULL);
+    dispatch_remote_button(1, "Green", "release", NULL);
+    s_now_ms = 0;
+
     /* the device whose state the remote shows (rf_receiver.c) */
     char vol[64];
     expect(!rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && !vol[0], "VolumeUp not bound: no volume device");
     use_map("{\"activities\":{\"10\":{\"VolumeUp\":{\"deviceId\":\"4\",\"command\":\"VolumeUp\"}},"
             "\"11\":{\"VolumeUp\":{\"action\":\"sleep_timer\",\"minutes\":5}},"
             "\"12\":{\"Red\":{\"deviceId\":\"4\",\"command\":\"Red\"}},"
-            "\"-1\":{\"VolumeUp\":{\"action\":\"device_cmd\",\"deviceId\":\"7\",\"command\":\"VolumeUp\"}}}}");
+            "\"13\":{\"VolumeUp\":{\"action\":\"activity_start\",\"deviceId\":\"4\",\"command\":\"VolumeUp\"}},"
+            "\"-1\":{\"VolumeUp\":{\"action\":\"device_cmd\",\"deviceId\":\"7\",\"command\":\"VolumeUp\"}}},"
+            "\"layers\":{\"10\":{\"VolumeUp\":{\"deviceId\":\"6\",\"command\":\"VolumeUp\"}}}}");
     expect(rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "4") == 0, "the volume device is the activity's own binding");
     expect(!rf_keymap_volume_device(1, "11", vol, sizeof(vol)), "VolumeUp bound to something else than a device command: none");
     expect(rf_keymap_volume_device(1, "12", vol, sizeof(vol)) && strcmp(vol, "7") == 0, "an activity without the key: the fallback's");
+    expect(!rf_keymap_volume_device(1, "13", vol, sizeof(vol)), "another action that names a device: none");
+    expect(rf_keymap_layer_set(1, 1, NULL) == RF_API_OK && rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "6") == 0,
+           "the key layer comes first");
+    expect(rf_keymap_layer_set(1, 0, NULL) == RF_API_OK && rf_keymap_volume_device(1, "10", vol, sizeof(vol)) && strcmp(vol, "4") == 0,
+           "and with the layer off the activity's own binding is back");
 
     unlink(s_map_path);
     unlink(s_act_path);

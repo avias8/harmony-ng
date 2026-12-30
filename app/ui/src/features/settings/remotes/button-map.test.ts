@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { setLocale } from '../../../lib/i18n/index.svelte';
 import type { Activity, Device, RemoteSlotMap } from '../../../lib/services/types';
 import {
+  actionKindOf,
   buildAction,
   emptyButtonMap,
   formFor,
@@ -161,9 +162,50 @@ describe('button-map', () => {
     expect(
       buildAction(form({ action: 'sleep_timer', sleepMinutes: '30' }), { devices, existing }),
     ).toEqual({ type: 'sleep_timer', action: 'sleep_timer', minutes: 30 });
+    expect(
+      buildAction(form({ action: 'open_app', app: 'weather' }), { devices, existing }),
+    ).toEqual({ type: 'open_app', action: 'open_app', app: 'weather' });
     // A script binding comes from elsewhere: the editor keeps it as it is.
     const script = { type: 'script', script: 'lights.sh' };
     expect(buildAction(form({ action: 'script' }), { devices, existing: script })).toEqual(script);
+  });
+
+  it('names the app a key opens, by its id when it is not on the remote', () => {
+    const key = { action: 'open_app', app: 'weather' };
+    const apps = [{ id: 'weather', name: 'Weather' }];
+    expect(summarizeBinding(key, { ...names, apps })).toBe('Open an app: Weather');
+    expect(summarizeBinding(key, { ...names, apps: [] })).toBe('Open an app: weather');
+    expect(
+      summarizeBinding(
+        { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Mute', longPress: key },
+        { ...names, apps },
+      ),
+    ).toBe('TV › Mute · Long press: Open an app: Weather');
+    expect(formFor({ type: 'open_app', app: 'roon' }, 'short', devices, activities)).toMatchObject({
+      action: 'open_app',
+      app: 'roon',
+    });
+  });
+
+  it('binds a press to its event only, without the command it had', () => {
+    const eventOnly = { type: 'event_only', action: 'event_only' };
+    const slider = { type: 'command', action: 'device_cmd', deviceId: '1', command: 'Dim', by: 5 };
+    for (const stage of ['short', 'longPress', 'doublePress'] as const) {
+      const draft = stage === 'short' ? slider : { [stage]: slider };
+      const fields = {
+        ...formFor(draft, stage, devices, activities),
+        action: 'event_only' as const,
+      };
+      expect(buildAction(fields, { devices, existing: slider })).toEqual(eventOnly);
+
+      const stored = stage === 'short' ? eventOnly : { [stage]: eventOnly };
+      expect(formFor(stored, stage, devices, activities).action).toBe('event_only');
+    }
+    // As the Hub reads it: "type" counts when there is no "action".
+    expect(actionKindOf({ type: 'event_only' })).toBe('event_only');
+    expect(summarizeBinding({ ...eventOnly, longPress: eventOnly }, names)).toBe(
+      'Event only (no command) · Long press: Event only (no command)',
+    );
   });
 
   it('reads the sleep minutes a number field gives, typed, emptied or out of range', () => {
@@ -391,7 +433,7 @@ describe('button-map', () => {
   });
 
   it('sums up a binding with its long and double press', () => {
-    expect(summarizeBinding(undefined, names)).toBe('Unmapped');
+    expect(summarizeBinding(undefined, names)).toBe('Not mapped');
     expect(
       summarizeBinding(
         {
@@ -447,7 +489,14 @@ describe('emptyButtonMap', () => {
 
   it('counts the screen options as nothing for a remote without a screen', () => {
     const map = {
-      activities: { '4': { numpadFirst: true, startPage: 'favorites', favoritesEnabled: true } },
+      activities: {
+        '4': {
+          numpadFirst: true,
+          startPage: 'favorites',
+          startApp: 'roon',
+          favoritesEnabled: true,
+        },
+      },
     };
     expect(emptyButtonMap(map as unknown as RemoteSlotMap, true)).toBe(true);
     expect(emptyButtonMap(map as unknown as RemoteSlotMap)).toBe(false);
@@ -481,5 +530,23 @@ describe('emptyButtonMap', () => {
     };
     expect(formFor({}, 'short', [lamp], []).commandIndex).toBe('1');
     expect(formFor({}, 'short', [{ ...lamp, commands: [] }], []).commandIndex).toBe('');
+  });
+
+  it('summarizes, parses, and builds global sequence bindings', () => {
+    const seqs = [
+      { id: 'seq_1', name: 'Movie Lights', steps: [{ type: 'delay' as const, delay: 100 }] },
+    ];
+    const binding = { type: 'sequence', action: 'sequence', sequenceId: 'seq_1' };
+    expect(summarizeBinding(binding, { activities, devices, sequences: seqs })).toBe(
+      'Global sequence: Movie Lights',
+    );
+    const form = formFor(binding, 'short', devices, activities);
+    expect(form.action).toBe('sequence');
+    expect(form.sequenceId).toBe('seq_1');
+    expect(buildAction(form, { devices, existing: null })).toEqual({
+      type: 'sequence',
+      action: 'sequence',
+      sequenceId: 'seq_1',
+    });
   });
 });

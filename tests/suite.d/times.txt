@@ -30,13 +30,10 @@
 52-rf-slot-table 98
 55-remote-follow 38
 60-remote 113
-61-remote-command-utf8 2
 70-daemon-tests-b 112
 77-daemon-tests-c 274
 78-usb-wifi 103
-80-webui 73
 85-app-token 2
-86-i18n 7
 90-tests-docs 31
 95-leftovers 1
 96-futex-openapi-scripts 15

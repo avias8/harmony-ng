@@ -58,7 +58,15 @@ void device_state_view(const char *device, device_view_t *v) {
     memset(v, 0, sizeof(*v));
     v->power = v->shown_power = -1;
 }
+uint32_t device_state_link_close_rest(const char *bdaddr, uint32_t close_ms) { (void)bdaddr; (void)close_ms; return 0; }
 uint32_t hw_hold_clamp_ms(long ms) { return ms < 0 ? 0 : (uint32_t)ms; }
+int hw_device_command_is_bt_ref(const char *target, int match_mode, const char *command_id, const char *command,
+                                const char *transport, const char *plugin_id) {
+    (void)match_mode; (void)command_id; (void)command; (void)plugin_id;
+    if (transport && transport[0]) return strcasecmp(transport, "bt") == 0;
+    char addr[32];
+    return target && hw_device_bt_host(target, addr, sizeof(addr));
+}
 int hw_device_command_unconfirmed_ref(const char *target, int match_mode, const char *command_id, const char *command,
                                       const char *transport, const char *plugin_id) {
     (void)target; (void)match_mode; (void)command_id; (void)command; (void)transport; (void)plugin_id;
@@ -130,10 +138,14 @@ static void off_step(struct ir_device *d, const char *type, const char *cmd, int
 }
 
 static void activity(const char *id, const char *const *devices) {
+    int n = 0;
+    while (devices[n]) n++;
+    s_acts.items = realloc(s_acts.items, (size_t)(s_acts.count + 1) * sizeof(*s_acts.items));
     struct activity_item *a = &s_acts.items[s_acts.count++];
     memset(a, 0, sizeof(*a));
     snprintf(a->id, sizeof(a->id), "%s", id);
-    for (int i = 0; devices[i]; i++) snprintf(a->device_ids[a->device_count++], sizeof(a->device_ids[0]), "%s", devices[i]);
+    if (n > 0) a->device_ids = calloc((size_t)n, sizeof(*a->device_ids));
+    for (int i = 0; i < n; i++) snprintf(a->device_ids[a->device_count++], sizeof(a->device_ids[0]), "%s", devices[i]);
 }
 
 /* ---- checks ------------------------------------------------------------------------------------ */

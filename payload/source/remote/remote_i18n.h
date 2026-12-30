@@ -113,6 +113,7 @@ typedef enum {
     STR_DISPLAY_BRIGHTNESS,
     STR_DISPLAY_TIMEOUT,
     STR_BTN_BACKLIGHT,
+    STR_BTN_BACKLIGHT_LEVEL,
     STR_NIGHT_START,
     STR_NIGHT_END,
     STR_DISPLAY_THEME,
@@ -140,6 +141,8 @@ typedef enum {
     STR_BATTERY_DISPLAY,
     STR_BATTERY_ICON,
     STR_BATTERY_PERCENT,
+    STR_BATTERY_FILLED,
+    STR_BATTERY_LEVEL_NUMBER,
     STR_BATTERY_VOLTAGE,
     STR_SUSPEND_RAM,
 
@@ -166,6 +169,7 @@ typedef enum {
 
     /* Notices / toasts */
     STR_NOTICE_NAV_MOVED,
+    STR_NOTICE_NAV_DPAD,        /* the same on a remote without those buttons */
     STR_NOTICE_HUB_NOT_CONNECTED,
     STR_NOTICE_SYNCING,
     STR_NOTICE_REBOOTING,
@@ -431,7 +435,6 @@ typedef enum {
     STR_HA_BY_DOMAIN,
     STR_HA_NO_AREA,
     STR_HA_ROOM,
-
     /* Settings > Preferences > Activity Pages, and the two pages */
     STR_ACTIVITY_PAGES,
     STR_PAGE_WATCH,
@@ -459,8 +462,13 @@ typedef enum {
     STR_STEP_STOP_OLD_ACT,
     STR_STEP_ACTIVITY_SWITCHED,
     STR_PAIR_REMOTE_RF,
-
     STR_APP_PAGE,
+    STR_UNPAIR_ASKING,
+    STR_UNPAIR_NO_ANSWER,
+    STR_UNPAIR_STILL_PAIRED,
+    STR_UNPAIR_STAYS_LISTED,
+    STR_UNPAIR_ANYWAY,
+    STR_TRY_AGAIN,
     STR_COUNT
 } remote_str_id_t;
 

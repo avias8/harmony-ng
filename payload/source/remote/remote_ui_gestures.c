@@ -18,6 +18,7 @@
  * the other screens (remote_input.c): the main loop gives them to gestures_touch_down(), _move()
  * and _up() first. */
 #include "remote_ui.h"
+#include "remote_picture.h"
 #include "remote_fb.h"
 #include "remote_input.h"
 #include "remote_theme.h"
@@ -115,8 +116,8 @@ int activity_screen_bottom(void) {
 /* Overlays and states in which the screen takes no touch: the other handlers deal with them */
 static bool touch_blocked(void) {
     return !g_screen_on || g_is_switching_activity || g_is_syncing_config || g_is_ota_updating ||
-           g_menu_open || ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active() || g_link_panel_open || g_key_hint_pending ||
-           ui_charging_page_active();
+           g_menu_open || ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active() ||
+           g_link_panel_open || g_key_hint_pending || ui_charging_page_active() || remote_picture_active();
 }
 
 static void release_held(void) {

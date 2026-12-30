@@ -35,11 +35,13 @@ void daemon_sync_mqtt(void);    /* settings changed: reload and reconnect */
  * connection when another client connects with the same id, so Hubs must not share one. */
 void hub_mqtt_default_client_id(char *out, size_t cap);
 void daemon_get_mqtt_info(char *host, size_t hlen, int *port, char *base, size_t blen, int *connected);
+/* Adds "tls", and "error" (a code) with "errorMessage" while the Hub cannot connect, to a status */
+struct cJSON;
+void hub_mqtt_add_status(struct cJSON *o);
 /* Plain publish helper for the system-action "mqtt_publish" (QoS 0, not retained) */
 int hub_mqtt_publish_plain(const char *topic, const char *payload);
 /* Publishes a command reply on <base>/cmd/response for the request req (nothing when req has no
  * "id"); used for replies that come later than the request (hub_cmd_poll) */
-struct cJSON;
 void hub_mqtt_deliver_reply(const struct cJSON *req, const struct cJSON *reply);
 /* MQTT-type devices: publish "1" on the device's topic template (placeholders {base_topic},
  * {device}, {command}; topic_in overrides the device's), then "0" after the pulse. Returns 0
@@ -59,7 +61,11 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
                                 int num_repeats, int btn_action, double delay_secs, double hold_secs,
                                 int hold_by_class, int allow_ambiguous);
 int hub_mqtt_queue_busy(void);
-/* Drops every queued command job (a held command is released first); returns how many */
+/* The next step of the first job, when it is due: on the clients' thread (cmd_worker.h), on the main
+ * loop without one. hub_mqtt_queue_next_ms: milliseconds until then, -1 without a job. */
+void hub_mqtt_queue_tick(void);
+int hub_mqtt_queue_next_ms(void);
+/* Drops every queued command job (a held command is released); returns how many */
 int hub_mqtt_queue_clear(void);
 
 #ifdef __cplusplus

@@ -22,7 +22,7 @@ The owner can separately enable activity controls on enrolled Hubs.
 | `core/` | `hng-core` (lib `hng_core`) | Shared library: stable errors and exit codes, plain-text/JSON output, version information, secrets, the SSH client (`ssh`) and the step engine (`steps`: journal, resume, rollback, dry run, events, redaction; contract in [`docs/APP_TOOLS_CONTRACTS.md`](../docs/APP_TOOLS_CONTRACTS.md)); fork device modules (`usb`, `hub::*`, `hub_ssh`, `net`, `owner_key`, `release`, `remote`, `stock_fw`). |
 | `cli/` | `hng` | Command-line front end. |
 | `hub-account/` | `hng-hub-account` | Sign-in to a Hub's account for the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the first admin account, the Hub's identity over mDNS, and saved access as a token that can be revoked (Windows Credential Manager, or the app's own vault elsewhere). The app supplies the HTTP client. |
-| `plugins/` | `hng-plugins` | The plugin library of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the catalog, the Hub's plugin API, the checks before an install, pairing, Matter and the wording. No network code: each app sends the requests it describes. `plugins.json` pins the downloads the apps offer besides the Hub's own catalog; it is updated by hand. |
+| `plugins/` | `hng-plugins` | The plugin library of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the Hub's plugin API, official catalog merging, the checks before an install, pairing, Matter and the wording. No network code: each app sends the requests it describes. |
 | `remotes/` | `hng-remotes` | The remotes screen of the native apps ([harmony-ng-apps](https://github.com/Harmony-NG/harmony-ng-apps)): the remotes a Hub knows, their drawings, the keys pressed, pairing and the wording. No network code: each app sends the requests it describes. |
 | `installer/src-tauri/` | `hng-installer` | The graphical Hub installer's Tauri shell ([`installer/README.md`](installer/README.md)). Not a default member: it needs the system WebView libraries, so `cargo build`, `test` and `clippy` here leave it out; build it with `-p hng-installer`. |
 
@@ -82,6 +82,8 @@ hng --json version
 hng hub status --usb
 hng hub status --ip 192.168.1.10
 hng hub discover
+hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
+hng hub ssh-key <file.pub>
 hng --json hub discover --wait 5
 hng hub wifi --ssid <name> [--encryption wpa2-psk|wpa-psk|none] [--wait 40]
 hng hub ssh-key <file.pub>
@@ -100,6 +102,7 @@ hng release verify --channel beta [--platform v4-time64] [--source <mirror>]
 hng fastboot devices
 hng fastboot getvar version-bootloader
 hng fastboot --udp 192.168.1.50 oem-run printenv hubskin
+hng fastboot --udp 192.168.1.50 auth
 hng fastboot flash kernel harmony-hub-flash.uImage
 hng fastboot continue
 ```
@@ -112,7 +115,9 @@ U-Boot-NG asks for, on macOS nothing), and with `--udp <address>` over UDP port
 that answer a broadcast query on the local network. `getvar`, `oem-run` (a
 U-Boot command line, whose output shows on the serial console only), `stage`,
 `flash kernel|root`, `reboot [--bootloader]` and `continue` are the commands of
-Google's `fastboot` tool that U-Boot-NG uses.
+Google's `fastboot` tool that U-Boot-NG uses. `auth` reads the password of a Hub
+on the network from standard input (`hub_util fastboot-password` sets it) and
+sends `oem auth`; it holds for this computer until the Hub leaves fastboot.
 
 `hng hub discover` lists the Harmony-NG Hubs that answer on the local network
 over mDNS (`_harmony-ng._tcp`, `docs/API.md` 1.11): name, unit id, addresses,
@@ -174,8 +179,8 @@ How the Hub is reached:
 it in `HNG_WIFI_PASSWORD` or pass `--password-stdin`. There is no option that
 takes the password itself (it would stay in the shell history and the process
 list), and it appears in no output, message or log. The settings are checked
-first (a name of 1 to 32 bytes, a WPA password of 8 to 63 characters or 64 hex
-digits, no password on an open network: exit code 2 otherwise). The Hub tests
+first (a name of 1 to 32 bytes, a WPA password of 8 to 63 printable ASCII
+bytes or 64 hex digits, no password on an open network: exit code 2 otherwise). The Hub tests
 the network before it switches and keeps its previous settings when the test
 fails; the tool then reads the status until the Hub has an address, reports a
 failure, or `--wait` seconds have passed:
@@ -185,11 +190,20 @@ The Harmony Hub is on 'Home', address 192.168.1.20.
 Its web UI is at http://192.168.1.20:8089/
 ```
 
+After a change from another network the tool waits for a new address. Two
+names of the same router often give the Hub the address it had: when `--wait`
+runs out and the Hub is on the new network with that address, the change
+counts as done, and the text says that the address is the same (with `--json`:
+`"address_unchanged": true`).
+
 A Hub that could not join, or has no address in time, exits with code 10 and
-says why (its previous settings are kept); a Hub that offers no Wi-Fi setup
-over USB (an older Harmony-NG, the setup turned off in its settings, or its USB
-port in host mode) exits with code 9. A progress line goes to stderr while the
-Hub tests the network; stdout carries only the result.
+says why (its previous settings are kept); with `--json`, stdout carries the
+`WifiChange` JSON object (`outcome`, `wifi.last_error`, `wifi.address`) while
+still exiting with code 10. A Harmony-NG Hub that rejects the values exits with
+code 2, and a Hub that offers no Wi-Fi setup over USB (an older Harmony-NG, the
+setup turned off in its settings, or its USB port in host mode) exits with code
+9. A progress line goes to stderr while the Hub tests the network; stdout
+carries only the result.
 
 `hng hub ssh-key <file.pub>` installs an Ed25519 public key on a Harmony-NG
 Hub over USB, as `tools/set_wifi_usb.py --ssh-key` does: the way into a Hub
@@ -409,9 +423,9 @@ The table is stable for scripts; it is also documented in `core/src/error.rs`.
 | 5 | Output serialization failure |
 | 6 | No Hub found |
 | 7 | No permission on the USB device |
-| 8 | Device busy (another program or another run holds it) |
-| 9 | Precondition failed |
-| 10 | Verification failed (also a release that does not pass its check) |
+| 8 | Device busy (step engine: another run holds the device; USB: another program holds it) |
+| 9 | Precondition failed (step engine; a Hub that cannot take a Wi-Fi setting or key) |
+| 10 | Verification failed (step engine; a release that does not pass its check; a Wi-Fi change or key that did not take) |
 | 11 | Interrupted, can resume (step engine) |
 | 14 | The device refused (SSH: the device refused the key) |
 | 16 | SSH host key changed or unknown |

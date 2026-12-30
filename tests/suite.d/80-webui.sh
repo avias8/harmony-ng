@@ -9,3 +9,5 @@ fi
 python3 "$SCRIPT_DIR/test_webui_root_links.py"
 python3 "$SCRIPT_DIR/test_webui_routes.py"
 python3 "$SCRIPT_DIR/test_webui_packaging.py"
+python3 "$SCRIPT_DIR/test_webui_log_sources.py"
+python3 "$SCRIPT_DIR/test_ui_escape_scan.py"

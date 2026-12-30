@@ -86,7 +86,7 @@ rm -rf "$HAPTIC_DIR"
 # the Restart remote page follows the power source
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_settings_screens" \
     "$SCRIPT_DIR/test_remote_settings_screens.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=ui_glass,--wrap=execute_settings_action,--wrap=blit_png_file -lpthread -lm
+    -Wl,--wrap=fb_draw_text_aa,--wrap=ui_row,--wrap=ui_key,--wrap=ui_glass,--wrap=execute_settings_action,--wrap=blit_png_file,--wrap=update_btn_backlight -lpthread -lm
 SETTINGS_SCREENS_DIR="$(mktemp -d /tmp/hng_settings_screens.XXXXXX)"
 HARMONY_MOCK_DIR="$SETTINGS_SCREENS_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_settings_screens"
 rm -rf "$SETTINGS_SCREENS_DIR"
@@ -101,7 +101,7 @@ rm -rf "$SHARED_STATE_DIR"
 # RF visual improvements: font scaling, top nav dots, float-left widths, numpad enable, favorites grid, 32 devices, per-key confirm
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_visual_improvements" \
     "$SCRIPT_DIR/test_remote_visual_improvements.c" "${REMOTE_TEST_SRCS[@]}" \
-    -Wl,--wrap=blit_png_file,--wrap=blit_png_file_faded,--wrap=blit_png_logo,--wrap=ui_label -lpthread -lm
+    -Wl,--wrap=blit_png_file,--wrap=blit_png_file_faded,--wrap=blit_png_logo,--wrap=ui_label,--wrap=ui_label_side -lpthread -lm
 VIS_DIR="$(mktemp -d /tmp/hng_remote_vis.XXXXXX)"
 mkdir -p "$VIS_DIR/data/assets/custom"
 cp "$REPO_ROOT/tests/fixtures/tile_icon.png" "$VIS_DIR/data/assets/custom/32769.png"
@@ -169,6 +169,14 @@ PAIR_ENTRY_DIR="$(mktemp -d /tmp/hng_pair_entry.XXXXXX)"
 HARMONY_MOCK_DIR="$PAIR_ENTRY_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_pairing_entry"
 rm -rf "$PAIR_ENTRY_DIR"
 
+# Unpairing: the pairing goes only once the Hub confirmed (test_remote_unpair.c, about 15 s)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_unpair" \
+    "$SCRIPT_DIR/test_remote_unpair.c" "${REMOTE_TEST_SRCS[@]}" -lpthread -lm
+UNPAIR_DIR="$(mktemp -d /tmp/hng_unpair.XXXXXX)"
+mkdir -p "$UNPAIR_DIR/data"
+HARMONY_MOCK_DIR="$UNPAIR_DIR" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_unpair"
+rm -rf "$UNPAIR_DIR"
+
 # Local day/night themes: schedule boundaries, persistence, no wake/write on a switch,
 # manual preference in RF backup, and navigation. Minimal themes need no downloaded assets.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
@@ -214,7 +222,7 @@ rm -rf "$SEND_INDICATOR_DIR"
 # The framebuffer driver can offer just one page or lose panning on wake.
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
     -o "$BUILD_DIR/test_remote_present" "$SCRIPT_DIR/test_remote_present.c" \
-    "$REPO_ROOT/payload/source/remote/remote_present.c" -Wl,--wrap=ioctl,--wrap=usleep -lpthread
+    "$REPO_ROOT/payload/source/remote/remote_present.c" -Wl,--wrap=ioctl,--wrap=usleep,--wrap=memcpy -lpthread
 "$BUILD_DIR/test_remote_present"
 
 # Drive complete and interrupted page transitions without waiting on a real LCD.

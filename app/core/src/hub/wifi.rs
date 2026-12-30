@@ -83,9 +83,12 @@ pub enum InvalidCredentials {
     /// settings file.
     #[error("the {0} must not contain a line break or a NUL character")]
     ControlCharacter(&'static str),
-    /// A WPA pass phrase must be 8 to 63 characters, or 64 hex digits.
-    #[error("a WPA password is 8 to 63 characters long (or 64 hexadecimal digits)")]
+    /// A WPA pass phrase must be 8 to 63 printable ASCII bytes, or 64 hex digits.
+    #[error("a WPA password is 8 to 63 printable ASCII bytes long (or 64 hexadecimal digits)")]
     PasswordLength,
+    /// A WPA pass phrase contained a non-ASCII or non-printable character.
+    #[error("a WPA password must contain printable ASCII characters only")]
+    PasswordCharacters,
     /// An open network takes no password.
     #[error("an open network takes no password")]
     PasswordOnOpenNetwork,
@@ -115,9 +118,12 @@ impl Credentials {
             }
             Encryption::Open => {}
             Encryption::Wpa2Psk | Encryption::WpaPsk => {
+                if !password.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
+                    return Err(InvalidCredentials::PasswordCharacters);
+                }
                 let hex_key =
-                    password.len() == 64 && password.chars().all(|c| c.is_ascii_hexdigit());
-                let phrase = (8..=63).contains(&password.chars().count());
+                    password.len() == 64 && password.bytes().all(|b| b.is_ascii_hexdigit());
+                let phrase = (8..=63).contains(&password.len());
                 if !hex_key && !phrase {
                     return Err(InvalidCredentials::PasswordLength);
                 }
@@ -170,6 +176,10 @@ pub struct WifiChange {
     pub requested: String,
     /// How it ended.
     pub outcome: Outcome,
+    /// True when the Hub changed networks and still has the address it had on
+    /// the previous one when the wait ran out: usual for two names of one
+    /// router, whose DHCP server knows the Hub by its MAC address.
+    pub address_unchanged: bool,
     /// The last Wi-Fi status read.
     pub wifi: Option<Wifi>,
 }
@@ -226,6 +236,11 @@ pub fn set_over_usb(
 
 /// Sets the Wi-Fi through a client, then reads the status until the Hub is
 /// connected, reports a failure, or `wait` has passed.
+///
+/// Right after a change of network the Hub can still report the address of
+/// the previous one, until its DHCP client has renewed the lease. So a new
+/// address is waited for; one that is still the same when `wait` has passed
+/// is the right one (two networks on the same LAN), and the Hub is connected.
 pub fn set<T: Transport>(
     model: Model,
     client: &mut Client<T>,
@@ -235,6 +250,11 @@ pub fn set<T: Transport>(
     sending: impl FnOnce(),
 ) -> Result<WifiChange, WifiError> {
     let before: HubStatus = status::read(model, client)?;
+    let old_address = before
+        .wifi
+        .as_ref()
+        .filter(|w| w.is_connected() && w.network.as_deref() != Some(credentials.ssid()))
+        .and_then(|w| w.address.as_deref());
     sending();
 
     match client.write_file(WIFI_FILE, &credentials.payload(), WriteOptions::wifi()) {
@@ -262,40 +282,36 @@ pub fn set<T: Transport>(
         if let Ok(now) = status::read_wifi(client) {
             last = now;
         }
-        let outcome = match &last {
-            Some(wifi) if wifi.is_connected() => Some(Outcome::Connected),
-            Some(wifi) if wifi.state.eq_ignore_ascii_case("failed") => Some(Outcome::Failed),
-            _ => None,
+        let joined = last.as_ref().is_some_and(|wifi| {
+            wifi.is_connected() && wifi.network.as_deref() == Some(credentials.ssid())
+        });
+        let same_address = old_address.is_some()
+            && last.as_ref().and_then(|wifi| wifi.address.as_deref()) == old_address;
+        let failed = last
+            .as_ref()
+            .is_some_and(|wifi| wifi.state.eq_ignore_ascii_case("failed"));
+        let out_of_time = Instant::now() + poll > deadline;
+
+        let outcome = if joined && (!same_address || out_of_time) {
+            Some(Outcome::Connected)
+        } else if failed {
+            Some(Outcome::Failed)
+        } else if out_of_time {
+            Some(Outcome::NoAddress)
+        } else {
+            None
         };
         if let Some(outcome) = outcome {
-            return Ok(change(model, before.system, credentials, outcome, last));
-        }
-        if Instant::now() + poll > deadline {
-            return Ok(change(
+            return Ok(WifiChange {
                 model,
-                before.system,
-                credentials,
-                Outcome::NoAddress,
-                last,
-            ));
+                system: before.system,
+                requested: credentials.ssid.clone(),
+                address_unchanged: outcome == Outcome::Connected && same_address,
+                outcome,
+                wifi: last,
+            });
         }
         std::thread::sleep(poll);
-    }
-}
-
-fn change(
-    model: Model,
-    system: System,
-    credentials: &Credentials,
-    outcome: Outcome,
-    wifi: Option<Wifi>,
-) -> WifiChange {
-    WifiChange {
-        model,
-        system,
-        requested: credentials.ssid.clone(),
-        outcome,
-        wifi,
     }
 }
 
@@ -321,6 +337,9 @@ impl Output for WifiChange {
                     "The {} is on '{network}', address {address}.",
                     self.model.name()
                 );
+                if self.address_unchanged {
+                    text.push_str("\nThe address is the same as on the previous network.");
+                }
                 if self.system == System::HarmonyNg {
                     text.push_str(&format!("\nIts web UI is at http://{address}:8089/"));
                 }
@@ -548,6 +567,165 @@ firmware,harmony-ng\n",
             check("Home", "x", Encryption::Open),
             Some(PasswordOnOpenNetwork)
         );
+        assert_eq!(
+            check("Home", "éééééééé", Encryption::Wpa2Psk),
+            Some(PasswordCharacters)
+        );
+        assert_eq!(
+            check(
+                "Home",
+                &format!("{}éé", "a".repeat(60)),
+                Encryption::Wpa2Psk
+            ),
+            Some(PasswordCharacters)
+        );
+        assert_eq!(
+            check("Home", "1234\t6789", Encryption::Wpa2Psk),
+            Some(PasswordCharacters)
+        );
+        assert_eq!(check("Home", &"a".repeat(63), Encryption::Wpa2Psk), None);
         assert_eq!(check("Café, 2.4", "", Encryption::Open), None);
+    }
+
+    #[test]
+    fn connected_on_another_network_is_not_treated_as_connected() {
+        let mut hub = FakeHub::with_file(
+            WIFI_FILE,
+            b"ssid,Old\nconnect_status,connected\nip_address,192.168.1.5\nfirmware,harmony-ng\n",
+        );
+        hub.on_written = Some(Box::new(|_, _, _| {}));
+        let mut client = client(hub);
+        let change = set(
+            Model::Hub,
+            &mut client,
+            &creds(),
+            Duration::from_millis(30),
+            Duration::from_millis(10),
+            || {},
+        )
+        .unwrap();
+        assert_eq!(change.outcome, Outcome::NoAddress);
+        assert_eq!(
+            change.wifi.as_ref().and_then(|w| w.network.as_deref()),
+            Some("Old")
+        );
+    }
+
+    #[test]
+    fn switching_networks_waits_for_a_new_ip_address() {
+        let mut hub = FakeHub::with_file(
+            WIFI_FILE,
+            b"ssid,Old\nconnect_status,connected\nip_address,192.168.1.5\nfirmware,harmony-ng\n",
+        );
+        let written = std::rc::Rc::new(std::cell::Cell::new(false));
+        let written_flag = std::rc::Rc::clone(&written);
+        hub.on_written = Some(Box::new(move |_, _, files| {
+            written_flag.set(true);
+            files.insert(
+                WIFI_FILE.to_owned(),
+                b"ssid,Home\nconnect_status,connected\nip_address,192.168.1.5\nfirmware,harmony-ng\n"
+                    .to_vec(),
+            );
+        }));
+        let mut polls = 0usize;
+        hub.on_read = Some(Box::new(move |path, files| {
+            if path == WIFI_FILE && written.get() {
+                polls += 1;
+                if polls >= 2 {
+                    files.insert(
+                        WIFI_FILE.to_owned(),
+                        b"ssid,Home\nconnect_status,connected\nip_address,192.168.2.20\nfirmware,harmony-ng\n"
+                            .to_vec(),
+                    );
+                }
+            }
+        }));
+        let mut client = client(hub);
+        let change = set(
+            Model::Hub,
+            &mut client,
+            &creds(),
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            || {},
+        )
+        .unwrap();
+        assert_eq!(change.outcome, Outcome::Connected);
+        assert_eq!(
+            change.wifi.as_ref().and_then(|w| w.address.as_deref()),
+            Some("192.168.2.20")
+        );
+        assert!(!change.address_unchanged);
+    }
+
+    /// A Hub on 'Old' at 192.168.1.5 whose status becomes `after` once the
+    /// settings are written, asked to join 'Home'.
+    fn switch_from_old(after: &'static [u8]) -> WifiChange {
+        let mut hub = hub_answering(after);
+        hub.files.insert(
+            WIFI_FILE.to_owned(),
+            b"ssid,Old\nconnect_status,connected\nip_address,192.168.1.5\nfirmware,harmony-ng\n"
+                .to_vec(),
+        );
+        set(
+            Model::Hub,
+            &mut client(hub),
+            &creds(),
+            Duration::from_millis(30),
+            Duration::from_millis(10),
+            || {},
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn two_networks_on_one_lan_keep_the_address_and_count_as_connected() {
+        let change = switch_from_old(
+            b"ssid,Home\nconnect_status,connected\nip_address,192.168.1.5\nfirmware,harmony-ng\n",
+        );
+        assert_eq!(change.outcome, Outcome::Connected);
+        assert!(change.succeeded());
+        assert!(change.address_unchanged);
+        let text = change.render_text();
+        assert!(text.contains("is on 'Home', address 192.168.1.5"), "{text}");
+        assert!(text.contains("same as on the previous network"), "{text}");
+        let json: serde_json::Value = serde_json::from_str(&change.render_json().unwrap()).unwrap();
+        assert_eq!(json["outcome"], "connected");
+        assert_eq!(json["address_unchanged"], true);
+    }
+
+    #[test]
+    fn the_old_address_without_the_new_network_is_not_connected() {
+        // the wait runs out while the Hub is still joining
+        let change = switch_from_old(
+            b"ssid,Home\nconnect_status,connecting\nip_address,192.168.1.5\nfirmware,harmony-ng\n",
+        );
+        assert_eq!(change.outcome, Outcome::NoAddress);
+        assert!(!change.address_unchanged);
+    }
+
+    #[test]
+    fn reconnecting_to_the_same_network_keeps_the_same_ip() {
+        let mut hub = FakeHub::with_file(
+            WIFI_FILE,
+            b"ssid,Home\nconnect_status,connected\nip_address,192.168.1.20\nfirmware,harmony-ng\n",
+        );
+        hub.on_written = Some(Box::new(|_, _, _| {}));
+        let mut client = client(hub);
+        let change = set(
+            Model::Hub,
+            &mut client,
+            &creds(),
+            Duration::from_secs(1),
+            Duration::from_millis(1),
+            || {},
+        )
+        .unwrap();
+        assert_eq!(change.outcome, Outcome::Connected);
+        assert_eq!(
+            change.wifi.as_ref().and_then(|w| w.address.as_deref()),
+            Some("192.168.1.20")
+        );
+        assert!(!change.address_unchanged);
     }
 }

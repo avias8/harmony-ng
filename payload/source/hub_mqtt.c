@@ -19,11 +19,13 @@
 #include "config_sanitize.h"
 #include "hub_events.h"
 #include "hub_cmd.h"
+#include "cmd_worker.h"
 #include "hub_ws.h"
 #include "sleep_timer.h"
 #include "config_store.h"
 #include "state_watch.h"
 #include "mqtt_client.h"
+#include "mqtt_tls.h"
 #include "sha256.h"
 #include "hub_mqtt_ha.h"
 #include "hub_info.h"
@@ -58,8 +60,9 @@ static void publish_ha_bridge_state(void);
 #include <pthread.h>
 #include <sys/stat.h>
 
+#include "harmony_limits.h"
 #define MQTT_V2_MARKER "/data/harmony/mqtt_v2_migrated"
-#define MAX_INVENTORY_DEVICES 64
+#define MAX_INVENTORY_DEVICES MAX_IR_DEVICES
 /* A device's topic without its "inputs" is kept under this (split by command names), so it fits
  * the client's 4 KB packet buffer with the topic and headers. "inputs" goes on top, whole, in the
  * device's topic or its part 1: at most 32 entries of a 63-byte name and a 127-byte command name,
@@ -77,6 +80,7 @@ static char g_mqtt_pass[256] = "";
 static char g_mqtt_discovery_prefix[64] = "homeassistant";
 static int  g_mqtt_ha_discovery = 1;
 static int  g_mqtt_enabled = 0;
+static mqtt_secure_fn g_mqtt_secure; /* NULL: plain TCP */
 static char g_status_topic[160] = "harmony/hub/status";
 
 /* Inventory chunks published so far (to clear removed devices) and their content hashes */
@@ -136,14 +140,15 @@ void hub_mqtt_default_client_id(char *out, size_t cap) {
     mqtt_client_id_for_hub(hub_info_id(), out, cap);
 }
 
-/* Whether the Hub logs in to the broker with a user name and a password. Read on the main loop,
- * where the configuration is (re)loaded and the commands are handled. */
+/* Whether the Hub logs in to the broker with a user name and a password. Set on the main loop,
+ * where the configuration is (re)loaded; read by every thread that sends commands. */
+static int g_mqtt_login;
 int hub_mqtt_broker_has_login(void) {
-    return g_mqtt_user[0] != '\0' && g_mqtt_pass[0] != '\0';
+    return __atomic_load_n(&g_mqtt_login, __ATOMIC_ACQUIRE);
 }
 
-/* enabled, host, port, username, password, baseTopic, clientId, discoveryPrefix, haDiscovery.
- * Returns 1 when MQTT is enabled and has a host. */
+/* enabled, host, port, username, password, baseTopic, clientId, discoveryPrefix, haDiscovery,
+ * tls, tlsVerify, tlsCa (mqtt_tls.h). Returns 1 when MQTT is enabled and has a host. */
 static int load_mqtt_config(void) {
     /* It holds the broker password: readable by root only (also a file saved by an older
      * firmware, at the next start) */
@@ -162,6 +167,7 @@ static int load_mqtt_config(void) {
     set_str(g_mqtt_cid, sizeof(g_mqtt_cid), cJSON_GetObjectItemCaseSensitive(root, "clientId"), HUB_MQTT_LEGACY_CLIENT_ID);
     set_str(g_mqtt_user, sizeof(g_mqtt_user), cJSON_GetObjectItemCaseSensitive(root, "username"), "");
     set_str(g_mqtt_pass, sizeof(g_mqtt_pass), cJSON_GetObjectItemCaseSensitive(root, "password"), "");
+    __atomic_store_n(&g_mqtt_login, g_mqtt_user[0] != '\0' && g_mqtt_pass[0] != '\0', __ATOMIC_RELEASE);
     set_str(g_mqtt_base_topic, sizeof(g_mqtt_base_topic), cJSON_GetObjectItemCaseSensitive(root, "baseTopic"), "harmony/hub");
     size_t blen = strlen(g_mqtt_base_topic);
     while (blen > 0 && g_mqtt_base_topic[blen - 1] == '/') g_mqtt_base_topic[--blen] = '\0';
@@ -170,6 +176,7 @@ static int load_mqtt_config(void) {
     cJSON *ha = cJSON_GetObjectItemCaseSensitive(root, "haDiscovery");
     g_mqtt_ha_discovery = (ha && cJSON_IsBool(ha)) ? (cJSON_IsTrue(ha) ? 1 : 0) : 1;
     snprintf(g_status_topic, sizeof(g_status_topic), "%s/status", g_mqtt_base_topic);
+    g_mqtt_secure = mqtt_tls_from_config(root);
     cJSON_Delete(root);
     return 1;
 }
@@ -206,7 +213,7 @@ static char *read_text(const char *path, size_t *len_out) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz < 0 || sz > 1024 * 1024) {
+    if (sz < 0 || (size_t)sz > harmony_effective_config_max()) {
         fclose(f);
         return NULL;
     }
@@ -554,6 +561,8 @@ static void on_cmd(const char *topic, const char *payload, size_t len, void *ud)
         cJSON_Delete(req);
         return;
     }
+    /* what sends goes to the clients' thread, which owns the request from then on */
+    if (hub_cmd_submit(req, 2 /* ROLE_ADMIN: the broker is trusted */, HUB_CMD_ORIGIN_MQTT)) return;
     /* NULL: the reply comes later (update_check), through hub_mqtt_deliver_reply */
     cJSON *reply = hub_cmd_execute_from(req, 2 /* ROLE_ADMIN: the broker is trusted */, HUB_CMD_ORIGIN_MQTT);
     if (reply) hub_mqtt_deliver_reply(req, reply);
@@ -666,7 +675,7 @@ static void handle_activity_set(const char *payload) {
 
 /* <base>/send_command: {"device"|"deviceId", "command"|"commands"|"cmd" (string or list),
  * "repeats", "delay"/"delay_ms", "hold"/"hold_ms", "action"}; a list, repeats or a hold run
- * from the sequencer in hub_mqtt_tick() */
+ * from the sequencer, hub_mqtt_queue_tick() */
 #define MQTT_SEQ_QUEUE_MAX 16
 #define MQTT_SEQ_MAX_JOB_SECS 300 /* longest job: commands x repeats x (gap + hold) */
 
@@ -691,11 +700,19 @@ typedef struct {
 } mqtt_cmd_seq_t;
 
 static mqtt_cmd_seq_t g_mqtt_queue[MQTT_SEQ_QUEUE_MAX];
+/* The queue. The thread that ticks (g_seq_ticking) has the first job to itself while it sends,
+ * without the lock; the others only add jobs behind it, or ask for the end of it. */
+static pthread_mutex_t g_seq_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_mqtt_q_head = 0;
 static int g_mqtt_q_count = 0;
+static int g_seq_ticking = 0;
+static int g_seq_cancel = 0; /* the first job is cancelled: whoever ticks releases its key and drops it */
 
 int hub_mqtt_queue_busy(void) {
-    return g_mqtt_q_count > 0;
+    pthread_mutex_lock(&g_seq_lock);
+    int n = g_mqtt_q_count - g_seq_cancel;
+    pthread_mutex_unlock(&g_seq_lock);
+    return n > 0;
 }
 
 static uint64_t mono_ms(void) {
@@ -723,20 +740,61 @@ static ha_send_ctx_t *seq_ctx_push(const mqtt_cmd_seq_t *q, ha_send_ctx_t *ctx) 
     return ha_ctx_push(ctx);
 }
 
-static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now);
+static int seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now);
 
-static void seq_tick(void) {
-    if (g_mqtt_q_count <= 0) return;
+void hub_mqtt_queue_tick(void) {
+    pthread_mutex_lock(&g_seq_lock);
     mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
     uint64_t now = mono_ms();
-    if (now < q->next_exec_ms) return;
+    if (g_mqtt_q_count <= 0 || g_seq_ticking || (!g_seq_cancel && now < q->next_exec_ms)) {
+        pthread_mutex_unlock(&g_seq_lock);
+        return;
+    }
+    g_seq_ticking = 1;
+    int cancelled = g_seq_cancel;
+    pthread_mutex_unlock(&g_seq_lock);
+
     ha_send_ctx_t hctx;
     ha_send_ctx_t *hprev = seq_ctx_push(q, &hctx);
-    seq_tick_job(q, now);
+    int done = cancelled ? 0 : seq_tick_job(q, now);
+
+    pthread_mutex_lock(&g_seq_lock);
+    if (g_seq_cancel) { /* before this pass, or while it sent */
+        pthread_mutex_unlock(&g_seq_lock);
+        hw_hold_release(&q->hold); /* a held command is released, so no key stays down */
+        pthread_mutex_lock(&g_seq_lock);
+        g_seq_cancel = 0;
+        done = 1;
+    }
+    if (done) {
+        g_mqtt_q_head = (g_mqtt_q_head + 1) % MQTT_SEQ_QUEUE_MAX;
+        g_mqtt_q_count--;
+        if (g_mqtt_q_count > 0) {
+            g_mqtt_queue[g_mqtt_q_head].next_exec_ms = mono_ms() + 100;
+        }
+    }
+    g_seq_ticking = 0;
+    pthread_mutex_unlock(&g_seq_lock);
     ha_ctx_pop(hprev);
 }
 
-static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
+int hub_mqtt_queue_next_ms(void) {
+    pthread_mutex_lock(&g_seq_lock);
+    int ms = -1;
+    if (g_seq_ticking) {
+        ms = 20; /* another thread sends the first step of the job it queued */
+    } else if (g_seq_cancel) {
+        ms = 0;
+    } else if (g_mqtt_q_count > 0) {
+        uint64_t now = mono_ms(), at = g_mqtt_queue[g_mqtt_q_head].next_exec_ms;
+        ms = at > now ? (int)(at - now) : 0;
+    }
+    pthread_mutex_unlock(&g_seq_lock);
+    return ms;
+}
+
+/* One step of the first job; 1 when it was the last one */
+static int seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
 
     const char *cmd = q->cmd_list[q->cur_cmd];
 
@@ -755,11 +813,11 @@ static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
                                   q->plugin[0] ? q->plugin : NULL,
                                   q->hold_ms, now) == 0) {
                 q->next_exec_ms = hw_hold_next_ms(&q->hold);
-                return;
+                return 0;
             }
         } else if (hw_hold_tick(&q->hold, now)) {
             q->next_exec_ms = hw_hold_next_ms(&q->hold);
-            return;
+            return 0;
         } else {
             MQTT_SEQ_LOG("MQTT seq [%d/%d] (repeat %d/%d): dev='%s' (%s) cmd='%s' [RELEASE]",
                    q->cur_cmd + 1, q->cmd_count,
@@ -784,32 +842,26 @@ static void seq_tick_job(mqtt_cmd_seq_t *q, uint64_t now) {
         q->cur_cmd = 0;
         q->cur_repeat++;
     }
-    if (q->cur_repeat >= q->num_repeats) {
-        g_mqtt_q_head = (g_mqtt_q_head + 1) % MQTT_SEQ_QUEUE_MAX;
-        g_mqtt_q_count--;
-        if (g_mqtt_q_count > 0) {
-            g_mqtt_queue[g_mqtt_q_head].next_exec_ms = mono_ms() + 100;
-        }
-    } else {
-        uint32_t wait_ms = q->delay_ms;
-        if (wait_ms < 100) wait_ms = 100;
-        q->next_exec_ms = mono_ms() + wait_ms;
-    }
+    if (q->cur_repeat >= q->num_repeats) return 1;
+    uint32_t wait_ms = q->delay_ms;
+    if (wait_ms < 100) wait_ms = 100;
+    q->next_exec_ms = mono_ms() + wait_ms;
+    return 0;
 }
 
 int hub_mqtt_queue_clear(void) {
-    int dropped = g_mqtt_q_count;
+    pthread_mutex_lock(&g_seq_lock);
+    int dropped = g_mqtt_q_count - g_seq_cancel;
+    /* the first job goes at its next tick: a send of it can be going on, and a held command has to
+     * be released, in turn with the other sends */
+    if (dropped > 0) g_seq_cancel = 1;
+    g_mqtt_q_count = g_seq_cancel;
+    pthread_mutex_unlock(&g_seq_lock);
     if (dropped > 0) {
-        mqtt_cmd_seq_t *q = &g_mqtt_queue[g_mqtt_q_head];
-        /* a held command is released, so no key stays down */
-        ha_send_ctx_t hctx;
-        ha_send_ctx_t *hprev = seq_ctx_push(q, &hctx);
-        hw_hold_release(&q->hold);
-        ha_ctx_pop(hprev);
         HUB_LOG_DEV("MQTT send_command: %d queued job(s) cancelled", dropped);
+        if (cmd_worker_running()) cmd_worker_wake();
+        else hub_mqtt_queue_tick();
     }
-    g_mqtt_q_head = 0;
-    g_mqtt_q_count = 0;
     return dropped;
 }
 
@@ -872,10 +924,6 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
                                    HW_VALUE_NONE);
         return 0;
     }
-    if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
-        HUB_LOG_ERROR("MQTT send_command: sequence queue full (%d jobs), rejecting", g_mqtt_q_count);
-        return -2;
-    }
     if (num_repeats < 1) num_repeats = 1;
     if (num_repeats > 50) num_repeats = 50;
     int is_multi = (cmd_count > 1) || (num_repeats > 1);
@@ -897,6 +945,12 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
         return -3;
     }
 
+    pthread_mutex_lock(&g_seq_lock);
+    if (g_mqtt_q_count >= MQTT_SEQ_QUEUE_MAX) {
+        pthread_mutex_unlock(&g_seq_lock);
+        HUB_LOG_ERROR("MQTT send_command: sequence queue full (%d jobs), rejecting", MQTT_SEQ_QUEUE_MAX);
+        return -2;
+    }
     int slot = (g_mqtt_q_head + g_mqtt_q_count) % MQTT_SEQ_QUEUE_MAX;
     mqtt_cmd_seq_t *q = &g_mqtt_queue[slot];
     memset(q, 0, sizeof(*q));
@@ -918,13 +972,13 @@ int hub_mqtt_queue_commands_ref(const char *dev, int is_id, const char cmd_list[
     q->ha_origin = g_ha_ctx ? g_ha_ctx->origin : HA_ORIGIN_API;
     utf8_copy(q->request_id, sizeof(q->request_id), g_ha_ctx ? g_ha_ctx->request_id : NULL);
 
+    int jobs = ++g_mqtt_q_count;
+    pthread_mutex_unlock(&g_seq_lock);
     HUB_LOG_DEV("MQTT send_command (job %d/%d): dev='%s' (%s) cmds=%d repeats=%d action=%d delay=%.2fs hold=%.2fs",
-           g_mqtt_q_count + 1, MQTT_SEQ_QUEUE_MAX, dev, is_id ? "by ID" : "by Name", cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
+           jobs, MQTT_SEQ_QUEUE_MAX, dev, is_id ? "by ID" : "by Name", cmd_count, num_repeats, btn_action, delay_secs, hold_secs);
 
-    g_mqtt_q_count++;
-    if (g_mqtt_q_count == 1) {
-        seq_tick();
-    }
+    if (jobs == 1) hub_mqtt_queue_tick();
+    cmd_worker_wake(); /* the next step, when this is not its thread */
     return 0;
 }
 
@@ -1016,11 +1070,9 @@ static void handle_send_command(const char *payload) {
     ha_ctx_pop(hprev);
 }
 
-/* <base>/command/<device>/<command> */
-static void handle_command_topic(const char *topic, const char *payload) {
-    const char *p = strstr(topic, "/command/");
-    if (!p) return;
-    p += 9;
+/* <base>/command/<device>/<command>; sub: the topic below the base topic */
+static void handle_command_topic(const char *sub, const char *payload) {
+    const char *p = sub + strlen("command/");
     const char *slash = strchr(p, '/');
     if (!slash) return;
     char dev[64] = {0};
@@ -1030,16 +1082,16 @@ static void handle_command_topic(const char *topic, const char *payload) {
     const char *cmd = slash + 1;
     if (!dev[0] || !cmd[0]) return;
     HUB_LOG_INFO("MQTT command/%s/%s (payload %s)", dev, cmd, payload ? payload : "");
-    /* A payload that is a plain integer is the command's value (a plugin slider, a level) */
+    /* A payload that is a plain integer is the command's value (a plugin command, a level) */
     char *end = NULL;
     long v = (payload && payload[0]) ? strtol(payload, &end, 10) : 0;
     /* a Home Assistant command: origin mqtt, refused without a broker login (12.1), logged. For a
-     * slider or select the payload is its value (12.4): a number for a slider, the option's text
-     * for a select (a number-looking option too, "1080"); another command takes none, so a text
-     * payload such as discovery's "PRESS" is not a value */
+     * slider or select, of Home Assistant (12.4) or a plugin (5.1), the payload is its value: a
+     * number for a slider, the option's text for a select (a number-looking option too, "1080");
+     * another command takes none, so a text payload such as discovery's "PRESS" is not a value */
     char kind[16] = "";
     cJSON *hv = NULL;
-    if (payload && payload[0] && hw_device_command_ha_kind(dev, 0, cmd, kind, sizeof(kind))) {
+    if (payload && payload[0] && hw_device_command_kind(dev, 0, cmd, kind, sizeof(kind))) {
         if (strcmp(kind, "slider") == 0) {
             cJSON *pv = cJSON_ParseWithOpts(payload, NULL, 1); /* whole, no trailing text */
             hv = cJSON_IsNumber(pv) ? pv : cJSON_CreateString(payload); /* text: out of range */
@@ -1087,6 +1139,69 @@ static void handle_sleep_timer_set(const char *payload) {
     cJSON_Delete(resp);
 }
 
+/* The topics that send, or whose order with those that send counts. sub: the topic below the base
+ * topic, or "ir/pronto" for harmony/ir/pronto. Returns 0 when it is none of them. */
+static int alias_send(const char *sub, const char *payload) {
+    if (strcmp(sub, "ir/pronto") == 0) {
+        if (payload && payload[0]) {
+            HUB_LOG_DEV("MQTT: Pronto code received");
+            hw_ir_send_pronto(payload, IR_PORT_ALL, -1); /* one press, N 3 */
+        }
+    } else if (strcmp(sub, "activity/set") == 0) {
+        handle_activity_set(payload);
+    } else if (strcmp(sub, "send_command") == 0) {
+        handle_send_command(payload);
+    } else if (strcmp(sub, "remote/sleep") == 0) {
+        run_simple_action("rf_sleep", NULL, NULL, 1);
+    } else if (strncmp(sub, "remote/", 7) == 0 && sub[7] >= '1' && sub[7] <= '0' + REMOTE_SLOT_MAX &&
+               strcmp(sub + 8, "/sleep") == 0) {
+        run_simple_action("rf_sleep", NULL, NULL, sub[7] - '0');
+    } else if (strncmp(sub, "command/", 8) == 0) {
+        handle_command_topic(sub, payload);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+typedef struct {
+    char *sub;
+    char *payload;
+} alias_work_t;
+
+static void alias_work_run(void *arg, int cancelled) {
+    alias_work_t *w = (alias_work_t *)arg;
+    if (!cancelled) alias_send(w->sub, w->payload);
+    free(w->sub);
+    free(w->payload);
+    free(w);
+}
+
+/* Hands a topic that sends to the clients' thread (cmd_worker.h), and one that switches or sleeps
+ * when something of the broker's still waits there. 0: the caller runs it. */
+static int alias_submit(const char *sub, const char *payload) {
+    int kind = CMD_WORK_SEND;
+    if (strcmp(sub, "send_command") == 0) {
+        cJSON *o = payload ? cJSON_Parse(payload) : NULL;
+        const char *a = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "action"));
+        if (a && (strcasecmp(a, "release") == 0 || strcasecmp(a, "up") == 0)) kind = CMD_WORK_KEEP;
+        cJSON_Delete(o);
+    } else if (strcmp(sub, "activity/set") == 0 || strncmp(sub, "remote/", 7) == 0) {
+        if (cmd_worker_waiting(CMD_LANE_MQTT, 0) == 0) return 0;
+        kind = sub[0] == 'a' ? CMD_WORK_SWITCH : CMD_WORK_KEEP;
+    } else if (strncmp(sub, "command/", 8) != 0 && strcmp(sub, "ir/pronto") != 0) {
+        return 0;
+    }
+    alias_work_t *w = (alias_work_t *)calloc(1, sizeof(*w));
+    if (!w) return 0;
+    w->sub = strdup(sub);
+    w->payload = payload ? strdup(payload) : NULL;
+    int rc = w->sub && (w->payload || !payload) ? cmd_worker_submit(CMD_LANE_MQTT, 0, kind, alias_work_run, w) : -1;
+    if (rc == 0) return 1;
+    alias_work_run(w, 1);
+    return 0;
+}
+
 static void on_alias(const char *topic, const char *payload, size_t len, void *ud) {
     (void)len;
     (void)ud;
@@ -1100,16 +1215,9 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
             publish_discovery();
         }
     } else if (strcmp(topic, "harmony/ir/pronto") == 0) {
-        if (payload && payload[0]) {
-            HUB_LOG_DEV("MQTT: Pronto code received");
-            hw_ir_send_pronto(payload, IR_PORT_ALL, -1); /* one press, N 3 */
-        }
+        if (!alias_submit("ir/pronto", payload)) alias_send("ir/pronto", payload);
     } else if (!sub) {
         return;
-    } else if (strcmp(sub, "activity/set") == 0) {
-        handle_activity_set(payload);
-    } else if (strcmp(sub, "send_command") == 0) {
-        handle_send_command(payload);
     } else if (strcmp(sub, "sleep_timer/set") == 0) {
         handle_sleep_timer_set(payload);
     } else if (strcmp(sub, "led/set") == 0) {
@@ -1126,13 +1234,8 @@ static void on_alias(const char *topic, const char *payload, size_t len, void *u
         publish_device_state();
         publish_inventory(1);
         publish_discovery();
-    } else if (strcmp(sub, "remote/sleep") == 0) {
-        run_simple_action("rf_sleep", NULL, NULL, 1);
-    } else if (strncmp(sub, "remote/", 7) == 0 && sub[7] >= '1' && sub[7] <= '0' + REMOTE_SLOT_MAX &&
-               strcmp(sub + 8, "/sleep") == 0) {
-        run_simple_action("rf_sleep", NULL, NULL, sub[7] - '0');
-    } else if (strncmp(sub, "command/", 8) == 0) {
-        handle_command_topic(topic, payload);
+    } else if (!alias_submit(sub, payload)) {
+        alias_send(sub, payload);
     }
 }
 
@@ -1332,7 +1435,8 @@ int mqtt_dispatch_button_pulse_topic(const char *dev_id, const char *dev_name_in
 
     if (out_topic && out_topic_len > 0) snprintf(out_topic, out_topic_len, "%s", topic);
     if (out_pulse_ms) *out_pulse_ms = pulse_ms;
-    if (!g_mqtt_enabled || (!mqtt_is_connected() && mqtt_publishing_live())) return -1;
+    if (!g_mqtt_enabled) return HW_MQTT_NO_BROKER;
+    if (!mqtt_is_connected() && mqtt_publishing_live()) return -1;
     mqtt_publish_ex(topic, "1", 1, 0, 0);
     queue_pulse_off(topic, pulse_ms);
     return 0;
@@ -1577,8 +1681,20 @@ static void mqtt_event_sink(const hub_event_t *ev, void *user) {
     }
 }
 
+void hub_mqtt_add_status(cJSON *o) {
+    char code[MQTT_ERR_CODE_LEN], text[MQTT_ERR_TEXT_LEN];
+    mqtt_last_error(code, sizeof(code), text, sizeof(text));
+    cJSON_AddBoolToObject(o, "tls", g_mqtt_enabled && g_mqtt_secure);
+    if (!g_mqtt_enabled || !code[0]) return;
+    cJSON_AddStringToObject(o, "error", code);
+    cJSON_AddStringToObject(o, "errorMessage", text);
+}
+
+static char g_emitted_error[MQTT_ERR_CODE_LEN]; /* "error" of the last mqtt_status event */
+
 /* mqtt_status on the bus (WebSocket clients, the snapshot): enabled, connected, broker, port,
- * base topic and discovery flag. Emitted at start, on connect, on loss and after a settings save. */
+ * base topic, discovery flag, and what hub_mqtt_add_status() adds. Emitted at start, on connect, on
+ * loss, after a settings save, and when the reason it cannot connect changes. */
 static void emit_mqtt_status(void) {
     cJSON *o = cJSON_CreateObject();
     if (!o) return;
@@ -1588,6 +1704,9 @@ static void emit_mqtt_status(void) {
     cJSON_AddNumberToObject(o, "port", g_mqtt_port);
     cJSON_AddStringToObject(o, "baseTopic", g_mqtt_base_topic);
     cJSON_AddBoolToObject(o, "haDiscovery", g_mqtt_ha_discovery);
+    hub_mqtt_add_status(o);
+    const char *error = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(o, "error"));
+    snprintf(g_emitted_error, sizeof(g_emitted_error), "%s", error ? error : "");
     hub_events_emit(HUB_EV_MQTT_STATUS, o);
 }
 
@@ -1600,9 +1719,9 @@ int hub_mqtt_init(void) {
         HUB_LOG_INFO("MQTT disabled or config missing");
         return 0;
     }
-    HUB_LOG_NOTICE("MQTT config loaded: %s:%d (user=%s, client=%s, base=%s)",
-           g_mqtt_host, g_mqtt_port, g_mqtt_user[0] ? g_mqtt_user : "none", g_mqtt_cid, g_mqtt_base_topic);
-    mqtt_init(g_mqtt_host, g_mqtt_port, g_mqtt_cid, g_mqtt_user, g_mqtt_pass);
+    HUB_LOG_NOTICE("MQTT config loaded: %s:%d%s (user=%s, client=%s, base=%s)",
+           g_mqtt_host, g_mqtt_port, g_mqtt_secure ? " with TLS" : "", g_mqtt_user[0] ? g_mqtt_user : "none", g_mqtt_cid, g_mqtt_base_topic);
+    mqtt_init(g_mqtt_host, g_mqtt_port, g_mqtt_cid, g_mqtt_user, g_mqtt_pass, g_mqtt_secure);
     mqtt_set_lwt(g_status_topic, "offline", 1);
     mqtt_set_birth(g_status_topic, "online", 1);
     subscribe_cmd_topics(); /* registered now, subscribed on connect before "online" */
@@ -1632,7 +1751,7 @@ static void sync_mqtt_now(void) {
     g_last_config_payload[0] = '\0';
     emit_mqtt_status();
     if (!g_mqtt_enabled) return;
-    mqtt_init(g_mqtt_host, g_mqtt_port, g_mqtt_cid, g_mqtt_user, g_mqtt_pass);
+    mqtt_init(g_mqtt_host, g_mqtt_port, g_mqtt_cid, g_mqtt_user, g_mqtt_pass, g_mqtt_secure);
     mqtt_set_lwt(g_status_topic, "offline", 1);
     mqtt_set_birth(g_status_topic, "online", 1);
     subscribe_cmd_topics(); /* mqtt_init cleared them; the base topic may have changed */
@@ -1643,7 +1762,7 @@ static void sync_mqtt_now(void) {
 }
 
 void hub_mqtt_tick(void) {
-    seq_tick();
+    if (!cmd_worker_running()) hub_mqtt_queue_tick();
     if (__atomic_exchange_n(&g_sync_pending, 0, __ATOMIC_SEQ_CST)) sync_mqtt_now();
     if (!g_mqtt_enabled) return;
     if (mqtt_is_connected()) {
@@ -1654,7 +1773,8 @@ void hub_mqtt_tick(void) {
             on_connected();
             emit_mqtt_status();
         }
-        mqtt_tick();
+        /* with many commands waiting the broker is read again when one of them is done */
+        if (cmd_worker_waiting(CMD_LANE_MQTT, 0) < CMD_LANE_MAX) mqtt_tick();
         pulse_tick();
         republish_hub_on_clock_change();
         ds_republish_on_clock_change();
@@ -1680,6 +1800,9 @@ void hub_mqtt_tick(void) {
                              g_mqtt_short_sessions, short_ms / 1000, g_mqtt_cid);
             emit_mqtt_status();
         }
+        char code[MQTT_ERR_CODE_LEN], text[MQTT_ERR_TEXT_LEN];
+        mqtt_last_error(code, sizeof(code), text, sizeof(text));
+        if (strcmp(code, g_emitted_error) != 0) emit_mqtt_status();
         time_t now = time(NULL);
         if (now - g_last_mqtt_retry >= g_mqtt_retry_interval) {
             g_last_mqtt_retry = now;

@@ -88,6 +88,9 @@ int load_ir_inventory(struct ir_inventory *inv) { inv->device_count = 0; return 
 void free_ir_inventory(struct ir_inventory *inv) { (void)inv; }
 int hub_events_subscribe(hub_event_sink_fn fn, void *user) { (void)fn; (void)user; return 0; }
 int hw_device_bt_disconnect(const char *device_id) { (void)device_id; return 0; }
+void hw_bt_step_key(const char *device_id, const char *addr, const char *inst) { (void)device_id; (void)addr; (void)inst; }
+int hw_bt_connect_command(const char *device_id, const char *addr, const char *inst) { (void)device_id; (void)addr; (void)inst; return 0; }
+int hw_device_bt_connect(const char *device_id) { (void)device_id; return -1; }
 int hw_device_bt_host(const char *device_id, char *out, size_t outlen) { (void)device_id; (void)out; (void)outlen; return 0; }
 int hw_device_bt_host_inst(const char *device_id, char *out, size_t outlen, char *inst) {
     if (inst) strcpy(inst, "default"); /* one adapter (bt_route.h) */
@@ -179,6 +182,7 @@ static void rec_clear(void) {
     s_t0 = get_now_ms();
 }
 
+void hw_plugin_last_req_id(char *out, size_t len) { if (len) out[0] = '\0'; }
 /* a send: "send <device>/<command>" ("Missing" cannot be sent: -6); Help's steps go out with
  * origin repair ("send repair <device>/<command>") */
 int hw_device_command_send_ref(const char *target, int match_mode, const char *command_id, const char *command,
@@ -381,6 +385,10 @@ static long at(const char *text) {
  * machine can stand still for a few hundred ms) */
 static long late_ms(void) { return s_real_clock ? 1000 : 2; }
 
+/* how long after the Switched point A's last tail step (tv/Menu) goes out: in real time long enough
+ * that it still waits when the test asks for something else, though the machine stood still */
+static uint32_t menu_tail_ms(void) { return s_real_clock ? 1500 : 300; }
+
 /* text went out planned ms after the start: never before, and at most late_ms() late */
 static void check_at(const char *text, long planned) {
     long t = at(text);
@@ -492,19 +500,32 @@ static void scenario_start(void) {
               "state starting -1 busy=1 sending=1 queued=null to=A | state running A busy=0 sending=1 queued=null | "
               "state running A busy=0 sending=0 queued=null",
               "activity_state: starting, running at the Switched point (tail still to send), then sending false");
-    check_seq("progress",
+    /* On the thread the tail's last step (8/8) and the end of the main track (0/0) may come in
+     * either order when the machine stood still; the passes have one order */
+    if (!s_real_clock)
+        check_seq("progress A running",
+                  "progress A running 6/6 'Activity switched' error=0 failed=-1 | "
+                  "progress A running 7/8 'av Input' error=0 failed=-1 | "
+                  "progress A running 0/0 'Transition completed' error=0 failed=1 | "
+                  "progress A running 8/8 'tv Menu' error=0 failed=-1",
+                  "activity_progress: the frames from the Switched point on, in order");
+    check_seq("progress A starting",
               "progress A starting 0/6 'Starting switch...' error=0 failed=-1 | "
               "progress A starting 1/6 'tv PowerOn' error=0 failed=-1 | "
               "progress A starting 2/6 'av PowerOn' error=0 failed=-1 | "
               "progress A starting 3/6 'Delay 200' error=0 failed=-1 | "
               "progress A starting 4/6 'tv InputHdmi1' error=0 failed=-1 | "
-              "progress A starting 5/6 'tv Missing' error=-6 failed=-1 | "
-              "progress A running 6/6 'Activity switched' error=0 failed=-1 | "
-              "progress A running 7/8 'av Input' error=0 failed=-1 | "
-              "progress A running 0/0 'Transition completed' error=0 failed=1 | "
+              "progress A starting 5/6 'tv Missing' error=-6 failed=-1",
+              "activity_progress: one frame per main step, with the failed step's error");
+    check_seq("progress A running 7/8",
+              "progress A running 7/8 'av Input' error=0 failed=-1",
+              "activity_progress: tail step 7/8 once");
+    check_seq("progress A running 8/8",
               "progress A running 8/8 'tv Menu' error=0 failed=-1",
-              "activity_progress: one frame per step, the tail's after the main ones, the failed step's error, "
-              "failedSteps at the end");
+              "activity_progress: tail step 8/8 once");
+    check_seq("progress A running 0/0",
+              "progress A running 0/0 'Transition completed' error=0 failed=1",
+              "activity_progress: Transition completed once with failedSteps");
     /* the delays: each from the end of the step before (sends are instant here) */
     check_at("send tv/PowerOn", 0);
     check_at("send av/PowerOn", 100);
@@ -513,7 +534,7 @@ static void scenario_start(void) {
     check_at("progress A running 6/6 'Activity switched' error=0 failed=-1", 560);
     /* the start tail: from the Switched point */
     check_gap("progress A running 6/6 'Activity switched' error=0 failed=-1", "send av/Input", 0);
-    check_gap("progress A running 6/6 'Activity switched' error=0 failed=-1", "send tv/Menu", 300);
+    check_gap("progress A running 6/6 'Activity switched' error=0 failed=-1", "send tv/Menu", (long)menu_tail_ms());
     /* the order at the Switched point: the frame, the first tail step, then the end of the main track */
     check_seq("progress A running 6/6", "progress A running 6/6 'Activity switched' error=0 failed=-1", "Switched frame once");
     long sw = at("progress A running 6/6 'Activity switched' error=0 failed=-1");
@@ -631,7 +652,7 @@ static void scenario_help(void) {
     check(nt == 1 && strcmp(toggles[0].device_id, "av") == 0, "the toggle without a state is asked about, not sent");
     check(nd == 2 && devs[0].action == ORCH_HELP_SENT && devs[1].action == ORCH_HELP_ASK, "the devices and what was done");
     check(orch_repair_activity("A", 0, toggles, 4, &nt, devs, 4, &nd, NULL, 0) == -2, "Help while Help runs: -2");
-    pump_until(idle_now, NULL, 3000);
+    pump_until(idle_now, NULL, 5000);
     check_seq("send", "send tv/Menu | send repair tv/PowerOn | send repair tv/InputHdmi1 | send repair tv/Missing | "
                       "send repair av/Input | send repair tv/Menu",
               "the waiting tail (tv/Menu) first, then Help's steps with origin repair, the toggle left out");
@@ -679,7 +700,7 @@ static void scenario_device_job(void) {
     int rc = orch_switch_activity("A", 0, NULL, 0);
     check(rc == 1 || (s_real_clock && rc == 0), "a switch before the job's command is out: queued");
     pump_until(NULL, "send tv/PowerOn", 1000);
-    pump_until(idle_now, NULL, 3000);
+    pump_until(idle_now, NULL, 5000);
     check_seq("send", "send tv/PowerOn | send tv/PowerOn | send av/PowerOn | send tv/InputHdmi1 | send tv/Missing | "
                       "send av/Input | send tv/Menu",
               "the job's command, then A's start (the stand-in plan does not read the warm-up hint)");
@@ -953,12 +974,14 @@ int main(void) {
     main_step(p, STEP_ACT_SWITCHED, NULL, NULL, 0);
 
     s_real_clock = 1;
+    s_plans[0].bg[1].relative_offset_ms = menu_tail_ms();
     check(orch_thread_start(NULL) == 0, "the machine's thread starts");
     run_all();
     reset_to("-1");
     orch_thread_stop();
     s_now_ms = get_now_ms(); /* the simulated clock goes on from the real one */
     s_real_clock = 0;
+    s_plans[0].bg[1].relative_offset_ms = menu_tail_ms();
     run_all();
     reset_to("-1");
     check(s_self_copies == 0, "no step is copied onto itself");

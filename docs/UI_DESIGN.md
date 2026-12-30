@@ -1,11 +1,22 @@
 # Harmony-NG app design
 
-Design document, version 0.3 (2026-12-22) for roadmap phase 5 (discussion #314), open to revision
-and contributions. Changes in 0.3, from the feedback in discussion #997: wide windows use their
-width (6.1), the activity bar has a place and a form (6.2), row actions and tabs show without an
-extra click when there is room (6.2, 7.4, 7.5), and an existing activity is saved from any step
-(10.2). Windows under 840 px keep their layout, except that the activity bar is on the Remote tab
-only there too.
+Design document, version 0.4 (2026-12-27) for roadmap phase 5 (discussion #314), open to revision
+and contributions.
+
+Changes in 0.4, from the later feedback in discussion #997, all on `main`:
+
+- A tablet held upright has the rail on the left and the activity bar, as one on its side; only
+  compact windows have the bottom bar and no activity bar (6.1, 6.2).
+- The activity bar is one row that scrolls sideways (6.2).
+- The rows of Activities and Devices look and behave the same, with a `>` last (6.2, 7.4, 7.5).
+- The running remote has the activity's name as a small title, with its buttons on the same row, the
+  volume keys above the arrows and three places of the user's choice below them (7.3).
+- The web remote is edited in place, and the physical remotes have one page (7.3, 7.6). The design
+  of both is in [`BUTTON_EDITING_DESIGN.md`](BUTTON_EDITING_DESIGN.md).
+
+Changes in 0.3, from the first feedback there: wide windows use their width (6.1), the activity bar
+is on the Remote tab only (6.2), row actions and tabs show without an extra click when there is room
+(6.2, 7.4, 7.5), and an existing activity is saved from any step (10.2).
 
 Status: the web app (`app/ui`) is built and is the Hub's default page; the
 [parity report](PARITY_REPORT.md) lists what is missing. The Android, iOS and desktop apps are open.
@@ -91,6 +102,12 @@ the running card; text on primary, on primary container and on the power contain
 5.8:1; `--live`, `--warning` and `--error` as text on a card are above 5:1. `--outline` on
 canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 
+Targets: at least 4.5:1 for text, 3:1 for borders and marks. A theme imported from a file, or a
+plugin's theme picked in the list, is checked against them before it is applied, on the pairs the app
+draws (`theme-contrast.ts`, which Dark and Light pass). Below a target the app names the parts that
+are hard to read, and the user decides. A theme already chosen is not checked again, neither at
+start-up nor when its plugin is updated.
+
 ### 3.2 Rules
 
 - **Primary** is for the one main action of a screen, the selected tab and section labels. It is
@@ -99,6 +116,8 @@ canvas is 4.1:1 (dark) and 4.5:1 (light), enough for borders, not used for text.
 - **Power and destructive actions use the power container**, never primary.
 - **Yellow means "look at this"**: unknown state, a remote out of sync, dry-run mode.
 - A key with no command stays in place, at 35% opacity, and does nothing.
+- **A button's own colour** (red, green, yellow or blue, chosen in "Edit web remote") is a tint of its
+  key made from the colour key tokens, so its label stays readable in every theme.
 - No colour outside the tokens. A new need gets a new token with values for every theme.
 - State is never shown by colour alone: a dot or tint always comes with a word or an icon.
 
@@ -364,7 +383,8 @@ sent with that device's "It's off".
   buttons (the page of the paired remote's keys), Move up and Move down. "Power Off" has the same
   row, whose `>` opens its steps.
 - **Editor** (six steps, section 10.2): Name and icon, Devices and roles, Inputs, Buttons,
-  Steps, Review. Buttons picks the device of each control role (volume, navigation, playback,
+  Steps, Review. Name and icon also has the activity's page on touchscreen remotes, typed or picked
+  from the pages in use (on a Hub with `activity_pages`). Buttons picks the device of each control role (volume, navigation, playback,
   channels, numbers) for the paired Harmony remotes; the web remote's keypad follows the same
   choice, under a key changed in "Edit web remote" (section 7.3). Steps, which can
   be left empty, is the full sequence editor of the turn-on and turn-off steps: steps with
@@ -391,6 +411,19 @@ sent with that device's "It's off".
   that nothing ends, or for a state the device cannot show, shows as an error, in the folded
   line too, and as a warning of the review step. A device's own turn-on and turn-off steps have
   the same line, and the transition preview shows the rules under each step.
+- **Suggested wait** (same Hubs): a command step without a rule of its own, followed by a fixed wait of at
+  least a second (its own and the Delay steps right after it), has a line above its rules when the
+  device's state can show what the command did: how long the Hub only waits now, what it can also wait
+  for, and "Also wait for the state". A click sets that condition, for at most 45 seconds, and unfolds the
+  rules; nothing changes before the click, and nothing is stored before Save. The fixed wait stays: a
+  device can need it after it says that it is on. The step's own runs from the command, beside the wait for
+  the state; a Delay step runs once the state shows, but after the Switched point from the command too.
+  Suggested for a power command and for an input of the device's list, and only while the device's source,
+  as saved, shows its power, or its input; Off only while it shows Off, since a device that leaves the
+  network when it goes off never does. Not suggested: a power command that another one to the same device
+  follows in the list (a projector that goes off at the second press); a power toggle outside the device's
+  own turn-on and turn-off steps, where the way it leads is not sure; the power of a device known by its
+  Bluetooth link, and Off by a network check, which show the change too late.
 - **Condition step** (Hubs with the capability `step_conditions`, activity sequences only): "Add a
   condition" below the list adds one, first with "was this device on when the switch began?" for a
   device whose state the Hub knows. Its card has, from top to bottom: the state (device, "Is" or "Is
@@ -447,7 +480,14 @@ sent with that device's "It's off".
   creators: `learn`, `paste`, `archive`, `community`): it stays open from one command to the next,
   and a "Done" bar at the bottom leaves it.
 - **Device settings:** power (discrete, toggle, none; always on), warm-up times, inputs, state
-  source, key repeat. A list page with a Save bar (section 10.2).
+  source, linked devices, key repeat. A list page with a Save bar (section 10.2). Linked devices
+  (`docs/API.md` 3.12) lists the devices this one works together with, each with Remove; "Link a
+  device" opens a sheet to tick them, which says why one cannot be ticked: it has 16 links, or this
+  device has. A line says that a link only shares the state and never switches anything.
+  While a device with infrared volume commands has the default key repeat ("Frames after the first"
+  at 3, "Step once per hold" off), a line under those two settings asks whether the volume jumps,
+  with "Try these settings": a click sets them to 0 and on in the form, and nothing is stored before
+  Save. The line says the drawback: a press is then a single frame, lost if the device misses it.
 - **Tools:** IR lab (send and compare codes), Send all (walk a command list with a gap, stop
   any time), capture monitor.
 
@@ -463,17 +503,18 @@ A list of groups; each row has an icon tile, a title, one line of status and a c
 | Bluetooth | "2 hosts connected" | hosts with state, connect, disconnect, pair, forget; default host |
 | Integrations | "MQTT connected · Home Assistant" | MQTT broker and discovery; Logitech-compatible mode; API tokens for integrations |
 | Network | "Wi-Fi · 192.168.1.20" | Wi-Fi, Ethernet, discovery (mDNS) |
-| Plugins | "3 installed" | Installed, Marketplace (an update is a link to Updates), Repositories |
+| Plugins | "3 installed" | Installed, Marketplace (in both, an update is a link to Updates), Repositories |
 | Users and access | "Sign-in required" | users, roles, tokens, sign-in on or off |
 | Backup | "Last backup 3 days ago" | download, restore, rolling backups |
 | System | "Uptime 4 d · 2 MB free" | status, storage, services, logs, reboot |
 | Hubs | "Living room" | known Hubs, discover, switch (wrapped apps and multi-Hub users) |
-| App | theme, language | theme (system, dark, light, Signature, then the Hub's app theme plugins, docs/PLUGINS.md), language, phone home screen, control layout, about (version, licences, support, legacy web UI); haptics once the native shell offers them |
+| App | theme, language | theme (system, dark, light, Signature, then the Hub's app theme plugins and one theme imported from a file, docs/PLUGINS.md), language, phone home screen, control layout, about (version, licences, support); haptics once the native shell offers them |
 
 **The remotes' page** ("Edit remotes", `#/settings/remotes/<slot>/buttons/<activity>`): one tab per
-paired remote, the Bluetooth remote's included, which keeps the activity. Under it, the drawing of
-the remote with its keys, then its settings (brightness, timeout, night window, theme, language,
-standby), with one Save bar for both. Below 840 px keys and settings are two tabs.
+paired remote, the Bluetooth remote's included, which keeps the activity. Each has a remote icon, so
+that two tabs do not read as a switch. Under them, the drawing of the remote with its keys, then its
+settings (brightness, timeout, night window, theme, language, standby), with one Save bar for both.
+Below 840 px keys and settings are two tabs.
 `#/settings/remotes/<slot>` opens the page on the settings. Another remote or another page asks
 about unsaved changes; Back leaves the remotes, whatever tabs were opened. "Copy from" takes another
 slot's map, settings or both, which the Hub copies at once, or the keys of the activity's web remote,
@@ -500,7 +541,7 @@ which fill the page until Save (`BUTTON_EDITING_DESIGN.md` 4.5).
 | Badge | 12 px label in a small pill: IR, Bluetooth, Network, Plugin, Home Assistant; "Admin" on admin-only rows |
 | Chip | 32 px pill; state chips (read only) and filter chips (pressed state) |
 | Buttons | filled (primary), tonal (primary container), outlined, text, all pills 40 to 52 px high; round icon button 48 px; power button on the power container |
-| Segmented tabs | pill track on `--key`, selected segment on `--primary-container` |
+| Segmented tabs | pill track on `--key` that ends after its last tab (full width when the tabs take more than one row), selected segment on `--primary-container`; a tab may have a 20 px icon before its label, filled when selected |
 | Field | label above, 8 px radius, outline border, hint or error below; password fields have a show toggle |
 | Switch row | a row whose trailing control is a switch; the whole row toggles |
 | Radio rows | one choice among rows in a group |
@@ -533,8 +574,8 @@ which fill the page until Save (`BUTTON_EDITING_DESIGN.md` 4.5).
   last seen; asleep is normal, not an error.
 - **Bluetooth host:** connected, connecting, not connected, pairing.
 - **MQTT, plugins:** one status word each in their Settings row.
-- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen has
-  read their catalog, which the Hub downloads from the internet (16).
+- **Updates:** how many wait, in the Updates row; the plugins count once the Updates screen or
+  the Marketplace has read their catalog, which the Hub downloads from the internet (16).
 - Everything above updates from the event stream while the screen is open.
 
 ## 10. Behaviour
@@ -710,9 +751,9 @@ need USB or SSH and exist only in the desktop app.
 
 - Everything the web app needs is on the Hub: one page, its scripts and stylesheets,
   icons inline. Targets, compressed and checked on every change: under 250 KiB for the first
-  load (the page, what it loads and one language), under 840 KiB for the whole app with
-  load (the page, what it loads and one language), under 850 KiB for the whole app with
-  every translation, which the Hub stores gzipped on its flash.
+  load (the page, what it loads and one language), under 1,024 KiB (1 MiB) for the whole app with
+  every translation, which the Hub stores gzipped on its flash (raised from 850 KiB after retiring
+  the legacy UI and keeping only used stock icons; capped for 32 MB Hub `/tmp` update headroom).
 - A visit loads one language, asked for once the app's script runs: one more round trip before
   the first screen, in English too, for a smaller first load in every language.
 - Views load on demand; the Remote tab is usable before the Settings code is loaded.
@@ -736,9 +777,8 @@ need USB or SSH and exist only in the desktop app.
    Python scripts into the Rust library one at a time, each tested on a Hub and a remote before
    its script is retired.
 
-The new app is the Hub's default web UI: `/` is redirected to `/app/`. The legacy web UI stays
-at `/index.html` (and at `/` on a Hub without the app) until the new app has every function it
-has, then it is retired.
+The new app is the Hub's default web UI: `/` is redirected to `/app/`, and so
+is `/index.html`, the address of the old web UI, which is retired.
 
 ## 18. Do and don't
 
@@ -758,9 +798,6 @@ has, then it is retired.
 ## 19. Open questions
 
 - Whether the light theme is wanted in the first release or after step 6.
-- Editing the on-screen buttons in place, with drag and drop, and choosing which keys an activity
-  shows (#997). It needs a design of its own that also works by touch and by keyboard, together
-  with one place to edit the web remote and the physical remotes (#848).
 - Signing: Windows (SignPath Foundation offers free signing to open-source projects), macOS and
   iOS (Apple developer account). Until then macOS builds are unsigned and documented.
 - Proposed in #314 (2026-11-30): a new app rather than the legacy UI or the retired v3 UI; Svelte 5;

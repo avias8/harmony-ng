@@ -72,12 +72,14 @@ void orch_get_status(orch_status_t *out) {
     snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
     snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
 }
+int orch_activity_uses(const char *activity_id, const char *device_id) { (void)activity_id; (void)device_id; return 1; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
     (void)obj; (void)sender;
     if (answer) *answer = NULL;
     return 200;
 }
+cmd_value_result_t plugin_mgr_control_value(const char *plugin_id, const char *key_code, const cJSON *value, int at_save, cmd_control_value_t *out) { (void)plugin_id; (void)key_code; (void)value; (void)at_save; (void)out; return CMD_VALUE_PLAIN; }
 int plugin_mgr_is_on_demand(const char *plugin_id) { (void)plugin_id; return 0; }
 int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, plugin_drop_fn drop, const char *req_id, unsigned seq) { (void)plugin_id; (void)json_payload; (void)drop; (void)req_id; (void)seq; return -1; }
 
@@ -467,7 +469,7 @@ static int run_stop_macro(int plug, int reply, int delay_ms, int hold_ms, int st
         uint64_t a = hw_hold_now_ms();
         assert(a - t0 < 6000);
         hw_macro_tick();
-        assert(hw_hold_now_ms() - a < 500);
+        assert(hw_hold_now_ms() - a < 1500); /* less than the 2 s a tick that waits for the reply would take */
         char buf[4096];
         ssize_t n = plug >= 0 && !id[0] ? recv(plug, buf, sizeof(buf), MSG_DONTWAIT) : -1;
         if (n > 0) {

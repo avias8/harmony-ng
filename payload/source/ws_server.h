@@ -4,7 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WS_MAX_CLIENTS 16
+#include "harmony_limits.h"
+/* WS_MAX_CLIENTS lives in harmony_limits.h. */
 /* Keepalive: a ping after this many seconds without a frame from the client, and the client is
  * dropped when nothing (pong or other) arrives within the timeout. Overridable at compile time
  * (the test harness uses -DWS_PING_INTERVAL_S=2 -DWS_PONG_TIMEOUT_S=1). */
@@ -55,6 +56,8 @@ int ws_client_flags(int client_fd);
 /* A keepalive period of its own for the client of generation gen (only a shorter one than
  * WS_PING_INTERVAL_S counts; 0: the default) */
 void ws_set_client_ping_interval(int client_fd, unsigned int gen, int secs);
+/* The Hub does not read this client for now: its silence does not count for the keepalive */
+void ws_client_not_read(int client_fd);
 /* Closes the client of generation gen with a close frame carrying code (as the recheck does) */
 void ws_close_client(int client_fd, unsigned int gen, int code);
 /* Status code of the close frame sent to a client whose credential ended (RFC 6455 1008,

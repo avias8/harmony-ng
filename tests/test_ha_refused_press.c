@@ -39,6 +39,7 @@ void orch_get_status(orch_status_t *out) {
     snprintf(out->activity, sizeof(out->activity), "%s", orch_get_current_activity());
     snprintf(out->target, sizeof(out->target), "%s", orch_get_current_activity());
 }
+int orch_activity_uses(const char *activity_id, const char *device_id) { (void)activity_id; (void)device_id; return 1; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
 int net_action_send(const cJSON *dev, const cJSON *cmd, const char *dev_id, const char *dev_name, const char *command, int live_key, key_trace_t *trace) { (void)trace;
     (void)dev; (void)cmd; (void)dev_id; (void)dev_name; (void)command; (void)live_key;
@@ -54,6 +55,7 @@ int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
     return 200;
 }
 #include "../payload/source/plugin_mgr.h"
+cmd_value_result_t plugin_mgr_control_value(const char *plugin_id, const char *key_code, const cJSON *value, int at_save, cmd_control_value_t *out) { (void)plugin_id; (void)key_code; (void)value; (void)at_save; (void)out; return CMD_VALUE_PLAIN; }
 int plugin_mgr_is_on_demand(const char *plugin_id) { (void)plugin_id; return 0; }
 int plugin_mgr_send_on_demand(const char *plugin_id, const char *json_payload, plugin_drop_fn drop, const char *req_id, unsigned seq) { (void)plugin_id; (void)json_payload; (void)drop; (void)req_id; (void)seq; return -1; }
 int plugin_mgr_output_plugin_state(const char *plugin_id) { (void)plugin_id; return 0; }

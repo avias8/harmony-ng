@@ -10,10 +10,10 @@
 
 pub use hng_plugins::api::Problem;
 pub use hng_plugins::{
-    api, built_in, compare_versions, devices, fits, library, matter, missing, pair,
-    release_library, same_source, shown_size, text, verified_install, Auth, BundledAction, Entry,
-    Installed, Kind, Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage,
-    PS3_BD_REMOTE_ID, PS3_OUTPUT_ID, RESERVE,
+    api, compare_versions, devices, fits, library, matter, missing, pair, release_library,
+    same_source, shown_size, text, verified_install, Auth, BundledAction, Entry, Installed, Kind,
+    Manifest, NoRoom, Offer, OnHub, Pairing, Source, State, Storage, PS3_BD_REMOTE_ID,
+    PS3_OUTPUT_ID, RESERVE,
 };
 
 use crate::net::{self, Host, NetError, Request, Response};
@@ -317,16 +317,32 @@ mod tests {
         ));
     }
 
+    fn sample_offer() -> Offer {
+        Offer {
+            id: "audio".into(),
+            kind: Kind::Device,
+            name: "Audio".into(),
+            version: "2.0.0".into(),
+            description: String::new(),
+            download_url: "https://example.invalid/audio.tar.gz".into(),
+            sha256: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".into(),
+            compatible: true,
+            incompatible_reason: None,
+            unpacked_bytes: Some(65536),
+            pairing: None,
+            homepage: None,
+            author: None,
+            source: Source::Official,
+        }
+    }
+
     #[test]
     fn update_preflight_receives_fresh_storage_capabilities() {
         let (open, server) = fake_hub(concat!(
             "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n",
             r#"{"storage":{"total_bytes":4194304,"free_bytes":266240,"reserve_bytes":262144,"reuse_unchanged":true},"plugins":[{"id":"audio","name":"Audio","version":"1.0.0","size_bytes":65536}]}"#
         ).as_bytes());
-        let mut offer = built_in().remove(0);
-        offer.id = "audio".into();
-        offer.version = "2.0.0".into();
-        offer.unpacked_bytes = Some(65536);
+        let offer = sample_offer();
         let hub = on_hub(&open).unwrap();
         assert!(server.join().unwrap().starts_with("GET /api/plugins "));
         assert!(fits(&offer, hub.storage).is_err());
@@ -336,7 +352,8 @@ mod tests {
     #[test]
     fn an_install_sends_the_url_checksum_and_token() {
         let (open, server) = fake_hub(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"ok\":true}");
-        install(&open.signed("hht_1".into()), &built_in()[0]).unwrap();
+        let offer = sample_offer();
+        install(&open.signed("hht_1".into()), &offer).unwrap();
         let request = server.join().unwrap();
         assert!(
             request.starts_with("POST /api/plugins/install "),
@@ -346,7 +363,7 @@ mod tests {
             request.contains("Authorization: Bearer hht_1\r\n"),
             "{request}"
         );
-        assert!(request.contains(&built_in()[0].sha256), "{request}");
+        assert!(request.contains(&offer.sha256), "{request}");
     }
 
     #[test]

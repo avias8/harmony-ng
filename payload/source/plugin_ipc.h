@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include "cJSON.h"
 
+#include "cJSON.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -18,6 +20,7 @@ extern "C" {
  */
 
 #define PLUGIN_IPC_SOCK_NAME "hub.sock"
+#define PLUGIN_IPC_MAX_DGRAM 8192 /* the longest datagram either side reads */
 #define PLUGIN_IPC_REQ_ID_MAX 32
 #define PLUGIN_IPC_REASON_MAX 128
 
@@ -30,6 +33,7 @@ void plugin_ipc_shutdown(void);
 /* Mark/unmark the calling thread as waiting for the next plugin command reply so only
  * callers that use "wait" consume a tracking slot in s_reqs[]. */
 void plugin_ipc_track_begin(void);
+void plugin_ipc_track_begin_data(void);
 void plugin_ipc_track_end(void);
 /* As plugin_ipc_track_begin(), for a reply that is only good to know: the request is tracked when a
  * slot is free, and never takes the slot of somebody who waits (plugin_ipc_on_reply() is -1 then) */
@@ -46,19 +50,26 @@ int plugin_ipc_alloc_req(const char *plugin_id, const char *device_id, const cha
 int plugin_ipc_wait_reply(const char *req_id, int timeout_ms, int *out_ok,
                           char *out_reason, size_t reason_sz);
 
+/* Same as plugin_ipc_wait_reply, but allows up to 15 s and returns the serialized JSON "data"
+ * field (if present in the reply and tracking started with plugin_ipc_track_begin_data()).
+ * Caller must free *out_data_json when non-NULL. */
+int plugin_ipc_wait_reply_data(const char *req_id, int timeout_ms, int *out_ok,
+                               char *out_reason, size_t reason_sz, char **out_data_json);
+
 /* The same without waiting, for the thread that runs plugin_ipc_poll() (the main loop): a wait
  * there would keep out the reply it waits for. Returns 0 if the reply arrived (as above, the
  * request is done with), 1 while it is outstanding, -1 for an unknown req_id. */
 int plugin_ipc_check_reply(const char *req_id, int *out_ok, char *out_reason, size_t reason_sz);
 
-/* fn(arg, ok, reason) once when the tracked request is over, on another thread than the sender's:
+/* fn(arg, ok, reason, data) once when the tracked request is over, on another thread than the sender's:
  * ok 1 or 0 with the plugin's reply, -1 when none came within PLUGIN_IPC_REPLY_MAX_MS (or its slot
- * was needed, or the hub stops). Set before the request is sent. Returns -1 when the request is not
+ * was needed, or the hub stops). data is the reply's "data", NULL without one; fn copies
+ * what it keeps. Set before the request is sent. Returns -1 when the request is not
  * tracked (fn is not called). fn runs without a lock of this file. */
 #ifndef PLUGIN_IPC_REPLY_MAX_MS
 #define PLUGIN_IPC_REPLY_MAX_MS 5000
 #endif
-typedef void (*plugin_ipc_reply_fn)(void *arg, int ok, const char *reason);
+typedef void (*plugin_ipc_reply_fn)(void *arg, int ok, const char *reason, const cJSON *data);
 
 /* Ends a request whose command never reached the plugin, as a reply with "ok": false would. A
  * request that is not tracked or is over does nothing. */

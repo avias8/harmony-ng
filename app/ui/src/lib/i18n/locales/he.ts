@@ -1010,6 +1010,7 @@ const he: Catalog = {
     config_pushed: 'דחיפה לשלט המבוקש.',
     edit_key: 'מקש עריכה',
     unmapped: 'לא ממופה',
+    action_event_only: 'אירוע בלבד (ללא פקודה)',
   },
   remote_map: {
     clear_map: 'נקה את המפה',
@@ -1166,6 +1167,11 @@ const he: Catalog = {
       one: 'קשר את מפתח {count}',
       other: 'קשר את מפתחות {count}',
     },
+    start_app: 'יישום',
+    start_app_hint: 'נפתח מעל עמוד זה בעת הפעלת הפעילות בשלט זה, ונסגר עם הפעילות.',
+    start_app_none: 'ללא',
+    start_app_missing: '{app} (לא נמצא בשלט זה)',
+    action_open_app: 'פתיחת יישום',
   },
   favorites_import: {
     open: 'ייבוא ערוצים',
@@ -1539,6 +1545,13 @@ const he: Catalog = {
     dev_url_warning:
       'תוסף פיתוח אינו נבדק מול סכום ביקורת שפורסם. התקן רק אחד שאתה סומך עליו: הוא פועל כשורש ב-Hub.',
     installed_manual: 'תוסף מותקן',
+    setup: 'הגדרה',
+    setup_title: 'הגדרת תוסף',
+    setup_not_found: 'תוסף זה אינו מותקן.',
+    setup_not_supported: 'תוסף זה אינו מספק עמוד הגדרה.',
+    setup_not_running: 'הפעל תוסף זה כדי להריץ פעולות הגדרה.',
+    setup_action_failed: 'פעולת ההגדרה נכשלה.',
+    setup_device_ready: 'ההגדרות מוכנות לשימוש בעת הוספת מכשיר.',
   },
   backup: {
     download: 'הורדה',
@@ -1598,6 +1611,7 @@ const he: Catalog = {
     sign_in_on: 'החשבונות המשוחזרים הפעילו את הכניסה.',
     check_again: 'בדוק שוב',
     details: 'פרטים',
+    restored_over_limits: 'הכול שוחזר. זה יותר ממה שהרכזת הזו משתמשת בו:',
   },
   backup_part: {
     bundle: 'גיבוי מלא',
@@ -1618,6 +1632,8 @@ const he: Catalog = {
     bt_host_profiles: 'Bluetooth פרופילי מארח',
     ha_icons: 'סמלי Home Assistant',
     btstack_keys: 'מפתחות קישור Bluetooth',
+    sequences: 'רצפים גלובליים',
+    bt_settings: 'אפשרויות Bluetooth',
   },
   backup_gist: {
     title: 'Backups to GitHub (encrypted)',
@@ -1781,6 +1797,9 @@ const he: Catalog = {
       one: '{count} more change',
       other: '{count} more changes',
     },
+    newer_than_hub: 'חדש יותר מהרכזת: {version}',
+    newer_than_hub_hint:
+      'חלק מהתכונות של השלט הזה עשויות שלא לעבוד: עדכן את הרכזת לגרסה {version} ואילך.',
   },
   remote_settings: {
     long_press_shorter: 'לחיצה ארוכה יותר',
@@ -1859,6 +1878,9 @@ const he: Catalog = {
     theme_missing_after_save_unknown:
       'Saved, but the remote does not have the {theme} theme and kept the one it had.',
     save_failed: 'ההגדרות לא נשמרו: {error}',
+    backlight_level: 'עוצמת תאורת המקשים',
+    backlight_level_less: 'מקשים עמומים יותר',
+    backlight_level_more: 'מקשים בהירים יותר',
   },
   equipment: {
     controls: 'בקרים',
@@ -2209,6 +2231,9 @@ const he: Catalog = {
     command_required: 'בחר את הפקודה שבוחרת את הקלט הזה.',
     command_missing: 'למכשיר אין פקודה בשם זה.',
     invalid: 'תקן את הכניסות תחילה.',
+    command_macro: '{name} (רצף)',
+    macro_hint:
+      'כניסה שאליה מגיעים באמצעות מספר פקודות (למשל InputTuner ואז InputFM) מציינת רצף של המכשיר: צור אותו באמצעות {button}.',
   },
   device_settings: {
     details: 'פרטים',
@@ -2386,6 +2411,9 @@ const he: Catalog = {
     changed_elsewhere:
       'מכשיר זה שונה ב-Hub בינתיים. שמירה שומרת על השינויים האלה מלבד ההגדרות שערכת כאן.',
     reload: 'טעינה מחדש',
+    volume_jumps:
+      'העוצמה קופצת? נסה להגדיר «{frames}» ל-0 ולהפעיל את «{hold}». לחיצה תשלח אז מסגרת אחת: אם המכשיר מפספס אותה, הלחיצה הולכת לאיבוד, גם עבור הדלקה וכניסות.',
+    volume_jumps_take: 'לנסות הגדרות אלה',
   },
   device_users: {
     activity_name: 'תרחיש {name}',
@@ -2408,6 +2436,7 @@ const he: Catalog = {
     },
     device_page: 'העמוד {name}',
     default_page: 'עמוד ברירת המחדל',
+    sequence: 'רצף גלובלי {name}',
   },
   activity_icons: {
     watch_tv: 'צפייה בטלוויזיה',
@@ -2682,6 +2711,26 @@ const he: Catalog = {
     changed_elsewhere: 'התרחישים השתנו ב-Hub בזמן שערכת.',
     reload: 'טעינה מחדש',
     devices_failed: "לא ניתן היה לקרוא את המכשירים מה-Hub: הצ'קים שצריכים אותם מחכים.",
+    page: 'עמוד בשלט',
+    page_hint_first:
+      'למשל סרטים: מחלק את רשימת הפעילויות בשלט עם מסך מגע לעמודים משלך. הפעל את «עמודי פעילויות» בשלט.',
+    page_hint_none: 'ללא עמוד, הפעילות תופיע בעמוד הראשון, {page}.',
+    page_hint: 'עד {max} עמודים, בשלטי מגע שבהם «עמודי פעילויות» מופעל.',
+    page_hint_full: 'יש כבר {max} עמודים, כך שהיא תופיע בעמוד הראשון, {page}.',
+    page_hint_pushes_out:
+      'נכנסים רק {max} עמודים: {page} לא יוצג, והפעילויות שלו יופיעו בעמוד הראשון, {first}.',
+    page_too_long: 'השם הזה ארוך מדי עבור השלט.',
+    pages_used: 'עמודים בשימוש',
+    media_device: 'מכשיר מדיה',
+    media_auto: 'אוטומטי',
+    media_off: 'כבוי',
+    media_bound_hint: 'שיוכי גיבוי נשארים: {keys}',
+    media_bound_offer: 'מקשים משויכים עוקפים את שליטת המדיה: {keys}',
+    media_clear_keys: 'ניקוי מקשים',
+    suggest_wait:
+      "לאחר פקודה זו הרכזת ממתינה רק {wait} שנ'. היא יכולה להמתין גם עד שמצב המכשיר יראה «{state}», למשך עד {limit} שנ'. ההמתנה הקבועה נשארת.",
+    suggest_wait_take: 'המתן גם למצב',
+    problem_page_too_long: 'שם העמוד ארוך מדי.',
   },
   hub_page: {
     general: 'כללי',
@@ -2812,6 +2861,7 @@ const he: Catalog = {
     restart_timed_out:
       'ה-Hub עדיין לא חזר. המתן עוד כעשר דקות, כי ייתכן שיחזור מעצמו לגרסה הקודמת, ורק אז הפעל אותו מחדש.',
     no_restart: 'ה-Hub לא התחיל את העדכון.',
+    source_unread: 'לא ניתן היה לקרוא את מקור העדכון.',
   },
   updates: {
     done_at: 'מעודכן ב-{version} · {time}',
@@ -2877,6 +2927,11 @@ const he: Catalog = {
       'ה-Hub מפעיל מחדש קודם את השירותים שלו: השלטים והתרחישים נעצרים לכמה דקות, ואז האפליקציה נטענת מחדש וממשיכה.',
     confirm_all_remotes: 'יש להשאיר את השלטים קרוב ל-Hub, עם יותר מ-40% סוללה.',
     see: 'הצגת העדכונים',
+    part_hub_version: 'רכזת {version}',
+    found_summary: {
+      one: 'עדכון זמין: {list}.',
+      other: 'עדכונים זמינים: {list}.',
+    },
   },
   versions: {
     title: 'גרסאות',
@@ -3174,6 +3229,32 @@ const he: Catalog = {
     saved: 'הגדרות MQTT נשמרו: ה-Hub מתחבר שוב.',
     save_failed: 'לא נשמר: {error}',
     load_failed: 'ה-Hub לא שלח את הגדרות ה-MQTT שלו: {error}',
+    tls: 'שימוש ב-TLS',
+    tls_hint: 'מצפין את החיבור. מתווכים משתמשים לשם כך בפורט 8883.',
+    tls_check: 'בדיקת אישור',
+    check_verify: 'רשות אישורים מהימנה',
+    check_ca: 'האישור שלי',
+    check_insecure: 'ללא בדיקה (הצפנה בלבד)',
+    check_insecure_hint:
+      'מכשיר אחר ברשת יכול להתחזות למתווך ולקרוא את הסיסמה. השתמש באפשרות זו לבדיקה קצרה בלבד.',
+    ca: 'אישור (PEM)',
+    ca_hint:
+      'האישור של הרשות שחתמה על אישור המתווך (לעיתים קרובות ca.crt), או אישור המתווך עצמו. אישור המתווך חייב לכלול את הכתובת שלמעלה.',
+    trust_hint_tls:
+      'כל מי שיכול לפרסם למתווך שולט ברכזת: תן חשבונות רק לאנשים ומכשירים שאתה סומך עליהם.',
+    error_ca: 'הדבק אישור מלא, מ-BEGIN CERTIFICATE ועד END CERTIFICATE.',
+    error_ca_key: 'טקסט זה מכיל מפתח פרטי: הדבק את האישור בלבד.',
+    fail_unresolved: 'הרכזת לא מוצאת את שם המתווך ברשת.',
+    fail_refused: 'אין תשובה בפורט זה של המתווך: בדוק את הפורט.',
+    fail_timeout: 'המתווך אינו עונה: בדוק את כתובתו.',
+    fail_no_mqtt: 'המתווך אינו עונה ב-MQTT בפורט זה. פורט TLS מחייב הפעלה של «שימוש ב-TLS».',
+    fail_login: 'המתווך דחה את שם המשתמש או הסיסמה.',
+    fail_not_tls: 'המתווך אינו תומך ב-TLS בפורט זה: בדוק את הפורט, לרוב 8883.',
+    fail_tls_version: 'המתווך אינו מקבל TLS 1.2, שבו הרכזת משתמשת.',
+    fail_cert_untrusted: 'אישור המתווך אינו מהימן. עבור מתווך משלך, בחר «האישור שלי».',
+    fail_cert_expired: 'פג תוקפו של אישור המתווך או שהוא עדיין אינו תקף.',
+    fail_cert_name: 'אישור המתווך מיועד לכתובת אחרת מזו שלמעלה.',
+    fail_clock: 'השעון של הרכזת טרם כוון, לכן לא ניתן לבדוק את האישור. היא תנסה שוב מעצמה.',
   },
   ha: {
     title: 'Home Assistant',
@@ -3274,6 +3355,7 @@ const he: Catalog = {
       'המופע השמור נשכח והגשר מנותק. מכשירים שאין אליהם הפניות מוסרים; האחרים נשארים לא מיוצאים עד שההפניות אליהם נעלמות.',
     forgotten: 'המופע נשכח: {removed} הוסרו, {kept} נשמרו.',
     forget_failed: 'לא נשכח: {error}',
+    not_set_up: 'לא מוגדר',
   },
   logitech: {
     title: 'מצב תואם לוגיטק',
@@ -3456,6 +3538,12 @@ const he: Catalog = {
     log_pin_refused: '{name} סירב לקוד 0000',
     log_remote_connected: 'שלט Bluetooth מחובר',
     log_remote_disconnected: 'שלט Bluetooth מנותק',
+    options: 'אפשרויות',
+    disable_sniff: 'השבתת מצב Classic Bluetooth Sniff',
+    disable_sniff_hint:
+      'מצמצם את עיכוב ההתעוררות בלחיצה הראשונה במארחים כמו NVIDIA SHIELD; עשוי להעלות מעט את צריכת החשמל בהמתנה במכשירים עם סוללה.',
+    disable_sniff_saved: 'הגדרת מצב Bluetooth Sniff נשמרה.',
+    disable_sniff_pending: 'נשמר, אך Bluetooth לא ענה: ההגדרה תחול כשה-Bluetooth יופעל מחדש.',
   },
   b25: {
     typing: 'יעד מקלדת BLE',
@@ -3734,6 +3822,7 @@ const he: Catalog = {
     input_renamed: 'הכניסה ”{from}“ הופכת ל-”{to}“',
     input_steps: 'תרחישים שבהם כניסה הופכת לשלב הפעלה: {count}',
     power_steps: 'תרחישים שמקבלים שלבי הפעלה וכיבוי עבור המכשירים האחרים: {count}',
+    sequences: 'רצפים גלובליים: {count}',
   },
   connection: {
     connected: '{name} · מחובר',
@@ -3767,8 +3856,29 @@ const he: Catalog = {
     support: 'תמיכה',
     support_hint: 'שאלות ודיווחי באגים, ב-GitHub',
     design_credit: 'העיצוב מבוסס על Melodious',
-    legacy_ui: 'ממשק האינטרנט הישן',
-    legacy_ui_hint: 'הממשק הקודם של ה־Hub, שנשמר בתקופת המעבר לאפליקציה זו',
+    theme_import: 'ייבוא ערכת נושא',
+    theme_import_replace: 'החלפת ערכת הנושא המיובאת',
+    theme_import_remove: 'הסרת ערכת הנושא המיובאת',
+    theme_imported_hint: 'מיובאת מקובץ, במכשיר זה בלבד.',
+    theme_file_too_large: 'קובץ זה גדול מדי עבור ערכת נושא.',
+    theme_file_not_json: 'קובץ זה אינו ערכת נושא: אינו JSON תקין.',
+    theme_file_not_theme:
+      'קובץ זה אינו ערכת נושא ליישום זה. נדרשים «name», «base» («dark» או «light») ו-«tokens».',
+    theme_file_no_colour: 'בערכת נושא זו אין צבעים שיישום זה יכול להשתמש בהם.',
+    theme_file_bad_value: 'ערכת הנושא לא יובאה: היישום אינו יכול להשתמש בערכה עבור {token}.',
+    theme_contrast_title: 'ערכת נושא זו עשויה להיות קשה לקריאה',
+    theme_contrast_message: 'לחלק מהרכיבים יש ניגודיות נמוכה מדי מול הרקע שלהם.',
+    theme_contrast_ratio: '{part}: {ratio}:1, נדרש לפחות {target}:1',
+    theme_contrast_use: 'השתמש בכל זאת',
+    theme_part_text: 'טקסט',
+    theme_part_secondary: 'טקסט משני',
+    theme_part_links: 'קישורים, כותרות מקטעים ומיקוד מקלדת',
+    theme_part_status: 'צבעי מצב ושגיאה',
+    theme_part_buttons: 'כפתורים ופריטים נבחרים',
+    theme_part_power: 'כפתורי כיבוי ומחיקה',
+    theme_part_messages: 'הודעות קצרות בתחתית',
+    theme_part_borders: 'גבולות של שדות וכפתורים',
+    theme_part_equipment: 'לוח בקרת מכשיר',
   },
   hold_ui: {
     section_title: 'התנהגות לחיצה ממושכת',
@@ -3906,6 +4016,7 @@ const he: Catalog = {
     apps_need_auth: 'יש להפעיל כניסה ב-Hub לפני שמתקינים אפליקציות.',
     version: 'גרסה {version}',
     no_answer: 'השלט לא ענה. יש להרים אותו כדי להעיר אותו ולנסות שוב.',
+    permissions_plugins: 'הוא מבקש את תוספי הרכזת האלה: {plugins}',
   },
   ha_icons: {
     title: 'סמלי Home Assistant (כל השלטים)',
@@ -4145,6 +4256,77 @@ const he: Catalog = {
     installed_and_applied: 'Installed and applied {name}',
     json_preview: 'Preview theme.json',
     credit_prefix: 'מבוסס על',
+  },
+  stock_import: {
+    title: 'ייבוא גיבוי Logitech מקורי',
+    hint: 'העלה את DeviceList.json יחד עם ActivityList.json, MapList.json ו-Context.json (אופציונלי). הרכזת ממירה אותם מקומית.',
+    mode_label: 'מצב ייבוא',
+    mode_replace: 'החלפה',
+    mode_merge: 'מיזוג',
+    mode_replace_hint:
+      'מחליף את המכשירים, הפעילויות ומפות השלט של הרכזת בגיבוי המקורי. מכשירי Home Assistant נשארים.',
+    mode_merge_hint: 'שומר על מכשירים ופעילויות קיימים ומוסיף רק חדשים מהגיבוי המקורי.',
+    choose_files: 'בחירת קובצי JSON מקוריים',
+    selected_files: 'קובצי JSON מקוריים שנבחרו',
+    duplicate_files: 'נעשה שימוש בקובץ אחד בלבד מכל סוג. לא נעשה שימוש ב: {files}',
+    ignored_files: 'קבצים לא מזוהים דולגו: {files}',
+    need_devices: 'הקובץ DeviceList.json נדרש לצורך הייבוא.',
+    kind_devices: 'מכשירים',
+    kind_activities: 'פעילויות',
+    kind_maps: 'מפות שלט',
+    kind_context: 'הקשר',
+    no_timezone: 'ללא אזור זמן',
+    import_button: 'ייבוא גיבוי מקורי',
+    confirm_title: 'לייבא גיבוי מקורי?',
+    confirm_replace:
+      'פעולה זו מחליפה את המכשירים, הפעילויות ומפות השלט של הרכזת, כולל של שלטי Bluetooth והשלט האינטרנטי, ומוחקת את הרצפים הגלובליים. מכשירי Home Assistant נשארים. אין אפשרות לביטול: הורד תחילה גיבוי של הרכזת.',
+    confirm_merge:
+      'פעולה זו שומרת על הפריטים הקיימים ומוסיפה מכשירים ופעילויות חדשים מהקבצים המקוריים.',
+    done: 'יובאו {added_devices} מכשירים, {added_activities} פעילויות ו-{remote_maps} מפות שלט.',
+    skipped: 'פריטים קיימים נשמרו: {devices} מכשירים, {activities} פעילויות.',
+    timezone_applied: 'אזור הזמן הוגדר ל-{timezone}.',
+    warnings_title: '{count} אזהרות',
+  },
+  device_links: {
+    title: 'מכשירים מקושרים',
+    help: 'קשר מכשירים שפועלים יחד, כמו טלוויזיה ומקרן קול. התוספים שלהם יכולים להשתמש במצב של כל אחד מהם. קישור אינו מדליק או מכבה מכשיר.',
+    add: 'קישור מכשיר',
+    remove: 'הסרה',
+    pick_title: 'קישור ל-{name}',
+    none: 'אין מכשיר אחר.',
+    full: 'ל-{name} יש {max} קישורים, המרבי עבור מכשיר. בטל סימון של אחד כדי לקשר מכשיר אחר.',
+    other_full: 'כבר יש לו {max} קישורים.',
+  },
+  sequences: {
+    title: 'רצפים גלובליים',
+    link_subtitle: 'שרשראות פקודות רב-מכשיריות לשימוש חוזר עבור כפתורי השלט',
+    intro:
+      'צור רצפים לשימוש חוזר השולחים פקודות לכל מכשיר עם המתנות ביניהן. שייך אותם לכפתורי השלט או הרץ אותם ישירות.',
+    empty: 'אין עדיין רצפים גלובליים.',
+    new_title: 'רצף גלובלי חדש',
+    edit_title: 'עריכת רצף גלובלי',
+    name_label: 'שם הרצף',
+    name_placeholder: 'אורות לליל סרטים',
+    steps_hint:
+      'הוסף עד 32 פקודות מכשיר או המתנות (0 עד 60000 אלפיות שנייה). רצף של מכשיר לא יכול לשמש כשלב.',
+    step_device_label: 'מכשיר',
+    stop_on_error: 'עצור אם שלב זה נכשל',
+    no_commands: 'לאף מכשיר אין פקודה לשליחה.',
+    need_name_and_step: 'הזן שם והוסף שלב אחד לפחות.',
+    saved: 'הרצף נשמר.',
+    deleted: 'הרצף נמחק.',
+    delete_title: 'למחוק את {name}?',
+    delete_message: 'מקשים וכפתורים בשלט שמריצים אותו יאבדו אותו מיד.',
+    discard_message: 'השינויים ברצף זה טרם נשמרו.',
+    run: 'הרצה',
+    run_started: 'הרצף הופעל.',
+    action_label: 'רצף גלובלי',
+    pick_label: 'רצף',
+    pick_one: 'בחר רצף.',
+    step_count: {
+      one: 'שלב {count}',
+      other: '{count} שלבים',
+    },
   },
 };
 

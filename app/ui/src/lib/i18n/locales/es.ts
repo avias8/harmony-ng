@@ -520,7 +520,7 @@ const es: Catalog = {
     sso_label: 'Texto del botón',
     sso_role_claim: 'Claim de roles',
     sso_admin_values: 'Valores para administrador (separados por comas)',
-    sso_user_values: 'Valores para operador (separados por comas)',
+    sso_user_values: 'Valores para usuario (separados por comas)',
     sso_username_claim: 'Claim del nombre de usuario',
     sso_scopes: 'Scopes adicionales',
     sso_saved: 'Ajustes de inicio de sesión único guardados',
@@ -1025,6 +1025,7 @@ const es: Catalog = {
     stage_double: 'Doble pulsación',
     action_type: 'Tipo de acción',
     action_none: 'Sin asignar',
+    action_event_only: 'Solo evento (sin comando)',
     action_command: 'Comando de dispositivo',
     action_activity_start: 'Iniciar actividad',
     action_activity_stop: 'Detener actividad (Apagar)',
@@ -1143,6 +1144,12 @@ const es: Catalog = {
     start_page_commands: 'Comandos',
     start_page_numpad: 'Teclado numérico',
     start_page_favorites: 'Favoritos',
+    start_app: 'Aplicación',
+    start_app_hint:
+      'Se abre sobre esa página cuando la actividad se inicia en este mando, y se cierra con la actividad.',
+    start_app_none: 'Ninguna',
+    start_app_missing: '{app} (no está en este mando)',
+    action_open_app: 'Abrir una aplicación',
     numpad_device: 'Las teclas numéricas van a',
     numpad_device_hint:
       'Una tecla asignada aquí tiene prioridad; las demás envían el comando del mismo nombre del dispositivo.',
@@ -1506,6 +1513,13 @@ const es: Catalog = {
     pull: 'Obtener archivos',
     pull_hint: 'Volver a instalar sus archivos desde el repositorio del que procede',
     pair: 'Emparejar',
+    setup: 'Configurar',
+    setup_title: 'Configuración del plugin',
+    setup_not_found: 'Este plugin no está instalado.',
+    setup_not_supported: 'Este plugin no ofrece una página de configuración.',
+    setup_not_running: 'Inicie este plugin para ejecutar acciones de configuración.',
+    setup_action_failed: 'La acción de configuración falló.',
+    setup_device_ready: 'La configuración está lista para usar al añadir un dispositivo.',
     add_device: 'Añadir dispositivo',
     uninstall: 'Desinstalar',
     uninstall_title: '¿Desinstalar {name}?',
@@ -1649,6 +1663,7 @@ const es: Catalog = {
     refused: 'El Hub ha rechazado la restauración: no se ha cambiado nada.',
     failed:
       'La restauración ha fallado y puede haber cambiado parte de la configuración. Abajo está lo que tiene ahora el Hub.',
+    restored_over_limits: 'Se ha restaurado todo. Es más de lo que usa este Hub:',
     restored_checked: 'Restaurado: el Hub guarda lo que contiene el archivo.',
     restored_differs: 'Restaurado, pero el Hub guarda algunas partes de forma distinta al archivo.',
     restored_unchecked:
@@ -1661,10 +1676,42 @@ const es: Catalog = {
     check_again: 'Volver a comprobar',
     details: 'Detalles',
   },
+  stock_import: {
+    title: 'Importar copia de seguridad original de Logitech',
+    hint: 'Sube DeviceList.json junto con ActivityList.json, MapList.json y Context.json opcionales. El Hub los convierte en el propio dispositivo.',
+    mode_label: 'Modo de importación',
+    mode_replace: 'Reemplazar',
+    mode_merge: 'Combinar',
+    mode_replace_hint:
+      'Reemplaza los dispositivos, las actividades y los mapas de mando del Hub con la copia original. Los dispositivos de Home Assistant se conservan.',
+    mode_merge_hint:
+      'Conserva los dispositivos y actividades existentes y añade solo los nuevos de la copia original.',
+    choose_files: 'Elegir archivos JSON originales',
+    selected_files: 'Archivos JSON originales seleccionados',
+    duplicate_files: 'Solo se usa un archivo de cada tipo. No usados: {files}',
+    ignored_files: 'Archivos no reconocidos omitidos: {files}',
+    need_devices: 'DeviceList.json es obligatorio para importar.',
+    kind_devices: 'Dispositivos',
+    kind_activities: 'Actividades',
+    kind_maps: 'Mapas de mando',
+    kind_context: 'Contexto',
+    no_timezone: 'Sin zona horaria',
+    import_button: 'Importar copia original',
+    confirm_title: '¿Importar copia de seguridad original?',
+    confirm_replace:
+      'Esto reemplaza los dispositivos, las actividades y los mapas de mando del Hub, también los de mandos Bluetooth y del mando web, y elimina sus secuencias globales. Los dispositivos de Home Assistant se conservan. No se puede deshacer: descarga antes una copia del Hub.',
+    confirm_merge:
+      'Esto conserva los elementos existentes y añade nuevos dispositivos y actividades desde los archivos originales.',
+    done: 'Se importaron {added_devices} dispositivos, {added_activities} actividades y {remote_maps} mapa(s) de mando.',
+    skipped: 'Entradas existentes conservadas: {devices} dispositivos, {activities} actividades.',
+    timezone_applied: 'Zona horaria establecida en {timezone}.',
+    warnings_title: '{count} aviso(s)',
+  },
   backup_part: {
     bundle: 'Copia de seguridad completa',
     devices: 'Dispositivos',
     activities: 'Actividades',
+    sequences: 'Secuencias globales',
     settings: 'Ajustes del Hub',
     mqtt: 'MQTT',
     network: 'Ethernet',
@@ -1678,6 +1725,7 @@ const es: Catalog = {
     users: 'Usuarios',
     hub_id: 'ID del Hub',
     bt_host_profiles: 'Perfiles de host Bluetooth',
+    bt_settings: 'Opciones de Bluetooth',
     ha_icons: 'Iconos de Home Assistant',
     btstack_keys: 'Claves de enlace Bluetooth',
   },
@@ -1749,7 +1797,7 @@ const es: Catalog = {
     pairing_open: 'Abierto durante 30 segundos',
     pairing_open_slot: 'Abierto durante 30 segundos: el próximo mando entra en la ranura {slot}',
     pairing_help:
-      'En un mando con pantalla, abre Ajustes y luego Emparejar mando. En un Companion, mantén pulsados sus botones de emparejamiento.',
+      'En un mando con pantalla táctil, toca «Vincular al Hub», o abre Ajustes, Sistema, Vinculación y toca «Iniciar vinculación». En un Companion, mantén pulsados sus botones de emparejamiento.',
     cancel_pairing: 'Cancelar el emparejamiento',
     unknown: 'Desconocido',
     none: 'Ninguna',
@@ -1811,6 +1859,9 @@ const es: Catalog = {
     update_available_version: 'Actualización disponible: {version}',
     update_usb:
       'Anterior a 2.4.0: instala una actualización por USB; las siguientes llegan por RF.',
+    newer_than_hub: 'Más reciente que el Hub: {version}',
+    newer_than_hub_hint:
+      'Puede que algunas funciones de este mando no vayan: actualiza el Hub a {version} o posterior.',
     update_same_build:
       'El mando indica {version}. La RF solo transmite tres campos de versión, así que una compilación de desarrollo instalada por USB también aparece como {version}: esta actualización puede volver a instalar la misma compilación.',
     update_title: '¿Actualizar {name}?',
@@ -1878,6 +1929,9 @@ const es: Catalog = {
     backlight_off: 'Siempre apagada',
     backlight_awake: 'Encendida mientras el mando está activo',
     backlight_night: 'Solo de noche',
+    backlight_level: 'Nivel de retroiluminación de los botones',
+    backlight_level_less: 'Botones con menos brillo',
+    backlight_level_more: 'Botones con más brillo',
     night_start: 'La noche empieza',
     night_end: 'La noche termina',
     theme: 'Tema',
@@ -2273,6 +2327,9 @@ const es: Catalog = {
     command: 'Comando',
     command_choose: 'Elija un comando',
     command_switching: 'Mediante el cambio de entrada',
+    command_macro: '{name} (secuencia)',
+    macro_hint:
+      'Una entrada que necesita varios comandos (InputTuner y luego InputFM) indica una secuencia del dispositivo: créela con {button}.',
     add: 'Añadir entrada',
     remove: 'Quitar la entrada {n}',
     too_many: 'Como máximo {max} entradas.',
@@ -2283,6 +2340,16 @@ const es: Catalog = {
     command_required: 'Elija el comando que selecciona esta entrada.',
     command_missing: 'El dispositivo no tiene ningún comando con ese nombre.',
     invalid: 'Corrija primero las entradas.',
+  },
+  device_links: {
+    title: 'Dispositivos vinculados',
+    help: 'Vincula dispositivos que trabajan juntos, como un televisor y su barra de sonido. Sus plugins pueden usar entonces el estado del otro. Un vínculo nunca enciende ni apaga un dispositivo.',
+    add: 'Vincular un dispositivo',
+    remove: 'Quitar',
+    pick_title: 'Vincular con {name}',
+    none: 'No hay ningún otro dispositivo.',
+    full: '{name} tiene {max} vínculos, el máximo de un dispositivo. Desmarca uno para vincular otro dispositivo.',
+    other_full: 'Ya tiene {max} vínculos.',
   },
   device_settings: {
     details: 'Detalles',
@@ -2345,6 +2412,9 @@ const es: Catalog = {
     repeat_per_hold: 'Un paso por pulsación mantenida',
     repeat_per_hold_detail:
       'Una tecla mantenida envía el comando de nuevo en cada pulso del mando, con una pausa entre ellos, en lugar de una señal continua. Para un volumen que sube demasiado rápido al mantener.',
+    volume_jumps:
+      '¿El volumen da saltos? Prueba «{frames}» en 0 y «{hold}» activado. Una pulsación envía entonces una sola trama: si el dispositivo no la recibe, la pulsación se pierde, también para el encendido y las entradas.',
+    volume_jumps_take: 'Probar estos ajustes',
     state: 'Estado',
     state_source: 'De dónde viene su estado',
     state_assumed: 'Ninguna: el Hub lo supone por lo que envió',
@@ -2408,7 +2478,8 @@ const es: Catalog = {
       'Inicie el emparejamiento y, en la TV o el reproductor, busque dispositivos Bluetooth y elija el nombre de arriba. Una vez emparejado, el host queda enlazado con este dispositivo.',
     bt_reconnect: 'Reconexión',
     bt_auto_reconnect: 'Reconectar solo',
-    bt_auto_reconnect_detail: 'El Hub vuelve a conectarse al host cuando un comando lo despierta.',
+    bt_auto_reconnect_detail:
+      'El Hub se conecta al host cuando se inicia una actividad con este dispositivo y cuando se le envía una tecla.',
     bt_identity: 'Identidad anunciada',
     bt_identity_help:
       'Lo que el Hub presenta al host cuando se conecta como teclado: su nombre Bluetooth y los identificadores de fabricante y producto de su registro SDP Device ID. Deje un campo vacío para el valor predeterminado del Hub. Cámbielos antes de emparejar o conectar un host al dispositivo.',
@@ -2423,14 +2494,15 @@ const es: Catalog = {
       'Un ID de fabricante o producto tiene de 1 a 4 dígitos hexadecimales, por ejemplo 0x000D.',
     bt_trigger: 'Reconectar tras',
     bt_trigger_hint:
-      'El comando que despierta al host, como el PowerOn del enchufe inteligente al que está conectado.',
-    bt_trigger_any: 'Cualquier tecla enviada a este dispositivo',
+      'El comando que despierta al host, como el PowerOn del enchufe inteligente al que está conectado. El Hub lo espera entonces en lugar del inicio de la actividad.',
+    bt_trigger_any: 'El inicio de la actividad o cualquier tecla enviada a este dispositivo',
     bt_trigger_any_device: '{command} en cualquier dispositivo',
     bt_delay: 'Espera antes de reconectar (s)',
     bt_delay_hint:
-      'Tras el comando de arriba. Una tecla enviada al dispositivo reconecta enseguida.',
+      'Tras el comando de arriba. El inicio de la actividad y una tecla enviada al dispositivo conectan enseguida.',
     bt_duration: 'Seguir intentando durante (s)',
-    bt_duration_hint: '0: mientras la actividad esté en marcha.',
+    bt_duration_hint:
+      '0: mientras la actividad esté en marcha, pero como máximo 120 s para la conexión al inicio de la actividad.',
     calibrate: 'Medir el retardo',
     calibrate_intro:
       'Apague el dispositivo e inicie: el Hub envía el comando de abajo y mide cuánto tarda el host en conectarse.',
@@ -2482,6 +2554,7 @@ const es: Catalog = {
     field_power: 'pasos de alimentación',
     bt_trigger: 'Reconexión Bluetooth de {name}',
     ha_commands: 'Comandos de Home Assistant de {name}',
+    sequence: 'Secuencia global {name}',
     slot: 'Mando de la ranura {slot}: {keys}',
     bt_remote: 'Mando Bluetooth: {keys}',
     keys: {
@@ -2546,6 +2619,17 @@ const es: Catalog = {
     name_required: 'Pon un nombre a la actividad.',
     order: 'Orden de visualización',
     order_hint: 'Los números más bajos van primero, también en los mandos.',
+    page: 'Página en el mando',
+    page_hint_first:
+      'Por ejemplo, Películas: da páginas propias a la lista de actividades de un mando con pantalla táctil. Active «Páginas aparte» en el mando.',
+    page_hint_none: 'Sin página, está en la primera, {page}.',
+    page_hint:
+      'Hasta {max} páginas, en los mandos con pantalla táctil que tienen activado «Páginas aparte».',
+    page_hint_full: 'Ya hay {max} páginas, así que estaría en la primera, {page}.',
+    page_hint_pushes_out:
+      'Solo caben {max} páginas: {page} no se mostraría y sus actividades estarían en la primera, {first}.',
+    page_too_long: 'Este nombre es demasiado largo para el mando.',
+    pages_used: 'Páginas en uso',
     more_icons: 'Más iconos',
     icon: 'Icono',
     power_order: 'Orden de encendido',
@@ -2625,6 +2709,12 @@ const es: Catalog = {
     no_remotes:
       'No hay ningún mando Harmony emparejado. Cuando lo haya, sus teclas se podrán configurar aquí o en Ajustes, Mandos.',
     control_no_remotes: 'Ningún mando Harmony emparejado',
+    media_device: 'Dispositivo multimedia',
+    media_auto: 'Automático',
+    media_off: 'Desactivado',
+    media_bound_hint: 'Se mantienen asignaciones de reserva: {keys}',
+    media_bound_offer: 'Las teclas asignadas anulan el control multimedia: {keys}',
+    media_clear_keys: 'Borrar teclas',
     saved_without_buttons: '{name} guardada, pero no todas sus teclas: {reasons}',
     slot_reason: '{slot}: {reason}',
     remotes_unreadable: 'No se pudieron leer los mandos emparejados: {reason}',
@@ -2718,6 +2808,9 @@ const es: Catalog = {
     state_seconds: 'Durante como máximo (segundos)',
     state_seconds_hint:
       'Una comprobación de red o Home Assistant puede notar un cambio con unos segundos de retraso.',
+    suggest_wait:
+      'Tras este comando, el Hub solo espera {wait} s. También puede esperar a que el estado del dispositivo muestre «{state}», durante {limit} s como máximo. La espera fija se mantiene.',
+    suggest_wait_take: 'Esperar también el estado',
     if_it_fails: 'Si falla',
     fail_go_on: 'Continuar con el paso siguiente',
     fail_retry: 'Enviarlo una vez más',
@@ -2754,6 +2847,7 @@ const es: Catalog = {
     },
     inputs: 'Entradas',
     problem_name_missing: 'La actividad no tiene nombre.',
+    problem_page_too_long: 'El nombre de la página es demasiado largo.',
     problem_device_missing:
       'El dispositivo {device} ya no está en el Hub: quítalo de los dispositivos.',
     problem_step_device_missing:
@@ -2862,6 +2956,7 @@ const es: Catalog = {
     check: 'Comprobar',
     found: 'La versión {version} está disponible.',
     check_failed: 'El Hub no pudo buscar actualizaciones: {error}',
+    source_unread: 'No se pudo leer la fuente de actualizaciones.',
     auto_check: 'Buscar actualizaciones cada día',
     auto_check_hint:
       'Una vez al día, y unos minutos después de arrancar, el Hub lee un pequeño archivo público de su fuente de actualizaciones para saber si hay una versión nueva. No envía nada sobre sí mismo y no instala nada por su cuenta.',
@@ -2959,6 +3054,7 @@ const es: Catalog = {
       'La transferencia se detuvo antes del final. Vuelve a intentarlo para reanudarla.',
     remote_lost: 'El mando no ha vuelto con su nueva versión: compruébalo y vuelve a intentarlo.',
     part_hub: 'el Hub',
+    part_hub_version: 'Hub {version}',
     part_remotes: {
       one: '{count} mando',
       other: '{count} mandos',
@@ -2966,6 +3062,10 @@ const es: Catalog = {
     part_plugins: {
       one: '{count} plugin',
       other: '{count} plugins',
+    },
+    found_summary: {
+      one: 'Actualización disponible: {list}.',
+      other: 'Actualizaciones disponibles: {list}.',
     },
     summary: 'Por instalar: {list}, en este orden.',
     running: 'Actualizando en orden',
@@ -3304,6 +3404,35 @@ const es: Catalog = {
     saved: 'Ajustes MQTT guardados: el Hub se vuelve a conectar.',
     save_failed: 'No guardado: {error}',
     load_failed: 'El Hub no envió sus ajustes MQTT: {error}',
+    tls: 'Usar TLS',
+    tls_hint: 'Cifra la conexión. Los brokers usan el puerto 8883 para ello.',
+    tls_check: 'Comprobación del certificado',
+    check_verify: 'Autoridad de certificación de confianza',
+    check_ca: 'Mi propio certificado',
+    check_insecure: 'Sin comprobación (solo cifrado)',
+    check_insecure_hint:
+      'Otro dispositivo de la red puede hacerse pasar por el broker y leer la contraseña. Úsalo solo para una prueba corta.',
+    ca: 'Certificado (PEM)',
+    ca_hint:
+      'El certificado de la autoridad que firmó el del broker (a menudo ca.crt), o el del propio broker. El certificado del broker debe nombrar la dirección de arriba.',
+    trust_hint_tls:
+      'Quien pueda publicar en el broker controla el Hub: da cuentas solo a personas y dispositivos de confianza.',
+    error_ca: 'Pega un certificado entero, de BEGIN CERTIFICATE a END CERTIFICATE.',
+    error_ca_key: 'Este texto contiene una clave privada: pega solo el certificado.',
+    fail_unresolved: 'El Hub no encuentra el nombre del broker en la red.',
+    fail_refused: 'Nada responde en este puerto del broker: comprueba el puerto.',
+    fail_timeout: 'El broker no responde: comprueba su dirección.',
+    fail_no_mqtt:
+      'El broker no responde a MQTT en este puerto. Un puerto para TLS necesita «Usar TLS».',
+    fail_login: 'El broker rechazó el nombre de usuario o la contraseña.',
+    fail_not_tls: 'El broker no habla TLS en este puerto: comprueba el puerto, casi siempre 8883.',
+    fail_tls_version: 'El broker no acepta TLS 1.2, que es el que usa el Hub.',
+    fail_cert_untrusted:
+      'El certificado del broker no es de confianza. Para un broker propio, elige «Mi propio certificado».',
+    fail_cert_expired: 'El certificado del broker ha caducado o aún no es válido.',
+    fail_cert_name: 'El certificado del broker es para otra dirección que la de arriba.',
+    fail_clock:
+      'El reloj del Hub aún no está en hora y no puede comprobar el certificado. Lo vuelve a intentar solo.',
   },
   ha: {
     title: 'Home Assistant',
@@ -3383,12 +3512,13 @@ const es: Catalog = {
     state: 'Puente',
     connected: 'Conectado',
     disconnected: 'No conectado',
+    not_set_up: 'Sin configurar',
     connected_since: 'Conectado desde {time}',
     left_at: 'Desconectado en {time}',
     instance: 'Instancia',
     none_linked: 'Ninguna vinculada',
     link_hint:
-      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant.',
+      'No hay ninguna instancia de Home Assistant vinculada. Para vincular una, activa el inicio de sesión, crea un token de acceso con el rol Administrador en Usuarios y acceso y añade la integración Harmony-NG en Home Assistant. Después abre allí Configurar en la integración, elige «Export to Harmony-NG» y selecciona al menos una entidad: el puente se conecta con la primera exportación.',
     copy_id: 'Copiar ID de instancia',
     devices: 'Dispositivos',
     devices_count: {
@@ -3596,6 +3726,13 @@ const es: Catalog = {
     log_pin_refused: '{name} rechazó el código 0000',
     log_remote_connected: 'Mando Bluetooth conectado',
     log_remote_disconnected: 'Mando Bluetooth desconectado',
+    options: 'Opciones',
+    disable_sniff: 'Desactivar el modo Sniff de Bluetooth clásico',
+    disable_sniff_hint:
+      'Reduce el retraso de activación de la primera tecla en equipos como NVIDIA SHIELD; puede aumentar ligeramente el consumo en reposo en dispositivos con batería.',
+    disable_sniff_saved: 'Ajuste del modo Sniff de Bluetooth guardado.',
+    disable_sniff_pending:
+      'Guardado, pero Bluetooth no respondió: el ajuste se aplica cuando Bluetooth se reinicie.',
   },
   b25: {
     typing: 'Destino del teclado BLE',
@@ -3870,6 +4007,7 @@ const es: Catalog = {
     new_device: '{commands} comandos · {transports}',
     moves:
       'Actividades: {activities} · Otros dispositivos: {devices} · Mapas del mando y diseños: {maps}',
+    sequences: 'Secuencias globales: {count}',
     renamed: '«{from}» pasa a ser «{to}»',
     confirm_title: {
       one: '¿Combinar {count} dispositivo?',
@@ -3907,6 +4045,29 @@ const es: Catalog = {
     theme_plugin_hint: 'Un plugin de tema de este Hub.',
     theme_plugin_missing:
       'Este Hub no ofrece este tema ahora. Vuelve cuando el Hub lo tenga de nuevo.',
+    theme_import: 'Importar un tema',
+    theme_import_replace: 'Sustituir el tema importado',
+    theme_import_remove: 'Quitar el tema importado',
+    theme_imported_hint: 'Importado de un archivo, solo en este dispositivo.',
+    theme_file_too_large: 'Este archivo es demasiado grande para un tema.',
+    theme_file_not_json: 'Este archivo no es un tema: no es JSON válido.',
+    theme_file_not_theme:
+      'Este archivo no es un tema para esta app. Necesita «name», «base» («dark» o «light») y «tokens».',
+    theme_file_no_colour: 'Este tema no tiene ningún color que esta app pueda usar.',
+    theme_file_bad_value: 'El tema no se ha importado: la app no puede usar su valor para {token}.',
+    theme_contrast_title: 'Este tema puede ser difícil de leer',
+    theme_contrast_message: 'Algunas partes tienen muy poco contraste con su fondo.',
+    theme_contrast_ratio: '{part}: {ratio}:1, se necesita al menos {target}:1',
+    theme_contrast_use: 'Usarlo de todos modos',
+    theme_part_text: 'Texto',
+    theme_part_secondary: 'Texto secundario',
+    theme_part_links: 'Enlaces, títulos de sección y foco del teclado',
+    theme_part_status: 'Colores de estado y de error',
+    theme_part_buttons: 'Botones y elementos seleccionados',
+    theme_part_power: 'Botones de apagar y eliminar',
+    theme_part_messages: 'Mensajes breves de la parte inferior',
+    theme_part_borders: 'Bordes de campos y botones',
+    theme_part_equipment: 'Panel de control de los dispositivos',
     about: 'Acerca de',
     version: 'Versión',
     licences: 'Licencias',
@@ -3916,8 +4077,6 @@ const es: Catalog = {
     support: 'Ayuda',
     support_hint: 'Preguntas e informes de errores, en GitHub',
     design_credit: 'Diseño basado en Melodious',
-    legacy_ui: 'Interfaz web anterior',
-    legacy_ui_hint: 'La interfaz anterior del Hub, mientras esta app la sustituye',
   },
   hold_ui: {
     section_title: 'Comportamiento al mantener',
@@ -4054,6 +4213,7 @@ const es: Catalog = {
     running: 'En ejecución',
     permissions_title: 'Permitir que {name} use:',
     permissions_sensitive: 'Algunos van más allá del mando: permítelos solo a apps de confianza.',
+    permissions_plugins: 'Consulta estos plugins del Hub: {plugins}',
     accept: 'Permitir e instalar',
     apps_need_auth: 'Activa el inicio de sesión en el Hub antes de instalar apps.',
     version: 'Versión {version}',
@@ -4304,6 +4464,36 @@ const es: Catalog = {
     installed_and_applied: 'Installed and applied {name}',
     json_preview: 'Preview theme.json',
     credit_prefix: 'Basado en',
+  },
+  sequences: {
+    title: 'Secuencias globales',
+    link_subtitle: 'Cadenas de comandos reutilizables entre dispositivos para los botones',
+    intro: 'Crea secuencias reutilizables que envían comandos a cualquier dispositivo con pausas.',
+    empty: 'Aún no hay secuencias globales.',
+    new_title: 'Nueva secuencia global',
+    edit_title: 'Editar secuencia global',
+    name_label: 'Nombre de la secuencia',
+    name_placeholder: 'Luces noche de cine',
+    steps_hint:
+      'Hasta 32 comandos o pausas (0 a 60000 ms). La secuencia propia de un dispositivo no puede ser un paso.',
+    step_device_label: 'Dispositivo',
+    stop_on_error: 'Detener si este paso falla',
+    no_commands: 'Ningún dispositivo tiene un comando que enviar.',
+    need_name_and_step: 'Escriba un nombre y añada al menos un paso.',
+    saved: 'Secuencia guardada.',
+    deleted: 'Secuencia eliminada.',
+    delete_title: '¿Eliminar {name}?',
+    delete_message: 'Las teclas y botones de los mandos que la ejecutan la pierden de inmediato.',
+    discard_message: 'Los cambios de esta secuencia aún no se han guardado.',
+    run: 'Ejecutar',
+    run_started: 'Secuencia iniciada.',
+    action_label: 'Secuencia global',
+    pick_label: 'Secuencia',
+    pick_one: 'Elija una secuencia.',
+    step_count: {
+      one: '{count} paso',
+      other: '{count} pasos',
+    },
   },
 };
 

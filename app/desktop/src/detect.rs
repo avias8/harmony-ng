@@ -506,6 +506,7 @@ pub fn simulated_change(ssid: &str) -> WifiChange {
         model: Model::Hub,
         system: simulated_hub(None).system,
         requested: ssid.to_owned(),
+        address_unchanged: false,
         outcome: if joins {
             Outcome::Connected
         } else {

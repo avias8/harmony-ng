@@ -1336,7 +1336,6 @@ impl Panel {
                 let source = match o.source {
                     p::Source::Hub => "Community catalog",
                     p::Source::Official => "Official catalog",
-                    p::Source::BuiltIn | p::Source::Fork => "Pinned package",
                 };
                 let host = o
                     .download_url

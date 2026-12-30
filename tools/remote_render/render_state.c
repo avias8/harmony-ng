@@ -100,7 +100,7 @@ static void set_view(const render_options_t *o) {
     g_is_syncing_config = false;
     g_is_switching_activity = false;
     g_is_ota_updating = false;
-    g_unpair_confirm_active = false;
+    g_unpair_step = UNPAIR_OFF;
     g_menu_open = false;
     g_key_hint_pending = false;
     g_link_panel_open = false;
@@ -147,10 +147,12 @@ static void set_view(const render_options_t *o) {
         g_browse_sel = 0;
     } else if (strcmp(v, "settings") == 0) {
         g_current_view = VIEW_SETTINGS;
-    } else if (strcmp(v, "pairing") == 0 || strcmp(v, "unpair") == 0) {
+    } else if (strcmp(v, "pairing") == 0 || strncmp(v, "unpair", 6) == 0) {
         g_current_view = VIEW_PAIRING;
-        g_unpair_confirm_active = strcmp(v, "unpair") == 0;
-        g_selected_pair_opt = g_unpair_confirm_active ? 1 : 0;
+        g_unpair_step = strcmp(v, "unpair") == 0 ? UNPAIR_CONFIRM : strcmp(v, "unpair-asking") == 0 ? UNPAIR_ASKING :
+                        strcmp(v, "unpair-no-answer") == 0 ? UNPAIR_NO_ANSWER :
+                        strcmp(v, "unpair-anyway") == 0 ? UNPAIR_FORCE : UNPAIR_OFF;
+        g_selected_pair_opt = g_unpair_step == UNPAIR_CONFIRM || g_unpair_step == UNPAIR_NO_ANSWER ? 1 : 0;
     } else if (strcmp(v, "not-paired") == 0) {
         g_current_view = VIEW_NOT_PAIRED;
     } else if (strncmp(v, "help-", 5) == 0) {
@@ -289,11 +291,22 @@ void render_load(const render_options_t *o) {
     g_initial_sync_received = true;
     g_battery_info.percent = (uint8_t)o->battery;
     g_battery_info.charging = o->charging ? 1 : 0;
+    g_battery_display = o->battery_display;
     snprintf(g_battery_info.powersource, sizeof(g_battery_info.powersource), "%s", o->usb ? "usb" : "battery");
     g_active_activity_id[0] = '\0';
     g_active_activity_name[0] = '\0';
     if (o->active) {
         snprintf(g_active_activity_id, sizeof(g_active_activity_id), "%s", o->active);
+        const rf_activity_t *act = rf_activity_by_id(o->active);
+        if (o->receiver && act && act->dev_count && act->devs[act->dev_count - 1] < g_rf_device_count) {
+            g_receiver = (remote_receiver_t){ .shown = true, .percent = RF_RCV_NO_VOLUME };
+            int percent = -1;
+            snprintf(g_receiver.device_id, sizeof(g_receiver.device_id), "%.4s", g_rf_devices[act->devs[act->dev_count - 1]].id);
+            sscanf(o->receiver, "%11[^/]/%23[^/]/%23[^/]/%23[^/]/%d", g_receiver.level, g_receiver.mode,
+                   g_receiver.signal, g_receiver.input, &percent);
+            if (percent >= 0 && percent <= 100) g_receiver.percent = (uint8_t)percent;
+            g_receiver.muted = !strcmp(g_receiver.level, "muted");
+        }
         for (int i = 0; i < g_activity_count; i++) {
             if (strcmp(g_activities[i].id, o->active) == 0) {
                 snprintf(g_active_activity_name, sizeof(g_active_activity_name), "%s", g_activities[i].name);

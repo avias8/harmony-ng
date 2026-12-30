@@ -1,4 +1,5 @@
 #include "bt_le_pair_window.h"
+#include "../harmony_limits.h"
 #include "bt_pairing.h"
 #include "bt_remote.h"
 #include "bt_listen.h"
@@ -245,6 +246,12 @@ void host_try_limit(const bd_addr_t addr, unsigned long secs) {
     if (!h) return;
     h->try_secs = secs;
     h->try_until_ms = secs ? link_now_ms() + (uint64_t)secs * 1000u : 0;
+}
+
+void host_try_limit_once(const bd_addr_t addr, unsigned long secs) {
+    host_try_limit(addr, secs);
+    host_conn_t *h = host_by_addr(addr);
+    if (h) h->try_secs = 0;
 }
 
 /* Whether the time to connect this host is over */
@@ -577,7 +584,7 @@ static void device_name_for_id(const char *dev_id, char *out, size_t out_len) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    char *buf = (sz > 0 && sz < 1000000) ? (char *)malloc((size_t)sz + 1) : NULL;
+    char *buf = (sz > 0 && (size_t)sz < harmony_effective_config_max()) ? (char *)malloc((size_t)sz + 1) : NULL;
     if (buf) {
         size_t r = fread(buf, 1, (size_t)sz, f);
         buf[r] = 0;
@@ -1171,6 +1178,19 @@ static bool activity_reconnects_host(const char *act_id, const bd_addr_t host) {
 #define ACTIVITIES_FILE "/data/harmony/config/activities.json"
 #endif
 
+void host_choose_for_activity(const bd_addr_t addr) {
+    char cur_act[64] = "-1";
+    bd_addr_t found;
+    int i = g_active_host_idx;
+    if (i >= 0 && i < MAX_HOST_CONNS && memcmp(g_hosts[i].addr, addr, 6) == 0) return; /* chosen already */
+    read_current_activity(cur_act, sizeof(cur_act));
+    if (!activity_find_host(cur_act, NULL, addr, false, found)) return;
+    if (i >= 0 && i < MAX_HOST_CONNS && !is_null_bd_addr(g_hosts[i].addr) &&
+        activity_find_host(cur_act, NULL, g_hosts[i].addr, false, found)) return;
+    host_conn_t *h = register_host_target(addr, NULL);
+    if (h) g_active_host_idx = (int)(h - g_hosts);
+}
+
 /* "Reconnect by itself" (btAutoReconnect, on when not set), as hw_action.c reads it */
 static bool device_auto_reconnect(const cJSON *dev) {
     const cJSON *j = cJSON_GetObjectItemCaseSensitive(dev, "btAutoReconnect");
@@ -1185,8 +1205,8 @@ static bool activity_find_host(const char *act_id, const char *device_id, const 
                                bd_addr_t out) {
     if (!act_id || !act_id[0]) return false;
     bool found = false;
-    cJSON *acts = load_json_file(ACTIVITIES_FILE, 1000000);
-    cJSON *devs = load_json_file(DEVICES_FILE, 1000000);
+    cJSON *acts = load_json_file(ACTIVITIES_FILE, harmony_effective_config_max());
+    cJSON *devs = load_json_file(DEVICES_FILE, harmony_effective_config_max());
     cJSON *alist = acts ? cJSON_GetObjectItemCaseSensitive(acts, "activities") : NULL;
     cJSON *dlist = devs ? cJSON_GetObjectItemCaseSensitive(devs, "devices") : NULL;
     cJSON *act = NULL;
@@ -1290,7 +1310,7 @@ void init_known_hosts(void) {
         fseek(df, 0, SEEK_END);
         long sz = ftell(df);
         fseek(df, 0, SEEK_SET);
-        if (sz > 0 && sz < 1000000) {
+        if (sz > 0 && (size_t)sz < harmony_effective_config_max()) {
             char *buf = (char *)malloc(sz + 1);
             if (buf) {
                 size_t r = fread(buf, 1, sz, df);

@@ -11,11 +11,20 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 
 # A remote system update (kernel + root file system) cut at any step, unconfirmed, refused
 python3 "$SCRIPT_DIR/test_remote_system_update.py"
+# Pictures from the Hub on a remote's screen (remote_picture.c)
+build_test -Wall -O2 -fsanitize=address -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_picture" "$SCRIPT_DIR/test_remote_picture.c" -lpthread && "$BUILD_DIR/test_remote_picture"
+# When the remote takes one: the RAM, /tmp and flash it needs, power, the last update confirmed
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_system_accept" "$SCRIPT_DIR/test_remote_system_accept.c" \
+    && "$BUILD_DIR/test_remote_system_accept"
 # The windowed sender: paced by the radio's delivery reports, a lost frame, more than 65535 chunks
-build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_window" "$SCRIPT_DIR/test_rf_window.c" \
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -Wl,--wrap=rf_radio_large -Wl,--wrap=rf_send_ota_large -Wl,--wrap=get_monotonic_ms -Wl,--wrap=ioctl -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_window" "$SCRIPT_DIR/test_rf_window.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_window"
 
 # Streamed config push: a remote that loses frames and ACKs still gets every frame once, in order
+# An icon to a remote that takes it as a blob, and to one that refuses the blob (as chunks)
+build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_icon_blob" "$SCRIPT_DIR/test_rf_icon_blob.c" \
+    $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_icon_blob"
+
 # hub_rf's remote plugin requests: control ACKs, the plugin list with the remote's free space, app state
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_plugin" "$SCRIPT_DIR/test_rf_plugin.c" \
     "$REPO_ROOT"/payload/source/{rf_plugin,sha256,cJSON}.c -lpthread -lm && "$BUILD_DIR/test_rf_plugin"
@@ -68,6 +77,11 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
     -Wl,--wrap=rf_blob_send_buf -Wl,--wrap=rf_send_frame_acked -Wl,--wrap=rf_get_activities_cache $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && \
     HARMONY_MOCK_DIR="$RF50_MOCK/ir_push" LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_rf_ir_push"
 
+# Remote IR: press/hold guard when s_tables is NULL, release clears s_last_key (#1329)
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_ir_guard" "$SCRIPT_DIR/test_remote_ir_guard.c" -lpthread && \
+    "$BUILD_DIR/test_remote_ir_guard"
+
 # #935: the CC2544's reports for a pipe it took out do not bring the slot back as an empty remote
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_released_slot" "$SCRIPT_DIR/test_rf_released_slot.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_released_slot"
@@ -82,7 +96,7 @@ build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$
 mkdir -p "$RF50_MOCK/remote_tmp"
 build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" -o "$BUILD_DIR/test_remote_rf_decoders" "$SCRIPT_DIR/test_remote_rf_decoders.c" \
     -Wl,--wrap=fopen,--wrap=open,--wrap=unlink,--wrap=stat,--wrap=statvfs,--wrap=system,--wrap=remote_blob_handle_frame,--wrap=remote_plugin_handle_frame,--wrap=remote_blob_active,--wrap=remote_plugin_blob_active \
-    "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_ha,remote_ir,remote_blob,remote_ir_tx,remote_ir_rx,remote_ir_codec,remote_ui_ir_learn,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_netpair,remote_layouts,remote_ui_btpair,remote_ui_sleep,remote_ui_steps,remote_ui_fixes,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
+    "$REPO_ROOT"/payload/source/remote/{remote_config,remote_fb,remote_i18n,remote_input,remote_picture,remote_power,remote_battery,remote_flightlog,remote_present,remote_rf,remote_rf_ota,remote_rf_sync,remote_ha,remote_ir,remote_blob,remote_ir_tx,remote_ir_rx,remote_ir_codec,remote_ui_ir_learn,remote_state,remote_ui,remote_ui_activities,remote_ui_devices,remote_ui_numpad,remote_ui_favorites,remote_ui_gestures,remote_ui_pairing,remote_ui_menu,remote_ui_help,remote_ui_netpair,remote_layouts,remote_ui_btpair,remote_ui_sleep,remote_ui_steps,remote_ui_fixes,remote_ui_activity,remote_link,remote_ui_settings,remote_ui_settings_actions,remote_theme,remote_ui_scroll,remote_transition,remote_nav,remote_plugin,remote_plugin_app,remote_plugin_view,../remote_plugin_pkg}.c \
     "$REPO_ROOT"/payload/source/{remote_stock_icons,cJSON,sha256,timezone_db}.c -lpthread -lm && \
     RF_TEST_TMP="$RF50_MOCK/remote_tmp" HARMONY_MOCK_DIR="$RF50_MOCK/remote" HARMONY_MOCK_ROLE=remote LD_PRELOAD="$BUILD_DIR/libmock_hardware.so" "$BUILD_DIR/test_remote_rf_decoders"
 

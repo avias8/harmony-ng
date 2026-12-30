@@ -3,13 +3,12 @@
 
 - A version file that moved, or whose version line changed, is an error (exit code 1), not
   a "[-]" line among "[+]" lines with exit code 0.
-- --next prints the next version and changes nothing, including the repository version.
+- --next prints the next version and changes nothing.
 """
 
 from __future__ import annotations
 
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
@@ -77,7 +76,7 @@ class BumpVersion(unittest.TestCase):
             self.assertIn(b"9.9.9", data, f)
             self.assertNotIn(b"\n", data.replace(b"\r\n", b""), f"{f} got a lone LF")
 
-    def test_release_preview_leaves_version_unchanged(self):
+    def test_next_changes_nothing(self):
         version_file = (self.root / "VERSION").read_text()
         nxt = self.run_tool("--next", "patch")
         self.assertEqual(nxt.returncode, 0)

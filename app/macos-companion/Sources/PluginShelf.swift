@@ -38,6 +38,7 @@
     private struct Catalog: Decodable {
       let rows: [PluginRow]
       let bridge: PluginRow?
+      let officialCatalog: Bool?
       let storage, memory: String
     }
     private struct Confirm: Identifiable {
@@ -266,11 +267,12 @@
                 tint: done ? .green : .orange)
             }
           }
-          if offline {
+          if offline || catalog?.officialCatalog == false {
             Section {
               PluginNote(
-                text: "The plugin catalog is offline. Built-in and installed plugins are shown.",
+                text: "The Hub could not read the official plugin catalog. Check its internet connection and try again. Showing installed plugins.",
                 symbol: "wifi.slash", tint: .secondary)
+              Button("Try again") { Task { await refresh() } }
             }
           }
           if shelf == .devices, let bridge = catalog?.bridge {
