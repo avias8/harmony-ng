@@ -536,7 +536,7 @@ static void switch_report_timer_handler(btstack_timer_source_t *ts) {
         s_switch_cid = 0;
         return;
     }
-    if (s_switch_state.device_info_seen && !hidq_pending(s_switch_cid)) {
+    if (!hidq_pending(s_switch_cid)) {
         if (!s_switch_30_logged) {
             s_switch_30_logged = true;
             log_msg("Switch TX: started streaming 0x30 input reports");
@@ -580,7 +580,7 @@ bool bt_switch_handle_raw(uint16_t cid, const uint8_t *packet, uint16_t size) {
     if (!packet || size < 2 || packet[0] != 0xa2 || !cid_is_switch(cid)) return false;
     uint8_t reply[SWITCH_REPORT_LEN];
     bool replied = switch_handle_output(&s_switch_state, packet, size, reply);
-    if (s_switch_rx_logs < 40 && packet[1] != 0x10) {
+    if (s_switch_rx_logs < 40) {
         s_switch_rx_logs++;
         char msg[128];
         snprintf(msg, sizeof(msg), "Switch RX cid=0x%04x len=%u id=0x%02x sub=0x%02x arg0=0x%02x -> reply=%d ack=0x%02x",
