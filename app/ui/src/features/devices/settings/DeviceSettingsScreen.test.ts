@@ -1188,7 +1188,8 @@ describe('DeviceSettingsScreen, Bluetooth', () => {
       setup('2001');
       await screen.findByRole('textbox', { name: 'Name' });
       expect(screen.queryByRole('region', { name: 'Input switching' })).toBeNull();
-});
+    });
+  });
 
   describe('linked devices (docs/API.md 3.12)', () => {
     const hub = snapshotWith('linked_devices');

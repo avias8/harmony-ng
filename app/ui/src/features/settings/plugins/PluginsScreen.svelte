@@ -16,7 +16,7 @@
   import type { HubHttpClient } from '../../../lib/services/http';
   import { getPlugins } from '../../../lib/services/plugins';
   import type { SessionStore } from '../../../lib/services/session.svelte';
-  import type { PluginStorage } from '../../../lib/services/types';
+  import type { InstalledPlugin, PluginStorage } from '../../../lib/services/types';
   import { pluginItems } from '../../update/updates-plan';
   import { appUpdates, type Updates } from '../../update/updates.svelte';
   import { pluginMatcher } from './library';

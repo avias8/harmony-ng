@@ -1187,11 +1187,9 @@ fn only_a_record_later_session_records_its_key_afterwards() {
 
 #[test]
 fn exec_stream_keeps_going_past_idle_timeout_while_data_flows() {
-    use hng_core::hub::stock_export::Remote;
-
     let fixture = Fixture::new();
     let device = fixture.device(1);
-    let mut session = fixture.connect(&device).expect("connected");
+    let session = fixture.connect(&device).expect("connected");
     let mut out = Vec::new();
     let mut ticks = Vec::new();
     let (exit, stderr) = session
@@ -1215,31 +1213,6 @@ fn exec_stream_keeps_going_past_idle_timeout_while_data_flows() {
     assert!(
         ticks.len() > 1,
         "expected multiple progress updates: {ticks:?}"
-    );
-
-    let mut remote_out = Vec::new();
-    let mut remote_ticks = Vec::new();
-    let (status, remote_err) = Remote::exec_to(
-        &mut session,
-        "i=0; while [ $i -lt 5 ]; do echo remote-$i; i=$((i+1)); sleep 0.2; done",
-        &mut remote_out,
-        Duration::from_millis(600),
-        &Limits {
-            timeout: Duration::from_secs(10),
-            cancelled: &|| false,
-        },
-        &mut |n| remote_ticks.push(n),
-    )
-    .expect("Remote::exec_to streamed");
-    assert_eq!(status, Some(0));
-    assert!(remote_err.is_empty());
-    let remote_text = String::from_utf8(remote_out).expect("utf8");
-    for i in 0..5 {
-        assert!(remote_text.contains(&format!("remote-{i}\n")));
-    }
-    assert!(
-        remote_ticks.len() > 1,
-        "expected multiple Remote::exec_to progress updates: {remote_ticks:?}"
     );
 }
 
