@@ -12,6 +12,7 @@
 #include "../payload/source/cJSON.h"
 #include "../payload/source/cmd_class.h"
 #include "../payload/source/config_sanitize.h"
+#include "../payload/source/config_store.h"
 #include "../payload/source/device_command.h"
 #include "../payload/source/hub_events.h"
 #include "../payload/source/hw_action.h"
@@ -65,6 +66,9 @@ void orch_get_status(orch_status_t *out) { memset(out, 0, sizeof(*out)); }
 const char *orch_get_current_activity(void) { return "1"; }
 int orch_activity_uses(const char *a, const char *d) { (void)a; (void)d; return 1; }
 void hub_events_emit(hub_event_type_t type, cJSON *payload) { (void)type; cJSON_Delete(payload); }
+const cJSON *config_store_devices_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
+const cJSON *config_store_activities_acquire(cfg_snap_t **snap) { *snap = NULL; return NULL; }
+void config_store_release(cfg_snap_t **snap) { *snap = NULL; }
 int device_state_report(const cJSON *obj, int sender, cJSON **answer) {
     (void)obj; (void)sender; if (answer) *answer = NULL; return 200;
 }
