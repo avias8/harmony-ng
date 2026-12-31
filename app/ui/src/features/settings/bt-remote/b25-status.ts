@@ -98,6 +98,8 @@ export function kindLabelKey(kind: BtScanDeviceKind): MessageKey {
   }
 }
 
+export type BtScanTransport = 'ble' | 'classic';
+
 export interface FoundRemote {
   readonly addr: string;
   readonly name: string;
@@ -106,11 +108,31 @@ export interface FoundRemote {
   readonly isHid: boolean;
   readonly appearance?: number;
   readonly signal: SignalLevel;
+  readonly transport: BtScanTransport;
+  readonly cod?: string;
 }
 
-/** The devices of the last scan with an address: HID devices first, strongest signal first. */
+/** Unique picker key distinguishing Classic and BLE results with the same MAC address. */
+export const scanDeviceKey = (device: Pick<FoundRemote, 'transport' | 'addr'>): string =>
+  `${device.transport}:${device.addr.toUpperCase()}`;
+
+/** The paired Classic Bluetooth HID keyboard address, or '' when none is registered. */
+export function classicKeyboardAddress(status: BtRemoteStatus | null): string {
+  const addr = status?.classic_keyboard?.addr;
+  return hasAddress(addr) ? addr : '';
+}
+
+function compareFoundRemotes(a: FoundRemote, b: FoundRemote): number {
+  if (a.isHid !== b.isHid) return a.isHid ? -1 : 1;
+  const aKbd = a.kind === 'keyboard';
+  const bKbd = b.kind === 'keyboard';
+  if (aKbd !== bKbd) return aKbd ? -1 : 1;
+  return (b.rssi ?? -999) - (a.rssi ?? -999);
+}
+
+/** Merged Classic BT + BLE scan candidates: HID first, keyboards first, strongest signal first. */
 export function foundRemotes(status: BtRemoteStatus | null): FoundRemote[] {
-  return (status?.devices ?? [])
+  const ble: FoundRemote[] = (status?.devices ?? [])
     .map((device) => {
       const kind = inferDeviceKind(device);
       const isHid = isHidDevice(device, kind);
@@ -122,30 +144,48 @@ export function foundRemotes(status: BtRemoteStatus | null): FoundRemote[] {
         isHid,
         appearance: device.appearance,
         signal: signalLevel(device.rssi),
+        transport: 'ble' as const,
       };
     })
-    .filter((device) => hasAddress(device.addr))
-    .sort((a, b) => {
-      if (a.isHid !== b.isHid) return a.isHid ? -1 : 1;
-      return (b.rssi ?? -999) - (a.rssi ?? -999);
-    });
+    .filter((device) => hasAddress(device.addr));
+
+  const classic: FoundRemote[] = (status?.classic_devices ?? [])
+    .map((device) => {
+      const kind: BtScanDeviceKind =
+        device.is_keyboard === true ? 'keyboard' : inferDeviceKind({ name: device.name });
+      const isHid = device.is_keyboard === true || kind !== 'device';
+      return {
+        addr: device.addr || '',
+        name: device.name ?? '',
+        rssi: device.rssi,
+        kind,
+        isHid,
+        signal: signalLevel(device.rssi),
+        transport: 'classic' as const,
+        cod: device.cod,
+      };
+    })
+    .filter((device) => hasAddress(device.addr));
+
+  return [...classic, ...ble].sort(compareFoundRemotes);
 }
 
 export interface ScanSummary {
   readonly all: FoundRemote[];
   readonly hid: FoundRemote[];
-  /** True when the Hub emitted `is_hid`, `appearance`, or `kind` metadata. */
+  /** True when the Hub emitted `is_hid`, `appearance`, `kind`, or Classic `is_keyboard` metadata. */
   readonly hasHidMetadata: boolean;
 }
 
-/** Partition scan results so the UI can prioritize keyboards & remotes cleanly. */
+/** Partition merged Classic + BLE scan results so keyboards & remotes come first. */
 export function scanSummary(status: BtRemoteStatus | null): ScanSummary {
   const all = foundRemotes(status);
   const hid = all.filter((device) => device.isHid);
-  const hasHidMetadata = (status?.devices ?? []).some(
-    (device) =>
-      device.is_hid !== undefined || device.appearance !== undefined || device.kind !== undefined,
-  );
+  const hasHidMetadata =
+    (status?.devices ?? []).some(
+      (device) =>
+        device.is_hid !== undefined || device.appearance !== undefined || device.kind !== undefined,
+    ) || (status?.classic_devices ?? []).some((device) => device.is_keyboard !== undefined);
   return { all, hid, hasHidMetadata };
 }
 

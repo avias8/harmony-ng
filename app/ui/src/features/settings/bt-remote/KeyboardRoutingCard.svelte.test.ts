@@ -71,13 +71,6 @@ const connectedStatus: BtRemoteStatus = {
       paired_pages: ['keyboard'],
     },
     {
-      addr: '22:22:33:44:55:66',
-      name: 'Other',
-      connected: false,
-      paired: true,
-      profile: 'keyboard',
-    },
-    {
       addr: '22:22:22:22:22:22',
       name: 'Shield',
       connected: false,
@@ -93,8 +86,9 @@ describe('KeyboardRoutingCard', () => {
   it('shows the pairing hint and disables dropdowns when no keyboard is paired', () => {
     render(KeyboardRoutingCard, {
       status: { state: 'idle', running: true },
-      name: 'Bluetooth remote',
-      pinned: '',
+      bleName: 'Bluetooth remote',
+      pinnedBle: '',
+      sourceAddr: '',
       map: {},
       activities,
       devices,
@@ -107,13 +101,15 @@ describe('KeyboardRoutingCard', () => {
     expect(screen.getByRole('button', { name: 'Off everywhere' })).toBeDisabled();
   });
 
-  it('displays all four readiness badges and handles target changes and Off everywhere', async () => {
+  it('displays all four readiness badges, handles target changes, Off everywhere, and guided pairing', async () => {
     const ontarget = vi.fn();
     const onclear = vi.fn();
+    const onpairhost = vi.fn();
     render(KeyboardRoutingCard, {
       status: connectedStatus,
-      name: 'Arteck HB342',
-      pinned: PINNED,
+      bleName: 'Arteck HB342',
+      pinnedBle: PINNED,
+      sourceAddr: PINNED,
       map: {
         keyboard: {
           source: PINNED,
@@ -129,6 +125,7 @@ describe('KeyboardRoutingCard', () => {
       selectedActivityId: 'act-atv',
       ontarget,
       onclear,
+      onpairhost,
     });
 
     const matrix = screen.getByRole('list', { name: 'Activity keyboard routing' });
@@ -138,7 +135,13 @@ describe('KeyboardRoutingCard', () => {
     expect(within(matrix).getByText('Off', { selector: '.readiness span' })).toBeInTheDocument();
     expect(screen.getByText('3 of 4 active')).toBeInTheDocument();
     expect(
-      screen.getByText('Typing bypasses button mappings in routed activities.'),
+      screen.getByText(/Typing goes over Bluetooth HID to the selected host/),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Pair Mac Mini as Keyboard Host' }));
+    expect(onpairhost).toHaveBeenCalledWith(devices[2]);
+    expect(
+      screen.getByText(/Open Bluetooth settings on your computer or media box/),
     ).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByLabelText('Keyboard target for Watch Apple TV'), '');
@@ -148,11 +151,74 @@ describe('KeyboardRoutingCard', () => {
     expect(onclear).toHaveBeenCalledTimes(1);
   });
 
+  it('offers a source selector when Classic BT keyboard and BLE remote coexist and guided instructions for plugin-only Apple TV', async () => {
+    const pluginAtv: Device = {
+      id: 'atv-plugin',
+      name: 'Apple TV 4K',
+      type: 'plugin:apple-tv',
+      plugin: 'apple-tv',
+      commands: [],
+    };
+    const pluginAct: Activity = {
+      id: 'act-atv-plugin',
+      name: 'Watch Apple TV',
+      deviceIds: ['atv-plugin'],
+      order: 1,
+      startSequence: [],
+      stopSequence: [],
+    };
+    const onsource = vi.fn();
+    const onopenbluetooth = vi.fn();
+    const onopendevice = vi.fn();
+    render(KeyboardRoutingCard, {
+      status: {
+        ...connectedStatus,
+        classic_keyboard: {
+          addr: 'CC:CC:CC:CC:CC:99',
+          name: 'Logitech K380',
+          connected: true,
+          pairing: false,
+          battery: 88,
+        },
+      },
+      bleName: 'Homatics B25',
+      pinnedBle: PINNED,
+      sourceAddr: 'CC:CC:CC:CC:CC:99',
+      map: {},
+      activities: [pluginAct],
+      devices: [pluginAtv],
+      onsource,
+      ontarget: vi.fn(),
+      onclear: vi.fn(),
+      onopenbluetooth,
+      onopendevice,
+    });
+
+    await userEvent.selectOptions(screen.getByLabelText('Keyboard source'), PINNED);
+    expect(onsource).toHaveBeenCalledWith(PINNED);
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Pair Apple TV 4K as Keyboard Host' }),
+    );
+    expect(
+      screen.getByText(
+        /On Apple TV: Settings → Remotes and Devices → Bluetooth → Harmony Keyboard/,
+      ),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open Bluetooth settings' }));
+    expect(onopenbluetooth).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open Device settings' }));
+    expect(onopendevice).toHaveBeenCalledWith('atv-plugin');
+  });
+
   it('warns when saved keyboard routes belong to a different keyboard address', () => {
     render(KeyboardRoutingCard, {
       status: connectedStatus,
-      name: 'Arteck HB342',
-      pinned: PINNED,
+      bleName: 'Arteck HB342',
+      pinnedBle: PINNED,
+      sourceAddr: PINNED,
       map: {
         keyboard: {
           source: '11:22:33:44:55:66',

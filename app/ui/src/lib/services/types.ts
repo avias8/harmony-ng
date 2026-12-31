@@ -322,6 +322,24 @@ export interface BtScanDevice {
   kind?: BtScanDeviceKind;
 }
 
+export interface ClassicKeyboardStatus {
+  addr: string;
+  name?: string;
+  connected: boolean;
+  pairing: boolean;
+  scanning?: boolean;
+  battery?: number;
+}
+
+export interface ClassicScanDevice {
+  addr: string;
+  name?: string;
+  cod?: string;
+  rssi?: number;
+  is_keyboard?: boolean;
+  transport: 'classic';
+}
+
 /**
  * `GET /api/remote-status` (docs/API.md 6.6): the `bt-status` object, with the pinned remote's
  * address in `bdaddr` and, during and after a scan, `scanning` and the remotes it found. Without a
@@ -334,6 +352,10 @@ export interface BtRemoteStatus extends Partial<Omit<BtStatus, 'connected'>> {
   name?: string;
   scanning?: boolean;
   devices?: BtScanDevice[];
+  /** Classic Bluetooth HID keyboard state (`feat/classic-keyboard-input`). */
+  classic_keyboard?: ClassicKeyboardStatus;
+  classic_scanning?: boolean;
+  classic_devices?: ClassicScanDevice[];
 }
 
 /**

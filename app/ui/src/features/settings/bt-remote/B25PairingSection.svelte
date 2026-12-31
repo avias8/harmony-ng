@@ -1,4 +1,8 @@
 <script lang="ts">
+  import batteryFullIcon from '@phosphor-icons/core/assets/regular/battery-full.svg?raw';
+  import batteryHighIcon from '@phosphor-icons/core/assets/regular/battery-high.svg?raw';
+  import batteryLowIcon from '@phosphor-icons/core/assets/regular/battery-low.svg?raw';
+  import batteryMediumIcon from '@phosphor-icons/core/assets/regular/battery-medium.svg?raw';
   import bluetoothIcon from '@phosphor-icons/core/assets/regular/bluetooth.svg?raw';
   import broadcastIcon from '@phosphor-icons/core/assets/regular/broadcast.svg?raw';
   import gameControllerIcon from '@phosphor-icons/core/assets/regular/game-controller.svg?raw';
@@ -16,25 +20,38 @@
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import type { BtRemoteStatus, BtScanDeviceKind } from '../../../lib/services/types';
   import BleSignalBars from './BleSignalBars.svelte';
-  import { kindLabelKey, remoteLink, scanSummary, stateKey, type FoundRemote } from './b25-status';
+  import {
+    classicKeyboardAddress,
+    kindLabelKey,
+    remoteLink,
+    scanDeviceKey,
+    scanSummary,
+    stateKey,
+    type FoundRemote,
+  } from './b25-status';
 
   /**
-   * The remote/keyboard status and BLE pairing picker (docs/UI_INVENTORY.md 10.01 and 10.02):
-   * prioritizes HID keyboards and remotes with icons, kind badges, and RSSI signal bars while
-   * gracefully falling back when an older Hub omits `is_hid` / `kind` / `appearance`.
+   * Unified Classic Bluetooth + BLE remote/keyboard status and pairing picker
+   * (docs/UI_INVENTORY.md 10.01 and 10.02): shows the BLE remote slot alongside an optional
+   * Classic BT keyboard card (with battery %, Reconnect, Forget), and merges Classic + BLE scan
+   * results sorted HID/keyboards first with transport chips and RSSI signal bars.
    */
   interface Props {
     status: BtRemoteStatus | null;
     name: string;
-    /** The pinned remote's address, '' when none is. */
+    /** The pinned BLE remote's address, '' when none is. */
     pinned: string;
-    /** Highlights the paired device tile with a keyboard glyph. */
+    /** Highlights the paired BLE device tile with a keyboard glyph. */
     pairedIsKeyboard?: boolean;
     /** What the last pairing or unpairing request did, until the next scan. */
     note: string | null;
+    classicNote?: string | null;
     onscan: () => void;
     onstop: () => void;
     onpair: (addr: string) => void;
+    onpairclassic?: (addr: string) => void;
+    onconnectclassic?: () => void;
+    onforgetclassic?: () => void;
     onunpair: () => void;
   }
 
@@ -44,9 +61,13 @@
     pinned,
     pairedIsKeyboard = false,
     note,
+    classicNote = null,
     onscan,
     onstop,
     onpair,
+    onpairclassic,
+    onconnectclassic,
+    onforgetclassic,
     onunpair,
   }: Props = $props();
 
@@ -58,14 +79,28 @@
     device: phosphorPaths(bluetoothIcon),
   } as const;
 
-  const groupId = $props.id();
-  const groupName = `${groupId}-ble-device`;
+  const batteryPaths = {
+    full: phosphorPaths(batteryFullIcon),
+    high: phosphorPaths(batteryHighIcon),
+    medium: phosphorPaths(batteryMediumIcon),
+    low: phosphorPaths(batteryLowIcon),
+  } as const;
 
-  let chosen = $state('');
+  const groupId = $props.id();
+  const groupName = `${groupId}-bt-device`;
+
+  let chosenKey = $state('');
   let filter = $state<'hid' | 'all'>('hid');
 
   const link = $derived(remoteLink(status, pinned));
-  const scanning = $derived(status?.scanning === true);
+  const classicAddr = $derived(classicKeyboardAddress(status));
+  const classic = $derived(classicAddr ? status?.classic_keyboard : undefined);
+  const classicBattery = $derived(
+    typeof classic?.battery === 'number' && Number.isFinite(classic.battery)
+      ? Math.max(0, Math.min(100, Math.round(classic.battery)))
+      : null,
+  );
+  const scanning = $derived(status?.scanning === true || status?.classic_scanning === true);
   const summary = $derived(scanSummary(status));
   const running = $derived(status?.running !== false);
   const stateText = $derived.by(() => {
@@ -81,11 +116,12 @@
   /** If no HID devices match yet, automatically show all nearby devices so nothing is hidden. */
   const effectiveFilter = $derived<'hid' | 'all'>(summary.hid.length === 0 ? 'all' : filter);
   const visible = $derived(effectiveFilter === 'hid' ? summary.hid : summary.all);
+  const chosenDevice = $derived(visible.find((remote) => scanDeviceKey(remote) === chosenKey));
 
   const line = $derived.by(() => {
     if (scanning) return t('b25.scanning');
     if (note) return note;
-    if (!status?.devices) return t('b25.scan_hint');
+    if (!status?.devices && !status?.classic_devices) return t('b25.scan_hint');
     if (!summary.all.length) return t('b25.none_found');
     if (summary.hid.length === 0 && summary.hasHidMetadata) return t('b25.filter_hid_empty');
     return t('b25.found', { count: visible.length });
@@ -95,12 +131,28 @@
     return iconPaths[kind];
   }
 
+  function batteryIconPaths(level: number): readonly string[] {
+    if (level >= 85) return batteryPaths.full;
+    if (level >= 55) return batteryPaths.high;
+    if (level >= 25) return batteryPaths.medium;
+    return batteryPaths.low;
+  }
+
   function entryLabel(remote: FoundRemote): string {
     return t(remote.rssi === undefined ? 'b25.found_entry' : 'b25.found_entry_rssi', {
       name: remote.name || t('b25.unnamed'),
       addr: remote.addr,
       rssi: remote.rssi ?? '',
     });
+  }
+
+  function pairChosen(): void {
+    if (!chosenDevice) return;
+    if (chosenDevice.transport === 'classic' && onpairclassic) {
+      onpairclassic(chosenDevice.addr);
+    } else {
+      onpair(chosenDevice.addr);
+    }
   }
 </script>
 
@@ -128,6 +180,61 @@
     <ListRow title={t('b25.state')} value={stateText} />
   {/if}
 </ListGroup>
+
+{#if classic}
+  <SectionLabel label={t('b25.classic_title')} id="b25-classic-keyboard" />
+  <div class="classic-card" role="region" aria-labelledby="b25-classic-keyboard">
+    <div class="classic-head">
+      <div class="classic-identity">
+        <span class="paired-tile keyboard" class:connected={classic.connected} aria-hidden="true">
+          <Icon paths={iconPaths.keyboard} size={20} />
+        </span>
+        <div class="classic-meta">
+          <div class="classic-title-row">
+            <span class="classic-name">{classic.name || t('b25.classic_unnamed')}</span>
+            <span class="transport-pill classic">{t('b25.transport_classic')}</span>
+            {#if classicBattery !== null}
+              <span
+                class="battery-pill"
+                class:low={classicBattery < 20}
+                aria-label={t('b25.classic_battery', { percent: classicBattery })}
+              >
+                <span class="battery-icon" aria-hidden="true">
+                  <Icon paths={batteryIconPaths(classicBattery)} size={20} />
+                </span>
+                <span>{classicBattery}%</span>
+              </span>
+            {/if}
+          </div>
+          <span class="addr">{classic.addr}</span>
+        </div>
+      </div>
+      <StatusDot
+        label={classic.connected
+          ? t('b25.link_connected')
+          : classic.pairing
+            ? t('b25.state_scanning')
+            : t('b25.kbd_status_standby')}
+        tone={classic.connected ? 'live' : 'attention'}
+      />
+    </div>
+    {#if classicNote}
+      <p class="classic-note" role="status">{classicNote}</p>
+    {/if}
+    <div class="buttons">
+      {#if !classic.connected && onconnectclassic}
+        <Button size="small" variant="tonal" disabled={!running} onclick={onconnectclassic}>
+          {t('b25.classic_reconnect')}
+        </Button>
+      {/if}
+      {#if onforgetclassic}
+        <Button size="small" variant="outlined" disabled={!running} onclick={onforgetclassic}>
+          {t('b25.classic_forget')}
+        </Button>
+      {/if}
+    </div>
+  </div>
+{/if}
 
 <SectionLabel label={t('b25.pairing')} />
 <div class="pairing">
@@ -166,17 +273,18 @@
 
   {#if visible.length}
     <div class="device-list" role="radiogroup" aria-label={t('b25.found_label')}>
-      {#each visible as remote (remote.addr)}
-        {@const selected = chosen === remote.addr}
+      {#each visible as remote (scanDeviceKey(remote))}
+        {@const key = scanDeviceKey(remote)}
+        {@const selected = chosenKey === key}
         <label class="device-card" class:selected class:hid={remote.isHid}>
           <input
             type="radio"
             class="sr-only"
             name={groupName}
-            value={remote.addr}
+            value={key}
             checked={selected}
             aria-label={entryLabel(remote)}
-            onchange={() => (chosen = remote.addr)}
+            onchange={() => (chosenKey = key)}
           />
           <span class="device-icon" class:keyboard={remote.kind === 'keyboard'} aria-hidden="true">
             <Icon paths={kindPaths(remote.kind)} size={20} />
@@ -190,6 +298,9 @@
                 class:keyboard={remote.kind === 'keyboard'}
               >
                 {t(kindLabelKey(remote.kind))}
+              </span>
+              <span class="transport-pill" class:classic={remote.transport === 'classic'}>
+                {t(remote.transport === 'classic' ? 'b25.transport_classic' : 'b25.transport_ble')}
               </span>
             </span>
             <span class="device-meta">
@@ -209,10 +320,7 @@
       {/each}
     </div>
     <div class="pair-action">
-      <Button
-        disabled={!chosen || !visible.some((remote) => remote.addr === chosen)}
-        onclick={() => onpair(chosen)}
-      >
+      <Button disabled={!chosenDevice} onclick={pairChosen}>
         {t('b25.pair')}
       </Button>
     </div>
@@ -242,6 +350,7 @@
     color: var(--primary);
   }
 
+  .classic-card,
   .pairing {
     display: flex;
     flex-direction: column;
@@ -250,6 +359,80 @@
     border-radius: var(--radius-card);
     background: var(--card);
     border: 1px solid var(--divider);
+  }
+
+  .classic-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .classic-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .classic-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .classic-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .classic-name {
+    font-size: var(--size-label);
+    font-weight: 600;
+    color: var(--text);
+  }
+
+  .classic-meta .addr {
+    font-size: var(--size-caption);
+    color: var(--text-variant);
+  }
+
+  .classic-note {
+    margin: 0;
+    font-size: var(--size-caption);
+    color: var(--text-variant);
+  }
+
+  .battery-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 var(--space-2);
+    min-height: 20px;
+    border-radius: var(--radius-full);
+    font-size: var(--size-overline);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--live) 14%, transparent);
+    color: var(--live);
+    border: 1px solid color-mix(in srgb, var(--live) 40%, transparent);
+  }
+
+  .battery-pill.low {
+    background: color-mix(in srgb, var(--error) 14%, transparent);
+    color: var(--error);
+    border-color: color-mix(in srgb, var(--error) 45%, transparent);
+  }
+
+  .battery-icon {
+    display: inline-grid;
+    place-items: center;
+    transform: scale(0.75);
+    margin-inline-start: -2px;
   }
 
   .buttons {
@@ -369,7 +552,8 @@
     overflow-wrap: anywhere;
   }
 
-  .kind-pill {
+  .kind-pill,
+  .transport-pill {
     display: inline-flex;
     align-items: center;
     padding: 1px var(--space-2);
@@ -392,6 +576,12 @@
     background: var(--primary-container);
     color: var(--on-primary-container);
     border-color: transparent;
+  }
+
+  .transport-pill.classic {
+    color: var(--primary);
+    border-color: color-mix(in srgb, var(--primary) 45%, transparent);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
   }
 
   .device-meta {

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { mockHubHttp } from '../../test/mock-hub-http';
+import { HubError } from './http';
 import {
+  classicKeyboardAction,
   getBtRemoteMap,
   getBtRemoteStatus,
+  isUnsupportedHubError,
   pairBtRemote,
   saveBtRemoteMap,
   startBtRemoteScan,
@@ -44,5 +47,26 @@ describe('Bluetooth remote service', () => {
       ['/api/remote-unpair'],
       ['/api/remote-mapping-save', map],
     ]);
+  });
+
+  it('calls Classic Bluetooth keyboard actions and detects unsupported Hubs', async () => {
+    const http = hub();
+    await classicKeyboardAction(http, 'scan');
+    await classicKeyboardAction(http, 'pair', 'AA:BB:CC:DD:EE:11');
+    await classicKeyboardAction(http, 'connect');
+    await classicKeyboardAction(http, 'forget');
+    expect(http.post.mock.calls).toEqual([
+      ['/api/bt-classic-keyboard', { action: 'scan' }],
+      ['/api/bt-classic-keyboard', { action: 'pair', bdaddr: 'AA:BB:CC:DD:EE:11' }],
+      ['/api/bt-classic-keyboard', { action: 'connect' }],
+      ['/api/bt-classic-keyboard', { action: 'forget' }],
+    ]);
+    expect(isUnsupportedHubError(new HubError('http', 'Not Found', { status: 404 }))).toBe(true);
+    expect(isUnsupportedHubError(new HubError('http', 'Not Implemented', { status: 501 }))).toBe(
+      true,
+    );
+    expect(isUnsupportedHubError(new HubError('http', 'Server Error', { status: 500 }))).toBe(
+      false,
+    );
   });
 });

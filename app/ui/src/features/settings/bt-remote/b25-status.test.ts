@@ -4,11 +4,13 @@ import {
   APPEARANCE_GAMEPAD,
   APPEARANCE_KEYBOARD,
   APPEARANCE_MOUSE,
+  classicKeyboardAddress,
   foundRemotes,
   inferDeviceKind,
   looksLikeKeyboardName,
   pinnedAddress,
   remoteLink,
+  scanDeviceKey,
   scanSummary,
   signalLevel,
   stateKey,
@@ -118,5 +120,43 @@ describe('B25 status', () => {
     expect(looksLikeKeyboardName('Arteck HB342')).toBe(true);
     expect(looksLikeKeyboardName('Bluetooth Keyboard (HID)')).toBe(true);
     expect(looksLikeKeyboardName('Homatics B25')).toBe(false);
+  });
+
+  it('merges Classic BT and BLE scan results with keyboards first and distinct keys', () => {
+    const status: BtRemoteStatus = {
+      classic_keyboard: {
+        addr: 'CC:CC:CC:CC:CC:01',
+        name: 'Logitech K380',
+        connected: true,
+        pairing: false,
+        battery: 82,
+      },
+      devices: [
+        {
+          addr: 'AA:BB:CC:DD:EE:01',
+          name: 'Homatics B25',
+          rssi: -55,
+          is_hid: true,
+          kind: 'remote',
+        },
+        { addr: 'AA:BB:CC:DD:EE:02', name: 'LED Strip', rssi: -30, is_hid: false, kind: 'device' },
+      ],
+      classic_devices: [
+        {
+          addr: 'AA:BB:CC:DD:EE:01',
+          name: 'Dual Mode K380',
+          rssi: -68,
+          is_keyboard: true,
+          transport: 'classic',
+        },
+      ],
+    };
+    expect(classicKeyboardAddress(status)).toBe('CC:CC:CC:CC:CC:01');
+    const merged = foundRemotes(status);
+    expect(merged.map((d) => [scanDeviceKey(d), d.kind, d.transport])).toEqual([
+      ['classic:AA:BB:CC:DD:EE:01', 'keyboard', 'classic'],
+      ['ble:AA:BB:CC:DD:EE:01', 'remote', 'ble'],
+      ['ble:AA:BB:CC:DD:EE:02', 'device', 'ble'],
+    ]);
   });
 });

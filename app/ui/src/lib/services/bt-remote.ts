@@ -1,4 +1,4 @@
-import type { HubHttpClient } from './http';
+import { HubError, type HubHttpClient } from './http';
 import type { BtRemoteMap, BtRemoteStatus } from './types';
 
 /**
@@ -46,4 +46,22 @@ export function saveBtRemoteMap(http: BtRemoteHttp, map: BtRemoteMap): Promise<u
  */
 export function bdRemoteAction(http: BtRemoteHttp, action: 'pair' | 'forget'): Promise<unknown> {
   return http.post('/api/bt-bd-remote', { action });
+}
+
+export type ClassicKeyboardAction = 'scan' | 'pair' | 'connect' | 'forget';
+
+/**
+ * Manages a Classic Bluetooth HID keyboard (`feat/classic-keyboard-input`): scan, pair,
+ * reconnect, or forget. Older Hubs return 404 or 501.
+ */
+export function classicKeyboardAction(
+  http: BtRemoteHttp,
+  action: ClassicKeyboardAction,
+  bdaddr?: string,
+): Promise<unknown> {
+  return http.post('/api/bt-classic-keyboard', bdaddr ? { action, bdaddr } : { action });
+}
+
+export function isUnsupportedHubError(error: unknown): boolean {
+  return error instanceof HubError && (error.status === 404 || error.status === 501);
 }

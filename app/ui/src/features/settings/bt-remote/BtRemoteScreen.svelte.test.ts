@@ -166,6 +166,7 @@ describe('BtRemoteScreen', () => {
 
     expect(http.post.mock.calls).toEqual([
       ['/api/remote-scan'],
+      ['/api/bt-classic-keyboard', { action: 'scan' }],
       ['/api/remote-scan-stop'],
       ['/api/remote-pair', { bdaddr: '11:22:33:44:55:02' }],
     ]);
@@ -927,7 +928,7 @@ describe('BtRemoteScreen', () => {
     expect(select).toBeDisabled(); // fixture activity 1001 has no BT device yet
     expect(screen.getByText('Type across activities')).toBeInTheDocument();
     expect(
-      screen.getByText('Typing bypasses button mappings in routed activities.'),
+      screen.getByText(/Typing goes over Bluetooth HID to the selected host/),
     ).toBeInTheDocument();
     expect(http.post).not.toHaveBeenCalled();
     expect(hub.map.keyboard).toBeUndefined();

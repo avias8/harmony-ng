@@ -107,4 +107,68 @@ describe('B25PairingSection', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Beacon')).toBeInTheDocument();
   });
+
+  it('renders a paired Classic BT keyboard card with battery %, Reconnect, Forget, and transport chips', async () => {
+    const onpairclassic = vi.fn();
+    const onconnectclassic = vi.fn();
+    const onforgetclassic = vi.fn();
+    render(B25PairingSection, {
+      status: {
+        running: true,
+        state: 'ready',
+        scanning: false,
+        classic_keyboard: {
+          addr: 'CC:CC:CC:CC:CC:01',
+          name: 'Arteck Classic',
+          connected: false,
+          pairing: false,
+          battery: 74,
+        },
+        classic_devices: [
+          {
+            addr: 'DD:DD:DD:DD:DD:02',
+            name: 'Logitech K380',
+            rssi: -58,
+            is_keyboard: true,
+            transport: 'classic',
+          },
+        ],
+        devices: [
+          {
+            addr: 'AA:BB:CC:DD:EE:02',
+            name: 'Homatics B25',
+            rssi: -64,
+            is_hid: true,
+            kind: 'remote',
+          },
+        ],
+      },
+      name: 'Homatics B25',
+      pinned: 'AA:BB:CC:DD:EE:02',
+      onscan: vi.fn(),
+      onstop: vi.fn(),
+      onpair: vi.fn(),
+      onpairclassic,
+      onconnectclassic,
+      onforgetclassic,
+      onunpair: vi.fn(),
+      note: null,
+    });
+
+    expect(screen.getByText('Classic Bluetooth keyboard')).toBeInTheDocument();
+    expect(screen.getByText('Arteck Classic')).toBeInTheDocument();
+    expect(screen.getByText('74%')).toBeInTheDocument();
+    expect(screen.getAllByText('Classic').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('BLE')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Reconnect' }));
+    expect(onconnectclassic).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Forget' }));
+    expect(onforgetclassic).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('radio', { name: /Logitech K380/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Pair' }));
+    expect(onpairclassic).toHaveBeenCalledWith('DD:DD:DD:DD:DD:02');
+  });
 });

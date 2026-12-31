@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import type { Activity, BtRemoteMap, BtRemoteStatus, Device } from '../../../lib/services/types';
 import {
   activeKeyboardTargets,
+  availableKeyboardSources,
   buildKeyboardRows,
   countActiveRoutes,
+  defaultKeyboardSource,
   hasAnyKeyboardRouting,
   hasStaleKeyboardSource,
   keyboardDeviceReadiness,
+  pairingGuideKind,
   withKeyboardTarget,
   withoutKeyboardRouting,
 } from './keyboard-routing';
@@ -187,5 +190,51 @@ describe('keyboard-routing', () => {
     const cleared = withoutKeyboardRouting(two);
     expect(cleared.keyboard).toBeUndefined();
     expect(cleared.activities).toEqual(base.activities);
+  });
+
+  it('prefers Classic BT keyboard source when present alongside a BLE remote', () => {
+    const dualStatus: BtRemoteStatus = {
+      ...status,
+      classic_keyboard: {
+        addr: 'CC:CC:CC:CC:CC:99',
+        name: 'Arteck Classic',
+        connected: true,
+        pairing: false,
+        battery: 90,
+      },
+    };
+    const sources = availableKeyboardSources(dualStatus, 'Homatics B25', PINNED);
+    expect(sources.map((s) => [s.transport, s.addr, s.battery])).toEqual([
+      ['classic', 'CC:CC:CC:CC:CC:99', 90],
+      ['ble', PINNED, undefined],
+    ]);
+    expect(defaultKeyboardSource(dualStatus, PINNED)).toBe('CC:CC:CC:CC:CC:99');
+    expect(defaultKeyboardSource(dualStatus, PINNED, PINNED)).toBe(PINNED);
+  });
+
+  it('surfaces guided pairing metadata for plugin-only Apple TV activities', () => {
+    const pluginAtv: Device = {
+      id: 'atv-plugin',
+      name: 'Apple TV 4K',
+      type: 'plugin:apple-tv',
+      plugin: 'apple-tv',
+      commands: [],
+    };
+    const pluginAct: Activity = {
+      id: 'act-plugin-atv',
+      name: 'Watch Apple TV',
+      deviceIds: ['atv-plugin'],
+      order: 1,
+      startSequence: [],
+      stopSequence: [],
+    };
+    const rows = buildKeyboardRows([pluginAct], [pluginAtv], status, {}, PINNED);
+    expect(rows[0].needsGuidedPair).toBe(true);
+    expect(rows[0].canPairDirectly).toBe(false);
+    expect(rows[0].pairCandidate?.id).toBe('atv-plugin');
+    expect(rows[0].guideKind).toBe('apple_tv');
+    expect(pairingGuideKind('Nvidia Shield')).toBe('android_tv');
+    expect(pairingGuideKind('Fire TV Cube')).toBe('fire_tv');
+    expect(pairingGuideKind('Mac Mini')).toBe('computer');
   });
 });
