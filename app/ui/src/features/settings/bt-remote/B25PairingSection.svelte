@@ -279,7 +279,7 @@
         <label class="device-card" class:selected class:hid={remote.isHid}>
           <input
             type="radio"
-            class="sr-only"
+            class="device-radio"
             name={groupName}
             value={key}
             checked={selected}
@@ -493,16 +493,15 @@
     box-shadow: var(--focus-ring);
   }
 
-  .sr-only {
+  .device-radio {
     position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    border: 0;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+    z-index: 1;
   }
 
   .device-icon {
