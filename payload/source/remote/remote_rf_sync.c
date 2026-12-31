@@ -499,6 +499,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_sync_total = f->payload[2] | (f->payload[3] << 8); /* 0 from older Hubs */
                 g_rf_activity_count = 0;
                 g_rf_act_page_count = 0;
+                g_rf_dev_group_count = 0;
                 g_rf_device_count = 0;
                 g_rf_dev_cmd_count = 0;
                 reset_rf_dev_layouts();
@@ -592,6 +593,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 g_rf_activities[idx].dev_count = 0; /* RF_MSG_ACT_DEVICES_CHUNK follows on Hubs that send it */
                 g_rf_activities[idx].ui_flags = 0;
                 g_rf_activities[idx].start_app[0] = '\0';
+                g_rf_activities[idx].swipe_order = 0;
                 memset(g_rf_activities[idx].nav_keys, 0, sizeof(g_rf_activities[idx].nav_keys));
                 map_icon_type_to_str(itype, g_rf_activities[idx].name, g_rf_activities[idx].icon, sizeof(g_rf_activities[idx].icon));
                 if (idx >= g_rf_activity_count) g_rf_activity_count = idx + 1;
@@ -614,6 +616,25 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 memcpy(pg->name, &f->payload[6], sizeof(pg->name) - 1);
                 pg->name[sizeof(pg->name) - 1] = '\0';
                 sanitize_display(pg->name, sizeof(pg->name));
+            }
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
+            break;
+        }
+
+        case RF_MSG_DEV_GROUP: {
+            sync_touch_chunk();
+            uint8_t idx = f->payload[0];
+            if (idx < RF_DEV_GROUPS_MAX) {
+                rf_dev_group_t *g = &g_rf_dev_groups[idx];
+                while (g_rf_dev_group_count <= idx) memset(&g_rf_dev_groups[g_rf_dev_group_count++], 0, sizeof(*g));
+                g->devices = f->payload[1] | f->payload[2] << 8 | f->payload[3] << 16 | (uint32_t)f->payload[4] << 24;
+                g->icon_id = (uint16_t)(f->payload[5] | f->payload[6] << 8);
+                memcpy(g->name, &f->payload[7], sizeof(g->name) - 1);
+                g->name[sizeof(g->name) - 1] = '\0';
+                sanitize_display(g->name, sizeof(g->name));
             }
             rf_frame_t ack;
             rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
@@ -840,6 +861,19 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             break;
         }
 
+        case RF_MSG_ACT_SWIPE_ORDER: {
+            sync_touch_chunk();
+            unsigned idx = f->payload[0];
+            uint8_t order = f->payload[1];
+            if (idx < (unsigned)g_rf_activity_count)
+                g_rf_activities[idx].swipe_order = rf_act_swipe_order_valid(order) ? order : 0;
+            rf_frame_t ack;
+            rf_build_ack(&ack, g_remote_slot, f->seq, 0x00);
+            rf_send_frame(&ack);
+            g_screen_dirty = true;
+            break;
+        }
+
         case RF_MSG_ACT_FLAGS: {
             sync_touch_chunk();
             char ctx[13] = {0};
@@ -981,11 +1015,7 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                 apply_theme(rf_theme_name(f->payload[21]));
             g_physical_nav_enabled = (f->payload[23] == RF_NAV_KEYS_LEGACY);
             g_nav_keys_per_activity = (f->payload[23] == RF_NAV_KEYS_PER_ACTIVITY);
-            if (nav_keys_lock_list()) {
-                g_home_layout = HOME_LAYOUT_LIST;
-                g_selected_activity = 0;
-                home_select_running();
-            } else if (rf_layout_name(f->payload[22]) && f->payload[22] - 1 != g_home_layout) {
+            if (rf_layout_name(f->payload[22]) && f->payload[22] - 1 != g_home_layout) {
                 g_home_layout = f->payload[22] - 1; /* HOME_LAYOUT_* in rf_layout_name() order */
                 g_selected_activity = 0;
                 home_select_running();

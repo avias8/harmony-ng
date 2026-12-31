@@ -625,7 +625,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             snprintf(sent_json, sizeof(sent_json), "\"%s\"", rf_state_remote_version_full(slot));
         int n = snprintf(body + blen, len - (size_t)blen,
             "%s{\"slot\":%d,\"name\":\"%s\",\"model\":\"%s\",\"model_name\":%s,\"skin\":%s,\"equad_id\":%s,"
-            "\"has_screen\":%s,\"gestures\":%s,\"ir_tx\":%s,\"ir_rx\":%s,\"device_icons\":%s,\"open_page\":%s,\"touch_keys\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
+            "\"has_screen\":%s,\"gestures\":%s,\"ir_tx\":%s,\"ir_rx\":%s,\"device_icons\":%s,\"open_page\":%s,\"touch_keys\":%s,\"device_groups\":%s,\"supports_ota\":%s,\"active\":%s,\"in_sync\":%s,\"address\":\"%s\",\"rf_address\":\"%s\","
             "\"sw_version\":\"%s\"%s,\"ota_sent\":%s,\"ota_available\":%s,\"needs_usb\":%s,\"needs_kernel6\":%s,\"config_version\":%d,"
             "\"plugin_api\":%u,\"theme_api\":%u,\"libc\":%u,"
             "\"battery\":{\"percent\":%d,\"charging\":%s,\"voltage_mv\":%d,\"reported_at\":%s,\"restored\":%s},\"link\":%s}",
@@ -638,6 +638,7 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
             (!no_screen[i] && (g_remote_versions[i].caps9 & RF_CAP9_DEVICE_ICONS)) ? "true" : "false",
             (!no_screen[i] && (g_remote_versions[i].caps13 & RF_CAP13_OPEN_PAGE)) ? "true" : "false",
             (!no_screen[i] && (g_remote_versions[i].caps13 & RF_CAP13_TOUCH_KEYS)) ? "true" : "false",
+            (!no_screen[i] && (g_remote_versions[i].caps13 & RF_CAP13_DEV_GROUPS)) ? "true" : "false",
             no_screen[i] ? "false" : "true",
             r->active ? "true" : "false", in_sync ? "true" : "false", addr_str, addr_str,
             ver_str, rid_json, sent_json, ota_avail ? "true" : "false", needs_usb ? "true" : "false", needs_kernel6 ? "true" : "false", no_screen[i] ? 0 : g_remote_versions[i].config_version,
@@ -1126,8 +1127,7 @@ void *api_server_worker(void *arg) {
                             "{\"slot\":%d,\"brightness\":2,\"timeout\":10,\"touchEnabled\":true,\"touch\":1,\"capButtonsEnabled\":true,\"cap_buttons\":1,\"gyroEnabled\":true,\"gyro\":1,\"btnBacklight\":2,\"btn_backlight\":2,\"btnBacklightLevel\":5,\"btn_backlight_level\":5,\"nightStart\":22,\"night_start\":22,\"nightEnd\":7,\"night_end\":7,\"navToggleKey\":139,\"nav_key\":139,\"navToggleMode\":1,\"nav_mode\":1,\"usbEth\":false,\"usbeth\":0,\"confirmActivity\":true,\"confirm_act\":1,\"touchSensitivity\":2,\"touch_sensitivity\":2,\"remoteMode\":0,\"remote_mode\":0,\"noScreen\":false,\"no_screen\":0,\"debugLogging\":false,\"debug_logging\":0,\"powerDebug\":false,\"power_debug\":0,\"language\":\"en\",\"language_id\":0,\"fontSize\":\"normal\",\"font_size\":0,\"numpadEnabled\":true}",
                             slot);
                     }
-                    /* navKeysActive: the slot's map has navigation keys (navKeys), so the remote's
-                     * home layout is the list */
+                    /* navKeysActive: the slot's map has navigation keys (navKeys) */
                     cJSON *cj = cJSON_Parse(res_body);
                     if (cJSON_IsObject(cj)) {
                         cJSON_DeleteItemFromObjectCaseSensitive(cj, "navKeysActive");
@@ -1214,7 +1214,6 @@ void *api_server_worker(void *arg) {
                                 legacy_rc = rf_nav_keys_apply_legacy(slot);
                             if (legacy_rc > 0) rf_config_version_bump();
                             int physical_nav = rf_remote_nav_mode(slot);
-                            if (physical_nav) layout = rf_layout_id("list");
                             cJSON *jfs = cJSON_GetObjectItem(root, "fontSize");
                             if (!jfs) jfs = cJSON_GetObjectItem(root, "font_size");
                             int font_size = RF_FONT_NORMAL;

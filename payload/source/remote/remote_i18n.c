@@ -788,8 +788,6 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     { "Reset script missing: reinstall first", "Reset-Skript fehlt: neu installieren", "Script reset absent: reinstall.", "Reset-script mist: eerst herinstall.", "Falta script reset: reinstale antes", "Script reset assente: reinstalla", "סקריפט האיפוס חסר: התקן מחדש" },
     /* STR_NOTICE_NO_STOCK_KERNEL */
     { "No stock kernel: roll back first", "Kein Original-Kernel: erst Rollback", "Pas de noyau origine: rollback", "Geen originele kernel: rol terug", "Sin kernel original: revierta antes", "Manca kernel orig.: rollback", "אין עותק של קרנל המקור" },
-    /* STR_NOTICE_LAYOUT_LOCKED */
-    { "Layout set to List by nav keys", "Layout durch Tasten-Nav auf Liste", "Liste imposee (touches Nav)", "Indeling op Lijst door toets-nav", "Vista fijada en Lista (Nav fis.)", "Layout bloccato su Elenco (tasti)", "תצוגת רשימה בלבד: ניווט כפתורים" },
     /* STR_NOTICE_BATTERY_FMT */
     { "Battery: %d%% (%dmV) %s", "Akku: %d%% (%dmV) %s", "Batterie: %d%% (%dmV) %s", "Batterij: %d%% (%dmV) %s", "Bateria: %d%% (%dmV) %s", "Batteria: %d%% (%dmV) %s", "סוללה: %d%% (%dmV) %s" },
     /* STR_BATTERY_CHG_SHORT */
