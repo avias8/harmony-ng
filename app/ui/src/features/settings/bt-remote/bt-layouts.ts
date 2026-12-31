@@ -28,6 +28,8 @@ export const groups: readonly { label: MessageKey; keys: BtKey[] }[] = [
       { id: 'rewind', nameKey: 'b25.key_rewind' },
       { id: 'play_pause', nameKey: 'b25.key_play_pause' },
       { id: 'fast_forward', nameKey: 'b25.key_fast_forward' },
+      { id: 'prev_track', nameKey: 'b25.key_prev_track' },
+      { id: 'next_track', nameKey: 'b25.key_next_track' },
       { id: 'stop', nameKey: 'b25.key_stop' },
       { id: 'record', nameKey: 'b25.key_record' },
     ],
@@ -100,6 +102,9 @@ export const groups: readonly { label: MessageKey; keys: BtKey[] }[] = [
       { id: 'faves', nameKey: 'b25.key_faves' },
       { id: 'category', nameKey: 'b25.key_category' },
       { id: 'server', nameKey: 'b25.key_server' },
+      { id: 'brightness_up', nameKey: 'b25.key_brightness_up' },
+      { id: 'brightness_down', nameKey: 'b25.key_brightness_down' },
+      { id: 'lock', nameKey: 'b25.key_lock' },
     ],
   },
 ];

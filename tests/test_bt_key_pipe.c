@@ -253,6 +253,14 @@ void bt_pin_pairing_end(void) {}
 void bt_classic_input_poll(void) {}
 void bt_classic_input_pair_start(void) { record("classic_input_pair"); }
 void bt_classic_input_forget(void) { record("classic_input_forget"); }
+void bt_classic_keyboard_scan_start(void) { record("classic_keyboard_scan"); }
+void bt_classic_keyboard_pair_start(const bd_addr_t target_addr, bool has_addr) {
+    UNUSED(target_addr);
+    record("classic_keyboard_pair%s", has_addr ? " addr" : "");
+}
+void bt_classic_keyboard_connect(void) { record("classic_keyboard_connect"); }
+void bt_classic_keyboard_query_sdp(void) { record("classic_keyboard_sdp"); }
+void bt_classic_keyboard_forget(void) { record("classic_keyboard_forget"); }
 #include "../payload/source/hub_btstack/bt_ps3.c"
 #include "../payload/source/hub_btstack/bt_switch.c"
 #include "../payload/source/hub_btstack/bt_pages.c"

@@ -223,7 +223,7 @@ describe('BtRemoteScreen', () => {
   it('groups all supported keys, each saying what it does in the activity chosen', async () => {
     setup();
     const keys = within(await screen.findByRole('group', { name: 'Remote keys' }));
-    expect(keys.getAllByRole('button')).toHaveLength(55);
+    expect(keys.getAllByRole('button')).toHaveLength(60);
     expect(
       within(keys.getByRole('group', { name: 'Navigation' })).getByRole('button', {
         name: /^Settings:/,
