@@ -271,6 +271,21 @@ fn network_identity_must_match_the_installed_unit_before_credentials() {
 }
 
 #[test]
+fn a_listed_hub_that_cannot_answer_directly_is_used_without_an_identity() {
+    let listed = found("unit-a", 1);
+    // Another subnet: listed through an mDNS relay, silent to a direct query.
+    let relayed = Target::from_probe(listed.address.into(), Some(&listed), None).unwrap();
+    assert!(!relayed.identified());
+    assert!(relayed.password_manager_uri().is_none());
+    // A Hub that does answer, with another identity, is still refused.
+    let replacement = found("unit-b", 1);
+    assert!(matches!(
+        Target::from_probe(listed.address.into(), Some(&listed), Some(replacement)),
+        Err(Error::Changed)
+    ));
+}
+
+#[test]
 fn stable_password_manager_uri_is_bound_to_the_unit_and_never_the_ip() {
     let first = found("unit-a", 1);
     let moved = found("unit-a", 2);
