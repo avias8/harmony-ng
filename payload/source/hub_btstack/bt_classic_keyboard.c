@@ -279,10 +279,11 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     UNUSED(size);
     uint8_t ev = hci_event_packet_get_type(packet);
     if (ev == SDP_EVENT_QUERY_ATTRIBUTE_VALUE) {
-        uint16_t attr_id = sdp_event_query_attribute_value_get_attribute_id(packet);
-        uint16_t attr_len = sdp_event_query_attribute_value_get_attribute_length(packet);
-        uint16_t offset = sdp_event_query_attribute_value_get_data_offset(packet);
-        uint8_t data = sdp_event_query_attribute_value_get_data(packet);
+        /* BTstack's sdp_client.c emits SDP_EVENT_QUERY_ATTRIBUTE_VALUE using the byte-stream layout. */
+        uint16_t attr_id = sdp_event_query_attribute_byte_get_attribute_id(packet);
+        uint16_t attr_len = sdp_event_query_attribute_byte_get_attribute_length(packet);
+        uint16_t offset = sdp_event_query_attribute_byte_get_data_offset(packet);
+        uint8_t data = sdp_event_query_attribute_byte_get_data(packet);
         if (offset == 0) {
             char amsg[96];
             snprintf(amsg, sizeof(amsg), "Classic HID keyboard SDP attr=0x%04x len=%u",
