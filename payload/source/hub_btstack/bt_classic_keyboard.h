@@ -33,6 +33,7 @@ void bt_classic_keyboard_init(void);
 void bt_classic_keyboard_scan_start(void);
 void bt_classic_keyboard_pair_start(const bd_addr_t target_addr, bool has_addr);
 void bt_classic_keyboard_connect(void);
+void bt_classic_keyboard_query_sdp(void);
 void bt_classic_keyboard_forget(void);
 
 /* From bt_main.c packet handler */

@@ -16,8 +16,8 @@
 #define CLASSIC_KBD_MAX_CANDS     24
 #define CLASSIC_KBD_NAME_MAX      64
 #define CLASSIC_KBD_LOG_FIRST_N   10
-#define CLASSIC_KBD_DESC_MAX      1024
-#define CLASSIC_KBD_SDP_ATTR_MAX  1024
+#define CLASSIC_KBD_DESC_MAX      2048
+#define CLASSIC_KBD_SDP_ATTR_MAX  2048
 
 typedef struct {
     bd_addr_t addr;
@@ -53,11 +53,15 @@ static int ckbd_cand_count;
 
 #ifndef BT_FAKE_BTSTACK
 static bool ckbd_sdp_active;
+static bool ckbd_sdp_timer_armed;
+static btstack_timer_source_t ckbd_sdp_timer;
 static uint8_t ckbd_sdp_attr[CLASSIC_KBD_SDP_ATTR_MAX];
 static uint16_t ckbd_sdp_attr_len;
 static uint16_t ckbd_sdp_attr_id;
 static uint8_t ckbd_sdp_name_buf[CLASSIC_KBD_NAME_MAX];
 static uint16_t ckbd_sdp_name_len;
+static const uint8_t ckbd_sdp_pattern[] = { 0x35, 0x03, 0x19, 0x11, 0x24 };
+static const uint8_t ckbd_sdp_attrs[]   = { 0x35, 0x05, 0x0A, 0x00, 0x00, 0xFF, 0xFF };
 #endif
 
 static void ckbd_status_changed(void) {
@@ -201,6 +205,9 @@ static void ckbd_extract_sdp_hid_desc(const uint8_t *list, uint16_t list_len) {
                     uint32_t dsz = de_get_data_size(el);
                     if (dsz == 1 && (size_t)(el - list) + hsz + 1 <= list_len && el[hsz] == 0x22)
                         dtype = 0x22;
+                    else if (dsz == 2 && (size_t)(el - list) + hsz + 2 <= list_len &&
+                             el[hsz] == 0x00 && el[hsz + 1] == 0x22)
+                        dtype = 0x22;
                     have_type = true;
                 } else if (have_type && dtype == 0x22 && t == DE_STRING) {
                     uint32_t hsz = de_get_header_size(el);
@@ -211,10 +218,25 @@ static void ckbd_extract_sdp_hid_desc(const uint8_t *list, uint16_t list_len) {
                         memcpy(ckbd_desc, el + hsz, dsz);
                         ckbd_hid_map_parse(&ckbd_hid_map, ckbd_desc, ckbd_desc_len);
                         ckbd_save_desc();
-                        char msg[128];
-                        snprintf(msg, sizeof(msg),
-                                 "Classic HID keyboard: SDP HID descriptor %u bytes (%d consumer fields)",
-                                 (unsigned)ckbd_desc_len, ckbd_hid_map.nfields);
+                        char msg[256];
+                        int p = snprintf(msg, sizeof(msg),
+                                         "Classic HID keyboard: SDP HID descriptor %u bytes (%d consumer fields, rids:",
+                                         (unsigned)ckbd_desc_len, ckbd_hid_map.nfields);
+                        for (int r = 0; r < ckbd_hid_map.nids && p < (int)sizeof(msg) - 16; r++)
+                            p += snprintf(msg + p, sizeof(msg) - (size_t)p, " %u", ckbd_hid_map.known_ids[r]);
+                        p += snprintf(msg + p, sizeof(msg) - (size_t)p, ", usages:");
+                        int shown = 0;
+                        for (int f = 0; f < ckbd_hid_map.nfields && shown < 8 && p < (int)sizeof(msg) - 12; f++) {
+                            if (!ckbd_hid_map.fields[f].is_array) {
+                                p += snprintf(msg + p, sizeof(msg) - (size_t)p, " 0x%04x",
+                                              ckbd_hid_map.fields[f].usage);
+                                shown++;
+                            } else {
+                                p += snprintf(msg + p, sizeof(msg) - (size_t)p, " arr");
+                                shown++;
+                            }
+                        }
+                        snprintf(msg + p, sizeof(msg) - (size_t)p, ")");
                         log_msg(msg);
                         return;
                     }
@@ -224,6 +246,11 @@ static void ckbd_extract_sdp_hid_desc(const uint8_t *list, uint16_t list_len) {
         }
         des_iterator_next(&outer);
     }
+    char hex[128];
+    int p = snprintf(hex, sizeof(hex), "Classic HID keyboard: 0x0206 no 0x22 descriptor (len=%u):", (unsigned)list_len);
+    for (uint16_t i = 0; i < list_len && i < 24 && p < (int)sizeof(hex) - 4; i++)
+        p += snprintf(hex + p, sizeof(hex) - (size_t)p, " %02X", list[i]);
+    log_msg(hex);
 }
 
 static void ckbd_extract_sdp_service_name(const uint8_t *attr, uint16_t attr_len) {
@@ -256,6 +283,12 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
         uint16_t attr_len = sdp_event_query_attribute_byte_get_attribute_length(packet);
         uint16_t offset = sdp_event_query_attribute_byte_get_data_offset(packet);
         uint8_t data = sdp_event_query_attribute_byte_get_data(packet);
+        if (offset == 0) {
+            char amsg[96];
+            snprintf(amsg, sizeof(amsg), "Classic HID keyboard SDP attr=0x%04x len=%u",
+                     (unsigned)attr_id, (unsigned)attr_len);
+            log_msg(amsg);
+        }
         if (attr_id == BLUETOOTH_ATTRIBUTE_HID_DESCRIPTOR_LIST && attr_len <= CLASSIC_KBD_SDP_ATTR_MAX) {
             if (offset == 0) {
                 ckbd_sdp_attr_id = attr_id;
@@ -291,23 +324,44 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     }
 }
 
+static void ckbd_sdp_cancel_timer(void) {
+    if (ckbd_sdp_timer_armed) {
+        btstack_run_loop_remove_timer(&ckbd_sdp_timer);
+        ckbd_sdp_timer_armed = false;
+    }
+}
+
+static void ckbd_start_sdp_now(void) {
+    if (!ckbd_have || !ckbd_cid || ckbd_sdp_active) return;
+    ckbd_sdp_active = true;
+    ckbd_sdp_attr_len = 0;
+    ckbd_sdp_name_len = 0;
+    uint8_t err = sdp_client_query(&ckbd_sdp_cb, ckbd_addr, ckbd_sdp_pattern, ckbd_sdp_attrs);
+    if (err != ERROR_CODE_SUCCESS) {
+        ckbd_sdp_active = false;
+        char msg[96];
+        snprintf(msg, sizeof(msg), "Classic HID keyboard: SDP query start failed (0x%02x)", err);
+        log_msg(msg);
+    }
+}
+
+static void ckbd_sdp_timer_cb(btstack_timer_source_t *ts) {
+    UNUSED(ts);
+    ckbd_sdp_timer_armed = false;
+    if (ckbd_desc_len == 0) ckbd_start_sdp_now();
+}
+
 static void ckbd_start_metadata_queries(void) {
     if (!ckbd_have) return;
     if (!ckbd_name[0]) {
         gap_remote_name_request(ckbd_addr, 0x01, 0);
     }
     if (ckbd_desc_len == 0 && !ckbd_sdp_active) {
-        ckbd_sdp_active = true;
-        ckbd_sdp_attr_len = 0;
-        ckbd_sdp_name_len = 0;
-        uint8_t err = sdp_client_query_uuid16(&ckbd_sdp_cb, ckbd_addr,
-                                              BLUETOOTH_SERVICE_CLASS_HUMAN_INTERFACE_DEVICE_SERVICE);
-        if (err != ERROR_CODE_SUCCESS) {
-            ckbd_sdp_active = false;
-            char msg[96];
-            snprintf(msg, sizeof(msg), "Classic HID keyboard: SDP query start failed (0x%02x)", err);
-            log_msg(msg);
-        }
+        ckbd_sdp_cancel_timer();
+        btstack_run_loop_set_timer_handler(&ckbd_sdp_timer, ckbd_sdp_timer_cb);
+        btstack_run_loop_set_timer(&ckbd_sdp_timer, 500);
+        btstack_run_loop_add_timer(&ckbd_sdp_timer);
+        ckbd_sdp_timer_armed = true;
     }
 }
 #endif
@@ -494,7 +548,24 @@ void bt_classic_keyboard_connect(void) {
     log_msg(msg);
 }
 
+void bt_classic_keyboard_query_sdp(void) {
+    if (!ckbd_have || !ckbd_cid) {
+        log_msg("Classic HID keyboard: SDP query skipped (not connected)");
+        return;
+    }
+    ckbd_desc_len = 0;
+    memset(&ckbd_hid_map, 0, sizeof(ckbd_hid_map));
+    unlink(CLASSIC_KEYBOARD_HID_FILE);
+#ifndef BT_FAKE_BTSTACK
+    ckbd_sdp_cancel_timer();
+    ckbd_start_sdp_now();
+#endif
+}
+
 void bt_classic_keyboard_forget(void) {
+#ifndef BT_FAKE_BTSTACK
+    ckbd_sdp_cancel_timer();
+#endif
     if (ckbd_cid) hid_device_disconnect(ckbd_cid);
     ckbd_cid = 0;
     if ((ckbd_pairing || ckbd_scanning) && !ckbd_connecting) gap_inquiry_stop();
@@ -652,6 +723,9 @@ bool bt_classic_keyboard_on_opened(uint8_t status, uint16_t cid, const bd_addr_t
 
 bool bt_classic_keyboard_on_closed(uint16_t cid) {
     if (cid == 0 || cid != ckbd_cid) return false;
+#ifndef BT_FAKE_BTSTACK
+    ckbd_sdp_cancel_timer();
+#endif
     ckbd_cid = 0;
     /* Release any key or Consumer/media button that might have been held when the keyboard slept. */
     static const uint8_t up[9] = {0x01, 0, 0, 0, 0, 0, 0, 0, 0};

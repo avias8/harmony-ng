@@ -884,6 +884,8 @@ void execute_btstack_cmd(const char *cmd_in) {
         }
     } else if (strncasecmp(cmd, "classic_keyboard_connect", 24) == 0) {
         bt_classic_keyboard_connect();
+    } else if (strncasecmp(cmd, "classic_keyboard_sdp", 20) == 0) {
+        bt_classic_keyboard_query_sdp();
     } else if (strncasecmp(cmd, "classic_keyboard_forget", 23) == 0) {
         bt_classic_keyboard_forget();
     } else if (strncasecmp(cmd, "pair_host_off", 13) == 0) {
