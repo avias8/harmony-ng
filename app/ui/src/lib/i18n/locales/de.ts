@@ -3846,6 +3846,76 @@ const de: Catalog = {
     typing_off: 'Aus',
     typing_hint:
       'Koppeln Sie hier eine Bluetooth-Tastatur statt einer Fernbedienung. Mit einem Ziel wechselt die Tastatur von Tastenbelegungen zur Texteingabe. Nur Aktivitäten mit Ziel erhalten Eingaben.',
+    filter_hid: 'Tastaturen & Fernbedienungen',
+    filter_all: 'Alle in der Nähe',
+    filter_label: 'Gefundene Geräte filtern',
+    filter_hid_empty:
+      'Noch keine Tastaturen oder Fernbedienungen erkannt — alle Geräte in der Nähe werden angezeigt.',
+    kind_keyboard: 'Tastatur',
+    kind_mouse: 'Maus',
+    kind_gamepad: 'Gamepad',
+    kind_remote: 'Fernbedienung',
+    kind_device: 'BLE-Gerät',
+    signal_dbm: '{rssi} dBm',
+    kbd_title: 'Aktivitätsübergreifend tippen',
+    kbd_unpaired_title: 'Keine Tastatur gekoppelt',
+    kbd_status_connected: 'Verbunden',
+    kbd_status_standby: 'Bereitschaft',
+    kbd_status_unpaired: 'Nicht gekoppelt',
+    kbd_hint_pair:
+      'Versetzen Sie Ihre Tastatur in den Kopplungsmodus (oft Fn + C) und scannen Sie oben. Nach der Kopplung läuft die Texteingabe über Bluetooth HID, während Lautstärke, Stumm, Home und Medientasten AVR und aktives Gerät steuern.',
+    kbd_hint_active:
+      'Texteingabe erfolgt über Bluetooth HID an den gewählten Host; Lautstärke, Stumm, Home und Medientasten steuern automatisch den AVR und das aktive Gerät Ihrer Aktivität.',
+    kbd_active_count: '{count} von {total} aktiv',
+    kbd_off_all: 'Überall aus',
+    kbd_stale_source:
+      'Gespeicherte Routen gehören zu {addr}. Wählen Sie unten ein Ziel, um sie auf die gekoppelte Tastatur zu übertragen, oder schalten Sie sie überall aus.',
+    kbd_matrix_label: 'Tastatur-Weiterleitung je Aktivität',
+    kbd_target_for: 'Tastaturziel für {activity}',
+    kbd_no_bt_device: 'Kein Bluetooth-Gerät in dieser Aktivität',
+    kbd_no_activities: 'Fügen Sie eine Aktivität hinzu, um Tastatureingaben weiterzuleiten.',
+    kbd_ready_ready: 'Bereit — Tastatur-Host',
+    kbd_ready_connect: 'Host verbinden, um zu tippen',
+    kbd_ready_needs_pairing: 'BT-Tastaturkopplung erforderlich',
+    kbd_ready_off: 'Aus',
+    kbd_selected_activity: 'Ausgewählt',
+    classic_title: 'Klassische Bluetooth-Tastatur',
+    classic_unnamed: 'Bluetooth-Tastatur',
+    classic_battery: 'Akku {percent}%',
+    classic_reconnect: 'Neu verbinden',
+    classic_forget: 'Entfernen',
+    classic_forget_title: '{name} entfernen?',
+    classic_forget_message:
+      'Der Hub entfernt diese klassische Bluetooth-Tastatur, bis sie erneut gekoppelt wird.',
+    classic_pairing_with: 'Klassische Bluetooth-Tastatur {addr} wird gekoppelt…',
+    classic_connecting: 'Klassische Bluetooth-Tastatur wird verbunden…',
+    classic_forgotten: 'Klassische Bluetooth-Tastatur entfernt.',
+    classic_unsupported: 'Klassische Bluetooth-Tastaturen erfordern neuere Hub-Firmware.',
+    transport_classic: 'Classic',
+    transport_ble: 'BLE',
+    kbd_source_label: 'Tastaturquelle',
+    pair_host_needed_bt:
+      '{device} muss als Bluetooth-Tastatur gekoppelt werden, bevor Tippen funktioniert.',
+    pair_host_needed_non_bt: '{device} ist noch keinem Bluetooth-Tastatur-Host zugeordnet.',
+    pair_as_host: '{device} als Tastatur-Host koppeln',
+    guide_title: '{device} als Tastatur-Host koppeln',
+    guide_apple_tv:
+      'Auf Apple TV: Einstellungen → Fernbedienungen und Geräte → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'Auf Android TV / Shield: Einstellungen → Fernbedienungen & Zubehör → Zubehör koppeln → Harmony Keyboard',
+    guide_fire_tv:
+      'Auf Fire TV: Einstellungen → Controller & Bluetooth-Geräte → Andere Bluetooth-Geräte → Harmony Keyboard',
+    guide_computer:
+      'Öffnen Sie die Bluetooth-Einstellungen auf Ihrem Computer und wählen Sie Harmony Keyboard.',
+    guide_generic:
+      'Auf {device}: Bluetooth-Einstellungen öffnen, Harmony Keyboard wählen und bestätigen.',
+    guide_pairing_active:
+      'Kopplungsmodus ist 3 Minuten aktiv — wählen Sie jetzt Harmony Keyboard auf Ihrem Host.',
+    guide_stop_pairing: 'Kopplung stoppen',
+    guide_non_bt_explain:
+      '{device} nutzt derzeit nur Netzwerk oder IR. Fügen Sie in den Bluetooth-Einstellungen einen Tastatur-Host hinzu.',
+    guide_open_bt: 'Bluetooth-Einstellungen öffnen',
+    guide_open_device: 'Geräteeinstellungen öffnen',
     status: 'Fernbedienung',
     not_paired: 'Nicht gekoppelt',
     link_connected: 'Verbunden',

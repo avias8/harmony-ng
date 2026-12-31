@@ -338,6 +338,8 @@ Legacy: `#view-remotes`, `app/app_remotes_b25.js`. Retired v3 UI: `views/setup/b
 | 10.06 | Save all mappings | `saveAllB25Mappings` (`/api/remote-mapping-save`) | ❌ | 7.6 Remotes | ☑ #513 |
 | 10.07 | Auto-map from a BT device | `autoMapB25Preset` | ❌ | 7.6 Remotes | ☑ #513 |
 | 10.08 | Clear Map: empties the editor's map after a confirmation, written by Save all (#342) | `clearAllB25Mappings` | ❌ | 7.6 Remotes | ☑ #513 |
+| 10.09 | HID-prioritized BLE scan list: keyboard/mouse/gamepad/remote icons, signal strength bars, and Keyboards & remotes vs All nearby filter toggle (graceful fallback on older Hubs) | — | ❌ | 7.6 Remotes | ☑ new app only |
+| 10.10 | Keyboard Routing Card ("Type across activities"): paired status header & tip (`Fn + C` hint when unpaired), per-activity target Bluetooth host matrix with readiness badges (`Ready — Keyboard host`, `Connect host to type`, `Needs BT keyboard pairing`, `Off`), stale-source notice, and one-tap "Off everywhere" | — | ❌ | 7.6 Remotes | ☑ new app only |
 
 ## 11. Harmony RF remote
 

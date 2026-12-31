@@ -11,14 +11,17 @@
   import SelectField from '../../../lib/components/SelectField.svelte';
   import { appSnackbar, type SnackbarService } from '../../../lib/components/snackbar.svelte.js';
   import { formatList, t } from '../../../lib/i18n/index.svelte';
-  import { guardUnsavedChanges } from '../../../lib/router/router.svelte';
+  import { getRouter, guardUnsavedChanges } from '../../../lib/router/router.svelte';
   import type { ScreenProps } from '../../../lib/router/routes';
   import { getActivities, POWER_OFF_ID } from '../../../lib/services/activities';
   import { phosphorPaths } from '../../../lib/icons/phosphor';
   import { appHubHttp, appInventory, appSession } from '../../../lib/services/app-hub';
+  import { startBtPairing, stopBtPairing } from '../../../lib/services/bluetooth';
   import {
+    classicKeyboardAction,
     getBtRemoteMap,
     getBtRemoteStatus,
+    isUnsupportedHubError,
     pairBtRemote,
     saveBtRemoteMap,
     startBtRemoteScan,
@@ -38,6 +41,7 @@
     BtKeyBinding,
     BtRemoteMap,
     BtRemoteStatus,
+    Device,
     GlobalSequence,
     RemoteSlotMap,
     RfStatus,
@@ -63,11 +67,16 @@
     withoutBindings,
     type MapSection,
   } from './b25-map';
-  import { deviceTransports } from '../../../lib/services/devices';
-  import { canReceiveTyping, hasAddress, sameAddress } from '../bluetooth/bt-model';
-  import { pinnedAddress } from './b25-status';
+  import { looksLikeKeyboardName, pinnedAddress } from './b25-status';
+  import {
+    defaultKeyboardSource,
+    hasAnyKeyboardRouting,
+    withKeyboardTarget,
+    withoutKeyboardRouting,
+  } from './keyboard-routing';
   import B25KeySheet from './B25KeySheet.svelte';
   import B25PairingSection from './B25PairingSection.svelte';
+  import KeyboardRoutingCard from './KeyboardRoutingCard.svelte';
   import BtServiceBanner from '../bluetooth/BtServiceBanner.svelte';
   import {
     isValidLayerName,
@@ -143,35 +152,32 @@
   /** The keys the Hub has no name for: those the map has, and those pressed since the page opened. */
   let consumerIds = $state.raw<string[]>([]);
   let note = $state<string | null>(null);
+  let classicNote = $state<string | null>(null);
+  let selectedSource = $state('');
+  let pairingDeviceId = $state<string | null>(null);
+  let pairingBusy = $state(false);
+  let pairingError = $state<string | null>(null);
+  let confirmForgetClassic = $state(false);
   let saving = $state(false);
   let confirmClear = $state(false);
   let confirmUnpair = $state(false);
   let autoDevice = $state('');
   let timer: ReturnType<typeof setInterval> | undefined;
 
+  const router = getRouter();
   const devices = $derived(inventory.devices ?? []);
   const dirty = $derived(saved !== null && JSON.stringify(draft) !== JSON.stringify(saved));
   const pinned = $derived(pinnedAddress(status, saved));
-  const typingTargets = $derived(
-    sameAddress(draft.keyboard?.source, pinned) ? draft.keyboard?.targets : undefined,
+  const activeKeyboardSource = $derived(
+    defaultKeyboardSource(status, pinned, selectedSource || draft.keyboard?.source || ''),
   );
-  const typingDevices = $derived.by(() => {
-    const ids = activities.find((activity) => activity.id === activityId)?.deviceIds ?? [];
-    return devices.filter((device) => {
-      if (!ids.includes(device.id) || !hasAddress(device.bdaddr)) return false;
-      const host = status?.hosts?.find((each) => sameAddress(device.bdaddr, each.addr));
-      return deviceTransports(device).includes('bluetooth') && canReceiveTyping(host);
-    });
-  });
 
-  function setTypingTarget(id: string): void {
-    const targets = { ...typingTargets };
-    if (id) targets[activityId] = id;
-    else delete targets[activityId];
-    const next = { ...draft };
-    if (Object.keys(targets).length) next.keyboard = { source: pinned, targets };
-    else delete next.keyboard;
-    draft = next;
+  function setTypingTarget(targetActivityId: string, id: string): void {
+    draft = withKeyboardTarget(draft, activeKeyboardSource, targetActivityId, id);
+  }
+
+  function clearTypingTargets(): void {
+    draft = withoutKeyboardRouting(draft);
   }
 
   const layerNames = $derived(Object.keys(draft.layers ?? {}));
@@ -211,6 +217,9 @@
   );
   const namedLayers = $derived([...layerNames.filter(isValidLayerName), ...sharedNames]);
   const remoteName = $derived(status?.name ?? saved?.remote?.name ?? t('bt.ble_remote'));
+  const pairedIsKeyboard = $derived(
+    hasAnyKeyboardRouting(draft) || looksLikeKeyboardName(remoteName),
+  );
 
   // The screen follows the list it opened with: the shell never passes another one.
   // svelte-ignore state_referenced_locally
@@ -493,12 +502,94 @@
 
   function scan(): void {
     note = null;
-    void act(() => startBtRemoteScan(http));
+    classicNote = null;
+    void act(async () => {
+      await startBtRemoteScan(http);
+      // Also trigger Classic BT keyboard inquiry; ignore 404/501 on older Hubs.
+      try {
+        await classicKeyboardAction(http, 'scan');
+      } catch (error) {
+        if (!isUnsupportedHubError(error)) fail(error);
+      }
+    });
   }
 
   function pair(addr: string): void {
     note = t('b25.pairing_with', { addr });
     void act(() => pairBtRemote(http, addr));
+  }
+
+  function pairClassic(addr: string): void {
+    classicNote = t('b25.classic_pairing_with', { addr });
+    void act(async () => {
+      try {
+        await classicKeyboardAction(http, 'pair', addr);
+      } catch (error) {
+        classicNote = isUnsupportedHubError(error)
+          ? t('b25.classic_unsupported')
+          : errorMessage(error);
+      }
+    });
+  }
+
+  function connectClassic(): void {
+    classicNote = t('b25.classic_connecting');
+    void act(async () => {
+      try {
+        await classicKeyboardAction(http, 'connect');
+      } catch (error) {
+        classicNote = isUnsupportedHubError(error)
+          ? t('b25.classic_unsupported')
+          : errorMessage(error);
+      }
+    });
+  }
+
+  function forgetClassic(): void {
+    confirmForgetClassic = false;
+    void act(async () => {
+      try {
+        await classicKeyboardAction(http, 'forget');
+        classicNote = t('b25.classic_forgotten');
+      } catch (error) {
+        classicNote = isUnsupportedHubError(error)
+          ? t('b25.classic_unsupported')
+          : errorMessage(error);
+      }
+    });
+  }
+
+  async function pairHostDevice(device: Device): Promise<void> {
+    pairingBusy = true;
+    pairingError = null;
+    try {
+      await startBtPairing(http, {
+        name: 'Harmony Keyboard',
+        profile: 'keyboard',
+        pages: ['keyboard', 'media', 'mouse'],
+        deviceId: device.id,
+      });
+      pairingDeviceId = device.id;
+      await readStatus();
+    } catch (error) {
+      pairingError = errorMessage(error);
+      pairingDeviceId = null;
+    } finally {
+      pairingBusy = false;
+    }
+  }
+
+  async function cancelHostPairing(): Promise<void> {
+    pairingBusy = true;
+    try {
+      await stopBtPairing(http);
+    } catch (error) {
+      pairingError = errorMessage(error);
+    } finally {
+      pairingDeviceId = null;
+      pairingBusy = false;
+      await readStatus();
+    }
   }
 
   /** The Hub took the address out of its map file: the editor's copies lose it too. */
@@ -571,11 +662,39 @@
       {status}
       name={remoteName}
       {pinned}
+      {pairedIsKeyboard}
       {note}
+      {classicNote}
       onscan={scan}
       onstop={() => void act(() => stopBtRemoteScan(http))}
       onpair={pair}
+      onpairclassic={pairClassic}
+      onconnectclassic={connectClassic}
+      onforgetclassic={() => (confirmForgetClassic = true)}
       onunpair={() => (confirmUnpair = true)}
+    />
+  </div>
+
+  <div class="keyboard">
+    <KeyboardRoutingCard
+      {status}
+      bleName={remoteName}
+      pinnedBle={pinned}
+      sourceAddr={activeKeyboardSource}
+      map={draft}
+      {activities}
+      {devices}
+      selectedActivityId={activityId !== DEFAULT_CONTEXT ? activityId : ''}
+      {pairingDeviceId}
+      {pairingBusy}
+      {pairingError}
+      onsource={(addr) => (selectedSource = addr)}
+      ontarget={setTypingTarget}
+      onclear={clearTypingTargets}
+      onpairhost={(device) => void pairHostDevice(device)}
+      onstoppairing={() => void cancelHostPairing()}
+      onopenbluetooth={() => void router.navigate('/settings/bluetooth')}
+      onopendevice={(id) => void router.navigate(`/devices/${id}/settings`)}
     />
   </div>
 
@@ -599,19 +718,6 @@
           layerPick = OFF;
         }}
       />
-      {#if activityId !== DEFAULT_CONTEXT}
-        <SelectField
-          label={t('b25.typing')}
-          hint={t('b25.typing_hint')}
-          disabled={!pinned}
-          options={[
-            { value: OFF, label: t('b25.typing_off') },
-            ...typingDevices.map(({ id, name }) => ({ value: id, label: name })),
-          ]}
-          value={typingTargets?.[activityId] ?? OFF}
-          onchange={setTypingTarget}
-        />
-      {/if}
       {#if showLayers}
         <KeyLayerPicker
           bind:layer={layerPick}
@@ -750,6 +856,21 @@
   />
 {/if}
 
+{#if confirmForgetClassic}
+  <Dialog
+    open
+    title={t('b25.classic_forget_title', {
+      name: status?.classic_keyboard?.name || t('b25.classic_unnamed'),
+    })}
+    message={t('b25.classic_forget_message')}
+    confirmLabel={t('b25.classic_forget')}
+    cancelLabel={t('actions.cancel')}
+    destructive
+    onconfirm={forgetClassic}
+    oncancel={() => (confirmForgetClassic = false)}
+  />
+{/if}
+
 {#if confirmUnpair}
   <Dialog
     open
@@ -766,12 +887,17 @@
 <style>
   .layout {
     display: grid;
-    grid-template-areas: 'pairing' 'context' 'grid' 'auto';
+    grid-template-areas: 'pairing' 'keyboard' 'context' 'grid' 'auto';
     gap: var(--space-6);
   }
 
   .pairing {
     grid-area: pairing;
+  }
+
+  .keyboard {
+    grid-area: keyboard;
+    min-width: 0;
   }
 
   .context {
@@ -789,9 +915,9 @@
   /* The grid beside the rest, from the medium window size (docs/UI_DESIGN.md 6.1). */
   @media (min-width: 840px) {
     .layout {
-      grid-template-areas: 'pairing grid' 'context grid' 'auto grid';
+      grid-template-areas: 'pairing grid' 'keyboard grid' 'context grid' 'auto grid';
       grid-template-columns: minmax(0, 1fr) 320px;
-      grid-template-rows: auto auto 1fr;
+      grid-template-rows: auto auto auto 1fr;
     }
   }
 

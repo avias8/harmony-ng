@@ -307,12 +307,37 @@ export interface BtPairingRequest {
 }
 
 /** A Bluetooth LE remote the last scan found (docs/API.md 6.6). */
+export type BtScanDeviceKind = 'keyboard' | 'mouse' | 'gamepad' | 'remote' | 'device';
+
 export interface BtScanDevice {
   addr?: string;
   bdaddr?: string;
   name?: string;
   rssi?: number;
   pairing?: boolean;
+  /** Emitted by newer Hub firmware (`feat/ble-keyboard-scan`). */
+  is_hid?: boolean;
+  /** Bluetooth SIG GAP Appearance value (e.g. `0x03C1` = keyboard). */
+  appearance?: number;
+  kind?: BtScanDeviceKind;
+}
+
+export interface ClassicKeyboardStatus {
+  addr: string;
+  name?: string;
+  connected: boolean;
+  pairing: boolean;
+  scanning?: boolean;
+  battery?: number;
+}
+
+export interface ClassicScanDevice {
+  addr: string;
+  name?: string;
+  cod?: string;
+  rssi?: number;
+  is_keyboard?: boolean;
+  transport: 'classic';
 }
 
 /**
@@ -327,6 +352,10 @@ export interface BtRemoteStatus extends Partial<Omit<BtStatus, 'connected'>> {
   name?: string;
   scanning?: boolean;
   devices?: BtScanDevice[];
+  /** Classic Bluetooth HID keyboard state (`feat/classic-keyboard-input`). */
+  classic_keyboard?: ClassicKeyboardStatus;
+  classic_scanning?: boolean;
+  classic_devices?: ClassicScanDevice[];
 }
 
 /**
