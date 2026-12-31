@@ -13,10 +13,12 @@ typedef struct {
     uint8_t addr_type;
     char name[64];
     int8_t rssi;
+    bool is_hid;
+    uint16_t appearance;
 } discovered_remote_t;
 
 #ifndef MAX_DISCOVERED
-#define MAX_DISCOVERED 16
+#define MAX_DISCOVERED 32
 #endif
 extern discovered_remote_t g_discovered[MAX_DISCOVERED];
 extern int g_discovered_count;

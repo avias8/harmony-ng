@@ -275,4 +275,72 @@ static cJSON *input_default_binding(const char *btn, const char *act_id, int (*p
     }
     return cJSON_GetObjectItemCaseSensitive(table, btn);
 }
+
+static int id_no_ps3_code(const char *name) { (void)name; return -1; }
+
+/* Built-in default bindings for keyboard Consumer Control keys (vol_up, home, play_pause, ...),
+ * reusing id_build() so Volume/Mute go to the activity's receiver/TV and Home/Media go to the
+ * active main device (e.g. Apple TV Companion Link). */
+static cJSON *keyboard_default_binding(const char *btn, const char *act_id) {
+    static const struct { const char *btn; const char *names[5]; } k_kbd_defs[] = {
+        { "vol_up",       { "VolumeUp", NULL } },
+        { "vol_down",     { "VolumeDown", NULL } },
+        { "mute",         { "Mute", NULL } },
+        { "home",         { "Home", "Menu", NULL } },
+        { "back",         { "Back", "Menu", "Return", "Exit", NULL } },
+        { "play_pause",   { "PlayPause", "Play", "Pause", NULL } },
+        { "next_track",   { "SkipForward", "NextTrack", "Next", "FastForward", NULL } },
+        { "prev_track",   { "SkipBack", "SkipBackward", "PreviousTrack", "Previous", "Rewind", NULL } },
+        { "fast_forward", { "FastForward", "SkipForward", NULL } },
+        { "rewind",       { "Rewind", "SkipBackward", NULL } },
+        { "stop",         { "Stop", "Pause", NULL } },
+        { "assistant",    { "Siri", "Search", "VoiceSearch", NULL } },
+        { "search",       { "Search", "Siri", "VoiceSearch", NULL } },
+        { "lock",         { "Screensaver", "Sleep", NULL } },
+        { "power",        { "Screensaver", NULL } },
+    };
+    static cJSON *def_obj;
+    if (!def_obj) {
+        def_obj = cJSON_CreateObject();
+        cJSON *btns = cJSON_AddArrayToObject(def_obj, "buttons");
+        cJSON *db = cJSON_AddObjectToObject(def_obj, "default_bindings");
+        for (size_t i = 0; i < sizeof(k_kbd_defs) / sizeof(k_kbd_defs[0]); i++) {
+            cJSON_AddItemToArray(btns, cJSON_CreateString(k_kbd_defs[i].btn));
+            cJSON *arr = cJSON_AddArrayToObject(db, k_kbd_defs[i].btn);
+            for (int k = 0; k_kbd_defs[i].names[k]; k++)
+                cJSON_AddItemToArray(arr, cJSON_CreateString(k_kbd_defs[i].names[k]));
+        }
+    }
+    enum { KF_ACTS, KF_DEVS, KF_SLOTS, KF_COUNT = KF_SLOTS + REMOTE_SLOT_MAX };
+    static struct { bool there; dev_t dev; ino_t ino; struct timespec mtime; off_t size; } seen[KF_COUNT], now[KF_COUNT];
+    static char seen_act[32], paths[KF_COUNT][160];
+    static cJSON *table;
+    if (!btn || !btn[0] || !act_id || !act_id[0] || strcmp(act_id, "-1") == 0) return NULL;
+    snprintf(paths[KF_ACTS], sizeof(paths[0]), "%s", ACTIVITIES_FILE);
+    snprintf(paths[KF_DEVS], sizeof(paths[0]), "%s", DEVICES_FILE);
+    for (int i = 0; i < REMOTE_SLOT_MAX; i++) snprintf(paths[KF_SLOTS + i], sizeof(paths[0]), SLOT_MAP_FMT, i + 1);
+    memset(now, 0, sizeof(now));
+    for (int i = 0; i < KF_COUNT; i++) {
+        struct stat st;
+        if (stat(paths[i], &st) != 0) continue;
+        now[i].there = true;
+        now[i].dev = st.st_dev;
+        now[i].ino = st.st_ino;
+        now[i].mtime = st.st_mtim;
+        now[i].size = st.st_size;
+    }
+    if (!table || strcmp(seen_act, act_id) != 0 || memcmp(seen, now, sizeof(now)) != 0) {
+        cJSON *slot_maps[REMOTE_SLOT_MAX];
+        cJSON *acts = id_load(ACTIVITIES_FILE), *devs = id_load(DEVICES_FILE);
+        for (int i = 0; i < REMOTE_SLOT_MAX; i++) slot_maps[i] = id_load(paths[KF_SLOTS + i]);
+        cJSON_Delete(table);
+        table = id_build(def_obj, act_id, acts, devs, slot_maps, id_no_ps3_code);
+        for (int i = 0; i < REMOTE_SLOT_MAX; i++) cJSON_Delete(slot_maps[i]);
+        cJSON_Delete(devs);
+        cJSON_Delete(acts);
+        memcpy(seen, now, sizeof(now));
+        snprintf(seen_act, sizeof(seen_act), "%s", act_id);
+    }
+    return cJSON_GetObjectItemCaseSensitive(table, btn);
+}
 #endif

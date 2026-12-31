@@ -1,3 +1,6 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "bt_le_pair_window.h"
 #include "../harmony_limits.h"
 #include "bt_pairing.h"
@@ -8,6 +11,7 @@
 #include "bt_pin.h"
 #include "bt_ps3.h"
 #include "bt_classic_input.h"
+#include "bt_classic_keyboard.h"
 #include "bt_reply.h"
 #include "bt_cmd.h"
 #include "bt_identity.h"
@@ -486,6 +490,13 @@ void update_status(const char *state_str) {
     snprintf(v.classic_input_addr, sizeof(v.classic_input_addr), "%s", bt_classic_input_addr_str());
     v.classic_input_connected = bt_classic_input_connected();
     v.classic_input_pairing = bt_classic_input_pairing();
+    snprintf(v.classic_keyboard_addr, sizeof(v.classic_keyboard_addr), "%s", bt_classic_keyboard_addr_str());
+    snprintf(v.classic_keyboard_name, sizeof(v.classic_keyboard_name), "%s", bt_classic_keyboard_name());
+    v.classic_keyboard_connected = bt_classic_keyboard_connected();
+    v.classic_keyboard_pairing = bt_classic_keyboard_pairing();
+    v.classic_keyboard_scanning = bt_classic_keyboard_scanning();
+    v.classic_keyboard_has_battery = bt_classic_keyboard_has_battery();
+    v.classic_keyboard_battery = bt_classic_keyboard_battery();
     if (pin_state() != PIN_STATE_NONE) {
         const uint8_t *pa = pin_state_addr();
         snprintf(v.pin_addr, sizeof(v.pin_addr), "%s", bd_addr_to_str(pa));
@@ -1789,13 +1800,36 @@ void write_scan_results(bool scanning) {
     cJSON_AddBoolToObject(root, "ok", 1);
     cJSON_AddBoolToObject(root, "scanning", scanning);
     cJSON *devs = cJSON_CreateArray();
+    /* Show HID keyboards/remotes first, strongest signal first within each group */
+    int order[MAX_DISCOVERED];
+    for (int i = 0; i < g_discovered_count; i++) order[i] = i;
     for (int i = 0; i < g_discovered_count; i++) {
+        for (int j = i + 1; j < g_discovered_count; j++) {
+            const discovered_remote_t *a = &g_discovered[order[i]];
+            const discovered_remote_t *b = &g_discovered[order[j]];
+            if ((b->is_hid && !a->is_hid) || (b->is_hid == a->is_hid && b->rssi > a->rssi)) {
+                int tmp = order[i];
+                order[i] = order[j];
+                order[j] = tmp;
+            }
+        }
+    }
+    for (int k = 0; k < g_discovered_count; k++) {
+        const discovered_remote_t *entry = &g_discovered[order[k]];
         cJSON *d = cJSON_CreateObject();
-        const char *addr_str = bd_addr_to_str(g_discovered[i].addr);
+        const char *addr_str = bd_addr_to_str(entry->addr);
+        const char *kind = entry->appearance == 0x03C1 ? "keyboard"
+                         : entry->appearance == 0x03C2 ? "mouse"
+                         : (entry->appearance == 0x03C3 || entry->appearance == 0x03C4) ? "gamepad"
+                         : (entry->is_hid && strcasestr(entry->name, "keyboard")) ? "keyboard"
+                         : entry->is_hid ? "remote" : "device";
         cJSON_AddStringToObject(d, "addr", addr_str);
         cJSON_AddStringToObject(d, "bdaddr", addr_str);
-        cJSON_AddStringToObject(d, "name", g_discovered[i].name[0] ? g_discovered[i].name : "Bluetooth Remote");
-        cJSON_AddNumberToObject(d, "rssi", g_discovered[i].rssi);
+        cJSON_AddStringToObject(d, "name", entry->name[0] ? entry->name : "Bluetooth Remote");
+        cJSON_AddNumberToObject(d, "rssi", entry->rssi);
+        cJSON_AddBoolToObject(d, "is_hid", entry->is_hid ? 1 : 0);
+        cJSON_AddNumberToObject(d, "appearance", entry->appearance);
+        cJSON_AddStringToObject(d, "kind", kind);
         cJSON_AddBoolToObject(d, "pairing", 1);
         cJSON_AddItemToArray(devs, d);
     }

@@ -242,6 +242,14 @@ static int classic_input_rank(const cJSON *st) {
            cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ci, "pairing")) ? 2 : 1;
 }
 
+static int classic_keyboard_rank(const cJSON *st) {
+    const cJSON *ck = cJSON_GetObjectItemCaseSensitive(st, "classic_keyboard");
+    if (!cJSON_IsObject(ck)) return 0;
+    return cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ck, "connected")) ||
+           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ck, "pairing")) ||
+           cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(ck, "scanning")) ? 2 : 1;
+}
+
 static int pin_waiting(const cJSON *st) {
     const cJSON *ps = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(st, "pin"), "state");
     return cJSON_IsString(ps) && strcmp(ps->valuestring, "waiting") == 0;
@@ -300,6 +308,7 @@ cJSON *bt_route_status_merged(int *missing) {
             copy_item(out, st[i], "pin");
         }
         if (classic_input_rank(st[i]) > classic_input_rank(out)) take_item(out, st[i], "classic_input");
+        if (classic_keyboard_rank(st[i]) > classic_keyboard_rank(out)) take_item(out, st[i], "classic_keyboard");
     }
     /* the Bluetooth LE remote's link belongs to the ble_remote instance (after the loop: adapters[]
      * takes the base instance's own state from out) */

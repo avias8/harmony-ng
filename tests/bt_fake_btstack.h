@@ -397,5 +397,37 @@ int gap_inquiry_stop(void) { record("inquiry_stop"); return 0; }
 #define HARMONY_PLUGINS_RUN_DIR TEST_DIR
 #endif
 #include "../payload/source/hub_btstack/bt_classic_input.c"
+#ifndef CLASSIC_KEYBOARD_FILE
+#define CLASSIC_KEYBOARD_FILE TEST_DIR "/bt_classic_keyboard"
+#define CLASSIC_KEYBOARD_HID_FILE TEST_DIR "/bt_classic_keyboard.hid"
+#define CLASSIC_SCAN_FILE TEST_DIR "/bt_classic_scan.json"
+#endif
+#ifndef BT_FAKE_BTSTACK
+#define BT_FAKE_BTSTACK 1
+#endif
+#ifndef TEST_HAS_REMOTE_KBD_REPORT
+static uint8_t s_last_kbd_report[9];
+static uint16_t s_last_kbd_len;
+static bool s_last_kbd_hids;
+static int s_kbd_reports;
+static uint16_t s_last_kbd_consumer;
+static int s_kbd_consumer_reports;
+bool bt_remote_keyboard_report(const bd_addr_t src_addr, const uint8_t *val, uint16_t len, bool hids) {
+    (void)src_addr;
+    s_kbd_reports++;
+    s_last_kbd_hids = hids;
+    s_last_kbd_len = len <= 9 ? len : 9;
+    memset(s_last_kbd_report, 0, sizeof(s_last_kbd_report));
+    if (val && s_last_kbd_len) memcpy(s_last_kbd_report, val, s_last_kbd_len);
+    return true;
+}
+bool bt_remote_keyboard_consumer(const bd_addr_t src_addr, uint16_t usage) {
+    (void)src_addr;
+    s_kbd_consumer_reports++;
+    s_last_kbd_consumer = usage;
+    return true;
+}
+#endif
+#include "../payload/source/hub_btstack/bt_classic_keyboard.c"
 
 #endif

@@ -5,6 +5,7 @@
 #define TEST_DIR "/tmp/hng_bt_device_id_test"
 #define DEVICES_FILE TEST_DIR "/devices.json"
 #define BT_FAKE_WITH_REMOTE
+#define TEST_HAS_REMOTE_KBD_REPORT 1
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"

@@ -133,6 +133,7 @@ build/tmp/btstack/src/ble/gatt-service/hids_host.c
 build/tmp/btstack/3rd-party/rijndael/rijndael.c
 build/tmp/btstack/3rd-party/micro-ecc/uECC.c
 build/tmp/btstack/src/classic/sdp_server.c
+build/tmp/btstack/src/classic/sdp_client.c
 build/tmp/btstack/src/classic/sdp_util.c
 build/tmp/btstack/src/classic/device_id_server.c
 build/tmp/btstack/src/classic/hid_device.c
@@ -166,6 +167,7 @@ payload/source/hub_btstack/bt_pin_hci.c
 payload/source/hub_btstack/bt_ps3.c
 payload/source/hub_btstack/bt_switch.c
 payload/source/hub_btstack/bt_classic_input.c
+payload/source/hub_btstack/bt_classic_keyboard.c
 payload/source/hub_btstack/bt_pages.c
 payload/source/hub_btstack/bt_paths.c
 payload/source/hub_btstack/bt_instance.c

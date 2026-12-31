@@ -5,6 +5,7 @@
 #define TEST_DIR "/tmp/hng_bt_remote_map_size_test"
 #define DAEMON_PORT 9690
 #define BT_FAKE_WITH_REMOTE
+#define TEST_HAS_REMOTE_KBD_REPORT 1
 #include "bt_fake_btstack.h"
 
 #include "../payload/source/hub_btstack/bt_state.c"
