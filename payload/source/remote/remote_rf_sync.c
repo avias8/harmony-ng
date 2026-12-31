@@ -521,13 +521,16 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
                     g_config_version = version;
                     g_has_hub_config = true;
                     g_update_config_available = false;
-                    save_rf_config();
                     build_activity_list();
                     if (!has_configured_activities() && g_current_view == VIEW_ACTIVITIES) {
                         open_device_browser();
                     }
                 }
                 pthread_mutex_unlock(&g_sync_lock);
+                if (in_sync) {
+                    g_screen_dirty = true;
+                    save_rf_config();
+                }
                 /* A resend after our ACK was lost is fine to ACK again. Any other "complete"
                    arrived after this remote gave up on the sync; don't stamp its version on
                    the restored config, and leave it unACKed so the Hub reports the failure. */
@@ -1029,7 +1032,8 @@ static void handle_hub_frame_body(const rf_frame_t *f) {
             }
 
             if (!g_no_screen_mode) {
-                render_screen();
+                if (g_is_syncing_config) g_screen_dirty = true;
+                else render_screen();
             }
             break;
         }

@@ -833,6 +833,8 @@ const he: Catalog = {
     remote_learned_item: 'שלט {slot}, {time}',
     remote_learned_use: 'השתמש',
     remote_learned_refresh: 'רענן',
+    remote_learned_none:
+      'עדיין אין. שלט עם מסך יכול ללמוד קודים: בשלט, פתח הגדרות > מערכת > לימוד אינפרה-אדום.',
     learn_hint:
       'החזק את השלט במרחק של 5 עד 8 ס"מ מה-Hub, לחץ על Learn ולאחר מכן הקש על המקש פעם אחת.',
     learn_start: 'לימוד',

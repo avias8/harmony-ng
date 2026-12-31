@@ -651,13 +651,13 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_IR_LEARN_UNAVAILABLE */
     { "This remote cannot learn infrared", "Kein IR-Lernen auf dieser FB", "Apprentissage IR impossible", "Kan hier geen IR leren", "Este mando no puede aprender", "Apprendimento IR non possibile", "השלט לא יכול ללמוד אינפרא-אדום" },
     /* STR_IR_LEARN_POINT */
-    { "Point another remote at this one", "Andere Fernbedienung hierauf richten", "Pointez une autre telecommande ici", "Richt een andere afstandsbediening hierop", "Apunte otro mando hacia este", "Punta un altro telecomando verso questo", "כוונו שלט אחר אל השלט הזה" },
+    { "Point another remote at the back", "Andere Fernbedienung auf die", "Pointez l'autre telecommande", "Richt andere afstandsbediening", "Apunte otro mando a la parte", "Punta un altro telecomando sul", "כוונו שלט אחר אל גב השלט הזה" },
     /* STR_IR_LEARN_PRESS_ONCE */
-    { "and press a key once", "und eine Taste einmal drücken", "et appuyez une fois sur une touche", "en druk een keer op een toets", "y pulse una tecla una vez", "e premi un tasto una volta", "ולחצו פעם אחת על מקש" },
+    { "of this one and press a key once", "Rückseite richten, 1x drücken", "vers le dos et appuyez une fois", "op de achterkant en druk een keer", "trasera y pulse una vez", "retro e premi un tasto una volta", "ולחצו פעם אחת על מקש" },
     /* STR_IR_LEARN_PRESS_AGAIN */
-    { "Received: press the same key again", "Empfangen: dieselbe Taste noch einmal", "Recu: appuyez encore sur la meme touche", "Ontvangen: druk nog eens op dezelfde toets", "Recibido: pulse la misma tecla otra vez", "Ricevuto: premi di nuovo lo stesso tasto", "התקבל: לחצו שוב על אותו מקש" },
+    { "Received: press the key again", "Empfangen: Taste noch einmal", "Recu: appuyez encore une fois", "Ontvangen: druk nog een keer", "Recibido: pulse otra vez", "Ricevuto: premi di nuovo", "התקבל: לחצו שוב על אותו מקש" },
     /* STR_IR_LEARN_WEAK */
-    { "Too weak or too short: come closer", "Zu schwach oder zu kurz: näher heran", "Trop faible ou trop court: rapprochez", "Te zwak of te kort: kom dichterbij", "Muy debil o corto: acerquese", "Troppo debole o breve: avvicinati", "חלש או קצר מדי: התקרבו" },
+    { "Too weak or short: come closer", "Zu schwach/kurz: näher heran", "Trop faible/court: approchez", "Te zwak/kort: kom dichterbij", "Muy debil o corto: acerquese", "Debole o breve: avvicinati", "חלש או קצר מדי: התקרבו" },
     /* STR_IR_LEARN_SECONDS */
     { "%d s left", "Noch %d s", "Encore %d s", "Nog %d s", "Quedan %d s", "Ancora %d s", "נותרו %d שניות" },
     /* STR_IR_LEARN_LEARNED */
@@ -673,15 +673,15 @@ static const char * const g_remote_strings[STR_COUNT][REMOTE_LANG_COUNT] = {
     /* STR_IR_LEARN_SAVING */
     { "Sending to the Hub...", "Wird an den Hub gesendet...", "Envoi au Hub...", "Wordt naar Hub gestuurd...", "Enviando al Hub...", "Invio all'Hub...", "שולח לרכזת..." },
     /* STR_IR_LEARN_SAVED */
-    { "Sent: add it to a device in the web UI", "Gesendet: in der Web-UI einem Gerät zuweisen", "Envoye: ajoutez-le a un appareil (WebUI)", "Verzonden: voeg toe aan apparaat (WebUI)", "Enviado: anadalo a un equipo (WebUI)", "Inviato: aggiungilo a un dispositivo (WebUI)", "נשלח: הוסיפו אותו למכשיר בממשק האינטרנט" },
+    { "Sent. Web UI: Add a command", "OK. Web-UI: Befehl hinzufügen", "OK. Web: Ajouter une commande", "OK. Web: Commando toevoegen", "OK. WebUI: Anadir un comando", "OK. Web: Aggiungi un comando", "נשלח. WebUI: Add a command" },
     /* STR_IR_LEARN_SAVED_LATER */
-    { "Kept here: sent when the Hub is back", "Hier gespeichert: folgt, wenn der Hub da ist", "Garde ici: envoye au retour du Hub", "Hier bewaard: volgt als Hub terug is", "Guardado aqui: se envia al volver el Hub", "Salvato qui: inviato al ritorno dell'Hub", "נשמר כאן: יישלח כשהרכזת תחזור" },
+    { "Saved here until the Hub is back", "Gespeichert, bis der Hub da ist", "Garde jusqu'au retour du Hub", "Bewaard tot de Hub terug is", "Guardado: espera al Hub", "Salvato fino al ritorno dell'Hub", "נשמר כאן: יישלח כשהרכזת תחזור" },
     /* STR_IR_LEARN_TIMEOUT */
     { "No signal received", "Kein Signal empfangen", "Aucun signal recu", "Geen signaal ontvangen", "No se recibio senal", "Nessun segnale ricevuto", "לא התקבל אות" },
     /* STR_IR_LEARN_FAILED */
     { "Learning failed", "Lernen fehlgeschlagen", "Echec de l'apprentissage", "Leren mislukt", "Fallo al aprender", "Apprendimento non riuscito", "הלימוד נכשל" },
     /* STR_IR_LEARN_NO_RECEIVER */
-    { "The infrared receiver gives no signal", "Der Infrarot-Empfänger liefert kein Signal", "Le recepteur infrarouge ne donne rien", "De infraroodontvanger geeft geen signaal", "El receptor infrarrojo no da senal", "Il ricevitore infrarossi non dà segnale", "מקלט האינפרא-אדום לא נותן אות" },
+    { "The IR receiver gives no signal", "IR-Empfänger ohne Signal", "Recepteur IR sans signal", "IR-ontvanger geeft geen signaal", "El receptor IR no da senal", "Ricevitore IR senza segnale", "מקלט האינפרא-אדום לא נותן אות" },
     /* STR_IR_LEARN_SEND_FAILED */
     { "Could not send", "Senden nicht möglich", "Envoi impossible", "Kan niet zenden", "No se pudo enviar", "Invio non riuscito", "לא ניתן לשלוח" },
     /* STR_IR_LEARN_DONE */

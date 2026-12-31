@@ -977,8 +977,11 @@ int main(void) {
     int chunks = 0;
     for (int i = 0; i < s_frame_count[1]; i++) {
         uint8_t t = s_frames[1][i].type;
-        chunks += t == RF_MSG_ACTIVITY_LIST_CHUNK || t == RF_MSG_DEVICE_LIST_CHUNK || t == RF_MSG_DEVICE_CMD_CHUNK ||
-                  t == RF_MSG_BUTTON_LIST_CHUNK || t == RF_MSG_STEP_LIST_CHUNK || t == RF_MSG_HA_DEVICE || t == RF_MSG_HA_TEXT;
+        chunks += t == RF_MSG_ACTIVITY_LIST_CHUNK || t == RF_MSG_ACT_PAGE || t == RF_MSG_ACT_APP ||
+                  t == RF_MSG_DEVICE_LIST_CHUNK || t == RF_MSG_ACT_DEVICES_CHUNK || t == RF_MSG_BUTTON_ICON ||
+                  t == RF_MSG_NAME_TAIL_CHUNK || t == RF_MSG_DEVICE_CMD_CHUNK || t == RF_MSG_DEVICE_CMD_ICONS ||
+                  t == RF_MSG_BUTTON_LIST_CHUNK || t == RF_MSG_ACT_FLAGS || t == RF_MSG_TOUCH_KEY_BIND ||
+                  t == RF_MSG_CONFIRM_KEY || t == RF_MSG_STEP_LIST_CHUNK || t == RF_MSG_HA_DEVICE || t == RF_MSG_HA_TEXT;
     }
     const frame_t *ce = nth_type(1, RF_MSG_CONFIG_END, 0);
     CHECK(ce && ce->p[0] == 0 && (ce->p[2] | (ce->p[3] << 8)) == chunks, "CONFIG_END clear: the count takes in RF_MSG_HA_DEVICE and RF_MSG_HA_TEXT");

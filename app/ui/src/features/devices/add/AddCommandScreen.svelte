@@ -87,7 +87,7 @@
    */
   interface Props extends ScreenProps {
     inventory?: Pick<InventoryStore, 'devices' | 'error' | 'load' | 'follow' | 'device'>;
-    hub?: BtHub & Pick<HubStore, 'mqttStatus'> & Partial<Pick<HubStore, 'snapshot'>>;
+    hub?: BtHub & Pick<HubStore, 'mqttStatus'> & Partial<Pick<HubStore, 'snapshot' | 'rfStatus'>>;
     http?: Pick<HubHttpClient, 'get' | 'post'>;
     /** Takes a saved code out of the remotes' inbox (DELETE). */
     inboxHttp?: Pick<HubHttpClient, 'delete'>;
@@ -406,6 +406,7 @@
             add={(fields) => add(device, choice, fields)}
             remoteCodes={() => remoteLearnedCodes(http)}
             forgetRemote={(id) => forgetRemoteLearned(inboxHttp, id)}
+            remoteLearns={hub.rfStatus?.slots?.some((slot) => slot.active && slot.ir_rx)}
           />
         </div>
         <div

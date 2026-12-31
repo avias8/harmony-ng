@@ -1497,7 +1497,8 @@ bit `0x80` ("RF remote", `IR_PORT_REMOTE`) is sent from the remote, not from the
 
 - **Capabilities.** `payload[7]` of `RF_MSG_VERSION_REPORT` (the third capability byte, 4.x):
   `0x01` (`RF_CAP_IR_TX`) the remote sends IR, `0x40` (`RF_CAP_IR_RX`) it learns IR. The remote now
-  sends 12 bytes (5.1). Both bits only on Linux 6.18 with the device open.
+  sends 12 bytes (5.1). Both bits only on Linux 6.18 with the device there; `0x40` also needs
+  the receiver's clock in the device tree (system of v4.1.0 or later).
 - **Blobs.** One transfer for every large piece of data, shared with the remote plugin packages
   (docs/REMOTE_PLUGINS.md): the same frames and statuses for every kind. The plugin packages have
   their own receiver and sender for now (`remote_plugin.c`, `rf_plugin.c`), the IR kinds theirs

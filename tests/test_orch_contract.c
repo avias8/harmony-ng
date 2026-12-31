@@ -3,7 +3,7 @@
  * acknowledgement or for the device state, one the device state leaves out, the second send, the question, the end of a transition by a failed step, and
  * what happens to each when a stop, a switch or a cancel comes. The machine runs on its own thread
  * and the acknowledgements come from another one, as in hub_daemon (also under ThreadSanitizer,
- * tests/suite.d/26-unit-tests-b.sh).
+ * tests/suite.d/26-orchestrator-units.sh).
  */
 /* The steady clock of orch_sandbox.h; and the waits a check tells apart lie some 300 ms or more apart,
  * as one thread alone can stand still too */

@@ -241,7 +241,8 @@ test("the scripts of a plugin's setup page run, and reach the plugin", async ({ 
 
   await page.goto('/#/settings/plugins/demo-tv/setup');
   const frame = page.frameLocator('iframe');
-  await frame.getByRole('button', { name: 'Find' }).click();
+  // A key, not a click: Chrome can drop a click in a sandboxed frame that has just appeared.
+  await frame.getByRole('button', { name: 'Find' }).press('Enter');
   await expect(frame.getByText('TV in the kitchen')).toBeVisible();
   expect(calls).toEqual([{ action: 'scan', timeout_ms: 10000 }]);
 });

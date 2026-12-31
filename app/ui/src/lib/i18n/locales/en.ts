@@ -885,6 +885,8 @@ const en = {
     remote_learned_item: 'Remote {slot}, {time}',
     remote_learned_use: 'Use',
     remote_learned_refresh: 'Refresh',
+    remote_learned_none:
+      'None yet. A remote with a screen can learn codes: on the remote, open Settings > System > Learn infrared.',
     learn_hint: 'Hold the remote 5 to 8 cm from the Hub, press Learn, then tap the key once.',
     learn_start: 'Learn',
     learn_again: 'Learn again',

@@ -884,6 +884,8 @@ const nb: Catalog = {
     remote_learned_item: 'Fjernkontroll {slot}, {time}',
     remote_learned_use: 'Bruk',
     remote_learned_refresh: 'Oppdater',
+    remote_learned_none:
+      'Ingen ennå. En fjernkontroll med skjerm kan lære koder: Åpne Settings > System > Learn infrared på den.',
     learn_hint:
       'Hold fjernkontrollen 5 til 8 cm fra huben, trykk på Lær inn og trykk deretter én gang på tasten.',
     learn_start: 'Lær inn',

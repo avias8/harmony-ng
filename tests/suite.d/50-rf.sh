@@ -82,6 +82,12 @@ build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/
     -o "$BUILD_DIR/test_remote_ir_guard" "$SCRIPT_DIR/test_remote_ir_guard.c" -lpthread && \
     "$BUILD_DIR/test_remote_ir_guard"
 
+# Learning is offered with the capture device and its clock on 6.x, and needs no rx_format file
+build_test -Wall -O2 -I"$REPO_ROOT/payload/source" -I"$REPO_ROOT/payload/source/remote" \
+    -o "$BUILD_DIR/test_remote_ir_rx_available" "$SCRIPT_DIR/test_remote_ir_rx_available.c" \
+    "$REPO_ROOT/payload/source/remote/remote_ir_rx.c" -Wl,--wrap=uname,--wrap=access && \
+    "$BUILD_DIR/test_remote_ir_rx_available"
+
 # #935: the CC2544's reports for a pipe it took out do not bring the slot back as an empty remote
 build_test -Wall -O2 -include sys/stat.h -include time.h -Dmain=hub_rf_main -I"$REPO_ROOT/payload/source" -o "$BUILD_DIR/test_rf_released_slot" "$SCRIPT_DIR/test_rf_released_slot.c" \
     $RF50_SRCS "$REPO_ROOT/payload/source/cJSON.c" -lpthread -lm && "$BUILD_DIR/test_rf_released_slot"

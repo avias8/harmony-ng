@@ -890,6 +890,8 @@ const es: Catalog = {
     remote_learned_item: 'Mando {slot}, {time}',
     remote_learned_use: 'Usar',
     remote_learned_refresh: 'Actualizar',
+    remote_learned_none:
+      'Ninguno todavía. Un mando con pantalla puede aprender códigos: abre en él Ajustes > Sistema > Aprender infrarrojo.',
     learn_hint: 'Sostén el mando a 5–8 cm del Hub, pulsa Aprender y luego la tecla una vez.',
     learn_start: 'Aprender',
     learn_again: 'Aprender de nuevo',

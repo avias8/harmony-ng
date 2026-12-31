@@ -891,6 +891,8 @@ const it: Catalog = {
     remote_learned_item: 'Telecomando {slot}, {time}',
     remote_learned_use: 'Usa',
     remote_learned_refresh: 'Aggiorna',
+    remote_learned_none:
+      'Ancora nessuno. Un telecomando con schermo può apprendere codici: apri su di esso Impostazioni > Sistema > Apprendi infrarossi.',
     learn_hint: 'Tieni il telecomando a 5–8 cm dall’Hub, premi Impara, poi il tasto una volta.',
     learn_start: 'Impara',
     learn_again: 'Impara di nuovo',

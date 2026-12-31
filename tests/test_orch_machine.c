@@ -62,7 +62,7 @@ __thread int g_timed_hold;
 
 /* The memcpy() of the Hub's uClibc clears the cache lines 128 to 191 bytes ahead of its writes, while 288 bytes
  * or more are left. With the source at the same place it has not read them yet. The suite links this one, and
- * has gcc call it for a large struct too (tests/suite.d/26-unit-tests-b.sh). */
+ * has gcc call it for a large struct too (tests/suite.d/26-orchestrator-units.sh). */
 static int s_self_copies;
 void *__real_memcpy(void *dst, const void *src, size_t n);
 void *__wrap_memcpy(void *dst, const void *src, size_t n);

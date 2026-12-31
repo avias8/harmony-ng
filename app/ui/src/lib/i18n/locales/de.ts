@@ -903,6 +903,8 @@ const de: Catalog = {
     remote_learned_item: 'Fernbedienung {slot}, {time}',
     remote_learned_use: 'Verwenden',
     remote_learned_refresh: 'Aktualisieren',
+    remote_learned_none:
+      'Noch keine. Eine Fernbedienung mit Bildschirm kann Codes lernen: Öffnen Sie auf ihr Einstellungen > System > Infrarot lernen.',
     learn_hint:
       'Halten Sie die Fernbedienung 5 bis 8 cm vor den Hub, tippen Sie auf Lernen und dann einmal auf die Taste.',
     learn_start: 'Lernen',
