@@ -3736,11 +3736,14 @@ const en = {
     kbd_status_connected: 'Connected',
     kbd_status_standby: 'Standby',
     kbd_status_unpaired: 'Not paired',
-    kbd_hint_pair: 'Put your keyboard in pairing mode (often Fn + C), then scan above. Once paired, typing goes over Bluetooth HID while Volume, Mute, Home, and Media keys control your activity\'s AVR and active device.',
-    kbd_hint_active: 'Typing goes over Bluetooth HID to the selected host; Volume, Mute, Home, and Media keys automatically control your activity\'s AVR and active device.',
+    kbd_hint_pair:
+      "Put your keyboard in pairing mode (often Fn + C), then scan above. Once paired, typing goes over Bluetooth HID while Volume, Mute, Home, and Media keys control your activity's AVR and active device.",
+    kbd_hint_active:
+      "Typing goes over Bluetooth HID to the selected host; Volume, Mute, Home, and Media keys automatically control your activity's AVR and active device.",
     kbd_active_count: '{count} of {total} active',
     kbd_off_all: 'Off everywhere',
-    kbd_stale_source: 'Saved routes belong to {addr}. Choose a target below to move them to the paired keyboard, or turn them off everywhere.',
+    kbd_stale_source:
+      'Saved routes belong to {addr}. Choose a target below to move them to the paired keyboard, or turn them off everywhere.',
     kbd_matrix_label: 'Activity keyboard routing',
     kbd_target_for: 'Keyboard target for {activity}',
     kbd_no_bt_device: 'No Bluetooth device in this activity',
@@ -3756,7 +3759,8 @@ const en = {
     classic_reconnect: 'Reconnect',
     classic_forget: 'Forget',
     classic_forget_title: 'Forget {name}?',
-    classic_forget_message: 'The Hub removes this Classic Bluetooth keyboard pairing until you pair it again.',
+    classic_forget_message:
+      'The Hub removes this Classic Bluetooth keyboard pairing until you pair it again.',
     classic_pairing_with: 'Pairing Classic Bluetooth keyboard {addr}…',
     classic_connecting: 'Reconnecting Classic Bluetooth keyboard…',
     classic_forgotten: 'Classic Bluetooth keyboard forgotten.',
@@ -3769,13 +3773,19 @@ const en = {
     pair_as_host: 'Pair {device} as Keyboard Host',
     guide_title: 'Pair {device} as Keyboard Host',
     guide_apple_tv: 'On Apple TV: Settings → Remotes and Devices → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'On Android TV / Shield: Settings → Remotes & Accessories → Pair accessory → Harmony Keyboard',
-    guide_fire_tv: 'On Fire TV: Settings → Controllers & Bluetooth Devices → Other Bluetooth Devices → Add Bluetooth Devices → Harmony Keyboard',
-    guide_computer: 'Open Bluetooth settings on your computer or media box and choose Harmony Keyboard.',
-    guide_generic: 'On {device}: Open Bluetooth settings, select Harmony Keyboard, and confirm pairing.',
-    guide_pairing_active: 'Hub pairing mode is open for 3 minutes — select Harmony Keyboard on your host now.',
+    guide_android_tv:
+      'On Android TV / Shield: Settings → Remotes & Accessories → Pair accessory → Harmony Keyboard',
+    guide_fire_tv:
+      'On Fire TV: Settings → Controllers & Bluetooth Devices → Other Bluetooth Devices → Add Bluetooth Devices → Harmony Keyboard',
+    guide_computer:
+      'Open Bluetooth settings on your computer or media box and choose Harmony Keyboard.',
+    guide_generic:
+      'On {device}: Open Bluetooth settings, select Harmony Keyboard, and confirm pairing.',
+    guide_pairing_active:
+      'Hub pairing mode is open for 3 minutes — select Harmony Keyboard on your host now.',
     guide_stop_pairing: 'Stop pairing',
-    guide_non_bt_explain: '{device} currently uses network or IR only. Add or link a Bluetooth keyboard host in Bluetooth settings so typing reaches it directly.',
+    guide_non_bt_explain:
+      '{device} currently uses network or IR only. Add or link a Bluetooth keyboard host in Bluetooth settings so typing reaches it directly.',
     guide_open_bt: 'Open Bluetooth settings',
     guide_open_device: 'Open Device settings',
     status: 'Remote',

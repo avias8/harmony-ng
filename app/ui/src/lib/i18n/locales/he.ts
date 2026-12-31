@@ -3614,11 +3614,14 @@ const he: Catalog = {
     kbd_status_connected: 'מחוברת',
     kbd_status_standby: 'המתנה',
     kbd_status_unpaired: 'לא מותאמת',
-    kbd_hint_pair: 'העבר את המקלדת למצב התאמה (לרוב Fn + C) וסרוק למעלה. לאחר ההתאמה, ההקלדה תישלח דרך Bluetooth HID בעוד עוצמת שמע, השתקה, בית ומדיה שולטים ברסיבר ובמכשיר הפעיל.',
-    kbd_hint_active: 'ההקלדה נשלחת דרך Bluetooth HID למארח שנבחר; כפתורי עוצמת שמע, השתקה, בית ומדיה שולטים אוטומטית ברסיבר ובמכשיר הפעיל בתרחיש.',
+    kbd_hint_pair:
+      'העבר את המקלדת למצב התאמה (לרוב Fn + C) וסרוק למעלה. לאחר ההתאמה, ההקלדה תישלח דרך Bluetooth HID בעוד עוצמת שמע, השתקה, בית ומדיה שולטים ברסיבר ובמכשיר הפעיל.',
+    kbd_hint_active:
+      'ההקלדה נשלחת דרך Bluetooth HID למארח שנבחר; כפתורי עוצמת שמע, השתקה, בית ומדיה שולטים אוטומטית ברסיבר ובמכשיר הפעיל בתרחיש.',
     kbd_active_count: '{count} מתוך {total} פעילים',
     kbd_off_all: 'כיבוי בכל התרחישים',
-    kbd_stale_source: 'הנתיבים השמורים שייכים ל-{addr}. בחר יעד למטה כדי להעביר אותם או כבה בכל התרחישים.',
+    kbd_stale_source:
+      'הנתיבים השמורים שייכים ל-{addr}. בחר יעד למטה כדי להעביר אותם או כבה בכל התרחישים.',
     kbd_matrix_label: 'ניתוב מקלדת לפי תרחיש',
     kbd_target_for: 'יעד מקלדת עבור {activity}',
     kbd_no_bt_device: 'אין מכשיר Bluetooth בתרחיש זה',
@@ -3647,13 +3650,16 @@ const he: Catalog = {
     pair_as_host: 'התאם את {device} כמארח מקלדת',
     guide_title: 'התאמת {device} כמארח מקלדת',
     guide_apple_tv: 'ב-Apple TV: הגדרות ← שלטים והתקנים ← Bluetooth ← Harmony Keyboard',
-    guide_android_tv: 'ב-Android TV / Shield: הגדרות ← שלטים ואביזרים ← התאמת אביזר ← Harmony Keyboard',
-    guide_fire_tv: 'ב-Fire TV: הגדרות ← בקרים ומכשירי Bluetooth ← מכשירי Bluetooth אחרים ← Harmony Keyboard',
+    guide_android_tv:
+      'ב-Android TV / Shield: הגדרות ← שלטים ואביזרים ← התאמת אביזר ← Harmony Keyboard',
+    guide_fire_tv:
+      'ב-Fire TV: הגדרות ← בקרים ומכשירי Bluetooth ← מכשירי Bluetooth אחרים ← Harmony Keyboard',
     guide_computer: 'פתח את הגדרות ה-Bluetooth במחשב או בסטרימר ובחר ב-Harmony Keyboard.',
     guide_generic: 'ב-{device}: פתח הגדרות Bluetooth, בחר ב-Harmony Keyboard ואשר.',
     guide_pairing_active: 'מצב התאמה פתוח ל-3 דקות — בחר כעת ב-Harmony Keyboard במארח.',
     guide_stop_pairing: 'עצור התאמה',
-    guide_non_bt_explain: '{device} משתמש כרגע ברשת או IR בלבד. הוסף או קשר מארח מקלדת Bluetooth בהגדרות Bluetooth.',
+    guide_non_bt_explain:
+      '{device} משתמש כרגע ברשת או IR בלבד. הוסף או קשר מארח מקלדת Bluetooth בהגדרות Bluetooth.',
     guide_open_bt: 'פתח הגדרות Bluetooth',
     guide_open_device: 'פתח הגדרות מכשיר',
     status: 'שלט',

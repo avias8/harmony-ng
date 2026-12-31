@@ -3775,7 +3775,8 @@ const nn: Catalog = {
     filter_hid: 'Tastatur og fjernkontrollar',
     filter_all: 'Alle i nærleiken',
     filter_label: 'Filtrer funne einingar',
-    filter_hid_empty: 'Ingen tastatur eller fjernkontrollar funne enno — viser alle einingar i nærleiken.',
+    filter_hid_empty:
+      'Ingen tastatur eller fjernkontrollar funne enno — viser alle einingar i nærleiken.',
     kind_keyboard: 'Tastatur',
     kind_mouse: 'Mus',
     kind_gamepad: 'Spelkontrollar',
@@ -3787,11 +3788,14 @@ const nn: Catalog = {
     kbd_status_connected: 'Tilkopla',
     kbd_status_standby: 'Kvilemodus',
     kbd_status_unpaired: 'Ikkje para',
-    kbd_hint_pair: 'Set tastaturet i paringsmodus (ofte Fn + C), og søk ovanfor. Når det er para, går skriving over Bluetooth HID medan Volum, Demp, Heim og Media styrer AVR og aktiv eining.',
-    kbd_hint_active: 'Skriving blir send over Bluetooth HID til vald vert; Volum, Demp, Heim og Media styrer automatisk AVR og aktiv eining i aktiviteten.',
+    kbd_hint_pair:
+      'Set tastaturet i paringsmodus (ofte Fn + C), og søk ovanfor. Når det er para, går skriving over Bluetooth HID medan Volum, Demp, Heim og Media styrer AVR og aktiv eining.',
+    kbd_hint_active:
+      'Skriving blir send over Bluetooth HID til vald vert; Volum, Demp, Heim og Media styrer automatisk AVR og aktiv eining i aktiviteten.',
     kbd_active_count: '{count} av {total} aktive',
     kbd_off_all: 'Av overalt',
-    kbd_stale_source: 'Lagra ruter høyrer til {addr}. Vel eit mål nedanfor for å flytte dei, eller slå dei av overalt.',
+    kbd_stale_source:
+      'Lagra ruter høyrer til {addr}. Vel eit mål nedanfor for å flytte dei, eller slå dei av overalt.',
     kbd_matrix_label: 'Tastaturruting per aktivitet',
     kbd_target_for: 'Tastaturmål for {activity}',
     kbd_no_bt_device: 'Inga Bluetooth-eining i denne aktiviteten',
@@ -3819,14 +3823,19 @@ const nn: Catalog = {
     pair_host_needed_non_bt: '{device} er ikkje kopla til ein Bluetooth-tastaturvert enno.',
     pair_as_host: 'Par {device} som tastaturvert',
     guide_title: 'Par {device} som tastaturvert',
-    guide_apple_tv: 'På Apple TV: Innstillingar → Fjernkontrollar og einingar → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'På Android TV / Shield: Innstillingar → Fjernkontrollar og tilbehøyr → Par tilbehøyr → Harmony Keyboard',
-    guide_fire_tv: 'På Fire TV: Innstillingar → Kontrollarar og Bluetooth-einingar → Andre Bluetooth-einingar → Harmony Keyboard',
+    guide_apple_tv:
+      'På Apple TV: Innstillingar → Fjernkontrollar og einingar → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'På Android TV / Shield: Innstillingar → Fjernkontrollar og tilbehøyr → Par tilbehøyr → Harmony Keyboard',
+    guide_fire_tv:
+      'På Fire TV: Innstillingar → Kontrollarar og Bluetooth-einingar → Andre Bluetooth-einingar → Harmony Keyboard',
     guide_computer: 'Opne Bluetooth-innstillingane på datamaskina og vel Harmony Keyboard.',
     guide_generic: 'På {device}: opne Bluetooth, vel Harmony Keyboard og stadfest.',
-    guide_pairing_active: 'Paringsmodus er open i 3 minutt — vel Harmony Keyboard på verten din no.',
+    guide_pairing_active:
+      'Paringsmodus er open i 3 minutt — vel Harmony Keyboard på verten din no.',
     guide_stop_pairing: 'Stopp paring',
-    guide_non_bt_explain: '{device} brukar berre nettverk eller IR. Legg til ein Bluetooth-tastaturvert i Bluetooth-innstillingane.',
+    guide_non_bt_explain:
+      '{device} brukar berre nettverk eller IR. Legg til ein Bluetooth-tastaturvert i Bluetooth-innstillingane.',
     guide_open_bt: 'Opne Bluetooth-innstillingar',
     guide_open_device: 'Opne einingsinnstillingar',
     status: 'Fjernkontroll',

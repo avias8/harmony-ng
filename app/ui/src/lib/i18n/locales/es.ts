@@ -3794,7 +3794,8 @@ const es: Catalog = {
     filter_hid: 'Teclados y mandos',
     filter_all: 'Todos cercanos',
     filter_label: 'Filtrar dispositivos encontrados',
-    filter_hid_empty: 'Aún no se detectaron teclados ni mandos — mostrando todos los dispositivos cercanos.',
+    filter_hid_empty:
+      'Aún no se detectaron teclados ni mandos — mostrando todos los dispositivos cercanos.',
     kind_keyboard: 'Teclado',
     kind_mouse: 'Ratón',
     kind_gamepad: 'Mando de juegos',
@@ -3806,11 +3807,14 @@ const es: Catalog = {
     kbd_status_connected: 'Conectado',
     kbd_status_standby: 'En espera',
     kbd_status_unpaired: 'No emparejado',
-    kbd_hint_pair: 'Pon el teclado en modo de emparejamiento (a menudo Fn + C) y busca arriba. Una vez emparejado, la escritura va por Bluetooth HID mientras Volumen, Silencio, Inicio y Multimedia controlan el AVR y el dispositivo activo.',
-    kbd_hint_active: 'La escritura se envía por Bluetooth HID al host seleccionado; Volumen, Silencio, Inicio y Multimedia controlan automáticamente el AVR y el dispositivo activo de tu actividad.',
+    kbd_hint_pair:
+      'Pon el teclado en modo de emparejamiento (a menudo Fn + C) y busca arriba. Una vez emparejado, la escritura va por Bluetooth HID mientras Volumen, Silencio, Inicio y Multimedia controlan el AVR y el dispositivo activo.',
+    kbd_hint_active:
+      'La escritura se envía por Bluetooth HID al host seleccionado; Volumen, Silencio, Inicio y Multimedia controlan automáticamente el AVR y el dispositivo activo de tu actividad.',
     kbd_active_count: '{count} de {total} activas',
     kbd_off_all: 'Desactivar en todas',
-    kbd_stale_source: 'Las rutas guardadas pertenecen a {addr}. Elige un destino abajo para moverlas al teclado emparejado o desactívalas en todas partes.',
+    kbd_stale_source:
+      'Las rutas guardadas pertenecen a {addr}. Elige un destino abajo para moverlas al teclado emparejado o desactívalas en todas partes.',
     kbd_matrix_label: 'Enrutamiento de teclado por actividad',
     kbd_target_for: 'Destino de teclado para {activity}',
     kbd_no_bt_device: 'No hay dispositivos Bluetooth en esta actividad',
@@ -3839,13 +3843,17 @@ const es: Catalog = {
     pair_as_host: 'Emparejar {device} como host de teclado',
     guide_title: 'Emparejar {device} como host de teclado',
     guide_apple_tv: 'En Apple TV: Ajustes → Mandos y dispositivos → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'En Android TV / Shield: Ajustes → Mandos y accesorios → Emparejar accesorio → Harmony Keyboard',
-    guide_fire_tv: 'En Fire TV: Ajustes → Mandos y dispositivos Bluetooth → Otros dispositivos Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'En Android TV / Shield: Ajustes → Mandos y accesorios → Emparejar accesorio → Harmony Keyboard',
+    guide_fire_tv:
+      'En Fire TV: Ajustes → Mandos y dispositivos Bluetooth → Otros dispositivos Bluetooth → Harmony Keyboard',
     guide_computer: 'Abre la configuración Bluetooth en tu equipo y selecciona Harmony Keyboard.',
     guide_generic: 'En {device}: abre Bluetooth, elige Harmony Keyboard y confirma.',
-    guide_pairing_active: 'El modo de emparejamiento está activo 3 minutos: selecciona Harmony Keyboard en tu host.',
+    guide_pairing_active:
+      'El modo de emparejamiento está activo 3 minutos: selecciona Harmony Keyboard en tu host.',
     guide_stop_pairing: 'Detener emparejamiento',
-    guide_non_bt_explain: '{device} solo usa red o IR. Añade o vincula un host de teclado Bluetooth en Ajustes de Bluetooth.',
+    guide_non_bt_explain:
+      '{device} solo usa red o IR. Añade o vincula un host de teclado Bluetooth en Ajustes de Bluetooth.',
     guide_open_bt: 'Abrir ajustes Bluetooth',
     guide_open_device: 'Abrir ajustes del dispositivo',
     status: 'Mando',

@@ -3849,7 +3849,8 @@ const de: Catalog = {
     filter_hid: 'Tastaturen & Fernbedienungen',
     filter_all: 'Alle in der Nähe',
     filter_label: 'Gefundene Geräte filtern',
-    filter_hid_empty: 'Noch keine Tastaturen oder Fernbedienungen erkannt — alle Geräte in der Nähe werden angezeigt.',
+    filter_hid_empty:
+      'Noch keine Tastaturen oder Fernbedienungen erkannt — alle Geräte in der Nähe werden angezeigt.',
     kind_keyboard: 'Tastatur',
     kind_mouse: 'Maus',
     kind_gamepad: 'Gamepad',
@@ -3861,11 +3862,14 @@ const de: Catalog = {
     kbd_status_connected: 'Verbunden',
     kbd_status_standby: 'Bereitschaft',
     kbd_status_unpaired: 'Nicht gekoppelt',
-    kbd_hint_pair: 'Versetzen Sie Ihre Tastatur in den Kopplungsmodus (oft Fn + C) und scannen Sie oben. Nach der Kopplung läuft die Texteingabe über Bluetooth HID, während Lautstärke, Stumm, Home und Medientasten AVR und aktives Gerät steuern.',
-    kbd_hint_active: 'Texteingabe erfolgt über Bluetooth HID an den gewählten Host; Lautstärke, Stumm, Home und Medientasten steuern automatisch den AVR und das aktive Gerät Ihrer Aktivität.',
+    kbd_hint_pair:
+      'Versetzen Sie Ihre Tastatur in den Kopplungsmodus (oft Fn + C) und scannen Sie oben. Nach der Kopplung läuft die Texteingabe über Bluetooth HID, während Lautstärke, Stumm, Home und Medientasten AVR und aktives Gerät steuern.',
+    kbd_hint_active:
+      'Texteingabe erfolgt über Bluetooth HID an den gewählten Host; Lautstärke, Stumm, Home und Medientasten steuern automatisch den AVR und das aktive Gerät Ihrer Aktivität.',
     kbd_active_count: '{count} von {total} aktiv',
     kbd_off_all: 'Überall aus',
-    kbd_stale_source: 'Gespeicherte Routen gehören zu {addr}. Wählen Sie unten ein Ziel, um sie auf die gekoppelte Tastatur zu übertragen, oder schalten Sie sie überall aus.',
+    kbd_stale_source:
+      'Gespeicherte Routen gehören zu {addr}. Wählen Sie unten ein Ziel, um sie auf die gekoppelte Tastatur zu übertragen, oder schalten Sie sie überall aus.',
     kbd_matrix_label: 'Tastatur-Weiterleitung je Aktivität',
     kbd_target_for: 'Tastaturziel für {activity}',
     kbd_no_bt_device: 'Kein Bluetooth-Gerät in dieser Aktivität',
@@ -3881,7 +3885,8 @@ const de: Catalog = {
     classic_reconnect: 'Neu verbinden',
     classic_forget: 'Entfernen',
     classic_forget_title: '{name} entfernen?',
-    classic_forget_message: 'Der Hub entfernt diese klassische Bluetooth-Tastatur, bis sie erneut gekoppelt wird.',
+    classic_forget_message:
+      'Der Hub entfernt diese klassische Bluetooth-Tastatur, bis sie erneut gekoppelt wird.',
     classic_pairing_with: 'Klassische Bluetooth-Tastatur {addr} wird gekoppelt…',
     classic_connecting: 'Klassische Bluetooth-Tastatur wird verbunden…',
     classic_forgotten: 'Klassische Bluetooth-Tastatur entfernt.',
@@ -3889,18 +3894,26 @@ const de: Catalog = {
     transport_classic: 'Classic',
     transport_ble: 'BLE',
     kbd_source_label: 'Tastaturquelle',
-    pair_host_needed_bt: '{device} muss als Bluetooth-Tastatur gekoppelt werden, bevor Tippen funktioniert.',
+    pair_host_needed_bt:
+      '{device} muss als Bluetooth-Tastatur gekoppelt werden, bevor Tippen funktioniert.',
     pair_host_needed_non_bt: '{device} ist noch keinem Bluetooth-Tastatur-Host zugeordnet.',
     pair_as_host: '{device} als Tastatur-Host koppeln',
     guide_title: '{device} als Tastatur-Host koppeln',
-    guide_apple_tv: 'Auf Apple TV: Einstellungen → Fernbedienungen und Geräte → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'Auf Android TV / Shield: Einstellungen → Fernbedienungen & Zubehör → Zubehör koppeln → Harmony Keyboard',
-    guide_fire_tv: 'Auf Fire TV: Einstellungen → Controller & Bluetooth-Geräte → Andere Bluetooth-Geräte → Harmony Keyboard',
-    guide_computer: 'Öffnen Sie die Bluetooth-Einstellungen auf Ihrem Computer und wählen Sie Harmony Keyboard.',
-    guide_generic: 'Auf {device}: Bluetooth-Einstellungen öffnen, Harmony Keyboard wählen und bestätigen.',
-    guide_pairing_active: 'Kopplungsmodus ist 3 Minuten aktiv — wählen Sie jetzt Harmony Keyboard auf Ihrem Host.',
+    guide_apple_tv:
+      'Auf Apple TV: Einstellungen → Fernbedienungen und Geräte → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'Auf Android TV / Shield: Einstellungen → Fernbedienungen & Zubehör → Zubehör koppeln → Harmony Keyboard',
+    guide_fire_tv:
+      'Auf Fire TV: Einstellungen → Controller & Bluetooth-Geräte → Andere Bluetooth-Geräte → Harmony Keyboard',
+    guide_computer:
+      'Öffnen Sie die Bluetooth-Einstellungen auf Ihrem Computer und wählen Sie Harmony Keyboard.',
+    guide_generic:
+      'Auf {device}: Bluetooth-Einstellungen öffnen, Harmony Keyboard wählen und bestätigen.',
+    guide_pairing_active:
+      'Kopplungsmodus ist 3 Minuten aktiv — wählen Sie jetzt Harmony Keyboard auf Ihrem Host.',
     guide_stop_pairing: 'Kopplung stoppen',
-    guide_non_bt_explain: '{device} nutzt derzeit nur Netzwerk oder IR. Fügen Sie in den Bluetooth-Einstellungen einen Tastatur-Host hinzu.',
+    guide_non_bt_explain:
+      '{device} nutzt derzeit nur Netzwerk oder IR. Fügen Sie in den Bluetooth-Einstellungen einen Tastatur-Host hinzu.',
     guide_open_bt: 'Bluetooth-Einstellungen öffnen',
     guide_open_device: 'Geräteeinstellungen öffnen',
     status: 'Fernbedienung',

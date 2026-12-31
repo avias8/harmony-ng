@@ -3840,7 +3840,8 @@ const fr: Catalog = {
     filter_hid: 'Claviers et télécommandes',
     filter_all: 'Tous à proximité',
     filter_label: 'Filtrer les appareils détectés',
-    filter_hid_empty: 'Aucun clavier ni télécommande détecté — affichage de tous les appareils à proximité.',
+    filter_hid_empty:
+      'Aucun clavier ni télécommande détecté — affichage de tous les appareils à proximité.',
     kind_keyboard: 'Clavier',
     kind_mouse: 'Souris',
     kind_gamepad: 'Manette',
@@ -3852,11 +3853,14 @@ const fr: Catalog = {
     kbd_status_connected: 'Connecté',
     kbd_status_standby: 'Veille',
     kbd_status_unpaired: 'Non associé',
-    kbd_hint_pair: 'Mettez votre clavier en mode association (souvent Fn + C), puis lancez la recherche ci-dessus. Une fois associé, la saisie passe en Bluetooth HID tandis que Volume, Muet, Accueil et Médias pilotent votre ampli et l’appareil actif.',
-    kbd_hint_active: 'La saisie est envoyée en Bluetooth HID vers l’hôte choisi ; Volume, Muet, Accueil et Médias pilotent automatiquement l’ampli et l’appareil actif de votre activité.',
+    kbd_hint_pair:
+      'Mettez votre clavier en mode association (souvent Fn + C), puis lancez la recherche ci-dessus. Une fois associé, la saisie passe en Bluetooth HID tandis que Volume, Muet, Accueil et Médias pilotent votre ampli et l’appareil actif.',
+    kbd_hint_active:
+      'La saisie est envoyée en Bluetooth HID vers l’hôte choisi ; Volume, Muet, Accueil et Médias pilotent automatiquement l’ampli et l’appareil actif de votre activité.',
     kbd_active_count: '{count} sur {total} actives',
     kbd_off_all: 'Désactiver partout',
-    kbd_stale_source: 'Les routages enregistrés appartiennent à {addr}. Choisissez une cible ci-dessous pour les transférer ou désactivez-les partout.',
+    kbd_stale_source:
+      'Les routages enregistrés appartiennent à {addr}. Choisissez une cible ci-dessous pour les transférer ou désactivez-les partout.',
     kbd_matrix_label: 'Routage du clavier par activité',
     kbd_target_for: 'Cible du clavier pour {activity}',
     kbd_no_bt_device: 'Aucun appareil Bluetooth dans cette activité',
@@ -3884,14 +3888,20 @@ const fr: Catalog = {
     pair_host_needed_non_bt: '{device} n’est pas encore lié à un hôte clavier Bluetooth.',
     pair_as_host: 'Associer {device} comme hôte clavier',
     guide_title: 'Associer {device} comme hôte clavier',
-    guide_apple_tv: 'Sur Apple TV : Réglages → Télécommandes et appareils → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'Sur Android TV / Shield : Paramètres → Télécommandes et accessoires → Associer un accessoire → Harmony Keyboard',
-    guide_fire_tv: 'Sur Fire TV : Paramètres → Manettes et appareils Bluetooth → Autres appareils Bluetooth → Harmony Keyboard',
-    guide_computer: 'Ouvrez les réglages Bluetooth de votre ordinateur et sélectionnez Harmony Keyboard.',
+    guide_apple_tv:
+      'Sur Apple TV : Réglages → Télécommandes et appareils → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'Sur Android TV / Shield : Paramètres → Télécommandes et accessoires → Associer un accessoire → Harmony Keyboard',
+    guide_fire_tv:
+      'Sur Fire TV : Paramètres → Manettes et appareils Bluetooth → Autres appareils Bluetooth → Harmony Keyboard',
+    guide_computer:
+      'Ouvrez les réglages Bluetooth de votre ordinateur et sélectionnez Harmony Keyboard.',
     guide_generic: 'Sur {device} : ouvrez Bluetooth, sélectionnez Harmony Keyboard et confirmez.',
-    guide_pairing_active: 'Association active pendant 3 minutes : sélectionnez Harmony Keyboard sur votre hôte.',
+    guide_pairing_active:
+      'Association active pendant 3 minutes : sélectionnez Harmony Keyboard sur votre hôte.',
     guide_stop_pairing: 'Arrêter l’association',
-    guide_non_bt_explain: '{device} utilise uniquement le réseau ou l’IR. Ajoutez un hôte clavier Bluetooth dans les réglages Bluetooth.',
+    guide_non_bt_explain:
+      '{device} utilise uniquement le réseau ou l’IR. Ajoutez un hôte clavier Bluetooth dans les réglages Bluetooth.',
     guide_open_bt: 'Ouvrir les réglages Bluetooth',
     guide_open_device: 'Ouvrir les réglages appareil',
     status: 'Télécommande',

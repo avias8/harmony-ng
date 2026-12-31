@@ -3793,7 +3793,8 @@ const it: Catalog = {
     filter_hid: 'Tastiere e telecomandi',
     filter_all: 'Tutti vicini',
     filter_label: 'Filtra dispositivi trovati',
-    filter_hid_empty: 'Nessuna tastiera o telecomando rilevato — visualizzazione di tutti i dispositivi vicini.',
+    filter_hid_empty:
+      'Nessuna tastiera o telecomando rilevato — visualizzazione di tutti i dispositivi vicini.',
     kind_keyboard: 'Tastiera',
     kind_mouse: 'Mouse',
     kind_gamepad: 'Gamepad',
@@ -3805,11 +3806,14 @@ const it: Catalog = {
     kbd_status_connected: 'Connessa',
     kbd_status_standby: 'In attesa',
     kbd_status_unpaired: 'Non abbinata',
-    kbd_hint_pair: 'Metti la tastiera in modalità abbinamento (spesso Fn + C), poi cerca sopra. Una volta abbinata, la digitazione passa via Bluetooth HID mentre Volume, Muto, Home e Media controllano AVR e dispositivo attivo.',
-    kbd_hint_active: 'La digitazione passa via Bluetooth HID all’host selezionato; Volume, Muto, Home e Media controllano automaticamente l’AVR e il dispositivo attivo della tua attività.',
+    kbd_hint_pair:
+      'Metti la tastiera in modalità abbinamento (spesso Fn + C), poi cerca sopra. Una volta abbinata, la digitazione passa via Bluetooth HID mentre Volume, Muto, Home e Media controllano AVR e dispositivo attivo.',
+    kbd_hint_active:
+      'La digitazione passa via Bluetooth HID all’host selezionato; Volume, Muto, Home e Media controllano automaticamente l’AVR e il dispositivo attivo della tua attività.',
     kbd_active_count: '{count} di {total} attive',
     kbd_off_all: 'Disattiva ovunque',
-    kbd_stale_source: 'Le destinazioni salvate appartengono a {addr}. Scegli una destinazione sotto per spostarle o disattivale ovunque.',
+    kbd_stale_source:
+      'Le destinazioni salvate appartengono a {addr}. Scegli una destinazione sotto per spostarle o disattivale ovunque.',
     kbd_matrix_label: 'Instradamento tastiera per attività',
     kbd_target_for: 'Destinazione tastiera per {activity}',
     kbd_no_bt_device: 'Nessun dispositivo Bluetooth in questa attività',
@@ -3837,14 +3841,19 @@ const it: Catalog = {
     pair_host_needed_non_bt: '{device} non è ancora collegato a un host tastiera Bluetooth.',
     pair_as_host: 'Abbina {device} come host tastiera',
     guide_title: 'Abbina {device} come host tastiera',
-    guide_apple_tv: 'Su Apple TV: Impostazioni → Telecomandi e dispositivi → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'Su Android TV / Shield: Impostazioni → Telecomandi e accessori → Abbina accessorio → Harmony Keyboard',
-    guide_fire_tv: 'Su Fire TV: Impostazioni → Controller e dispositivi Bluetooth → Altri dispositivi Bluetooth → Harmony Keyboard',
+    guide_apple_tv:
+      'Su Apple TV: Impostazioni → Telecomandi e dispositivi → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'Su Android TV / Shield: Impostazioni → Telecomandi e accessori → Abbina accessorio → Harmony Keyboard',
+    guide_fire_tv:
+      'Su Fire TV: Impostazioni → Controller e dispositivi Bluetooth → Altri dispositivi Bluetooth → Harmony Keyboard',
     guide_computer: 'Apri le impostazioni Bluetooth del computer e scegli Harmony Keyboard.',
     guide_generic: 'Su {device}: apri Bluetooth, scegli Harmony Keyboard e conferma.',
-    guide_pairing_active: 'Abbinamento attivo per 3 minuti: seleziona Harmony Keyboard sul tuo host.',
+    guide_pairing_active:
+      'Abbinamento attivo per 3 minuti: seleziona Harmony Keyboard sul tuo host.',
     guide_stop_pairing: 'Interrompi abbinamento',
-    guide_non_bt_explain: '{device} usa solo rete o IR. Aggiungi o collega un host tastiera Bluetooth nelle impostazioni Bluetooth.',
+    guide_non_bt_explain:
+      '{device} usa solo rete o IR. Aggiungi o collega un host tastiera Bluetooth nelle impostazioni Bluetooth.',
     guide_open_bt: 'Apri impostazioni Bluetooth',
     guide_open_device: 'Apri impostazioni dispositivo',
     status: 'Telecomando',

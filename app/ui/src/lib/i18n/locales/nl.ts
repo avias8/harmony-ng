@@ -3821,7 +3821,8 @@ const nl: Catalog = {
     filter_hid: 'Toetsenborden en afstandsbedieningen',
     filter_all: 'Alle in de buurt',
     filter_label: 'Gevonden apparaten filteren',
-    filter_hid_empty: 'Nog geen toetsenborden of afstandsbedieningen gevonden — alle apparaten in de buurt worden getoond.',
+    filter_hid_empty:
+      'Nog geen toetsenborden of afstandsbedieningen gevonden — alle apparaten in de buurt worden getoond.',
     kind_keyboard: 'Toetsenbord',
     kind_mouse: 'Muis',
     kind_gamepad: 'Gamepad',
@@ -3833,11 +3834,14 @@ const nl: Catalog = {
     kbd_status_connected: 'Verbonden',
     kbd_status_standby: 'Stand-by',
     kbd_status_unpaired: 'Niet gekoppeld',
-    kbd_hint_pair: 'Zet je toetsenbord in koppelmodus (vaak Fn + C) en scan hierboven. Eenmaal gekoppeld gaat typen via Bluetooth HID terwijl Volume, Dempen, Home en Media je AVR en actieve apparaat bedienen.',
-    kbd_hint_active: 'Typen gaat via Bluetooth HID naar de gekozen host; Volume, Dempen, Home en Media bedienen automatisch de AVR en het actieve apparaat van je activiteit.',
+    kbd_hint_pair:
+      'Zet je toetsenbord in koppelmodus (vaak Fn + C) en scan hierboven. Eenmaal gekoppeld gaat typen via Bluetooth HID terwijl Volume, Dempen, Home en Media je AVR en actieve apparaat bedienen.',
+    kbd_hint_active:
+      'Typen gaat via Bluetooth HID naar de gekozen host; Volume, Dempen, Home en Media bedienen automatisch de AVR en het actieve apparaat van je activiteit.',
     kbd_active_count: '{count} van {total} actief',
     kbd_off_all: 'Overal uit',
-    kbd_stale_source: 'Opgeslagen routes horen bij {addr}. Kies hieronder een doel om ze over te zetten of schakel ze overal uit.',
+    kbd_stale_source:
+      'Opgeslagen routes horen bij {addr}. Kies hieronder een doel om ze over te zetten of schakel ze overal uit.',
     kbd_matrix_label: 'Toetsenbordroutering per activiteit',
     kbd_target_for: 'Toetsenborddoel voor {activity}',
     kbd_no_bt_device: 'Geen Bluetooth-apparaat in deze activiteit',
@@ -3853,7 +3857,8 @@ const nl: Catalog = {
     classic_reconnect: 'Opnieuw verbinden',
     classic_forget: 'Vergeten',
     classic_forget_title: '{name} vergeten?',
-    classic_forget_message: 'De Hub verwijdert de koppeling met dit klassieke Bluetooth-toetsenbord.',
+    classic_forget_message:
+      'De Hub verwijdert de koppeling met dit klassieke Bluetooth-toetsenbord.',
     classic_pairing_with: 'Klassiek Bluetooth-toetsenbord {addr} koppelen…',
     classic_connecting: 'Klassiek Bluetooth-toetsenbord verbinden…',
     classic_forgotten: 'Klassiek Bluetooth-toetsenbord vergeten.',
@@ -3865,14 +3870,18 @@ const nl: Catalog = {
     pair_host_needed_non_bt: '{device} is nog niet gekoppeld aan een Bluetooth-toetsenbordhost.',
     pair_as_host: '{device} koppelen als toetsenbordhost',
     guide_title: '{device} koppelen als toetsenbordhost',
-    guide_apple_tv: 'Op Apple TV: Instellingen → Afstandsbedieningen en apparaten → Bluetooth → Harmony Keyboard',
-    guide_android_tv: 'Op Android TV / Shield: Instellingen → Afstandsbedieningen en accessoires → Accessoire koppelen → Harmony Keyboard',
-    guide_fire_tv: 'Op Fire TV: Instellingen → Controllers en Bluetooth-apparaten → Overige Bluetooth-apparaten → Harmony Keyboard',
+    guide_apple_tv:
+      'Op Apple TV: Instellingen → Afstandsbedieningen en apparaten → Bluetooth → Harmony Keyboard',
+    guide_android_tv:
+      'Op Android TV / Shield: Instellingen → Afstandsbedieningen en accessoires → Accessoire koppelen → Harmony Keyboard',
+    guide_fire_tv:
+      'Op Fire TV: Instellingen → Controllers en Bluetooth-apparaten → Overige Bluetooth-apparaten → Harmony Keyboard',
     guide_computer: 'Open Bluetooth-instellingen op je computer en kies Harmony Keyboard.',
     guide_generic: 'Op {device}: open Bluetooth, kies Harmony Keyboard en bevestig.',
     guide_pairing_active: 'Koppelmodus is 3 minuten actief — kies nu Harmony Keyboard op je host.',
     guide_stop_pairing: 'Koppelen stoppen',
-    guide_non_bt_explain: '{device} gebruikt alleen netwerk of IR. Voeg een Bluetooth-toetsenbordhost toe via Bluetooth-instellingen.',
+    guide_non_bt_explain:
+      '{device} gebruikt alleen netwerk of IR. Voeg een Bluetooth-toetsenbordhost toe via Bluetooth-instellingen.',
     guide_open_bt: 'Bluetooth-instellingen openen',
     guide_open_device: 'Apparaatinstellingen openen',
     status: 'Afstandsbediening',
