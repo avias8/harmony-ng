@@ -210,8 +210,7 @@ const de: Catalog = {
       'In Schritten von {step}, bis {max} {unit}, ausgehend vom Wert, den das Gerät dann hat.',
     by_range:
       'Eine Zahl bis {max} {unit}, größer als 0. Bis dahin wird ohne Wert gespeichert, und der Hub sendet nichts.',
-    no_by:
-      'Home Assistant bietet für diesen Befehl gerade keine Schritte an. Der Hub sendet nichts, bis es das tut.',
+    no_by: 'Dieser Befehl bietet gerade keine Schritte an. Der Hub sendet nichts, bis er das tut.',
   },
   device_new: {
     add: 'Gerät hinzufügen',
@@ -649,7 +648,7 @@ const de: Catalog = {
     token_kept:
       'Der Hub konnte das vorherige Zugriffstoken dieser App nicht löschen: Ein Administrator kann es unter Benutzer und Zugriff widerrufen.',
     web_only:
-      'Diese Seite spricht nur mit dem Hub, der sie bereitstellt. Für einen anderen Hub öffnen Sie dessen eigene Adresse oder die Harmony-NG-App.',
+      'Diese Seite spricht nur mit dem Hub, der sie bereitstellt. Wenn Sie einen anderen Hub wählen, öffnet sich dessen eigene Seite.',
   },
   scan: {
     title: 'In diesem Netzwerk',
@@ -662,6 +661,9 @@ const de: Catalog = {
       other: '{checked} von {total} Adressen geprüft · {count} Hubs gefunden',
     },
     none: 'Kein Hub gefunden. Prüfen Sie, ob er eingeschaltet ist, oder geben Sie seine Adresse ein.',
+    none_other:
+      'Kein anderer Hub gefunden. Prüfen Sie, ob er eingeschaltet und im selben Netzwerk ist und ob seine Erkennung eingeschaltet ist.',
+    failed: 'Der Hub konnte das Netzwerk nicht durchsuchen.',
     cancelled: 'Suche angehalten.',
     add: 'Hinzufügen',
     add_named: '{name} hinzufügen',
@@ -1103,6 +1105,8 @@ const de: Catalog = {
     matter_help: 'Wähle eine Taste und lege dann ihre Automation in deiner Home-App fest.',
     matter_unavailable:
       'Prüfe, ob die Matter-Bridge läuft und Fernbedienungstasten hat, und öffne die Fernbedienung dann erneut.',
+    clear_keeps_lists:
+      'Die Gerätegruppen und die ausgeblendeten Geräte und Aktivitäten bleiben erhalten.',
     no_remote_paired:
       'Keine Fernbedienung ist mit dem Hub gekoppelt. Die Tasten jedes Slots lassen sich trotzdem einrichten: Eine später dort gekoppelte Fernbedienung nutzt sie.',
     no_buttons: 'Keine Tasten belegt.',
@@ -1130,6 +1134,8 @@ const de: Catalog = {
     copy_settings: 'Fernbedienungseinstellungen',
     copy_settings_detail:
       'Helligkeit, Zeitlimit, Design und die übrigen Einstellungen dieser Fernbedienung.',
+    copy_lists:
+      'Auch die Gerätegruppen und was die andere Fernbedienung ausblendet; das ersetzt die Angaben dieser Fernbedienung.',
     copy_screenless:
       'Diese Fernbedienung hat keinen Bildschirm: Die Kopie lässt Bildschirmtasten, Favoriten, Gesten und Geräteseiten weg.',
     copy_nothing: 'Wählen Sie, was kopiert werden soll.',
@@ -1185,12 +1191,15 @@ const de: Catalog = {
     view_buttons: 'Tasten',
     view_devices: 'Geräte',
     numpad: 'Ziffernblock',
-    numpad_hint: 'Eine Seite des Aktivitätsbildschirms: auf der Fernbedienung nach links wischen.',
+    numpad_hint:
+      'Wischen Sie auf der Fernbedienung nach links oder rechts, um den Ziffernblock zu erreichen.',
     numpad_on: 'Ziffernblock in dieser Aktivität',
     numpad_off_remote: 'In den Einstellungen der Fernbedienung für alle Aktivitäten aus.',
     start_page: 'Öffnet mit',
+    swipe_order: 'Wischreihenfolge',
+    swipe_order_hint: 'Nicht verfügbare Seiten werden übersprungen.',
     start_page_hint:
-      'Die Seite, mit der die Aktivität beginnt. Die Wischgesten behalten ihre Reihenfolge (Befehle, Ziffernblock, Favoriten); eine ausgeschaltete oder leere Seite öffnet die Befehle.',
+      'Die Seite, mit der die Aktivität beginnt. Eine ausgeschaltete oder leere Seite öffnet die Befehle.',
     start_page_commands: 'Befehle',
     start_page_numpad: 'Ziffernblock',
     start_page_favorites: 'Favoriten',
@@ -2024,7 +2033,6 @@ const de: Catalog = {
     layout_list: 'Liste',
     layout_grid: 'Raster',
     layout_carousel: 'Karussell',
-    layout_locked: 'Eine Liste, solange die Tastenbelegung Navigationstasten hat',
     font_size: 'Textgröße',
     font_normal: 'Normal',
     font_large: 'Groß',
@@ -3542,6 +3550,15 @@ const de: Catalog = {
     fail_cert_name: 'Das Zertifikat des Brokers gilt für eine andere Adresse als die oben.',
     fail_clock:
       'Die Uhr des Hubs ist noch nicht gestellt, er kann das Zertifikat nicht prüfen. Er versucht es von selbst erneut.',
+    command_role: 'Befehle über MQTT dürfen',
+    command_role_admin: 'Alles',
+    command_role_user: 'Nur, was ein Benutzer darf',
+    command_role_hint:
+      'Ein Benutzer steuert Geräte und Aktivitäten, nicht die Einstellungen des Hubs. Entitäten für Home Assistant, die mehr brauchen, werden entfernt.',
+    trust_hint_user:
+      'Wer an den Broker veröffentlichen kann, kann die Geräte und Aktivitäten nutzen, und die Verbindung ist nicht verschlüsselt: Verwenden Sie einen Broker in einem vertrauenswürdigen Netzwerk.',
+    trust_hint_user_tls:
+      'Wer an den Broker veröffentlichen kann, kann die Geräte und Aktivitäten nutzen: Geben Sie nur Personen und Geräten ein Konto, denen Sie vertrauen.',
   },
   ha: {
     title: 'Home Assistant',
@@ -4335,7 +4352,7 @@ const de: Catalog = {
     quota: '{count} / {maxCount} Symbole · {usedKb} / {maxKb} KB',
     limits_title: 'Speicherlimits',
     limits_flash_note:
-      'Der interne Flash nutzt feste Limits (16 KB je Symbol, 128 Symbole, 512 KB gesamt). USB-Speicher aktivieren, um sie anzupassen.',
+      'Der interne Flash nutzt feste Limits (16 KB je Symbol, 128 Symbole, 512 KB gesamt). Von einem USB-Stick starten, um sie anzupassen.',
     limits_rf_note:
       'Symbole über 16 KB funktionieren in der Web-App, aber RF-Fernbedienungen akzeptieren nur Symbole bis 16 KB.',
     limits_usb_free: 'Freier USB-Speicher: {freeMb} MB',
@@ -4425,6 +4442,35 @@ const de: Catalog = {
       'Wieder das Standardsymbol. Eine Fernbedienung im Ruhezustand erhält es beim Aufwachen.',
     save_failed: 'Symbol konnte nicht geändert werden: {error}',
     load_failed: 'Der Hub hat die Symbole nicht gesendet: {error}',
+  },
+  device_groups: {
+    title: 'Gerätegruppen',
+    hint: 'Eine Gruppe ist eine Zeile in der Geräteliste dieser Fernbedienung und zeigt beim Öffnen ihre Geräte. Auch Home-Assistant-Geräte können in eine Gruppe.',
+    unsupported:
+      'Die Software dieser Fernbedienung ist zu alt, um Gruppen anzuzeigen. Aktualisieren Sie zuerst die Fernbedienung.',
+    add: 'Gruppe hinzufügen',
+    empty: 'Keine Geräte',
+    full: 'Eine Fernbedienung kann {max} Gruppen haben.',
+    name: 'Name',
+    name_missing: 'Geben Sie einen Namen ein.',
+    name_long: 'Dieser Name ist zu lang für die Fernbedienung. Kürzen Sie ihn.',
+    name_invalid: 'Der Name darf weder < noch > enthalten.',
+    name_taken: 'Eine andere Gruppe hat diesen Namen.',
+    icon: 'Symbol',
+    icon_first: 'Symbol des ersten Geräts',
+    use: 'Dieses Symbol verwenden',
+    devices: 'Geräte',
+    in_other: 'Jetzt in {name}',
+    delete_title: '{name} löschen?',
+    delete_message: 'Die Geräte bleiben auf dem Hub und stehen wieder in der Geräteliste.',
+  },
+  remote_hidden: {
+    title: 'Auf dieser Fernbedienung ausgeblendet',
+    hint: 'Diese Fernbedienung listet sie nicht auf. Die anderen zeigen sie weiter, und die Tasten dieser Fernbedienung funktionieren weiterhin.',
+    devices: 'Ausgeblendete Geräte',
+    activities: 'Ausgeblendete Aktivitäten',
+    none: 'Keine',
+    message: 'Wählen Sie aus, was diese Fernbedienung nicht auflisten soll.',
   },
   errors: {
     generic: 'Etwas ist schiefgelaufen: {error}',

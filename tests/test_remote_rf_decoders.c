@@ -425,6 +425,14 @@ int main(void) {
     raw_remote[2] = 0x11;
     CHECK(!rf_is_valid_frame(raw_remote, sizeof(raw_remote)), "rf_is_valid_frame() takes sub-ID 0x11");
     raw_remote[2] = RF_SUBID_HUB;
+    uint8_t swipe_remote[32] = {0x20, 0x01, RF_SUBID_HUB, 0x01, 0x48,
+                               RF_MSG_ACT_SWIPE_ORDER, RF_FLAG_STREAM, 0x01, 0x21};
+    uint8_t swipe_hub[30] = {RF_SUBID_HUB, 0x01, 0x48,
+                            RF_MSG_ACT_SWIPE_ORDER, RF_FLAG_STREAM, 0x01, 0x21};
+    CHECK(rf_is_valid_frame(swipe_remote, sizeof(swipe_remote)),
+          "the remote report drops a streamed swipe-order frame");
+    CHECK(rf_is_valid_frame(swipe_hub, sizeof(swipe_hub)),
+          "the short report drops a streamed swipe-order frame");
     bi[0] = 250; /* no such button */
     last_ack(NULL);
     hub(RF_MSG_BUTTON_ICON, RF_FLAG_ACK_REQ, bi, sizeof(bi));
@@ -817,13 +825,14 @@ int main(void) {
     send_version_report_rf();
     {
         uint8_t r[64];
-        int caps9 = -1, p7 = -1, fork = -1;
+        int caps9 = -1, caps13 = -1, p7 = -1, fork = -1;
         ssize_t n;
         while ((n = recv(s_hub, r, sizeof(r), MSG_DONTWAIT)) > 0)
-            if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; fork = r[7 + RF_CAP_FORK_BYTE]; }
+            if (n >= 32 && r[0] == 0x20 && r[5] == RF_MSG_VERSION_REPORT) { caps9 = r[16]; p7 = r[14]; caps13 = r[20]; fork = r[7 + RF_CAP_FORK_BYTE]; }
         CHECK(caps9 >= 0 && caps9 == (RF_CAP9_DEVICE_ICONS | RF_CAP9_STEP_STATE | RF_CAP9_RECEIVER | RF_CAP9_HA_LIGHT_COLOR | RF_CAP9_HA_OWN_ORDER | RF_CAP9_HA_CLIMATE | RF_CAP9_ACT_PAGES | RF_CAP9_ACT_APPS), "version report payload[9] 0x%02X: every bit this remote knows", caps9);
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_PAGES), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_PAGES", caps9);
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_APPS), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_APPS", caps9);
+        CHECK(caps13 >= 0 && (caps13 & RF_CAP13_DEV_GROUPS), "version report payload[13] 0x%02X lacks RF_CAP13_DEV_GROUPS", caps13);
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
         CHECK(fork == rf_fork_caps_byte(RF_CAP_FORK_MASK), "payload[24] 0x%02X: the fork's own capabilities", fork);
     }

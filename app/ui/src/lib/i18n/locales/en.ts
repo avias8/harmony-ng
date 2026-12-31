@@ -218,8 +218,7 @@ const en = {
     amount_hint: 'In steps of {step}, up to {max} {unit}, from the value the device has then.',
     by_range:
       'A number up to {max} {unit}, more than 0. Until then it is saved without a value, and the Hub sends nothing.',
-    no_by:
-      'Home Assistant does not offer steps for this command right now. The Hub sends nothing until it does.',
+    no_by: 'This command does not offer steps right now. The Hub sends nothing until it does.',
   },
   device_new: {
     add: 'Add device',
@@ -640,7 +639,7 @@ const en = {
     token_kept:
       'The Hub could not delete the previous access token of this app: an admin can revoke it in Users and access.',
     web_only:
-      'This page talks only to the Hub that serves it. To use another Hub, open its own address or the Harmony-NG app.',
+      'This page talks only to the Hub that serves it. Choosing another Hub opens its own page.',
   },
   scan: {
     title: 'On this network',
@@ -653,6 +652,9 @@ const en = {
       other: '{checked} of {total} addresses checked · {count} Hubs found',
     },
     none: 'No Hub found. Check that it is on, or enter its address.',
+    none_other:
+      'No other Hub found. Check that it is on, on the same network, and that its Discovery is on.',
+    failed: 'The Hub could not search the network.',
     cancelled: 'Search stopped.',
     add: 'Add',
     add_named: 'Add {name}',
@@ -1079,6 +1081,7 @@ const en = {
     matter_help: 'Choose a button, then set its automation in your home app.',
     matter_unavailable:
       'Check that the Matter bridge is running and has remote buttons, then reopen the remote.',
+    clear_keeps_lists: 'The device groups and the hidden devices and activities stay.',
     no_remote_paired:
       'No remote is paired with the Hub. You can still set up the keys of any slot: a remote paired there later uses them.',
     no_buttons: 'No keys mapped.',
@@ -1102,6 +1105,7 @@ const en = {
     copy_mappings: 'Button map',
     copy_settings: 'Remote settings',
     copy_settings_detail: 'Brightness, timeout, theme and the other settings of that remote.',
+    copy_lists: "With the device groups and what that remote hides, in place of this one's.",
     copy_screenless:
       'This remote has no screen: its copy leaves out screen buttons, favourites, gestures and device pages.',
     copy_nothing: 'Choose what to copy.',
@@ -1154,12 +1158,14 @@ const en = {
     view_buttons: 'Buttons',
     view_devices: 'Devices',
     numpad: 'Number pad',
-    numpad_hint: "A page of the activity's screen: on the remote, swipe left on it.",
+    numpad_hint: 'Use horizontal swipes to reach the number pad on the remote.',
     numpad_on: 'Number pad in this activity',
     numpad_off_remote: "Off in the remote's settings, for every activity.",
     start_page: 'Opens on',
+    swipe_order: 'Swipe order',
+    swipe_order_hint: 'Unavailable pages are skipped.',
     start_page_hint:
-      'The page the activity starts on. Swipes keep their order (commands, number pad, favourites); a page that is off or empty opens the commands.',
+      'The page the activity starts on. A page that is off or empty opens the commands.',
     start_page_commands: 'Commands',
     start_page_numpad: 'Number pad',
     start_page_favorites: 'Favourites',
@@ -1960,7 +1966,6 @@ const en = {
     layout_list: 'List',
     layout_grid: 'Grid',
     layout_carousel: 'Carousel',
-    layout_locked: 'A list while the button map has navigation keys',
     font_size: 'Text size',
     font_normal: 'Normal',
     font_large: 'Large',
@@ -3425,6 +3430,15 @@ const en = {
     fail_cert_name: 'The broker’s certificate is for another address than the one above.',
     fail_clock:
       'The Hub’s clock is not set yet, so it cannot check the certificate. It tries again by itself.',
+    command_role: 'Commands from MQTT may',
+    command_role_admin: 'Do everything',
+    command_role_user: 'Do only what a user can',
+    command_role_hint:
+      'A user controls devices and activities, not the Hub’s settings. The Home Assistant entities that need more are removed.',
+    trust_hint_user:
+      'Anyone who can publish to the broker can use the devices and activities, and the connection is not encrypted: use a broker on a trusted network.',
+    trust_hint_user_tls:
+      'Anyone who can publish to the broker can use the devices and activities: give accounts only to people and devices you trust.',
   },
   ha: {
     title: 'Home Assistant',
@@ -4198,7 +4212,7 @@ const en = {
     quota: '{count} / {maxCount} icons · {usedKb} / {maxKb} KB',
     limits_title: 'Storage limits',
     limits_flash_note:
-      'Internal flash uses fixed safe limits (16 KB per icon, 128 icons, 512 KB total). Enable USB storage to customize them.',
+      'Internal flash uses fixed safe limits (16 KB per icon, 128 icons, 512 KB total). Boot from a USB stick to customize them.',
     limits_rf_note:
       'Icons larger than 16 KB work in the web app, but RF remotes only accept icons up to 16 KB.',
     limits_usb_free: 'USB storage free: {freeMb} MB',
@@ -4284,6 +4298,34 @@ const en = {
     reset_done: 'Standard icon back. A remote that is asleep gets it when it wakes.',
     save_failed: 'Could not change the icon: {error}',
     load_failed: 'The Hub did not send the icons: {error}',
+  },
+  device_groups: {
+    title: 'Device groups',
+    hint: 'A group is one row in this remote’s device list, and its devices are listed when you open it. Home Assistant devices can be in a group too.',
+    unsupported: 'This remote’s software is too old to show groups. Update the remote first.',
+    add: 'Add group',
+    empty: 'No devices',
+    full: 'A remote can have {max} groups.',
+    name: 'Name',
+    name_missing: 'Enter a name.',
+    name_long: 'This name is too long for the remote. Shorten it.',
+    name_invalid: 'The name cannot contain < or >.',
+    name_taken: 'Another group has this name.',
+    icon: 'Icon',
+    icon_first: 'Icon of the first device',
+    use: 'Use this icon',
+    devices: 'Devices',
+    in_other: 'Now in {name}',
+    delete_title: 'Delete {name}?',
+    delete_message: 'Its devices stay on the Hub and go back to the device list.',
+  },
+  remote_hidden: {
+    title: 'Hidden on this remote',
+    hint: 'The remote does not list these. The other remotes still do, and the keys of this one keep working.',
+    devices: 'Hidden devices',
+    activities: 'Hidden activities',
+    none: 'None',
+    message: 'Tick what this remote should not list.',
   },
   errors: {
     generic: 'Something went wrong: {error}',

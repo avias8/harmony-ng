@@ -347,6 +347,7 @@ void rf_perform_unpair_cleanup(bool notify_hub) {
     g_activity_count = 0;
     g_rf_activity_count = 0;
     g_rf_act_page_count = 0;
+    g_rf_dev_group_count = 0;
     g_rf_device_count = 0;
     g_rf_dev_cmd_count = 0;
     reset_rf_dev_layouts();
@@ -1041,7 +1042,7 @@ void send_version_report_rf(void) {
     payload[10] = remote_plugin_api_version();
     payload[11] = remote_theme_api_version();
     payload[12] = (uint8_t)(MAX_RF_ACTIVITIES <= 255 ? MAX_RF_ACTIVITIES : 255);
-    payload[13] = RF_CAP13_OPEN_PAGE | RF_CAP13_TOUCH_KEYS;
+    payload[13] = RF_CAP13_OPEN_PAGE | RF_CAP13_TOUCH_KEYS | RF_CAP13_DEV_GROUPS | RF_CAP13_ACT_SWIPE_ORDER;
     /* payload[24]: this fork's own capabilities (rf_proto.h) */
     payload[RF_CAP_FORK_BYTE] = rf_fork_caps_byte(RF_CAP_FORK_MASK);
     rf_build_frame(&f, g_remote_slot, RF_MSG_VERSION_REPORT, ++g_tx_seq, 0, payload, sizeof(payload));

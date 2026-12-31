@@ -165,6 +165,7 @@ typedef struct {
     uint16_t icon_id;
     uint8_t dev_count;            /* devices the activity uses, from RF_MSG_ACT_DEVICES_CHUNK */
     uint8_t devs[MAX_RF_DEVICES]; /* indexes into g_rf_devices */
+    uint8_t swipe_order;          /* packed RF_ACT_PAGE_* order, 0 for the stock order */
     uint8_t ui_flags;             /* RF_ACT_FLAG_* | RF_ACT_START_* */
     uint16_t nav_keys[RF_NAV_ROLE_COUNT]; /* its physical navigation keys (RF_ACT_FLAG_NAV_KEYS), 0 none */
     char start_app[RF_PLUGIN_ID_MAX + 1]; /* the app it opens with (RF_MSG_ACT_APP), "" none */
@@ -342,6 +343,10 @@ typedef struct { char name[RF_ACT_PAGE_NAME_SIZE]; uint32_t activities; } rf_act
 extern rf_act_page_t g_rf_act_pages[RF_ACT_PAGES_MAX];
 extern int g_rf_act_page_count;
 extern const char *g_home_page_names[RF_ACT_PAGES_MAX]; /* of activity_item_t.page, with pages of the Hub */
+/* The Hub's groups of the device list (RF_MSG_DEV_GROUP), those with a device here; index: the group's place */
+typedef struct { char name[RF_DEV_GROUP_NAME_SIZE]; uint32_t devices; uint16_t icon_id; } rf_dev_group_t;
+extern rf_dev_group_t g_rf_dev_groups[RF_DEV_GROUPS_MAX];
+extern int g_rf_dev_group_count;
 extern rf_device_t g_rf_devices[MAX_RF_DEVICES];
 extern int g_rf_device_count;
 extern rf_dev_cmd_t g_rf_dev_cmds[MAX_RF_DEV_CMDS];
@@ -612,8 +617,6 @@ bool nav_keys_local_view(void);
 /* whether the context has navigation keys of its own (the old switch counts): the screen then
  * shows a selection the keys move */
 bool nav_keys_active(void);
-/* whether any context has navigation keys: the home layout is then the list */
-bool nav_keys_lock_list(void);
 /* The name of a physical key (RF code) as the remote shows it in "Press ... to confirm" */
 const char *nav_key_label(uint16_t rf_code);
 /* the page the running activity opens on, RF_ACT_START_* (startPage in the remote map); the
@@ -621,6 +624,7 @@ const char *nav_key_label(uint16_t rf_code);
 uint8_t activity_start_page(void);
 /* the app the running activity opens with (startApp in the remote map), "" none */
 const char *activity_start_app(void);
+uint8_t activity_swipe_order(void);
 bool activity_favorites_enabled(void);
 bool activity_favorites_icon_only(void);
 int get_active_btn_count(uint8_t ctype);
