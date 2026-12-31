@@ -899,6 +899,8 @@ const fr: Catalog = {
     remote_learned_item: 'Télécommande {slot}, {time}',
     remote_learned_use: 'Utiliser',
     remote_learned_refresh: 'Actualiser',
+    remote_learned_none:
+      'Aucun pour l’instant. Une télécommande à écran peut apprendre des codes : ouvrez-y Paramètres > Système > Apprendre infrarouge.',
     learn_hint:
       'Tenez la télécommande à 5 à 8 cm du Hub, appuyez sur Apprendre, puis une fois sur la touche.',
     learn_start: 'Apprendre',

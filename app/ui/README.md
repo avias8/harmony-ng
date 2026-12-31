@@ -43,9 +43,10 @@ browser download), set `E2E_BROWSER_CHANNEL=chrome`.
 The end-to-end test starts `vite preview` on port 4173 itself, so run `npm run build` before
 `npm run test:e2e`.
 
-`tests/e2e/a11y.spec.ts` runs axe-core on the four tabs and their main sub-pages, in Light and
-Dark at 360 and 1440 px, against a Hub that answers with the unit test fixtures
-(`tests/e2e/support/a11y-hub.ts`). It fails on a critical or serious WCAG 2.2 A or AA violation.
+`tests/e2e/a11y.spec.ts` runs axe-core on the four tabs and their main sub-pages, in every theme
+at 360 and 1440 px, against a Hub that answers with the unit test fixtures
+(`tests/e2e/support/a11y-hub.ts`). On a pull request, CI checks 1440 px in Light only. It fails on
+a critical or serious WCAG 2.2 A or AA violation.
 
 ## Contract check against a real Hub
 

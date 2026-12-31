@@ -889,6 +889,8 @@ const nl: Catalog = {
     remote_learned_item: 'Afstandsbediening {slot}, {time}',
     remote_learned_use: 'Gebruiken',
     remote_learned_refresh: 'Vernieuwen',
+    remote_learned_none:
+      'Nog geen. Een afstandsbediening met scherm kan codes leren: open daarop Instellingen > Systeem > Infrarood leren.',
     learn_hint:
       'Houd de afstandsbediening 5 tot 8 cm van de Hub, druk op Leren en dan één keer op de toets.',
     learn_start: 'Leren',
