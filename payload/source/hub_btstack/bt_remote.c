@@ -1893,8 +1893,10 @@ bool bt_remote_keyboard_consumer(const bd_addr_t src_addr, uint16_t usage) {
         }
     }
 
-    /* Priority 3: raw BT HID Consumer Control fallback to target keyboard host */
-    uint16_t cid = kbd_cc_media_cid(keyboard, act_id);
+    /* Priority 3: raw BT HID Consumer Control fallback to target keyboard host.
+     * Never silently forward Consumer Power (0x0030) so a mislabeled padlock/power key cannot
+     * power off a device out from under the running Harmony activity unless explicitly mapped. */
+    uint16_t cid = usage != 0x0030 ? kbd_cc_media_cid(keyboard, act_id) : 0;
     if (cid) {
         uint8_t report[4] = {0xa1, 0x02, (uint8_t)(usage & 0xff), (uint8_t)(usage >> 8)};
         bt_hid_send_report(cid, report, sizeof(report));

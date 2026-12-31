@@ -288,7 +288,7 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
             char amsg[96];
             snprintf(amsg, sizeof(amsg), "Classic HID keyboard SDP attr=0x%04x len=%u",
                      (unsigned)attr_id, (unsigned)attr_len);
-            log_msg(amsg);
+            hub_bt_log_debug(amsg);
         }
         if (attr_id == BLUETOOTH_ATTRIBUTE_HID_DESCRIPTOR_LIST && attr_len <= CLASSIC_KBD_SDP_ATTR_MAX) {
             if (offset == 0) {

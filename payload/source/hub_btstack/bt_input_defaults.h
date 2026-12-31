@@ -289,14 +289,15 @@ static cJSON *keyboard_default_binding(const char *btn, const char *act_id) {
         { "home",         { "Home", "Menu", NULL } },
         { "back",         { "Back", "Menu", "Return", "Exit", NULL } },
         { "play_pause",   { "PlayPause", "Play", "Pause", NULL } },
-        { "next_track",   { "NextTrack", "SkipForward", "Next", "FastForward", NULL } },
-        { "prev_track",   { "PreviousTrack", "SkipBackward", "Previous", "Rewind", NULL } },
+        { "next_track",   { "SkipForward", "NextTrack", "Next", "FastForward", NULL } },
+        { "prev_track",   { "SkipBack", "SkipBackward", "PreviousTrack", "Previous", "Rewind", NULL } },
         { "fast_forward", { "FastForward", "SkipForward", NULL } },
         { "rewind",       { "Rewind", "SkipBackward", NULL } },
         { "stop",         { "Stop", "Pause", NULL } },
         { "assistant",    { "Siri", "Search", "VoiceSearch", NULL } },
         { "search",       { "Search", "Siri", "VoiceSearch", NULL } },
         { "lock",         { "Screensaver", "Sleep", NULL } },
+        { "power",        { "Screensaver", NULL } },
     };
     static cJSON *def_obj;
     if (!def_obj) {
