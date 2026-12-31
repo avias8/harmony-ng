@@ -278,11 +278,11 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
     UNUSED(channel);
     UNUSED(size);
     uint8_t ev = hci_event_packet_get_type(packet);
-    if (ev == SDP_EVENT_QUERY_ATTRIBUTE_BYTE) {
-        uint16_t attr_id = sdp_event_query_attribute_byte_get_attribute_id(packet);
-        uint16_t attr_len = sdp_event_query_attribute_byte_get_attribute_length(packet);
-        uint16_t offset = sdp_event_query_attribute_byte_get_data_offset(packet);
-        uint8_t data = sdp_event_query_attribute_byte_get_data(packet);
+    if (ev == SDP_EVENT_QUERY_ATTRIBUTE_VALUE) {
+        uint16_t attr_id = sdp_event_query_attribute_value_get_attribute_id(packet);
+        uint16_t attr_len = sdp_event_query_attribute_value_get_attribute_length(packet);
+        uint16_t offset = sdp_event_query_attribute_value_get_data_offset(packet);
+        uint8_t data = sdp_event_query_attribute_value_get_data(packet);
         if (offset == 0) {
             char amsg[96];
             snprintf(amsg, sizeof(amsg), "Classic HID keyboard SDP attr=0x%04x len=%u",
@@ -321,6 +321,10 @@ static void ckbd_sdp_cb(uint8_t packet_type, uint16_t channel, uint8_t *packet, 
                      status);
             log_msg(msg);
         }
+    } else {
+        char emsg[96];
+        snprintf(emsg, sizeof(emsg), "Classic HID keyboard: SDP event 0x%02x", (unsigned)ev);
+        log_msg(emsg);
     }
 }
 
@@ -539,7 +543,7 @@ void bt_classic_keyboard_pair_start(const bd_addr_t target_addr, bool has_addr) 
 }
 
 void bt_classic_keyboard_connect(void) {
-    if (!ckbd_have || ckbd_cid || ckbd_pairing) return;
+    if (!ckbd_have || ckbd_cid || ckbd_pairing || g_host_connecting) return;
     uint16_t cid = 0;
     uint8_t status = hid_device_connect(ckbd_addr, &cid);
     char msg[96];
