@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 use std::net::{IpAddr, ToSocketAddrs};
 use zeroize::{Zeroize, Zeroizing};
 
+mod http_identity;
 pub mod mdns;
 pub mod ram;
 mod vault;
@@ -205,7 +206,10 @@ pub struct Target {
 impl Target {
     pub fn select(host: &str, chosen: Option<&mdns::FoundHub>) -> Result<Self, Error> {
         let ip = local_address(host)?;
-        Self::from_probe(ip, chosen, mdns::identity(ip))?.check_hostname(host)
+        // By address first: it works wherever the Hub can be reached. mDNS knows a Hub
+        // with sign-in on, which does not say who it is over HTTP.
+        let live = http_identity::identity(ip).or_else(|| mdns::identity(ip));
+        Self::from_probe(ip, chosen, live)?.check_hostname(host)
     }
     // Some clients select a discovery entry by ID before resolving its
     // hostname. Resolve once and verify both inputs against the live peer.
@@ -262,12 +266,13 @@ impl Target {
                 unit: Some(hub.id),
             });
         }
-        if chosen.is_some() {
-            return Err(Error::Changed);
-        }
+        // No answer is not a different Hub. One with sign-in on names itself only
+        // over mDNS, which it answers directly only on its own link, so on another
+        // subnet it can be listed through a relay and stay silent here. Continue
+        // without an identity, as for a typed address: nothing saved is offered or kept.
         Ok(Self {
             address,
-            name: "Manual Hub".into(),
+            name: chosen.map_or_else(|| "Manual Hub".into(), |h| display_name(&h.name)),
             unit: None,
         })
     }
