@@ -133,9 +133,7 @@ class TestInitBtReattach(unittest.TestCase):
         calls = self.calls.read_text() if self.calls.exists() else ""
         self.assertIn("killall -9 hub_btstack", calls)
         self.assertIn("killall -9 hciattach", calls)
-        # The key file exists, so the boot set-up ran and the chip talks at 115200. It is reset first,
-        # whatever hciattach left of its link
-        self.assertLess(calls.index("reset 115200"), calls.index("bccmd"))
+        # A stale key file cannot tell us the current baud. The second probe answered.
         self.assertIn("bccmd -t bcsp -b 115200 psload -r", calls)
         self.assertIn("hciconfig hci0 sspmode 1", calls)
         self.assertIn("hciattach ttyS0 bcsp", calls)
@@ -164,7 +162,7 @@ class TestInitBtReattach(unittest.TestCase):
         self.assertIn("&0x0001 = 0x33 0x4455 0x22 0x0011\n", pskeys_file.read_text())
         calls = self.calls.read_text()
         # buildname answered at 38400: the chip is in its power-on state
-        self.assertIn("bccmd -t bcsp -b 38400 psload -r", calls)
+        self.assertIn("bccmd -t bcsp psload -r", calls)
         self.assertNotIn("-b 115200 psload", calls)
 
     def test_missing_key_file_gets_basic_settings(self):
@@ -191,7 +189,7 @@ class TestInitBtReattach(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(set(filter(None, pskeys.read_text().splitlines())), common | own)
                 self.assertIn("(stock firmware) is missing, starting with the basic settings", log.read_text())
-                self.assertIn("bccmd -t bcsp -b 38400 psload -r", self.calls.read_text())
+                self.assertIn("bccmd -t bcsp psload -r", self.calls.read_text())
 
     def test_unknown_or_silent_chip_is_logged(self):
         """No key file for the chip's build, or no answer from it: the log says which."""
