@@ -13,6 +13,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
 import publish_ota  # noqa: E402
+from ota_bundle_fixture import remote_build  # noqa: E402
 
 
 class TestPublishOtaLocales(unittest.TestCase):
@@ -43,10 +44,12 @@ class TestPublishOtaLocales(unittest.TestCase):
                 encoding="utf-8",
             )
             out = t / "out"
+            arm = remote_build(t)
             with mock.patch.object(publish_ota, "LOCALES_SEARCH_PATHS", [locales_src]), \
                  mock.patch.object(publish_ota, "WWW_SEARCH_PATHS", [t / "no_www"]), \
                  mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [t / "no_mips"]), \
-                 mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [t / "no_arm"]), \
+                 mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
+                 mock.patch.object(publish_ota, "REPO_ROOT", t), \
                  mock.patch.object(publish_ota, "build_platform", return_value="v4"):
                 publish_ota.package_ota(out, "4.2.0")
 
