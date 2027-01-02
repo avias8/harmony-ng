@@ -23,21 +23,49 @@ struct HarmonyVision: App {
         }
         .defaultSize(width: 1160, height: 760)
         .windowResizability(.contentMinSize)
+        .defaultWindowPlacement { _, context in
+            // Reopened from the compact remote, it must not land on top of it.
+            if let remote = context.windows.first(where: { $0.id == "remote" }) { WindowPlacement(.leading(remote)) }
+            else { WindowPlacement(.none) }
+        }
 
         // A small remote to leave beside the couch while other apps stay open.
-        // The fixed value brings an open remote forward instead of adding a second one.
-        WindowGroup(id: "remote", for: String.self) { _ in
+        // One value per run brings an open remote forward instead of adding a second one.
+        WindowGroup(id: "remote", for: String.self) { $run in
             CompactRemote()
+                .modifier(ThisRunOnly(run: run))
                 .alert("Harmony-NG", isPresented: alert(shown: !hub.mainWindowOpen)) { Button("OK") {} }
                     message: { Text(hub.problem ?? "") }
                 .environmentObject(hub)
         }
+        .openedOnlyOnRequest()
         .defaultSize(width: 460, height: 640)
         .windowResizability(.contentSize)
         .defaultWindowPlacement { _, context in
             if let main = context.windows.first(where: { $0.id == "main" }) { WindowPlacement(.trailing(main)) }
             else { WindowPlacement(.none) }
         }
+    }
+}
+
+private extension Scene {
+    /// Stops the system from bringing a window of the last run back beside the main one at launch.
+    /// visionOS 2 has no way to ask for this, so there only `ThisRunOnly` applies.
+    func openedOnlyOnRequest() -> some Scene {
+        if #available(visionOS 26.0, *) { return restorationBehavior(.disabled) }
+        return self
+    }
+}
+
+/// Closes a remote the system brought back from an earlier run. restorationBehavior only covers
+/// windows opened since it was added, so the first launch after an update still restores one.
+private struct ThisRunOnly: ViewModifier {
+    static let current = UUID().uuidString
+    let run: String?
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.onAppear { if let run, run != Self.current { dismiss() } }
     }
 }
 
@@ -140,6 +168,7 @@ private struct RoomBar: View {
     @EnvironmentObject var hub: Session
     @Environment(\.openWindow) private var openWindow
     @State private var details = false
+    @State private var confirming = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -158,18 +187,25 @@ private struct RoomBar: View {
             .buttonStyle(.borderless)
             .accessibilityHint("Show Hub details")
             .popover(isPresented: $details) { HubDetails() }
-            .onAppear { if Session.previewing("-compact") { openWindow(id: "remote", value: "remote") } }
+            .onAppear { if Session.previewing("-compact") { openWindow(id: "remote", value: ThisRunOnly.current) } }
             if hub.working { ProgressView().controlSize(.small) }
             Divider().frame(height: 32)
             Button("Open compact remote", systemImage: "rectangle.portrait.on.rectangle.portrait") {
-                openWindow(id: "remote", value: "remote")
+                openWindow(id: "remote", value: ThisRunOnly.current)
             }
             .labelStyle(.iconOnly)
             .help("Open a compact remote")
-            Button("Power off", systemImage: "power", role: .destructive) { hub.switchActivity(nil) }
+            Button("Power off", systemImage: "power", role: .destructive) { confirming = true }
                 .labelStyle(.iconOnly)
                 .help("Power off")
                 .disabled(hub.working || hub.offline || hub.current?.state != 2)
+                // One stray tap beside the compact remote button must not turn the room off.
+                .confirmationDialog("Turn everything off?", isPresented: $confirming, titleVisibility: .visible) {
+                    Button("Power off", role: .destructive) { hub.switchActivity(nil) }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("This ends \(hub.running?.name ?? "the activity") and turns off its devices.")
+                }
         }
         .padding(.horizontal, 22).padding(.vertical, 12)
         // The bar overlaps the window, so it can't keep growing. Hub details repeats its text in full.
@@ -323,7 +359,8 @@ private struct ActivityGrid: View {
                             if active && !hub.offline { Circle().fill(Color.connected).frame(width: 8, height: 8) }
                             Text(starting ? "Starting…" : active ? activeText : devices(activity))
                         }
-                        .font(.subheadline).foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(active || starting ? .primary : .secondary)
                     }
                     .padding(20)
                     .frame(maxWidth: .infinity, minHeight: 168, alignment: .leading)

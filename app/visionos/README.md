@@ -51,7 +51,7 @@ live sends, first-time PS3 registration, logout and recent Hub management.
   after you let go.
 - The bar below the window shows the Hub and the running activity. Select the Hub name for
   its address, firmware and memory, to refresh, or to switch Hubs. The next button opens a
-  compact remote in its own window. The last one powers off the current activity.
+  compact remote in its own window. The last one powers off the current activity, after asking.
 - Remotes shows RF handsets and PS3 Blu-ray remote status. Pairing requires Hub
   Bluetooth, the BD input bridge and admin access if authentication is enabled.
   Hold START and ENTER until the light blinks, select Pair and keep holding until

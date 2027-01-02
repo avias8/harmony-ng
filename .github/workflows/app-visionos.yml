@@ -38,11 +38,12 @@ jobs:
           xcodebuild -version
           swift test --scratch-path "$RUNNER_TEMP/vision-tests"
 
+      # Signed for this machine only: without a signature the app cannot open its Keychain.
       - name: Build for the simulator
         run: |
           xcodebuild -project HarmonyVision.xcodeproj -scheme HarmonyVision -configuration Debug \
             -destination 'generic/platform=visionOS Simulator' -derivedDataPath "$RUNNER_TEMP/vision" \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build
 
       # Uses a fictional Hub on loopback. A runner without a visionOS simulator still checks the build.
       - name: Take a picture of each page
