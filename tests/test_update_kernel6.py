@@ -2134,6 +2134,7 @@ room_hint() { :; }
 kpkg_hint() { :; }
 plugins_to_ram() { return 1; }
 plugins_back() { :; }
+drop_slab_caches() { :; }
 gzip() { return 1; }
 plugins_to_ram() { return 1; }
 """ + fault + '\ninstall_room_check pkg\n'

@@ -36,17 +36,9 @@ cJSON *config_store_devices_copy(void) {
     free(txt);
     return obj;
 }
-/* No sharing here: a snapshot is a tree of its own */
-const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
-    cJSON *root = config_store_devices_copy();
-    *snap = (cfg_snap_t *)root;
-    return root;
-}
+/* config_store_devices_acquire / config_store_release live in plugin_update_cases.h. */
+const cJSON *config_store_devices_acquire(cfg_snap_t **snap);
 const cJSON *config_store_devices_acquire_now(cfg_snap_t **snap) { return config_store_devices_acquire(snap); }
-void config_store_release(cfg_snap_t **snap) {
-    cJSON_Delete((cJSON *)*snap);
-    *snap = NULL;
-}
 
 static void write_file(const char *path, const char *text, int exec) {
     FILE *f = fopen(path, "w");
