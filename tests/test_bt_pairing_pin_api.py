@@ -157,6 +157,7 @@ def main():
                 check(st == 400, "keepBond %r: 400" % (bad,), str(st))
             time.sleep(0.3)
             sent = sent_since(log_path, mark)
+            sent.extend(s.split("\n", 1)[1].strip() for s in fake.take_cmds() if s.startswith("pair_req "))
             check("pair_host_on keep_bond=1 Gamepad" in sent, "keepBond true sends keep_bond=1", str(sent))
             check("pair_host_on Plain" in sent, "keepBond false keeps the old line", str(sent))
             check("pair_host_on profile=keyboard pages=kbd+media+mouse keep_bond=0 keep_bond=x Pad" in sent,
