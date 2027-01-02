@@ -283,7 +283,7 @@ describe('packCatalogs()', () => {
     };
     const expectedHash = keysHashOf(keysOf(en));
     expect(index.keysHash).toBe(expectedHash);
-    expect(Object.keys(index.locales)).toEqual(['de', 'es', 'fr', 'it', 'nb', 'nl', 'nn']);
+    expect(Object.keys(index.locales)).toEqual(['de', 'es', 'fr', 'he', 'it', 'nb', 'nl', 'nn']);
     expect(index.locales).not.toHaveProperty('en');
 
     const frMeta = index.locales.fr;

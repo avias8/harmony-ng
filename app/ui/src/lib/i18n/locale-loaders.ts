@@ -16,6 +16,7 @@ const bundled: Readonly<Record<string, () => Promise<{ default: Catalog }>>> = {
   nl: () => import('./locales/nl'),
   nb: () => import('./locales/nb'),
   nn: () => import('./locales/nn'),
+  he: () => import('./locales/he'),
 };
 
 export function loadBundledLocale(code: string): Promise<{ default: Catalog }> | null {

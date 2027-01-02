@@ -50,19 +50,6 @@ export const LOCALE_STORAGE_KEY = 'locale';
  */
 type Origin = 'pick' | 'browser' | 'startup';
 
-/** One lazy loader per catalogue; Vite turns each into its own chunk. */
-const loaders: Record<Locale, () => Promise<{ default: Catalog }>> = {
-  en: () => import('./locales/en'),
-  de: () => import('./locales/de'),
-  es: () => import('./locales/es'),
-  fr: () => import('./locales/fr'),
-  it: () => import('./locales/it'),
-  nl: () => import('./locales/nl'),
-  nb: () => import('./locales/nb'),
-  nn: () => import('./locales/nn'),
-  he: () => import('./locales/he'),
-};
-
 /** Thrown when an on-demand language pack is not yet installed on the Hub. */
 export class LocaleNotInstalledError extends Error {
   readonly code: Locale;

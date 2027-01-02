@@ -102,7 +102,7 @@ class KernelPackages(unittest.TestCase):
         """Keep the 3.1.2 space regression covered with the v4 root filesystem."""
         hub = self.repo / "hub"
         hub.mkdir()
-        for name in ("hub_daemon", "busybox", "dropbearmulti"):
+        for name in ("hub_daemon", "busybox", "dropbearmulti", "ir_protocols.bin"):
             (hub / name).write_bytes(b"fixture")
         with mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [hub]):
             files = self.publish()

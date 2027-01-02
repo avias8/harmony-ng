@@ -33,21 +33,6 @@ static int device_row_height(const rf_activity_t *act) {
     return act->dev_count <= 3 ? 40 : act->dev_count == 4 ? 34 : 30;
 }
 
-int np_matching_dev_idx(const rf_activity_t *act) {
-    if (!g_now_playing.device_id[0]) return -1;
-    if (act) {
-        for (int i = 0; i < act->dev_count && i < MAX_RF_DEVICES; i++) {
-            uint8_t di = act->devs[i];
-            if (di < g_rf_device_count && strcmp(g_rf_devices[di].id, g_now_playing.device_id) == 0)
-                return (int)di;
-        }
-    }
-    for (int i = 0; i < g_rf_device_count; i++) {
-        if (strcmp(g_rf_devices[i].id, g_now_playing.device_id) == 0) return i;
-    }
-    return -1;
-}
-
 /* The receiver's values close the media card while something plays; its row is then a row like the
  * others. The carousel's card has no page of its own, and keeps to what plays. */
 static bool card_has_sound(void) {
