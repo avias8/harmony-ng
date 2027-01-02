@@ -62,7 +62,8 @@ class TestInitBtReattach(unittest.TestCase):
         # Fake hub_btstack that terminates loop by creating harmony_stop
         hub_btstack = self.root / "data" / "harmony" / "bin" / "hub_btstack"
         hub_btstack.write_text(
-            f"#!/bin/sh\necho \"hub_btstack\" >> \"{self.calls.as_posix()}\"\ntouch \"{self.root.as_posix()}/tmp/harmony_stop\"\nexit 0\n"
+            f"#!/bin/sh\ncase \"$*\" in *--reset-chip) echo \"reset $4\" >> \"{self.calls.as_posix()}\"; exit 0 ;; esac\n"
+            f"echo \"hub_btstack\" >> \"{self.calls.as_posix()}\"\ntouch \"{self.root.as_posix()}/tmp/harmony_stop\"\nexit 0\n"
         )
         hub_btstack.chmod(0o755)
 
@@ -84,11 +85,15 @@ class TestInitBtReattach(unittest.TestCase):
     def run_supervisor(self, text_override: str | None = None) -> subprocess.CompletedProcess:
         block = text_override or bt_block()
         # Single regex substitution to rewrite root directories without nesting
-        block = re.sub(
-            r"(?<![\w./$-])/(" + DEVICE_DIRS + r")/",
-            lambda m: f"{self.root.as_posix()}/{m.group(1)}/",
-            block
-        )
+        def in_root(text: str) -> str:
+            return re.sub(
+                r"(?<![\w./$-])/(" + DEVICE_DIRS + r")/",
+                lambda m: f"{self.root.as_posix()}/{m.group(1)}/",
+                text
+            )
+        block = in_root(block)
+        (self.root / "data/harmony/bt_pskeys.sh").write_text(
+            in_root((INIT.parent / "bt_pskeys.sh").read_text(encoding="utf-8")).replace(f"#!{self.root.as_posix()}", "#!"))
         script = f'LOG="{self.root.as_posix()}/tmp/harmony-init.log"\n' + block
         return subprocess.run(["sh", "-c", script], env=self.env, capture_output=True, text=True, timeout=5)
 
@@ -333,7 +338,7 @@ class TestInitBtReattach(unittest.TestCase):
             (self.root / "tmp" / "hub_btstack.lock").touch()
         for name in ("hub_btstack", "hub_rf"):
             p = self.root / "data" / "harmony" / "bin" / name
-            p.write_text(f'#!/bin/sh\necho "{name}" >> "{self.calls.as_posix()}"\n')
+            p.write_text(f'#!/bin/sh\ncase "$*" in *--reset-chip) exit 0 ;; esac\necho "{name}" >> "{self.calls.as_posix()}"\n')
             p.chmod(0o755)
         self.make_stub("pidof", f'[ "$1" = hciattach ] && [ -f "{root}/tmp/attached" ]')
         self.make_stub("hciconfig", f'[ -f "{root}/tmp/attached" ] && echo "hci0: UP RUNNING"')

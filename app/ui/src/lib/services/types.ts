@@ -304,6 +304,8 @@ export interface BtPairingRequest {
   profile: BtProfile;
   /** `keyboard` profile only. */
   pages?: BtPage[];
+  /** Keep the local SSP bonding flag even if the host asks for none (docs/API.md 6.2). */
+  keepBond?: boolean;
 }
 
 /** A Bluetooth LE remote the last scan found (docs/API.md 6.6). */
@@ -511,6 +513,15 @@ export interface RfStatus {
   state?: string;
   connected?: boolean;
   fw_version?: string;
+  /** The Hub's radio chip; left out by older Hubs. */
+  radio_firmware?: {
+    changeable: boolean;
+    fast: boolean;
+    /** Of a change at the last start of hub_rf; empty without one. */
+    result: '' | 'done' | 'failed' | 'unknown';
+    /** After a failed change: the firmware the next start writes again; empty without one. */
+    pending?: '' | 'fast' | 'stock';
+  };
   paired?: boolean;
   rf_address?: string;
   hub_rf_address?: string;
@@ -1172,6 +1183,8 @@ export interface Device {
   btReconnectDelaySec?: number;
   /** Per-device Bluetooth HID tap hold duration (10 to 1000 ms; default 40 ms, docs/API.md 3.2). */
   btKeyHoldMs?: number;
+  /** Keep the local SSP bonding flag even if the host asks for none (docs/API.md 3.2). */
+  btKeepBond?: boolean;
   btTriggerDeviceId?: string;
   btTriggerCommandName?: string;
   /** Identity the Hub advertises to this host: Device ID SDP record and Bluetooth name (docs/API.md 3.2). */
@@ -2024,9 +2037,13 @@ export interface InstalledPlugin {
   /** Stopped on request: the watchdog leaves it stopped (docs/PLUGINS.md, Process Supervisor). */
   stopped: boolean;
   restarts: number;
+  /** Not started because no device uses it: no fault. Absent on an older Hub. */
+  unused?: boolean;
   /** False: built for another Harmony-NG or platform, so the Hub does not start it. */
   compatible: boolean;
   incompatible_reason?: string;
+  /** Its files are on the network disk, which is away: only its id is known. */
+  net_disk_away?: boolean;
   pid?: number;
   device_definition?: PluginDeviceDefinition;
   manifest?: { pairing?: PluginPairing; setup?: PluginSetup; homepage?: string; author?: string };

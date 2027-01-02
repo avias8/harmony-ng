@@ -49,6 +49,10 @@ const he: InstallerCatalog = {
     remote: 'שלט',
     remote_hint:
       'A Harmony Elite, 950, Pro 2400, Ultimate, Ultimate Home או Touch, גם עבור Hub שהותקן לפני',
+
+    usb_stick: 'הכן דיסק-און-קי לאתחול',
+    usb_stick_hint:
+      'פרמט דיסק-און-קי נשלף המחובר למחשב זה (ext4, עם קבצי Harmony-NG, הגדרות ודרייברים) כך שה-Hub יוכל לאתחל ממנו בחיבור דרך רכזת USB ממונעת או כבל OTG Y.',
   },
   steps: {
     label: 'התקנת שלבים',
@@ -59,6 +63,8 @@ const he: InstallerCatalog = {
     deploy: 'התקן את Harmony-NG',
     kernel6: 'מערכת לינוקס 6.18',
     verify: 'בדוק את ה-Hub',
+
+    usb_stick: 'דיסק-און-קי לאתחול',
   },
   steps_remote: {
     detect: 'מצא את השלט',
@@ -152,6 +158,10 @@ const he: InstallerCatalog = {
     finish: 'סיים',
     no_rollback: 'הגיבוי דולג: בלעדיו אין דרך לחזור לקושחה של Logitech ב-Hub הזה.',
     no_rollback_remote: 'גיבוי דולג: בלעדיו אין דרך לחזור לקושחה המקורית של השלט הזה.',
+
+    reconnect_network: 'חבר מחדש את הרשת שלך (Wi-Fi, Ethernet או VPN) כעת.',
+    usb_stick_ready:
+      'הדיסק-און-קי מוכן לאתחול. נתק את ה-Hub ואת הדיסק-און-קי ממחשב זה, חבר אותם יחד עם רכזת USB ממונעת או כבל OTG Y (לפחות 2A), והפעל כדי לאתחל מ-USB.',
   },
   remote: {
     open: 'התקן שלט',
@@ -305,6 +315,9 @@ const he: InstallerCatalog = {
       speed_slow:
         'חיבור USB איטי: {up} KB/s למעלה, {down} KB/s למטה. חבר את הכבל ליציאה של המחשב עצמו (לא למפצל, לתחנת עגינה או למסך), או נסה כבל נתונים אחר',
       speed: 'חיבור: {up} KB/s למעלה, {down} KB/s למטה',
+
+      network_conflict_hub: 'הרשת {interfaces} חופפת לרשת ה-USB של ה-Hub (192.168.7.x)',
+      network_conflict_remote: 'הרשת {interfaces} חופפת לרשת ה-USB של השלט (192.168.2.x)',
     },
     detect: {
       recovery_searching: 'Looking for a Hub in USB recovery, on USB and on the network',
@@ -325,6 +338,10 @@ const he: InstallerCatalog = {
       remote_hid: '{model} על USB, קושחה מקורית {version}',
       remote_http: 'שלט ברשת ה-USB שלו עם הקושחה המקורית (עדיין לא פתוחה)',
       remote_network: 'שלט ב-USB; רשת ה-USB שלה עדיין לא עונה',
+
+      waiting_disconnect: 'ממתין לניתוק {interfaces}',
+      waiting_reconnect: 'ממתין לחיבור מחדש של הרשת',
+      remote_waiting_disconnect: 'ממתין לניתוק {interfaces}',
     },
     network: {
       remote_after_root: 'רשת ה-USB של השלט עולה ברגע שהיא נפתחת',
@@ -424,7 +441,7 @@ const he: InstallerCatalog = {
       firmware_update:
         'הקושחה אינה העדכנית ביותר. להוריד ולהתקין תחילה את הקושחה הרשמית העדכנית ביותר ({version})?',
       icons:
-        '{file} לא נמצא. לבנות אותו עכשיו (בערך 1,350 אייקוני מכשירים ותרחישים, מגיבוי מרוחק במחשב זה כאשר יש כזה, אחרת מהקושחה המרוחקת של Logitech)?',
+        'הגדרות ה-Hub שלך דורשות {count} סמלים מקוריים. להוריד את קושחת השלט של Logitech כדי לחלץ ולהעביר רק את הסמלים האלה (ולא את הארכיון המלא)?',
       fallback_wifi_ssid:
         'שם רשת Wi-Fi Fallback (השאירו אותו ריק כדי לדלג עליו, עבור Ethernet בלבד)',
       fallback_wifi_password: 'סיסמת Fallback Wi-Fi (ריקה עבור רשת פתוחה)',
@@ -435,6 +452,24 @@ const he: InstallerCatalog = {
       remote_driver: 'להתקין את מנהל ההתקן של הרשת USB עבור השלט כעת? Windows מבקש זכויות מנהל.',
       remote_switch:
         'השלט מופעל מחדש במערכת Linux 6.18. שמור אותו טעון ועל כבל ה-USB שלו עד שהוא חוזר (כ-20 דקות עם הגיבוי שלו). לְהַמשִׁיך?',
+
+      icons_archive:
+        '{file} לא נמצא. לבנות אותו עכשיו (בערך 1,350 אייקוני מכשירים ותרחישים, מגיבוי מרוחק במחשב זה כאשר יש כזה, אחרת מהקושחה המרוחקת של Logitech)?',
+      network_conflict_hub:
+        'מחשב זה מחובר ל-{interfaces}, שחופפת לרשת ה-USB של ה-Hub (192.168.7.x). כיצד ברצונך להמשיך?',
+      conflict_usb: 'המשך דרך USB (נתק רשת זמנית)',
+      conflict_lan: 'עבור להתקנה דרך הרשת (LAN)',
+      network_reconnect_hub:
+        'חבר מחדש את הרשת כעת כדי שמתקין התוכנה יוכל להגיע אל ה-Hub דרך הרשת המקומית. מוכן להמתין לחיבור מחדש של הרשת?',
+      network_conflict_remote:
+        'מחשב זה מחובר ל-{interfaces}, שחופפת לרשת ה-USB של השלט (192.168.2.x). נתק רשת זו זמנית לפני שתמשיך (השאר אותה מחוברת רק אם אתה עדיין זקוק לבדיקת קושחה מקוונת). מוכן לנתק ולהמתין?',
+      usb_stick_none:
+        'לא נמצא דיסק-און-קי נשלף במחשב זה. לחבר דיסק-און-קי ולבדוק שוב? (לא מדלג על הכנת הדיסק.)',
+      usb_stick_device: 'בחר את הדיסק-און-קי למחיקה ולהכנה לאתחול Hub זה',
+      usb_stick_option: '{label}',
+      usb_stick_skip: 'דלג על הכנת דיסק-און-קי (השאר את ה-Hub על הפלאש)',
+      usb_stick_format:
+        'למחוק את כל הנתונים ב-{label} (מספר סידורי {serial}) ולהתקין עליו את מערכת האתחול של ה-Hub ‘{system}’?',
     },
     error: {
       recovery_not_found: 'No Hub in USB recovery was found within {limit} s.',
@@ -497,6 +532,18 @@ const he: InstallerCatalog = {
       remote_verify_ui: 'הממשק של השלט (remote_ui) אינו פועל.',
       remote_verify_version: 'הממשק של השלט אינו זה של המהדורה הזו.',
       remote_hub_on_usb: 'Harmony Hub נמצא ב-USB, לא בשלט.',
+
+      network_conflict: 'הרשת המתנגשת ({interfaces}) עדיין פעילה, ולכן התקן ה-USB לא נוסה שוב.',
+      network_reconnect: 'לא זוהה חיבור רשת מקומי לפני המעבר להתקנה דרך הרשת.',
+      remote_network_conflict: 'הרשת המתנגשת ({interfaces}) עדיין פעילה, ולכן השלט לא נוסה שוב.',
+      usb_stick_name: 'שם מערכת דיסק-און-קי לא תקין: {name}.',
+      usb_stick_images: 'harmony-hub-usb.uImage או harmony-hub-rootfs.sqfs חסרים בגרסה זו.',
+      usb_stick_mke2fs:
+        'mke2fs (e2fsprogs) לא נמצא במחשב זה, ולכן לא ניתן לפרמט את הדיסק-און-קי כ-ext4.',
+      usb_stick_no_uboot: 'ל-Hub זה לא מותקן U-Boot-NG, הנדרש לאתחול מדיסק-און-קי.',
+      usb_stick_missing: 'הדיסק-און-קי שנבחר אינו זמין עוד.',
+      usb_stick_seed: 'לא ניתן להעתיק את נתוני ה-Hub עבור הדיסק-און-קי.',
+      usb_stick_format: 'לא ניתן להכין את הדיסק-און-קי: {error}',
     },
     hint: {
       recovery_not_found:
@@ -564,6 +611,15 @@ const he: InstallerCatalog = {
       remote_restart: 'הפעל מחדש את השלט עם כבל USB מחובר, ואז הפעל שוב את ההתקנה.',
       remote_hub_on_usb:
         'נתק את כבל ה-USB של ה-Hub, חבר את השלט עם כבל נתונים USB ביציאה התחתונה שלו, ואז הפעל שוב את ההתקנה.',
+
+      network_conflict: 'נתק את {interfaces} (Wi-Fi, Ethernet או VPN), ואז הפעל שוב את ההתקנה.',
+      network_reconnect: 'חבר מחדש את רשת ה-Wi-Fi או ה-Ethernet שלך, ואז הפעל שוב את ההתקנה.',
+      remote_network_conflict:
+        'נתק את {interfaces} (Wi-Fi, Ethernet או VPN), ואז הפעל שוב את ההתקנה.',
+      usb_stick_images: 'השתמש בחבילת גרסה מלאה הכוללת kernel6/harmony-hub-usb.uImage.',
+      usb_stick_mke2fs:
+        'התקן את e2fsprogs (Linux/macOS) או השתמש בחבילת ההתקנה המלאה, ואז הפעל שוב.',
+      usb_stick_no_uboot: 'הפעל שוב את ההתקנה כששחזור USB (U-Boot-NG) מופעל.',
     },
     stop: {
       killed: '{tool} הסתיים באמצע הצעד שלו',
@@ -578,6 +634,16 @@ const he: InstallerCatalog = {
       remote_killed_half: '{tool} הסתיים באמצע השלב שלו: השלט עשוי להיות מותקן למחצה',
       uncut: 'אל תנתק: שלב זה אינו נקטע לעולם, עצירה ממתינה לסיומו',
       uncut_ended: 'השלב שאינו נקטע לעולם הסתיים',
+    },
+
+    usb_stick: {
+      skipped: 'הכנת דיסק-און-קי לאתחול לא נבחרה',
+      looking: 'מחפש דיסק-און-קי נשלף במחשב זה',
+      none_skipped: 'לא נבחר דיסק-און-קי; ה-Hub יישאר על זיכרון הפלאש',
+      cancelled_format: 'הפרמוט בוטל; הדיסק-און-קי לא שונה',
+      copying: 'מעתיק את הגדרות ה-Hub וקבצי הקושחה',
+      formatting: 'מפרמט את {label} כ-ext4 וכותב קבצים',
+      done: 'הדיסק-און-קי מוכן לאתחול. נתק את ה-Hub ואת הדיסק, חבר אותם יחד עם רכזת USB ממונעת או כבל OTG Y, והפעל.',
     },
   },
 };

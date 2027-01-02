@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "rf_api.h"
+#include "rf_radio_fw.h"
 #include "rf_spi.h"
 #include "rf_keymap.h"
 #include "rf_ota.h"
@@ -8,6 +9,7 @@
 #include "rf_pairing.h"
 #include "rf_config_push.h"
 #include "rf_ha.h"
+#include "rf_now_playing.h"
 #include "rf_plugin.h"
 #include "atomic_file.h"
 #include "hub_log.h"
@@ -535,12 +537,15 @@ int rf_build_status_json(char *body, size_t len, unsigned flags) {
     snprintf(ota_img, sizeof(ota_img), "%s", g_rf_ota.image);
     pthread_mutex_unlock(&g_ota_lock);
 
+    static const char *const radio_results[] = { "", "done", "failed", "unknown" };
     int blen = snprintf(body, len,
-        "{\"running\":true,\"ok\":true,\"radio_ok\":%s,\"fw_version\":\"v%d.00\",\"paired\":%s,\"rf_address\":\"%s\",\"hub_rf_address\":\"%s\",\"pairing_active\":%s,"
+        "{\"running\":true,\"ok\":true,\"radio_ok\":%s,\"fw_version\":\"v%d.00\",\"radio_firmware\":{\"changeable\":%s,\"fast\":%s,\"result\":\"%s\",\"pending\":\"%s\"},\"paired\":%s,\"rf_address\":\"%s\",\"hub_rf_address\":\"%s\",\"pairing_active\":%s,"
         "\"sync_pending\":%s,\"sync_pending_slot\":%d,\"sync_pending_diff\":\"%s\",%s\"hub_config_version\":%d,"
         "\"ota\":{\"in_progress\":%s,\"slot\":%d,\"status\":%d,\"sent_bytes\":%u,\"total_bytes\":%u,\"sent_chunks\":%u,\"total_chunks\":%u,\"error\":\"%s\",\"image\":\"%s\"},"
         "\"slots\":[",
-        g_radio_silent ? "false" : "true", g_fw_version, (g_has_paired_device || any_active) ? "true" : "false",
+        g_radio_silent ? "false" : "true", g_fw_version,
+        cc2544_fw_supported() ? "true" : "false", rf_radio_large() ? "true" : "false", radio_results[g_radio_fw_result],
+        g_radio_fw_pending < 0 ? "" : g_radio_fw_pending ? "fast" : "stock", (g_has_paired_device || any_active) ? "true" : "false",
         hub_rf_str, hub_rf_str,
         g_pairing_mode ? "true" : "false",
         sync_pending ? "true" : "false",
@@ -781,7 +786,11 @@ void *api_server_worker(void *arg) {
          * keep reading until the Content-Length body has arrived. */
         struct timeval rtv = { .tv_sec = 1, .tv_usec = 0 };
         setsockopt(cli, SOL_SOCKET, SO_RCVTIMEO, &rtv, sizeof(rtv));
-        static char buf[REQ_SEND_MAX];
+        char *buf = malloc(REQ_SEND_MAX);
+        if (!buf) {
+            close(cli);
+            continue;
+        }
         ssize_t n = read(cli, buf, REQ_MAX - 1);
         while (n > 0) {
             buf[n] = '\0';
@@ -806,6 +815,7 @@ void *api_server_worker(void *arg) {
                 ? "HTTP/1.1 413 Content Too Large\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"Request body too large\"}"
                 : "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"Request body incomplete\"}";
             write(cli, res, strlen(res));
+            free(buf);
             close(cli);
             continue;
         }
@@ -818,6 +828,15 @@ void *api_server_worker(void *arg) {
                 const char *res = "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n"
                                   "{\"error\":\"slot: 1 to 6 (0 or all for every remote where the route allows it)\",\"ok\":false}";
                 write(cli, res, strlen(res));
+            } else if (route_is(buf,"POST /api/rf/diag-start") || route_is(buf,"POST /api/rf/diag-cancel") ||
+                       route_is(buf,"GET /api/rf/diag-status") || route_is(buf,"GET /api/rf/diag-download")) {
+                char source[8]="flight", limit[8]="2";
+                query_param(buf,"source",source,sizeof(source));
+                query_param(buf,"kb",limit,sizeof(limit));
+                int src=!strcmp(source,"flight")?0:!strcmp(source,"ui")?1:!strcmp(source,"crash")?2:!strcmp(source,"kernel")?3:4;
+                int op=route_is(buf,"POST /api/rf/diag-start")?1:route_is(buf,"POST /api/rf/diag-cancel")?2:
+                       route_is(buf,"GET /api/rf/diag-download")?3:0;
+                rf_diag_api(cli,qslot,op,src,strspn(limit,"0123456789")==strlen(limit)?atoi(limit):0);
             } else if (route_is(buf, "GET /api/rf/pair") || route_is(buf, "POST /api/rf/pair")) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";
@@ -876,6 +895,39 @@ void *api_server_worker(void *arg) {
                 g_restart_requested = true;
                 const char *res = "HTTP/1.1 202 Accepted\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true,\"status\":\"restart_scheduled\"}";
                 write(cli, res, strlen(res));
+            } else if (route_is(buf, "POST /api/rf/radio-firmware")) {
+                /* changes the Hub's radio chip at the next start of hub_rf (rf_radio_fw.h) */
+                const char *payload = strstr(buf, "\r\n\r\n");
+                cJSON *req = payload ? cJSON_Parse(payload + 4) : NULL;
+                const cJSON *fast = cJSON_GetObjectItem(req, "fast");
+                cJSON *o = cJSON_CreateObject();
+                int code = 202;
+                const char *error = NULL;
+                if (!cJSON_IsBool(fast)) {
+                    code = 400;
+                    error = "fast must be true or false";
+                } else if (!cc2544_fw_supported()) {
+                    code = 409;
+                    error = "This Hub's system cannot change the radio firmware";
+                } else if (is_ota_busy()) {
+                    code = 409;
+                    error = "RF OTA in progress";
+                } else if (rf_ota_hub_updating()) {
+                    code = 409;
+                    error = "A Hub update is running or waiting for a restart";
+                } else {
+                    FILE *wish = fopen(RF_RADIO_FW_WISH, "w");
+                    bool ok = wish && fputs(cJSON_IsTrue(fast) ? "1" : "0", wish) >= 0;
+                    if (wish && fclose(wish) != 0) ok = false;
+                    if (ok) g_restart_requested = true;
+                    else { code = 500; error = "could not write " RF_RADIO_FW_WISH; }
+                }
+                cJSON_AddBoolToObject(o, "ok", !error);
+                if (error) cJSON_AddStringToObject(o, "error", error);
+                else cJSON_AddStringToObject(o, "status", "restart_scheduled");
+                rf_api_send(cli, code, o);
+                cJSON_Delete(o);
+                cJSON_Delete(req);
             } else if (route_is(buf, "GET /api/rf/pull-config") || route_is(buf, "POST /api/rf/pull-config")) {
                 if (is_ota_busy()) {
                     const char *res = "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"error\":\"RF OTA in progress\",\"ok\":false}";
@@ -901,6 +953,19 @@ void *api_server_worker(void *arg) {
                         write(cli, res, rlen);
                     }
                 }
+            } else if (route_is(buf, "POST /api/rf/now-playing")) {
+                char *body_start = strstr(buf, "\r\n\r\n");
+                cJSON *root = body_start ? cJSON_Parse(body_start + 4) : NULL;
+                int rc = root ? rf_now_playing_set_json(root) : -1;
+                cJSON_Delete(root);
+                const char *res = (rc == 0)
+                    ? "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":true}"
+                    : "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"error\":\"invalid now-playing JSON\"}";
+                write(cli, res, strlen(res));
+            } else if (route_is(buf, "GET /api/rf/media-watch")) {
+                cJSON *o = rf_now_playing_media_watch_json();
+                rf_api_write_json(cli, o);
+                cJSON_Delete(o);
             } else if (route_is(buf, "POST /api/rf/ha-state")) {
                 /* hub_daemon: Home Assistant devices whose state changed (HARMONY_RF_PROTOCOL.md
                  * 5.3, RF_MSG_HA_STATE): {"devices": [...]} as GET /api/device-state lists them,
@@ -1511,7 +1576,7 @@ void *api_server_worker(void *arg) {
                     write(cli, res, strlen(res));
                 } else {
                     int prc = picture_start(cli, slot, has_keys ? keys : "");
-                    if (prc == 1) continue;
+                    if (prc == 1) { free(buf); continue; }
                     const char *res = (prc == 0)
                         ? "HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"busy\"}"
                         : "HTTP/1.1 503 Service Unavailable\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"ok\":false,\"closed\":false,\"error\":\"no memory\"}";
@@ -1600,6 +1665,7 @@ void *api_server_worker(void *arg) {
                 write(cli, body, blen);
             }
         }
+        free(buf);
         close(cli);
     }
     close(srv);

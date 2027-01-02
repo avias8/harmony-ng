@@ -27,18 +27,24 @@ typedef struct {
     int scroll;          /* home pages or a list dragged this many pixels (carousel: sideways); positive shows the previous page or rows */
     int list_top;        /* with has_list_top: a list scrolled this many pixels down, within its ends */
     bool has_list_top;
-    int np_state;        /* RF_NP_STOPPED..RF_NP_LOADING */
-    const char *np_device;
-    const char *np_title;
-    const char *np_artist;
-    const char *np_app;
-    uint32_t np_elapsed_s;
-    uint32_t np_duration_s;
     const char *ui_state; /* reported command states (RF_MSG_UI_STATE), comma separated: "bN=on",
                              "bN=off" for button entry N, "dD.C=on" for command C of device D;
                              "on45" is on at 45 % */
     int skin;            /* the remote's skin id (0x64 the Ultimate, 0x70 the 950); 0 unknown, drawn as the Elite */
     const char *receiver; /* LEVEL/MODE/SIGNAL[/INPUT] of the running activity's last device, as if the volume keys reached it (LEVEL "muted" too) */
+    const char *np_state;
+    const char *np_device;
+    const char *np_title;
+    const char *np_artist;
+    const char *np_app;
+    int np_elapsed;
+    int np_duration;
+    int np_volume;
+    bool np_muted;
+    int np_shuffle;       /* -1 unknown, 0 off, 1 on */
+    const char *np_repeat;/* off|one|all */
+    const char *np_controls; /* comma-separated control names */
+    const char *np_cover; /* path to a local PNG copied into /tmp/media_covers/<hash>.png */
 } render_options_t;
 
 /* Loads config and assets from o->root and sets up the state o describes */

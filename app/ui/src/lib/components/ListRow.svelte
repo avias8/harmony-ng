@@ -28,6 +28,8 @@
     /** `href` leaves the app: it opens in a new tab. */
     external?: boolean;
     disabled?: boolean;
+    /** The row's click turns it on and off (a row to select): says which it is. */
+    pressed?: boolean;
     onclick?: (event: MouseEvent) => void;
   }
 
@@ -44,6 +46,7 @@
     href,
     external = false,
     disabled = false,
+    pressed,
     onclick,
   }: Props = $props();
 
@@ -121,7 +124,7 @@
       {@render content()}
     </a>
   {:else if onclick}
-    <button type="button" class="row-action" {disabled} {onclick}>
+    <button type="button" class="row-action" aria-pressed={pressed} {disabled} {onclick}>
       {@render content()}
     </button>
   {:else}

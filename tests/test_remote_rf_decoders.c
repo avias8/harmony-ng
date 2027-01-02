@@ -230,6 +230,20 @@ int main(void) {
     g_rf_fd = sv[0];
     s_hub = sv[1];
     g_remote_slot = 1;
+    g_running = true;
+    g_is_switching_activity = true;
+    rf_frame_t diag;
+    uint8_t req[] = {1, 1, 1, 0, 0, 0};
+    rf_build_frame(&diag, 2, RF_MSG_DIAG_CONTROL, 0, 0, req, sizeof req);
+    handle_hub_frame_remote(&diag);
+    CHECK(!remote_diag_busy() && g_remote_slot == 1, "another slot cannot request a log");
+    hub(RF_MSG_DIAG_CONTROL, 0, req, sizeof req);
+    CHECK(remote_diag_busy(), "own slot can request a log");
+    req[0] = 0;
+    hub(RF_MSG_DIAG_CONTROL, 0, req, sizeof req);
+    for (int i = 0; remote_diag_busy() && i < 100; ++i) usleep(10000);
+    CHECK(!remote_diag_busy(), "cancel stops a paused log");
+    g_is_switching_activity = false;
     g_rf_link_connected = true;
     g_pairing_state = 2;
     g_has_hub_config = true;
@@ -817,10 +831,10 @@ int main(void) {
     send_version_report_rf();
     uint8_t caps = 0;
     CHECK(sent_type(RF_MSG_VERSION_REPORT, &caps) && (caps & RF_CAP_DEVICE_CMDS), "version report caps 0x%02X", caps);
-    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_PLUGIN_CONTROLS |
-                                         RF_CAP_KEY_FEEDBACK) >> 16);
+    const uint8_t p7_always = (uint8_t)((RF_CAP_NAV_KEYS | RF_CAP_UI_STATE | RF_CAP_HA_DEVICES | RF_CAP_NOW_PLAYING |
+                                         RF_CAP_PLUGIN_CONTROLS | RF_CAP_KEY_FEEDBACK) >> 16);
     CHECK((s_sent_p7 & p7_always) == p7_always && !(s_sent_p7 & (uint8_t)~(p7_always | ((RF_CAP_IR_TX | RF_CAP_IR_RX) >> 16))),
-          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_PLUGIN_CONTROLS, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
+          "version report payload[7] 0x%02X: RF_CAP_NAV_KEYS, RF_CAP_UI_STATE, RF_CAP_HA_DEVICES, RF_CAP_NOW_PLAYING, RF_CAP_PLUGIN_CONTROLS, RF_CAP_KEY_FEEDBACK (and the IR bits the remote has)", s_sent_p7);
     /* payload[9]: RF_CAP9_DEVICE_ICONS (#741), RF_CAP9_STEP_STATE */
     send_version_report_rf();
     {
@@ -833,6 +847,7 @@ int main(void) {
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_PAGES), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_PAGES", caps9);
         CHECK(caps9 >= 0 && (caps9 & RF_CAP9_ACT_APPS), "version report payload[9] 0x%02X lacks RF_CAP9_ACT_APPS", caps9);
         CHECK(caps13 >= 0 && (caps13 & RF_CAP13_DEV_GROUPS), "version report payload[13] 0x%02X lacks RF_CAP13_DEV_GROUPS", caps13);
+        CHECK(caps13 >= 0 && (caps13 & RF_CAP13_DIAG), "version report missing diagnostic capability");
         CHECK(p7 >= 0 && (p7 & p7_always) == p7_always, "the same report keeps payload[7] 0x%02X", p7);
         CHECK(fork == rf_fork_caps_byte(RF_CAP_FORK_MASK), "payload[24] 0x%02X: the fork's own capabilities", fork);
     }
@@ -913,16 +928,16 @@ int main(void) {
     /* RF_MSG_NOW_PLAYING: the number pad shows what plays too, so a new title and a new time redraw it */
     {
         uint8_t title[25] = {RF_NP_PART_TITLE << 4 | RF_NP_PLAYING, 3, 0, 'S', 'e', 'v', 'e', 'r', 'a', 'n', 'c', 'e'};
-        uint8_t when[25] = {RF_NP_PART_TIME << 4 | RF_NP_PLAYING, 3, RF_NP_TIME_ONLY, 60};
+        uint8_t when[25] = {RF_NP_V1_PART_TIME << 4 | RF_NP_PLAYING, 3, RF_NP_TIME_ONLY, 60};
         ui_view_t view = g_current_view;
         bool on = g_screen_on;
         g_current_view = VIEW_NUMPAD;
         g_screen_on = true;
         g_screen_dirty = false;
-        hub(RF_MSG_NOW_PLAYING, RF_FLAG_ACK_REQ, title, 25);
+        hub(RF_MSG_FORK_NOW_PLAYING, RF_FLAG_ACK_REQ, title, 25);
         CHECK(!strcmp(g_now_playing.title, "Severance") && g_screen_dirty, "a new title did not redraw the number pad");
         g_screen_dirty = false;
-        hub(RF_MSG_NOW_PLAYING, RF_FLAG_ACK_REQ, when, 25);
+        hub(RF_MSG_FORK_NOW_PLAYING, RF_FLAG_ACK_REQ, when, 25);
         CHECK(g_now_playing.elapsed_s == 60 && g_screen_dirty, "a new time did not redraw the number pad");
         g_current_view = view;
         g_screen_on = on;

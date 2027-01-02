@@ -34,8 +34,10 @@
 #include "bt_wake_send.h"
 
 #include "bt_cmd.h"
+#include "bt_page_once.h"
 #include "bt_instance.h"
 #include "bt_link_policy.h"
+#include "hci_transport_bcsp.h"
 
 /* bt_cmd_forward of the default instance (bt_cmd.h): bt_page to the instance with the page role,
  * adv and adv_listen to the one with adv. Only the default one forwards, and only to another:
@@ -256,6 +258,7 @@ static bool hid_raw_data_cb(uint16_t hid_cid, const uint8_t *packet, uint16_t si
 
 /* build/patches/btstack.patch: peers whose L2CAP channels need no authentication */
 void l2cap_set_security_exempt_handler(bool (*handler)(const uint8_t *addr, uint16_t psm));
+/* build/patches/btstack.patch: peers for which SSP keeps the local bonding flag even if peer asks for none */
 void gap_ssp_set_force_bonding_handler(bool (*handler)(const uint8_t *addr));
 /* build/patches/btstack.patch: DATA packets as received, before the descriptor check */
 void hid_device_register_raw_data_callback(bool (*callback)(uint16_t hid_cid, const uint8_t *packet, uint16_t size));
@@ -273,12 +276,12 @@ static bool ps3_security_exempt(const uint8_t *addr, uint16_t psm) {
     return host_profile_load(addr) == BT_PROFILE_PS3;
 }
 
-/* Nintendo Switch 1/2 send SSP auth_req=0x00 (No Bonding) on Change Grip/Order while still
- * expecting a persistent bond (General Bonding, 0x04). Keeping our local bonding flag makes
- * both sides persist the link key so reconnects succeed after sleep. */
-static bool switch_force_bonding(const uint8_t *addr) {
-    if (g_host_pairing && g_pairing_profile == BT_PROFILE_SWITCH) return true;
-    return host_profile_load(addr) == BT_PROFILE_SWITCH;
+/* Peers configured with btKeepBond (or paired with keepBond: true) and Nintendo Switch 1/2 Pro
+ * Controllers keep the local SSP bonding flag even when the peer sends auth_req=0x00 (No Bonding),
+ * so both sides persist a link key for reconnect after sleep. */
+static bool host_force_bonding(const uint8_t *addr) {
+    if (g_host_pairing && (g_pairing_keep_bond || g_pairing_profile == BT_PROFILE_SWITCH)) return true;
+    return host_profile_load(addr) == BT_PROFILE_SWITCH || bt_identity_keep_bond(bd_addr_to_str(addr));
 }
 
 /* The inquiry access codes the Hub answers while discoverable: the limited one (LIAC) too, not
@@ -1212,20 +1215,37 @@ static void install_crash_handler(void) {
 }
 
 static void usage(const char *prog) {
-    fprintf(stderr, "usage: %s [--instance <id>] [--list-instances]\n"
+    fprintf(stderr, "usage: %s [--instance <id>] [--bcsp <tty>] [--bcsp-baud <rate>] [--list-instances]\n"
                     "  --instance <id>    run the adapter <id> of %s (also BT_INSTANCE); default: \"default\"\n"
+                    "  --bcsp <tty>       use userspace BCSP transport directly on <tty> (also HUB_BT_BCSP)\n"
+                    "  --bcsp-baud <rate> baud rate for --bcsp (default 115200)\n"
+                    "  --reset-chip       restart the chip on <tty>, which keeps its settings, and exit\n"
                     "  --list-instances   print the configured adapter ids, one per line, and exit\n",
             prog, BT_ADAPTERS_FILE);
 }
 
 int main(int argc, const char *argv[]) {
     const char *instance = getenv("BT_INSTANCE");
-    bool list_only = false;
+    const char *bcsp_dev = getenv("HUB_BT_BCSP");
+    uint32_t bcsp_baud = 115200;
+    const char *page_target = NULL, *page_from = NULL;
+    bool list_only = false, reset_only = false;
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--instance") == 0 && i + 1 < argc) {
             instance = argv[++i];
         } else if (strncmp(argv[i], "--instance=", 11) == 0) {
             instance = argv[i] + 11;
+        } else if (strcmp(argv[i], "--bcsp") == 0 && i + 1 < argc) {
+            bcsp_dev = argv[++i];
+        } else if (strncmp(argv[i], "--bcsp=", 7) == 0) {
+            bcsp_dev = argv[i] + 7;
+        } else if (strcmp(argv[i], "--bcsp-baud") == 0 && i + 1 < argc) {
+            bcsp_baud = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (strcmp(argv[i], "--reset-chip") == 0) {
+            reset_only = true;
+        } else if (strcmp(argv[i], "--page") == 0 && i + 2 < argc) {
+            page_target = argv[++i]; /* bt_page_once.c only */
+            page_from = argv[++i];
         } else if (strcmp(argv[i], "--list-instances") == 0) {
             list_only = true;
         } else {
@@ -1234,6 +1254,7 @@ int main(int argc, const char *argv[]) {
         }
     }
     char inst_err[192];
+    if (reset_only) return bcsp_dev && hci_transport_bcsp_reset_chip(bcsp_dev, bcsp_baud) == 0 ? 0 : 1;
     int inst_rc = bt_instance_init(instance, inst_err, sizeof(inst_err));
     if (list_only) {
         bt_instance_list(stdout);
@@ -1243,6 +1264,12 @@ int main(int argc, const char *argv[]) {
         fprintf(stderr, "[hub_btstack] %s\n", inst_err);
         return 2;
     }
+    if (bcsp_dev && bcsp_dev[0]) {
+        bt_page_once_init(bcsp_dev, bcsp_baud);
+        bt_page_own_chip = bt_page_once_start;
+    }
+    /* 0 also for a page without an answer: hub_sup starts the daemon again at once */
+    if (page_target) return bt_page_once_run(page_target, page_from) == 2 ? 2 : 0;
 
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
@@ -1282,22 +1309,33 @@ int main(int argc, const char *argv[]) {
     btstack_memory_init();
     btstack_run_loop_init(btstack_run_loop_posix_get_instance());
 
-    // 2. Initialize Linux HCI Transport & Stack FIRST
-    char hci_why[160] = "";
-    int hci_found = bt_instance_resolve_hci(hci_why, sizeof(hci_why));
-    if (hci_why[0]) log_msg(hci_why);
-    if (hci_found < 0) {
-        /* the supervisor starts it again later: the adapter may still be coming (USB) */
-        fprintf(stderr, "[hub_btstack] %s, exiting\n", hci_why);
-        unlink(PID_FILE);
-        return 3;
-    }
-    unsigned int hci_dev = (unsigned int)hci_found;
-    hci_transport_config_linux_t transport_config = {
-        .type = HCI_TRANSPORT_CONFIG_LINUX,
-        .device_id = (uint8_t)hci_dev
+    // 2. Initialize HCI Transport (userspace BCSP when --bcsp/HUB_BT_BCSP given, else Linux HCI socket)
+    hci_transport_config_linux_t transport_config = { .type = HCI_TRANSPORT_CONFIG_LINUX, .device_id = 0 };
+    hci_transport_config_bcsp_t bcsp_config = {
+        .type = HCI_TRANSPORT_CONFIG_UART,
+        .device_path = bcsp_dev,
+        .baudrate = bcsp_baud ? bcsp_baud : 115200,
+        .use_crc = 1,
+        .preopened_fd = -1
     };
-    hci_init(hci_transport_linux_instance(), &transport_config);
+    if (bcsp_dev && bcsp_dev[0]) {
+        char bmsg[160];
+        snprintf(bmsg, sizeof(bmsg), "Using userspace BCSP transport on %s (%u 8E1)", bcsp_dev, (unsigned)bcsp_config.baudrate);
+        log_msg(bmsg);
+        hci_init(hci_transport_bcsp_instance(), &bcsp_config);
+    } else {
+        char hci_why[160] = "";
+        int hci_found = bt_instance_resolve_hci(hci_why, sizeof(hci_why));
+        if (hci_why[0]) log_msg(hci_why);
+        if (hci_found < 0) {
+            /* the supervisor starts it again later: the adapter may still be coming (USB) */
+            fprintf(stderr, "[hub_btstack] %s, exiting\n", hci_why);
+            unlink(PID_FILE);
+            return 3;
+        }
+        transport_config.device_id = (uint8_t)hci_found;
+        hci_init(hci_transport_linux_instance(), &transport_config);
+    }
     g_hci_inited = true;
 
     // 3. Set up TLV database for persistent bonding (LE + Classic Link Keys) AFTER hci_init
@@ -1356,7 +1394,7 @@ int main(int argc, const char *argv[]) {
     hid_device_init(1, hid_descriptor_composite_len, hid_descriptor_composite);
     hid_device_register_packet_handler(&packet_handler);
     l2cap_set_security_exempt_handler(ps3_security_exempt);
-    gap_ssp_set_force_bonding_handler(switch_force_bonding);
+    gap_ssp_set_force_bonding_handler(host_force_bonding);
     bt_classic_input_init(dispatch_bd_button_event);
     bt_classic_keyboard_init();
     hid_device_register_raw_data_callback(hid_raw_data_cb);

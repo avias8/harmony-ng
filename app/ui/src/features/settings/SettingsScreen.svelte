@@ -59,7 +59,11 @@
     allSections.filter((section) => {
       if (native && section.id === 'hubs') return false;
       if (section.adminOnly && session.role === 'user') return false;
-      if (sysInfo?.platform === 'linux' && section.id === 'network') return false;
+      if (
+        sysInfo?.platform === 'linux' &&
+        (section.id === 'network' || section.id === 'network-disk')
+      )
+        return false;
       if (sysInfo?.capabilities?.rf === false && section.id === 'remotes') return false;
       if (sysInfo?.capabilities?.bt === false && section.id === 'bluetooth') return false;
       return true;

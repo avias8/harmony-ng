@@ -226,7 +226,7 @@ void ui_draw_hold_feedback(int x, int y, int w, int h, unsigned pulse) {
 
 /* Another screen lies over the page with the buttons, or its tables are being replaced */
 static bool page_covered(void) {
-    return g_menu_open || ui_help_active() || ui_sleep_active() || g_link_panel_open || g_key_hint_pending ||
+    return g_menu_open || ui_help_active() || ui_sleep_active() || ui_now_playing_active() || g_link_panel_open || g_key_hint_pending ||
            g_charging_page_until_ms || g_is_syncing_config || g_is_switching_activity || g_is_ota_updating ||
            ui_apps_active() || remote_plugin_app_foreground() || remote_picture_active();
 }
@@ -383,7 +383,7 @@ void execute_active_dev_cmd(int filtered_idx) {
     execute_confirmable_btn(RF_CTYPE_SCREEN_BTN, filtered_idx);
 }
 
-void np_format_time(char *out, size_t sz, uint32_t s) {
+void np_v1_format_time(char *out, size_t sz, uint32_t s) {
     if (s >= 3600) snprintf(out, sz, "%u:%02u:%02u", s / 3600, (s % 3600) / 60, s % 60);
     else snprintf(out, sz, "%u:%02u", s / 60, s % 60);
 }
@@ -659,7 +659,10 @@ void receiver_track(void) {
 int receiver_strip_h(void) {
     ui_view_t view = ui_render_view();
     if ((view != VIEW_DEVICES && view != VIEW_NUMPAD) || !remote_activity_running()) return 0;
-    if (np_active()) return 0; /* the media card or the dock has the values */
+    if (np_has_session()) {
+        if (view == VIEW_DEVICES && get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) return 0;
+        return 46 + 6; /* 46 px docked Now Playing bar above gesture handle (Section 8.1) */
+    }
     const receiver_room_t *room = receiver_room(g_active_activity_id);
     if (!g_receiver.shown && !room) return 0;
     if (view == VIEW_DEVICES && get_active_btn_count(RF_CTYPE_SCREEN_BTN) <= 0) {
@@ -772,16 +775,26 @@ bool now_playing_bar_hit(int x, int y) {
     return h > 0 && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
+static int receiver_strip_top(void) {
+    return ui_render_view() == VIEW_NUMPAD ? ui_content_bottom() - receiver_strip_h() : dock_top();
+}
+
 void render_receiver_strip(void) {
     int h = receiver_strip_h();
-    if (!h || !g_receiver.shown) return;
+    if (!h) return;
+    if (np_has_session()) {
+        fb_clip_reset();
+        np_draw_dock_bar(8, receiver_strip_top(), FB_WIDTH - 16, h - 6, g_receiver.shown);
+        return;
+    }
+    if (!g_receiver.shown) return;
     fb_clip_reset();
     draw_receiver_panel(dock_top(), h - 6);
 }
 
 bool receiver_strip_hit(int x, int y) {
-    int h = receiver_strip_h(), top = dock_top();
-    return h > 0 && g_receiver.shown && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
+    int h = receiver_strip_h(), top = np_has_session() ? receiver_strip_top() : dock_top();
+    return h > 0 && (np_has_session() || g_receiver.shown) && x >= 8 && x < FB_WIDTH - 8 && y >= top && y < top + h - 6;
 }
 
 /* The receiver's own page opens with its state, above the commands that change it. The room is
@@ -908,7 +921,10 @@ void render_devices_screen(void) {
             ui_confirm_key(x, y, w, h);
         } else {
             bool down = is_held || ui_pressed(x, y, w, h);
-            if (g_theme.glass_rows) {
+            if (spacious_list() && w_enum == RF_BTN_WIDTH_FULL && !icon_only) {
+                if (is_sel || down) fb_fill_rect(x,y,w,h,RGB_CARD_SEL);
+                fb_fill_rect(0,y+h,FB_WIDTH,1,RGB_DIVIDER);
+            } else if (g_theme.glass_rows) {
                 fb_glass_card(x, y + 1, w, h - 2, (is_sel || down) ? RGB_CARD_SEL : RGB_CARD);
             } else if (!ui_key_focus() && !strcasecmp(label, "Play/Pause")) {
                 ui_glass(x, y, w, h, GLASS_ACTION, RGB_TEAL, is_sel || is_held, down);
@@ -935,7 +951,8 @@ void render_devices_screen(void) {
         uint16_t text_col = confirming ? RGB_YELLOW : RGB_WHITE;
 
         if((g_theme.flat_rows || g_theme.glass_rows) && w_enum==RF_BTN_WIDTH_FULL && !icon_only) {
-            char fit[64];
+            char fit[64], caps[128];
+            disp = list_caption(caps,sizeof(caps),disp);
             int pad = g_theme.glass_rows ? 10 : 0;
             if (!confirming && has_btn_icon)
                 blit_png_file(x + w - 28 - pad, y + (h - 22) / 2, 22, 22, btn_icon_path);

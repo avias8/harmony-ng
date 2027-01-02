@@ -724,6 +724,43 @@ const he: Catalog = {
     ir_alt_off: 'אינפרא אדום ברגע ש-{field} מופעל',
     ir_alt_note: 'חלופה אינפרא אדום: {code}, נשלח במקום בזמן ש-{field} פועל.',
     test_ir_alt: 'בדיקת אינפרא אדום',
+
+    bulk_select: 'בחירה',
+    bulk_label: 'פקודות נבחרות',
+    bulk_count: '{count} נבחרו',
+    bulk_hidden: {
+      one: '{count} נוספת מוסתרת על ידי החיפוש ולא נכללה.',
+      other: '{count} נוספות מוסתרות על ידי החיפוש ולא נכללו.',
+    },
+    bulk_all: 'בחר הכל',
+    bulk_none: 'נקה בחירה',
+    bulk_edit: 'שנה אינפרה-אדום',
+    bulk_delete: 'מחק נבחרים',
+    bulk_delete_title: {
+      one: 'למחוק פקודה אחת ({count})?',
+      other: 'למחוק {count} פקודות?',
+    },
+    bulk_delete_message: 'הן יוסרו מ-{device} לצמיתות. מקשי שלט ששולחים אותן אינם נבדקים.',
+    bulk_used: 'עדיין בשימוש על ידי {names}.',
+    bulk_users_unknown: 'לא ניתן היה לקרוא את הפעילויות: בדוק שאף אחת אינה משתמשת בפקודות אלה.',
+    bulk_edit_title: {
+      one: 'שנה פקודת אינפרה-אדום ({count})',
+      other: 'שנה {count} פקודות אינפרה-אדום',
+    },
+    bulk_edit_message: 'הפעל את מה שברצונך לשנות. השאר נשאר כפי שהוא בכל פקודה.',
+    bulk_not_ir: {
+      one: 'פקודה נבחרת אחת ({count}) אינה אינפרה-אדום ותישאר ללא שינוי.',
+      other: '{count} פקודות נבחרות אינן אינפרה-אדום ויישארו ללא שינוי.',
+    },
+    bulk_deleted: {
+      one: 'פקודה אחת ({count}) נמחקה.',
+      other: '{count} פקודות נמחקו.',
+    },
+    bulk_changed: {
+      one: 'פקודה אחת ({count}) שונתה.',
+      other: '{count} פקודות שונו.',
+    },
+    bulk_failed: 'לא הכל הושלם: {error}',
   },
   command_add: {
     title: 'הוסף פקודה',
@@ -1215,6 +1252,8 @@ const he: Catalog = {
     copy_lists: 'כולל קבוצות המכשירים ומה שאותו שלט מסתיר, במקום אלה של השלט הזה.',
     swipe_order: 'סדר החלקה',
     swipe_order_hint: 'עמודים שאינם זמינים מדולגים.',
+
+    start_page_activities: 'רשימת פעילויות',
   },
   favorites_import: {
     open: 'ייבוא ערוצים',
@@ -1596,6 +1635,9 @@ const he: Catalog = {
     setup_not_running: 'הפעל תוסף זה כדי להריץ פעולות הגדרה.',
     setup_action_failed: 'פעולת ההגדרה נכשלה.',
     setup_device_ready: 'ההגדרות מוכנות לשימוש בעת הוספת מכשיר.',
+
+    state_disk_away: 'דיסק הרשת לא זמין',
+    state_unused: 'אינו בשימוש על ידי מכשיר',
   },
   backup: {
     download: 'הורדה',
@@ -1844,6 +1886,21 @@ const he: Catalog = {
     newer_than_hub: 'חדש יותר מהרכזת: {version}',
     newer_than_hub_hint:
       'חלק מהתכונות של השלט הזה עשויות שלא לעבוד: עדכן את הרכזת לגרסה {version} ואילך.',
+
+    radio_fast: 'העברות מהירות יותר',
+    radio_fast_detail:
+      'עדכונים, תמונות ואפליקציות מגיעים לשלט המסך מהר יותר, אם גם הרדיו שלו שונה.',
+    radio_fast_on: 'מופעל',
+    radio_fast_off: 'כבוי',
+    radio_fast_install: 'התקן',
+    radio_fast_restore: 'שחזר מקורי',
+    radio_fast_install_title: 'לשנות את קושחת הרדיו?',
+    radio_fast_restore_title: 'להחזיר את קושחת הרדיו המקורית?',
+    radio_fast_message:
+      'השלטים וה-Bluetooth ייעצרו למשך כדקה. אל תנתק את ה-Hub מהחשמל. הצימודים נשמרים.',
+    radio_fast_started: 'הרדיו מתעדכן: השלטים יחזרו בתוך כדקה.',
+    radio_fast_failed: 'השינוי האחרון נכשל. נסה שוב.',
+    radio_fast_unknown: 'לרדיו זה יש קושחה שלא ניתן לשנות.',
   },
   remote_settings: {
     long_press_shorter: 'לחיצה ארוכה יותר',
@@ -2254,6 +2311,8 @@ const he: Catalog = {
     delete_failed: 'לא ניתן למחוק את {name}: {reason}',
     save_failed_named: 'לא ניתן לשמור את {name}: {reason}',
     copy_name: '{name} (עותק)',
+
+    delete: 'מחק פעילות',
   },
   device_inputs: {
     help: 'הקלטים שתרחיש יכול לבחור במכשיר הזה, כל אחד עם הפקודה שבוחרת אותו.',
@@ -2461,6 +2520,10 @@ const he: Catalog = {
     bt_key_hold_hint:
       'כמה זמן כל לחיצת Bluetooth נשארת לחוצה לפני השחרור (10–1000 מ״ש, ברירת מחדל 40 מ״ש). אינו משפיע על החזקות מפורשות.',
     bt_key_hold_invalid: 'הזן מספר שלם בין 10 ל-1000 מ״ש.',
+
+    bt_keep_bond: 'שמור צימוד כשהמארח מבקש ללא',
+    bt_keep_bond_detail:
+      'שמור את דגל הצימוד SSP של ה-Hub אם מארח זה שולח בקשה ללא צימוד, כך ששני הצדדים ישמרו את מפתח הקישור.',
   },
   device_users: {
     activity_name: 'תרחיש {name}',
@@ -3609,6 +3672,10 @@ const he: Catalog = {
       'מצמצם את עיכוב ההתעוררות בלחיצה הראשונה במארחים כמו NVIDIA SHIELD; עשוי להעלות מעט את צריכת החשמל בהמתנה במכשירים עם סוללה.',
     disable_sniff_saved: 'הגדרת מצב Bluetooth Sniff נשמרה.',
     disable_sniff_pending: 'נשמר, אך Bluetooth לא ענה: ההגדרה תחול כשה-Bluetooth יופעל מחדש.',
+
+    keep_bond: 'שמור צימוד כשהמארח מבקש ללא',
+    keep_bond_detail:
+      'שמור את דגל הצימוד SSP של ה-Hub אם המארח שולח בקשה ללא צימוד במהלך צימוד זה, כך ששני הצדדים ישמרו את מפתח הקישור.',
   },
   b25: {
     typing: 'יעד מקלדת BLE',
@@ -4012,6 +4079,18 @@ const he: Catalog = {
     theme_part_messages: 'הודעות קצרות בתחתית',
     theme_part_borders: 'גבולות של שדות וכפתורים',
     theme_part_equipment: 'לוח בקרת מכשיר',
+
+    language_not_installed_short: 'לא מותקן',
+    language_not_installed: '{language} אינה מותקנת עדיין ב-Hub זה.',
+    language_install: 'התקן',
+    language_installing: 'מתקין את {language}…',
+    language_installed: '{language} הותקנה.',
+    language_upload: 'העלה חבילת שפה',
+    language_remove: 'הסר את {language}',
+    language_removed: '{language} הוסרה.',
+    language_admin_required: 'בקש ממנהל להתקין את {language} ב-Hub זה.',
+    language_update_first: 'במקור העדכונים {language} קיימת רק לגרסה אחרת. עדכן את ה-Hub תחילה.',
+    language_wrong_pack: 'קובץ זה אינו חבילת {language} עבור גרסה זו.',
   },
   hold_ui: {
     section_title: 'התנהגות לחיצה ממושכת',
@@ -4488,6 +4567,95 @@ const he: Catalog = {
     activities: 'פעילויות מוסתרות',
     none: 'ללא',
     message: 'סמן את מה ששלט זה לא אמור להציג.',
+  },
+
+  remote_diag: {
+    title: 'אבחון שלט',
+    hint: 'יומנים גדולים עשויים להימשך מספר דקות. בדוק פרטים פרטיים לפני שיתוף.',
+    source: 'מקור יומן',
+    flight: 'מקליט טיסה (אם מופעל)',
+    ui: 'ממשק השלט',
+    kernel: 'ליבה (Kernel)',
+    crash: 'יומן קריסה',
+    size: 'גודל מרבי',
+    collect: 'אסוף',
+    download: 'הורד לכידה אחרונה',
+    refresh: 'רענן אבחון',
+    version: 'ממתין לשלט תואם שידווח על גרסתו.',
+    waiting: 'ממתין לשלט שיתחבר.',
+    sent: 'הבקשה נשלחה…',
+    received: 'בתים שהתקבלו',
+    bytes: 'בתים',
+    ready: 'אומת. זמין למשך חמש דקות.',
+    failed: 'ההעברה נכשלה. נסה יומן קטן יותר.',
+    error: 'האבחון אינו זמין. נסה שוב.',
+  },
+  device_file: {
+    section: 'קובץ מכשיר',
+    help: 'שומר את המכשיר עם הפקודות שלו כקובץ לשימוש ב-Hub אחר. בדוק נתיבי HTTP או נושאי MQTT עבור ערכים פרטיים לפני שיתוף הקובץ.',
+    left_out: 'לא כלול בקובץ: {parts}. הגדר אותם שוב ב-Hub האחר.',
+    export: 'הורד קובץ מכשיר',
+    import: 'פתח קובץ מכשיר',
+    import_help: 'מקובץ מכשיר ש-Hub אחר שמר',
+    not_device: 'זה אינו קובץ מכשיר של Harmony-NG.',
+    newer: 'קובץ מכשיר זה הוא מגרסה חדשה יותר: עדכן את ה-Hub תחילה.',
+    out_network: 'כתובת הרשת, ההתחברות וכותרות HTTP',
+    out_plugin: 'הגדרות התוסף',
+    out_bluetooth: 'הצימוד והשם של Bluetooth',
+    out_mqtt: 'נושא MQTT',
+    out_power: 'רצפי ההפעלה וטריגר ה-Bluetooth',
+    out_state: 'מקור המצב והמכשירים המקושרים',
+  },
+  reset_config: {
+    title: 'אפס הגדרות',
+    removed:
+      'מחזיר את ה-Hub למצב של התקנה חדשה על Harmony-NG. מוחק מכשירים, פעילויות, רצפים, מיפוי כפתורים, הגדרות, MQTT, חשבונות ואסימונים, סמלים מותאמים אישית, נתוני תוספים וצימודי Bluetooth.',
+    kept: 'תוספים מותקנים ושלטים מצומדים נשמרים. ללא חשבונות, כל אחד ברשת שלך יכול לפתוח אפליקציה זו.',
+    keep_network: 'שמור על הגדרות הרשת',
+    keep_network_hint: 'כאשר כבוי, גם רשת ה-Wi-Fi והגדרות ה-Ethernet נמחקות.',
+    start: 'אפס הגדרות',
+    confirm_title: 'לאפס את ההגדרות?',
+    confirm_message: 'ה-Hub יופעל מחדש ללא ההגדרות שלו. לא ניתן לבטל פעולה זו: שמור גיבוי תחילה.',
+    confirm_message_network:
+      'ה-Hub יופעל מחדש ללא ההגדרות שלו ויעזוב את הרשת: תצטרך להגדיר את הרשת שלו מחדש. לא ניתן לבטל פעולה זו: שמור גיבוי תחילה.',
+    confirm: 'אפס והפעל מחדש',
+    started: 'ה-Hub מופעל מחדש ומאפס את ההגדרות שלו.',
+    failed: 'ההגדרות לא אופסו: {error}',
+  },
+  net_disk: {
+    title: 'דיסק רשת',
+    about:
+      'דיסק ברשת הביתית שלך עבור סמלים, תוספים, ערכות נושא והורדות עדכונים, כדי שהאחסון הפנימי של ה-Hub יישאר פנוי. ללא הדיסק ה-Hub פועל, אך תוספים שעליו נעצרים.',
+    server: 'שרת',
+    host: 'כתובת השרת',
+    host_invalid: 'הזן כתובת IP או שם מארח',
+    port: 'יציאה',
+    port_invalid: 'הזן יציאה בין 1 ל-65535',
+    export: 'שם ייצוא',
+    export_hint: 'שם הדיסק בשרת NBD, אחד לכל Hub',
+    export_invalid: 'הזן אותיות, ספרות, נקודות, מקפים וקווים תחתונים',
+    trust: 'תוספים רצים מדיסק זה, ולחיבור אין סיסמה ואין הצפנה: השתמש בשרת ברשת ביתית מהימנה בלבד.',
+    use: 'השתמש בדיסק זה',
+    erase: 'מחק והשתמש',
+    erase_title: 'למחוק את {name} ב-{host}?',
+    erase_message: 'כל הנתונים בדיסק זה יאבדו.',
+    busy: 'ה-Hub מעביר את הקבצים שלו. פעולה זו עשויה להימשך מספר דקות.',
+    connected: 'מחובר',
+    away: 'לא זמין',
+    space: 'שטח אחסון',
+    space_free: '{free} פנוי מתוך {total}',
+    turn_off: 'הפסק להשתמש',
+    off_title: 'להפסיק להשתמש בדיסק הרשת?',
+    off_message: 'ה-Hub יעביר את הסמלים, התוספים וערכות הנושא שלו בחזרה לאחסון הפנימי.',
+    off_away_message:
+      'הדיסק אינו מגיב, ולכן לא ניתן להעביר את קבציו בחזרה. סמלים ותוספים שעליו יהיו חסרים עד שתגדיר דיסק זה מחדש.',
+    not_ours: 'דיסק זה מכיל נתונים אחרים. דבר לא השתנה.',
+    no_package: 'ה-Hub לא הצליח להוריד את הדרייבר לדיסקי רשת. בדוק את חיבור האינטרנט שלו.',
+    no_answer: 'השרת אינו מגיב. {error}',
+    failed: 'לא ניתן להשתמש בדיסק. {error}',
+    load_failed: 'לא ניתן לקרוא את המצב: {error}',
+    action_failed: 'ה-Hub סירב: {error}',
+    unsupported: 'Hub זה אינו יכול להשתמש בדיסק רשת. נדרשת גרסת Harmony-NG חדשה יותר.',
   },
 };
 

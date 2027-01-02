@@ -144,6 +144,8 @@ static int command_uses_bt(const char *dev, const char *id, const char *name, co
     if (!code || !code[0]) code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(cmd, "raw"));
     int bt = code && (strncmp(code, BT_SCRIPT_PREFIX, BT_SCRIPT_PREFIX_LEN) == 0 ||
                       strncasecmp(code, "SWITCH:", 7) == 0 ||
+                      strncasecmp(code, "HID:", 4) == 0 ||
+                      strncasecmp(code, "G:HID", 5) == 0 ||
                       strncasecmp(code, "PS3:", 4) == 0);
     hw_macro_step_t ms[HW_MACRO_MAX_STEPS];
     int n = bt || in_macro ? 0 : hw_macro_parse_steps(cmd, ms, HW_MACRO_MAX_STEPS);

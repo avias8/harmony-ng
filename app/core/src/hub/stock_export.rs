@@ -442,7 +442,8 @@ struct Partial {
     made_archive: bool,
     committed: bool,
 }
-fn create(path: &Path) -> io::Result<File> {
+
+pub(crate) fn create(path: &Path) -> io::Result<File> {
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
