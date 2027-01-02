@@ -15,6 +15,12 @@
 #define MNT HARMONY_PLUGIN_ROOT "/mnt"
 
 /* config_store.c is not linked: one device, which uses the plugin, so that it starts by itself */
+cJSON *config_store_devices_copy(void) { return NULL; }
+int config_store_lock_for_write(void) { return 0; }
+void config_store_unlock(void) {}
+int config_store_save_devices_checked(cJSON *tree, config_store_check_t check, void *ctx) {
+    (void)tree; (void)check; (void)ctx; return 0;
+}
 const cJSON *config_store_devices_acquire(cfg_snap_t **snap) {
     cJSON *root = cJSON_Parse("{\"devices\": [{\"id\": \"d1\", \"plugin\": \"demo\"}]}");
     *snap = (cfg_snap_t *)root;
