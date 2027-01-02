@@ -16,6 +16,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(REPO_ROOT / "scripts"), str(REPO_ROOT / "build")]
 import deploy_hub  # noqa: E402
 import publish_ota  # noqa: E402
+from ota_bundle_fixture import remote_build  # noqa: E402
 
 NAME = "ir_protocols.bin"
 
@@ -30,8 +31,10 @@ class IrTablePackaging(unittest.TestCase):
         (self.bin / "hub_daemon").write_bytes(b"daemon")
 
     def publish(self):
+        arm = remote_build(self.dir)
         with mock.patch.object(publish_ota, "REPO_ROOT", self.dir), \
              mock.patch.object(publish_ota, "MIPS_SEARCH_PATHS", [self.bin]), \
+             mock.patch.object(publish_ota, "ARM_SEARCH_PATHS", [arm]), \
              mock.patch.object(publish_ota, "build_platform", return_value="v4-time64"), \
              contextlib.redirect_stdout(io.StringIO()):
             publish_ota.package_ota(self.dir / "out", "4.2.0")
