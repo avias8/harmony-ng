@@ -68,7 +68,8 @@ bool remote_release_held_rf_key(int code) {
 const activity_trigger_btn_t *remote_key_trigger(uint16_t rf_code) {
     for (int t = 0; t < g_act_trigger_count; t++) {
         /* A Help or Sleep Timer key counts in its own activity; elsewhere the Hub maps the key */
-        if ((g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU) &&
+        if ((g_act_triggers[t].atype == 0x04 || g_act_triggers[t].atype == RF_ATYPE_SLEEP_MENU ||
+             g_act_triggers[t].atype == RF_ATYPE_NOW_PLAYING) &&
             strcmp(g_act_triggers[t].target_act_id, g_active_activity_id) != 0) continue;
         if ((g_act_triggers[t].rf_key_code != 0 && g_act_triggers[t].rf_key_code == rf_code) ||
             strcasecmp(g_act_triggers[t].button_name, rf_short_button_name(rf_code)) == 0) {
@@ -130,6 +131,11 @@ void remote_key_trigger_press(const activity_trigger_btn_t *trig, uint16_t rf_co
     }
     if (trig->atype == RF_ATYPE_SLEEP_MENU) {
         ui_sleep_open();
+        g_screen_dirty = true;
+        return;
+    }
+    if (trig->atype == RF_ATYPE_NOW_PLAYING) {
+        ui_now_playing_open();
         g_screen_dirty = true;
         return;
     }
@@ -394,7 +400,11 @@ static void tile_off(bool from_ok) {
 static bool stock_power_hit(int idx, int x, int y) {
     /* Only the footer List draws the running row's power icon; Grid and Carousel tiles have none. */
     if (!home_scrolls_continuously() || home_layout_is_grid()) return false;
-    int top = UI_CONTENT_Y + (idx - activity_list_first()) * STOCK_ROW_PITCH - list_scroll_offset() + STOCK_ICON_TOP;
+    int top = UI_CONTENT_Y + (idx - activity_list_first()) * STOCK_ROW_PITCH - list_scroll_offset();
+    if (spacious_list())
+        return x >= 0 && x < STOCK_POWER_W && y >= UI_CONTENT_Y && y < STOCK_FOOTER_Y &&
+               y >= top && y < top + STOCK_ROW_PITCH;
+    top += STOCK_ICON_TOP;
     return x >= STOCK_ICON_X && x < STOCK_ICON_X + STOCK_ICON_SIZE &&
            y >= UI_CONTENT_Y && y < STOCK_FOOTER_Y && y >= top && y < top + STOCK_ICON_SIZE;
 }
@@ -440,6 +450,16 @@ void handle_screen_touch_tap(int x, int y) {
         }
         return;
     }
+    if (ui_now_playing_active()) {
+        if (is_tap) ui_now_playing_tap(x, y);
+        else if (ui_now_playing_touch_up(x, y)) {
+            /* seek completed */
+        } else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2)) {
+            ui_now_playing_close();
+            render_screen();
+        }
+        return;
+    }
     if (ui_btpair_active()) {
         if (is_tap) ui_btpair_handle_tap(x, y);
         else if (dx >= h_thresh && dx >= (abs(dy) * 3 / 2))
@@ -467,10 +487,12 @@ void handle_screen_touch_tap(int x, int y) {
         pthread_mutex_lock(&g_render_mutex); /* measures text with the theme fonts, which a theme change frees */
         header_layout(&l);
         pthread_mutex_unlock(&g_render_mutex);
+        bool compact = spacious_list() && ui_footer_visible();
         if (!ui_footer_visible() && x < HDR_GEAR_W) {
             ui_menu_open();
             render_screen();
-        } else if (x < l.link_x + l.link_w + (l.badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4) || /* the send light too */
+        } else if (((!compact || (x >= l.link_x - 4 && (l.badge_x < 0 || y >= HDR_BADGE_Y))) &&
+                    x < l.link_x + l.link_w + (l.badge_x < 0 ? SEND_DOT_RESERVE + 3 : 4)) || /* the send light too */
                    (l.badge_x >= 0 && y >= HDR_BADGE_Y && x < l.badge_x + l.badge_w + 3)) {
             g_link_panel_open = true;
             render_screen();
@@ -664,6 +686,12 @@ void handle_screen_touch_tap(int x, int y) {
         }
         return;
     } else if (receiver_strip_hit(x, y) && receiver_strip_hit(g_touch_down_x, g_touch_down_y)) {
+        if (np_has_session()) {
+            remote_haptic_tap();
+            ui_now_playing_open();
+            render_screen();
+            return;
+        }
         for (int i = 0; i < g_rf_device_count; i++) {
             if (!receiver_row_is(g_rf_devices[i].id)) continue;
             remote_haptic_tap();
@@ -685,6 +713,10 @@ void handle_screen_touch_tap(int x, int y) {
             int dev = act ? activity_card_device_at(act, activity_screen_bottom(), y) : -1;
             if (dev >= 0) {
                 open_device_from_card(dev);
+                render_screen();
+            } else if (np_has_session() && y >= UI_CONTENT_Y) {
+                remote_haptic_tap();
+                ui_now_playing_open();
                 render_screen();
             }
         }

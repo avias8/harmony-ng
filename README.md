@@ -159,7 +159,7 @@ Drawn by the app's own code with sample data. Posters: [Big Buck Bunny](https://
 |   └── Kernel futex support (zero CPU spinning in pthread cond_timedwait)      |
 |                                                                               |
 |  [hub_daemon] (Lean Native C Micro-Daemon & Master select() Loop)             |
-|   ├── Non-blocking select() event loop, supervised by init.sh                 |
+|   ├── Non-blocking select() event loop, supervised by hub_sup                 |
 |   ├── Static web server: web app (/app/)                                      |
 |   ├── REST JSON API (/api/status, /api/inventory, /api/activities)            |
 |   ├── WebSocket Server (/ws - live status & bidirectional button streaming)  |

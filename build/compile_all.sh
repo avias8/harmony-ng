@@ -246,7 +246,7 @@ build_fetch() {
     check_needed "$BIN/hub_fetch" "$BEARSSL_SONAME $LIBC_SO "
 }
 
-# hub_cover: short-lived Now Playing cover decoder/resizer (no TLS; only enabled with HARMONY_NOW_PLAYING_V2=1)
+# hub_cover: short-lived Now Playing cover decoder/resizer (no TLS; enabled by default in PR 3)
 build_cover() {
     echo "[-] Building hub_cover..."
     "$CC" -Wall -Os -s -DNDEBUG -ffunction-sections -fdata-sections -Wl,--gc-sections $NOPIE \
@@ -271,10 +271,26 @@ build_sntp() {
     build_util
 }
 
+build_ir_tables() {
+    if [ "$HOST_BUILD" = 1 ]; then return 0; fi
+    echo "[-] Generating shared IR protocol table (ir_protocols.bin, BE)..."
+    mkdir -p "$SCRIPT_DIR/tmp"
+    gcc -O2 -Ipayload/source tools/gen_ir_tables_bin.c -o "$SCRIPT_DIR/tmp/gen_ir_tables_bin"
+    "$SCRIPT_DIR/tmp/gen_ir_tables_bin" --be "$BIN/ir_protocols.bin"
+}
+
 build_daemon() {
     echo "[-] Building hub_daemon..."
+    IR_MMAP_FLAGS=""
+    IR_MMAP_SRCS=""
+    if [ "$HOST_BUILD" != 1 ]; then
+        build_ir_tables
+        IR_MMAP_FLAGS="-DIR_TABLES_NO_BUILTIN"
+        IR_MMAP_SRCS="payload/source/ir_tables.c payload/source/ir_tables_mmap.c"
+    fi
     # -DNET_NO_TLS: plain HTTP/TCP in process, TLS through hub_fetch (no BearSSL in here)
-    "$CC" $CFLAGS $OTA_KEY_CFLAGS -DNET_NO_TLS -Ipayload/source -o "$BIN/hub_daemon" \
+    "$CC" $CFLAGS $OTA_KEY_CFLAGS -DNET_NO_TLS $IR_MMAP_FLAGS -Ipayload/source -o "$BIN/hub_daemon" \
+        $IR_MMAP_SRCS \
         payload/source/hub_daemon.c \
         payload/source/http_server.c \
         payload/source/http_util.c \
@@ -296,6 +312,7 @@ build_daemon() {
         payload/source/wifi_config.c \
         payload/source/http_api_remotes.c \
         payload/source/http_api_ota.c \
+        payload/source/http_api_locales.c \
         payload/source/http_api_backup.c \
         payload/source/stock_migrate.c \
         payload/source/backup_secrets.c \
@@ -400,8 +417,15 @@ build_sync() {
 
 build_rf() {
     echo "[-] Building hub_rf..."
-RF_SRCS="payload/source/rf_state.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_netpair.c payload/source/rf_btpair.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_pending.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_receiver.c payload/source/rf_cmdstate.c payload/source/rf_step_state.c payload/source/rf_fix.c payload/source/rf_ha.c payload/source/rf_ha_page.c payload/source/rf_ir_push.c payload/source/rf_blob.c payload/source/rf_plugin.c payload/source/ir_tables.c payload/source/ir_tables_builtin.c payload/source/rf_api.c payload/source/rf_main.c payload/source/device_layouts.c payload/source/device_layouts_data.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c payload/source/rf_plugin_controls.c payload/source/harmony_limits.c"
-    "$CC" $CFLAGS $OTA_KEY_CFLAGS -Ipayload/source -o "$BIN/hub_rf" $RF_SRCS payload/source/cJSON.c payload/source/uclibc_static_locks.c $COMPAT_SRC -lpthread -lm
+    IR_MMAP_FLAGS=""
+    IR_MMAP_SRCS=""
+    if [ "$HOST_BUILD" != 1 ]; then
+        build_ir_tables
+        IR_MMAP_FLAGS="-DIR_TABLES_NO_BUILTIN"
+        IR_MMAP_SRCS="payload/source/ir_tables_mmap.c"
+    fi
+    RF_SRCS="payload/source/rf_state.c payload/source/rf_radio_fw.c payload/source/cc2544_fw.c payload/source/rf_spi.c payload/source/rf_keymap.c payload/source/rf_ota.c payload/source/rf_sync.c payload/source/rf_pairing.c payload/source/rf_netpair.c payload/source/rf_btpair.c payload/source/rf_config_push.c payload/source/rf_button_list.c payload/source/rf_push_queue.c payload/source/rf_pending.c payload/source/rf_help.c payload/source/rf_sleep.c payload/source/rf_receiver.c payload/source/rf_now_playing.c payload/source/rf_cmdstate.c payload/source/rf_step_state.c payload/source/rf_fix.c payload/source/rf_ha.c payload/source/rf_ha_page.c payload/source/rf_plugin_controls.c payload/source/rf_ir_push.c payload/source/rf_blob.c payload/source/rf_plugin.c payload/source/ir_tables.c payload/source/ir_tables_builtin.c payload/source/rf_api.c payload/source/rf_main.c payload/source/device_layouts.c payload/source/device_layouts_data.c payload/source/harmony_limits.c payload/source/remote_stock_icons.c payload/source/custom_icon_registry.c payload/source/icon_pack.c payload/source/timezone_db.c payload/source/sha256.c payload/source/ota_verify.c payload/source/tweetnacl.c"
+    "$CC" $CFLAGS $OTA_KEY_CFLAGS $IR_MMAP_FLAGS -Ipayload/source -o "$BIN/hub_rf" $RF_SRCS $IR_MMAP_SRCS payload/source/cJSON.c payload/source/uclibc_static_locks.c $COMPAT_SRC -lpthread -lm
 }
 
 build_remote() {
@@ -465,7 +489,7 @@ build_remote() {
         BUNDLED_FLAGS="-DHNG_BUNDLED_APPS -I$bundled_dir"
     fi
     echo "[-] Building remote_ui (ARM)..."
-    "$ARM_CC" -static $NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
+    "$ARM_CC" -static $NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/cc2544_fw.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c payload/source/uclibc_static_locks.c -o "$REPO_ROOT/remote/bin/remote_ui" -lpthread -lm
     echo "[-] Building remote_sync (ARM)..."
     "$ARM_CC" -static $NOPIE -Os -s -Wall payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/remote_sync"
     # The shared-library builds (remote/bin/shared): they link the uClibc-ng that the remote's
@@ -489,7 +513,7 @@ build_remote() {
         uclibc_version_of "$ARM_CC" > "$REPO_ROOT/remote/bin/shared/libc"
         echo "[-] Shared C library of the remote image: uClibc-ng $(cat "$REPO_ROOT/remote/bin/shared/libc")"
         ARM_SHARED_FLAGS="$NOPIE -Os -s -Wall $BUNDLED_FLAGS -DHARMONY_EXTERNAL_TEXT -ffunction-sections -fdata-sections -Wl,--gc-sections -Wl,--hash-style=sysv -Wl,-z,now"
-        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
+        "$ARM_CC" $ARM_SHARED_FLAGS -Ipayload/source -Ipayload/source/remote payload/source/remote/*.c payload/source/cc2544_fw.c payload/source/remote_stock_icons.c payload/source/mfg_id.c payload/source/timezone_db.c payload/source/cJSON.c payload/source/remote_plugin_pkg.c payload/source/sha256.c -o "$REPO_ROOT/remote/bin/shared/remote_ui" -lpthread -lm
         "$ARM_CC" $ARM_SHARED_FLAGS payload/source/remote_sync.c -o "$REPO_ROOT/remote/bin/shared/remote_sync"
         # nothing beyond what the root file system has (its NEEDED check covers the same list)
         for b in remote_ui remote_sync; do
@@ -601,19 +625,27 @@ case "$TARGET" in
     rf)
         build_rf
         ;;
+    sup|hub_sup)
+        echo "[-] Building hub_sup..."
+        "$CC" $CFLAGS -o "$BIN/hub_sup" payload/source/hub_sup.c
+        ;;
     hub)
         build_util
         build_daemon
         build_fetch
         build_rf
-        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
+        echo "[-] Building hub_sup..."
+        "$CC" $CFLAGS -o "$BIN/hub_sup" payload/source/hub_sup.c
+        if [ "${HARMONY_NOW_PLAYING_V2:-1}" = "1" ]; then build_cover; fi
         ;;
     host)
         build_daemon
         build_fetch
         build_rf
         build_btstack
-        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
+        echo "[-] Building hub_sup..."
+        "$CC" $CFLAGS -o "$BIN/hub_sup" payload/source/hub_sup.c
+        if [ "${HARMONY_NOW_PLAYING_V2:-1}" = "1" ]; then build_cover; fi
         ;;
     all)
         build_util
@@ -621,7 +653,9 @@ case "$TARGET" in
         build_fetch
         build_rf
         build_btstack
-        if [ "${HARMONY_NOW_PLAYING_V2:-0}" = "1" ]; then build_cover; fi
+        echo "[-] Building hub_sup..."
+        "$CC" $CFLAGS -o "$BIN/hub_sup" payload/source/hub_sup.c
+        if [ "${HARMONY_NOW_PLAYING_V2:-1}" = "1" ]; then build_cover; fi
         ;;
     *)
         echo "Unknown target: $TARGET"
@@ -635,7 +669,7 @@ echo "Copying binaries to build/output..."
 # that an earlier build left in payload/bin is not copied, and its old copy in build/output goes,
 # so build/output and MANIFEST.txt describe one build
 BUILT=""
-for f in hub_util hub_fetch hub_cover hub_btstack hub_daemon hub_sntp hub_rf hub_usbwifi; do
+for f in hub_util hub_fetch hub_cover hub_btstack hub_daemon hub_sntp hub_rf hub_usbwifi hub_sup ir_protocols.bin; do
     if [ -e "$BIN/$f" ] && { [ "$BIN/$f" -nt "$BUILD_STAMP" ] || \
             { [ -L "$BIN/$f" ] && [ "$BIN/$(readlink "$BIN/$f")" -nt "$BUILD_STAMP" ]; }; }; then
         cp -a "$BIN/$f" "$OUT/" 2>/dev/null || cp -f "$BIN/$f" "$OUT/"

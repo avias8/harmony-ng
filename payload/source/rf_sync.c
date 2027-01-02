@@ -4,6 +4,7 @@
 #include "rf_config_push.h"
 #include "rf_sleep.h"
 #include "rf_receiver.h"
+#include "rf_now_playing.h"
 #include "rf_cmdstate.h"
 #include "rf_step_state.h"
 #include "rf_spi.h"
@@ -429,7 +430,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
 
     if (time_only && s_np_seq_valid && state != RF_NP_STOPPED) {
         uint8_t payload[12] = {0};
-        payload[0] = (uint8_t)((RF_NP_PART_TIME << 4) | (state & 0x03));
+        payload[0] = (uint8_t)((RF_NP_V1_PART_TIME << 4) | (state & 0x03));
         payload[1] = s_np_seq;
         payload[2] = RF_NP_TIME_ONLY;
         np_put_u32_le(&payload[3], elapsed_s);
@@ -438,9 +439,9 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
             if (!g_paired_remotes[i].active || g_paired_remotes[i].link_lost) continue;
             uint8_t slot = g_paired_remotes[i].slot;
             if (slot < 1 || slot > MAX_PAIRED_REMOTES || is_companion_slot(slot)) continue;
-            if (!(g_remote_versions[slot - 1].caps & RF_CAP_NOW_PLAYING)) continue;
+            if (!(g_remote_versions[slot - 1].caps & RF_CAP_FORK_NOW_PLAYING)) continue;
             rf_frame_t f;
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
             rf_send_frame(&f);
         }
         return;
@@ -466,7 +467,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
         if (!g_paired_remotes[i].active || g_paired_remotes[i].link_lost) continue;
         uint8_t slot = g_paired_remotes[i].slot;
         if (slot < 1 || slot > MAX_PAIRED_REMOTES || is_companion_slot(slot)) continue;
-        if (!(g_remote_versions[slot - 1].caps & RF_CAP_NOW_PLAYING)) continue;
+        if (!(g_remote_versions[slot - 1].caps & RF_CAP_FORK_NOW_PLAYING)) continue;
 
         rf_frame_t f;
         uint8_t payload[25];
@@ -477,7 +478,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
         payload[1] = seq;
         payload[2] = flags;
         if (tlen > 0) memcpy(&payload[3], title, tlen < 22 ? tlen : 22);
-        rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+        rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
         rf_send_frame(&f);
 
         if (flags & RF_NP_FLAG_HAS_TITLE2) {
@@ -486,7 +487,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
             payload[0] = (uint8_t)((RF_NP_PART_TITLE2 << 4) | (state & 0x03));
             payload[1] = seq;
             memcpy(&payload[2], title + 22, tlen - 22);
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }
         if (flags & RF_NP_FLAG_HAS_ARTIST) {
@@ -495,7 +496,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
             payload[0] = (uint8_t)((RF_NP_PART_ARTIST << 4) | (state & 0x03));
             payload[1] = seq;
             memcpy(&payload[2], artist, alen < 23 ? alen : 23);
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }
         if (flags & RF_NP_FLAG_HAS_ARTIST2) {
@@ -504,7 +505,7 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
             payload[0] = (uint8_t)((RF_NP_PART_ARTIST2 << 4) | (state & 0x03));
             payload[1] = seq;
             memcpy(&payload[2], artist + 23, alen - 23);
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }
         if (flags & RF_NP_FLAG_HAS_APP) {
@@ -518,17 +519,17 @@ void rf_send_now_playing(uint8_t state, const char *device_id, const char *title
                 memcpy(&payload[2], device_id, dl);
             }
             np_utf8_copy((char *)&payload[8], 17, app);
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 25);
             rf_send_frame(&f);
         }
         if (flags & RF_NP_FLAG_HAS_TIME) {
             usleep(6000);
             memset(payload, 0, sizeof(payload));
-            payload[0] = (uint8_t)((RF_NP_PART_TIME << 4) | (state & 0x03));
+            payload[0] = (uint8_t)((RF_NP_V1_PART_TIME << 4) | (state & 0x03));
             payload[1] = seq;
             np_put_u32_le(&payload[3], elapsed_s);
             np_put_u32_le(&payload[7], duration_s);
-            rf_build_frame(&f, slot, RF_MSG_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
+            rf_build_frame(&f, slot, RF_MSG_FORK_NOW_PLAYING, ++g_tx_seq, 0, payload, 12);
             rf_send_frame(&f);
         }
     }
@@ -909,10 +910,20 @@ static int icon_push_file_unlocked(int target_slot, const char *file_path, const
 /* One icon transfer at a time: the remote keeps one icon receiver, and the config push and the
  * RF API both send icons. A transfer takes seconds; the next one waits on the lock. */
 static pthread_mutex_t s_icon_tx_lock = PTHREAD_MUTEX_INITIALIZER;
+static int s_icon_push_active = 0;
+
+bool rf_icon_push_active(void) {
+    return __atomic_load_n(&s_icon_push_active, __ATOMIC_ACQUIRE) != 0;
+}
 
 int rf_push_custom_icon_file(int target_slot, const char *file_path, const char *id_str) {
     pthread_mutex_lock(&s_icon_tx_lock);
+    __atomic_store_n(&s_icon_push_active, 1, __ATOMIC_RELEASE);
+    /* Section 6: stop any running cover stream and wait for it to finish before sending
+     * a custom icon's ICON_START, so the two transfers never share g_icon_rx_file. */
+    rf_now_playing_abort_cover_wait(2000);
     int rc = icon_push_file_unlocked(target_slot, file_path, id_str);
+    __atomic_store_n(&s_icon_push_active, 0, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&s_icon_tx_lock);
     return rc;
 }
@@ -966,6 +977,7 @@ void *activity_sync_worker(void *arg) {
             }
             rf_sleep_poll(); /* the sleep timer icon on the remotes */
             rf_receiver_poll(); /* the volume and sound mode on the remotes */
+            rf_now_playing_poll(); /* Now Playing state, media_watch, and streamed covers */
             rf_cmdstate_poll(); /* the reported state of commands on the remotes' buttons */
         }
         usleep(200000);

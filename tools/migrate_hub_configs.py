@@ -947,7 +947,6 @@ def migrate_stock_devices(device_list_path: str, function_list_path: Optional[st
             "isPowerAlwaysOn": is_always_on,
             "bdaddr": bdaddr,
             "btHost": bdaddr,
-            "btAutoReconnect": 1 if is_bt else -1,
             "btReconnectDurationSec": 0,
             "btReconnectDelaySec": -1,
             "btTriggerDeviceId": "",
@@ -1867,7 +1866,6 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
             "isPowerAlwaysOn": bool(d.get("isPowerAlwaysOn")),
             "bdaddr": d.get("bdaddr") or d.get("btHost") or "",
             "btHost": d.get("bdaddr") or d.get("btHost") or "",
-            "btAutoReconnect": _int(d.get("btAutoReconnect"), 1, keep_zero=True),
             "btReconnectDurationSec": _int(d.get("btReconnectDurationSec"), 0),
             "btReconnectDelaySec": _int(d.get("btReconnectDelaySec"), -1, keep_zero=True),
             "btTriggerDeviceId": d.get("btTriggerDeviceId") or "",
@@ -1878,6 +1876,9 @@ def sanitize_devices_json(devices_obj: Dict[str, Any]) -> Dict[str, Any]:
         }
         if transport is not None:
             clean_dev["transport"] = transport
+        # not set stays not set: the Hub's default depends on the host (off for a PS3)
+        if d.get("btAutoReconnect") is not None:
+            clean_dev["btAutoReconnect"] = _int(d.get("btAutoReconnect"), 1, keep_zero=True)
         combined = str(dtype).lower() == "combined"
         transports = d.get("transports") if isinstance(d.get("transports"), list) else []
         for key in DEVICE_KEPT_FIELDS:

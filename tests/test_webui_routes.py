@@ -28,7 +28,8 @@ def handled(path, src):
     p = path.rstrip("/")
     if not p:
         return True
-    pat = re.compile(r'(?:"|\b(?:GET|POST|PUT|DELETE) )' + re.escape(p) + r'(?:["?/ ])')
+    suffix = r'[A-Za-z0-9_]' if p.endswith("-") else r'["?/ ]'
+    pat = re.compile(r'(?:"|\b(?:GET|POST|PUT|DELETE) )' + re.escape(p) + suffix)
     return bool(pat.search(src))
 
 

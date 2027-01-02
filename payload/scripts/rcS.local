@@ -137,9 +137,11 @@ load_modules /etc/modules.wlan 2>/dev/null || true
 # Kernel overcommit
 echo 1 > /proc/sys/vm/overcommit_memory
 
-# Start the same radio setup used for recovery, off the boot path. Never
-# invoke an older init.sh with an unknown argument (it starts a supervisor).
-if [ ! -f /data/harmony/bt_disabled.conf ] && [ -x /data/harmony/init.sh ] &&
+if [ -f /tmp/harmony_sup ]; then
+	: # hub_btstack talks to the chip itself, and hub_sup loads its PSKEYs (build/kernel6/rc.sh)
+elif [ ! -f /data/harmony/bt_disabled.conf ] && [ -x /data/harmony/init.sh ] &&
 	grep -q 'bt-attach' /data/harmony/init.sh; then
 	/data/harmony/init.sh bt-attach &
+elif [ -f /data/harmony/bt_disabled.conf ]; then
+	echo "$(date) Bluetooth disabled in config, skipping hardware init" >> /tmp/harmony-boot.log
 fi

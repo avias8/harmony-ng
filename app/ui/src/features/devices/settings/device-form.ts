@@ -112,11 +112,14 @@ export interface DeviceForm {
   powerOffSequence: ActivityStep[];
   hideOnRemote: boolean;
   hideInDevicesTab: boolean;
-  btAutoReconnect: boolean;
+  /** Undefined: not set, so the Hub decides by the host (off for a PlayStation 3). */
+  btAutoReconnect: boolean | undefined;
   btReconnectDurationSec: number;
   btReconnectDelaySec: number;
   /** Tap hold duration (10 to 1000 ms; 40 is the Hub's default). */
   btKeyHoldMs: number;
+  /** Keep the local SSP bonding flag even if the host sends auth_req=0x00 (No Bonding). */
+  btKeepBond: boolean;
   /** `<deviceId>:<command>`, or '' for any key sent to the device. */
   btTrigger: string;
   /** Advertised identity as typed: `0x000D` (hex) or `13` (decimal) gives the SDP vendor or
@@ -345,13 +348,15 @@ export function deviceForm(device: Device): DeviceForm {
     powerOffSequence,
     hideOnRemote: device.hideOnRemote === true,
     hideInDevicesTab: device.hideInDevicesTab === true,
-    btAutoReconnect: device.btAutoReconnect !== 0,
+    btAutoReconnect:
+      device.btAutoReconnect === undefined ? undefined : device.btAutoReconnect !== 0,
     btReconnectDurationSec:
       (device.btReconnectDurationSec ?? 0) > 0
         ? device.btReconnectDurationSec!
         : BT_DURATION_S.hubDefault,
     btReconnectDelaySec: delay >= 0 ? delay : BT_DELAY_S.hubDefault,
     btKeyHoldMs: device.btKeyHoldMs ?? BT_KEY_HOLD_MS.hubDefault,
+    btKeepBond: device.btKeepBond === true,
     btTrigger: triggerOf(device),
     btName: device.btName ?? '',
     btAdapter: device.btAdapter ?? '',
@@ -503,6 +508,7 @@ export function formChanges(
       changes.btKeyHoldMs =
         form.btKeyHoldMs === BT_KEY_HOLD_MS.hubDefault ? null : form.btKeyHoldMs;
     }
+    if (changed('btKeepBond')) changes.btKeepBond = form.btKeepBond ? true : null;
     if (changed('btTrigger')) {
       const split = form.btTrigger.indexOf(':');
       changes.btTriggerDeviceId = split > 0 ? form.btTrigger.slice(0, split) : '';

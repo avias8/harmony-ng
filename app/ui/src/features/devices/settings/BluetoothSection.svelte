@@ -103,6 +103,8 @@
   const addr = $derived(device.bdaddr ?? device.btHost ?? '');
   const linked = $derived(hasAddress(addr));
   const host = $derived(status?.hosts.find((each) => sameAddress(each.addr, addr)));
+  /** As the Hub reads a device without the setting (docs/API.md 3.2): on, but off for a PS3. */
+  const autoReconnect = $derived(form.btAutoReconnect ?? host?.profile !== 'ps3');
   const connected = $derived(hostConnected(status, addr));
   const others = $derived((status?.hosts ?? []).filter((each) => !sameAddress(each.addr, addr)));
   const hostLine = $derived(
@@ -295,10 +297,11 @@
       <SwitchRow
         label={t('device_settings.bt_auto_reconnect')}
         description={t('device_settings.bt_auto_reconnect_detail')}
-        bind:checked={form.btAutoReconnect}
+        checked={autoReconnect}
+        onchange={(on) => (form.btAutoReconnect = on)}
       />
     </li>
-    {#if form.btAutoReconnect}
+    {#if autoReconnect}
       <li class="field">
         <SelectField
           label={t('device_settings.bt_trigger')}
@@ -348,6 +351,13 @@
         max={BT_KEY_HOLD_MS.max}
         step={10}
         bind:value={form.btKeyHoldMs}
+      />
+    </li>
+    <li>
+      <SwitchRow
+        label={t('device_settings.bt_keep_bond')}
+        description={t('device_settings.bt_keep_bond_detail')}
+        bind:checked={form.btKeepBond}
       />
     </li>
     <ListRow

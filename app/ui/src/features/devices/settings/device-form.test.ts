@@ -41,7 +41,7 @@ describe('deviceForm', () => {
     expect(form.repeatPerHold).toBe(false);
     expect(form.btReconnectDelaySec).toBe(2);
     expect(form.btReconnectDurationSec).toBe(0);
-    expect(form.btAutoReconnect).toBe(true);
+    expect(deviceForm({ ...player, btAutoReconnect: undefined }).btAutoReconnect).toBeUndefined();
     expect(form.controlPort).toBe(7);
     expect(form.stateSource).toBe('assumed');
     expect(form.interDeviceDelay).toBe(500);
@@ -111,6 +111,21 @@ describe('deviceForm', () => {
       'device_settings.bt_key_hold_invalid',
     );
     expect(formProblem(tv, { ...deviceForm(tv), btKeyHoldMs: 5 })).toBeNull();
+  });
+
+  it('reads and sends btKeepBond', () => {
+    expect(deviceForm(player).btKeepBond).toBe(false);
+    expect(deviceForm({ ...player, btKeepBond: true }).btKeepBond).toBe(true);
+    expect(
+      edited(player, (form) => {
+        form.btKeepBond = true;
+      }),
+    ).toEqual({ btKeepBond: true });
+    expect(
+      edited({ ...player, btKeepBond: true }, (form) => {
+        form.btKeepBond = false;
+      }),
+    ).toEqual({ btKeepBond: null });
   });
 
   it('reads and sends the Bluetooth identity of a host', () => {

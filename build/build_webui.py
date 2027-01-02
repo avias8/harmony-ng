@@ -122,14 +122,28 @@ def sync_dist_to_www(dist_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: p
     return True
 
 
-def run_vite_build(app_dir: pathlib.Path) -> bool:
+def run_vite_build(app_dir: pathlib.Path, extra_env: dict[str, str] | None = None) -> bool:
     """`npm run build` in app_dir; False when it failed (sync_dist_to_www checks its output)."""
     print(f"[*] Compiling frontend bundle with Vite in {app_dir.name}...")
-    res = subprocess.run([npm_command(), "run", "build"], cwd=app_dir)
+    env = os.environ.copy()
+    if extra_env:
+        env.update(extra_env)
+    res = subprocess.run([npm_command(), "run", "build"], cwd=app_dir, env=env)
     if res.returncode != 0:
         print(f"[-] Vite build failed in {app_dir.name} (exit code {res.returncode})", file=sys.stderr)
         return False
     return True
+
+
+def sync_locales(dist_locales: pathlib.Path, locales_out: pathlib.Path) -> None:
+    """Stage standalone on-demand language packs outside payload/www so they are published in the
+    OTA manifest without occupying /cache/www on Hub flash."""
+    shutil.rmtree(locales_out, ignore_errors=True)
+    if not (dist_locales / "index.json").is_file():
+        return
+    locales_out.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(dist_locales, locales_out, dirs_exist_ok=True)
+    print(f"[+] Staged on-demand language packs in {locales_out}")
 
 
 def build_ui(app_dir: pathlib.Path, www_dir: pathlib.Path, repo_root: pathlib.Path) -> bool:

@@ -101,7 +101,7 @@ bool ui_panel_pressed(int x, int y, int w, int h) {
 bool ui_pressed(int x, int y, int w, int h) {
     return (s_press || s_tap_now) && !ui_scroll_active() &&
            !g_menu_open && !g_link_panel_open && !g_key_hint_pending &&
-           !ui_help_active() && !ui_sleep_active() && !ui_netpair_active() && !ui_btpair_active() &&
+           !ui_help_active() && !ui_sleep_active() && !ui_netpair_active() && !ui_btpair_active() && !ui_now_playing_active() &&
            ui_panel_pressed(x, y, w, h);
 }
 
@@ -529,6 +529,11 @@ void header_layout(header_layout_t *l) {
     if (sleep) x += pitch;
     l->update_x = update ? x : -1;
     l->update_w = STATUS_W;
+    if (spacious_list() && ui_footer_visible()) {
+        l->clock_y = 1;
+        l->link_x = badge ? 4 : l->battery_x - 34;
+        if (badge) l->badge_x = l->link_x + 18;
+    }
 }
 
 /* Small, palette-tinted coverage masks. Only called on the unclipped
@@ -549,9 +554,42 @@ static void status_symbol(int x, int y, const char *mask, uint16_t ink) {
     status_mask(x, y, STATUS_W, STATUS_H, mask, ink);
 }
 
-void stock_label(int x,int y,int w,int h,const char *label,uint16_t color) {
+const char *list_caption(char *out, size_t n, const char *src) {
+    if (!footer_list() || !g_theme.list_uppercase || strlen(src) >= n) return src;
+    size_t i = 0;
+    for (; src[i]; i++) {
+        unsigned char c = src[i];
+        if (c == 0xc3 && (unsigned char)src[i+1] >= 0xa0 && (unsigned char)src[i+1] <= 0xbe &&
+            (unsigned char)src[i+1] != 0xb7) { /* à through þ except ÷, same UTF-8 length */
+            out[i] = src[i];
+            i++;
+            out[i] = (unsigned char)src[i] - 32;
+        } else out[i] = c >= 'a' && c <= 'z' ? c - 32 : c;
+    }
+    out[i] = 0;
+    return out;
+}
+
+/* A 5x9 typeface drawn on the pixel grid. Only the leading 1 of 100%
+ * needs a two-column form to fit the same slot as the battery icon. */
+void stock_label(int x,int y,int w,int h,const char *label,uint16_t color,bool activity_name) {
     const font_aa_t *f=&g_font_title;
     char first[128],second[128];
+    bool early = activity_name && footer_list() && g_theme.wrap_first;
+    if (early) label += strspn(label, " ");
+    if (early && h >= 2*f->height+2 && w >= 150 && strlen(label)<sizeof(first)) {
+        const char *sep = strchr(label,' ');
+        if (sep && (fb_text_width_aa(label,f)>w*2/3)) {
+            snprintf(first,sizeof(first),"%.*s",(int)(sep-label),label);
+            const char *rest = sep + strspn(sep, " ");
+            if (*rest && fb_text_width_aa(first,f)<=w && fb_text_width_aa(rest,f)<=w) {
+                int y0=y+(h-2*f->height-2)/2;
+                fb_draw_text_aa(x,y0,first,color,f);
+                fb_draw_text_aa(x,y0+f->height+2,rest,color,f);
+                return;
+            }
+        }
+    }
     if(fb_text_width_aa(label,f)<=w) {
         fb_draw_text_aa(x,y+(h-f->height)/2,label,color,f);return;
     }
@@ -590,15 +628,27 @@ static void render_footer_title(const header_layout_t *l) {
     else if (g_current_view == VIEW_SETTINGS) snprintf(title,sizeof(title),"%s",tr(STR_SETTINGS));
     /* up to the signal bars, which come before the send light and the icons on the right: a
        title that ran on to the update or timer icon was drawn over the bars */
-    int right = l->link_x;
-    if (right > 10 + fb_text_width_aa("...", font))
-        fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, right - 10), RGB_WHITE, font);
+    if (spacious_list()) {
+        char caps[64];
+        fb_draw_text_aa(4, 1, fb_fit_text_aa(fit, sizeof(fit), list_caption(caps, sizeof(caps), title),
+                        font, (l->badge_x < 0 ? l->link_x : l->battery_x) - 8), RGB_WHITE, font);
+    } else if (l->link_x > 10 + fb_text_width_aa("...", font))
+        fb_draw_text_aa(5, HDR_Y, fb_fit_text_aa(fit, sizeof(fit), title, font, l->link_x - 10), RGB_WHITE, font);
     int current = -1;
     int count = ui_top_nav_pages(NULL, 0, &current);
-    if (count > 1 && current >= 0)
-        for (int i = 0; i < count; ++i)
-            fb_fill_rect((FB_WIDTH - 4) / 2 + (2*i - count + 1)*6, 29, 4, 4,
-                         i == current ? RGB_WHITE : RGB_DIVIDER);
+    if (count > 1 && current >= 0) {
+        int left = spacious_list() && l->badge_x >= 0 ? l->badge_x + l->badge_w + 4 : 0;
+        int right = spacious_list() && l->usb_x >= 0 ? l->usb_x - 4 :
+                    spacious_list() && l->sleep_x >= 0 ? l->sleep_x - 4 :
+                    spacious_list() && l->update_x >= 0 ? l->update_x - 4 : FB_WIDTH;
+        int step = 12;
+        if (right - left < count * step) step = (right - left) / count;
+        int start = (FB_WIDTH - 4 - (count - 1) * step) / 2;
+        if (start < left) start = left;
+        if (start + (count - 1)*step + 4 > right) start = right - (count - 1)*step - 4;
+        for (int i = 0; i < count && step >= 5; ++i)
+            fb_fill_rect(start + i * step, 29, 4, 4, i == current ? RGB_WHITE : RGB_DIVIDER);
+    }
 }
 
 void stock_go_home(void) {
@@ -630,15 +680,16 @@ void render_stock_footer(void) {
             g_backbuffer[i] = (uint16_t)((r << 11) | (g << 5) | bl);
         }
     }
-    if(!blit_png_file(14,294,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
-        fb_draw_rect(19,297,12,18,RGB_WHITE);
+    int icon_y = (STOCK_FOOTER_Y + FB_HEIGHT) / 2 - 12;
+    if(!blit_png_file(spacious_list() ? 24 : 14,icon_y,24,24,"/opt/luadraws/appscommon/asset/footer/flip_device.png"))
+        fb_draw_rect(19,icon_y + 3,12,18,RGB_WHITE);
     if (g_theme.footer_help) {
-        if (remote_activity_running() && !blit_png_file(108,294,24,24,"/opt/luadraws/appscommon/asset/footer/help.png"))
-            fb_draw_text_aa(114,294,"?",RGB_WHITE,&g_font_title);
-    } else if (!blit_png_file(110,300,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
-        fb_draw_text_aa(113,296,"^",RGB_WHITE,&g_font_title);
-    if (!blit_png_file(204,294,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
-        for(int i=0;i<3;i++)fb_fill_rect(207,298+i*6,20,2,RGB_WHITE);
+        if (remote_activity_running() && !blit_png_file(108,icon_y,24,24,"/opt/luadraws/appscommon/asset/footer/help.png"))
+            fb_draw_text_aa(114,icon_y,"?",RGB_WHITE,&g_font_title);
+    } else if (!blit_png_file(110,icon_y + 6,20,12,"/opt/luadraws/appscommon/asset/footer/pullup_arrow.png"))
+        fb_draw_text_aa(113,icon_y + 2,"^",RGB_WHITE,&g_font_title);
+    if (!blit_png_file(spacious_list()?192:204,icon_y,24,24,"/opt/luadraws/appscommon/asset/footer/menu.png"))
+        for(int i=0;i<3;i++)fb_fill_rect(spacious_list()?194:207,(icon_y + 4)+i*6,20,2,RGB_WHITE);
 }
 
 bool stock_footer_tap(int x,int y) {
@@ -749,6 +800,7 @@ static struct {
 } s_dot;
 
 int ui_send_dot_x(const header_layout_t *l) {
+    if (spacious_list() && ui_footer_visible()) return l->battery_x - 11;
     return l->link_x + l->link_w + SEND_DOT_GAP;
 }
 
@@ -773,7 +825,7 @@ static void draw_signal_bars(const header_layout_t *l, bool live) {
     for (int i = 0; i < 4; i++) {
         int h = 3 + 3*i;
         uint16_t ink = i < l->link.bars ? on : RGB_CARD_BORDER;
-        fb_round(l->link_x + 4*i, 22 - h, 3, h, 1, ink, ink);
+        fb_round(l->link_x + 4*i, (spacious_list() && ui_footer_visible() ? 18 : 22) - h, 3, h, 1, ink, ink);
     }
     /* live: the frame about to be presented, not an adjacent page sliding in */
     int x = ui_send_dot_x(l);
@@ -823,7 +875,7 @@ void ui_send_indicator_tick(uint64_t now_ms) {
 static void draw_header(ui_view_t page, bool live) {
     bool footer = ui_footer_visible();
     if (footer) {
-        fb_fill_rect(0, 0, FB_WIDTH, 34, g_theme.pal.status_bg);
+        fb_fill_rect(0, 0, FB_WIDTH, spacious_list()?20:34, g_theme.pal.status_bg);
     } else {
         /* A single illuminated strip, with a stable baseline for all indicators. */
         if (g_has_wallpaper) {
@@ -854,8 +906,8 @@ static void draw_header(ui_view_t page, bool live) {
         uint16_t ink = lost ? RGB_RED : RGB_YELLOW;
         /* On a dark bar pure red loses contrast at this size. */
         if (lost && (RGB_HEADER & 0x07e0) < 0x0400) ink = fb_mix(ink, RGB_WHITE, 9);
-        status_symbol(l.link_x, 3, lost ? status_lost : status_silent, ink);
-        fb_draw_text_aa(l.badge_x, HDR_BADGE_Y, badge, ink, hdr_font);
+        status_symbol(l.link_x, spacious_list() && footer ? 21 : 3, lost ? status_lost : status_silent, ink);
+        fb_draw_text_aa(l.badge_x, spacious_list() && footer ? 19 : HDR_BADGE_Y, badge, ink, hdr_font);
     } else {
         draw_signal_bars(&l, live);
     }
@@ -1006,7 +1058,7 @@ int ui_top_nav_pages(ui_view_t *out, int max, int *cur_idx) {
 
 int activity_pages(int *current) {
     /* Help and the Sleep Timer cover the page under them, where top-bar switching does not run */
-    if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active()) return 0;
+    if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active() || ui_now_playing_active()) return 0;
     return ui_top_nav_pages(NULL, 0, current);
 }
 
@@ -1048,7 +1100,7 @@ int page_dots_y(bool titled) {
 
 static const char *page_title(ui_view_t page) {
     if (page == VIEW_PAIRING || page == VIEW_NOT_PAIRED) return tr(STR_RF_PAIRING_LINK);
-    if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active()) return NULL;
+    if (ui_help_active() || ui_netpair_active() || ui_sleep_active() || ui_btpair_active() || ui_now_playing_active()) return NULL;
     switch (page) {
         case VIEW_ACTIVITIES:
         case VIEW_PAGE_2: case VIEW_PAGE_3: case VIEW_PAGE_4: return home_title(page);
@@ -1579,13 +1631,14 @@ void render_frame(void) {
 
         render_stock_footer();
         /* Overlays may cover the status bar: the send light then waits for whole frames */
-        if (ui_help_active() || ui_sleep_active() || ui_apps_active() || g_menu_open || g_link_panel_open ||
+        if (ui_help_active() || ui_sleep_active() || ui_now_playing_active() || ui_apps_active() || g_menu_open || g_link_panel_open ||
             (g_key_hint_pending && is_remote_paired()))
             s_dot.valid = false;
         if (ui_help_active()) render_help();
         if (ui_netpair_active()) render_netpair();
         if (ui_sleep_active()) render_sleep();
         if (ui_btpair_active()) render_btpair();
+        if (ui_now_playing_active()) ui_now_playing_render();
         if (ui_apps_active()) render_apps();
         if (g_menu_open) render_menu();
         else if (g_key_hint_pending && is_remote_paired()) render_key_hint();
@@ -1606,7 +1659,7 @@ void render_frame(void) {
         int box_h = fh + 14;
         if (box_h < 28) box_h = 28;
         int box_x = (FB_WIDTH - box_w) / 2;
-        int box_y = ui_help_active() ? 192 : FB_HEIGHT - box_h - 40;
+        int box_y = ui_help_active() ? 192 : STOCK_FOOTER_Y - box_h - 12;
         uint16_t bg = is_confirm ? g_theme.pal.warning_bg : RGB_CARD;
         uint16_t border = is_confirm ? RGB_YELLOW : RGB_TEAL;
         fb_fill_rect(box_x, box_y, box_w, box_h, bg);
@@ -1637,7 +1690,7 @@ void render_frame(void) {
             int box_h = fh + 12;
             if (box_h < 26) box_h = 26;
             int box_x = (FB_WIDTH - box_w) / 2;
-            int box_y = FB_HEIGHT - box_h - (g_theme.footer_navigation ? 40 : 12);
+            int box_y = (g_theme.footer_navigation ? STOCK_FOOTER_Y : FB_HEIGHT) - box_h - 12;
             fb_fill_rect(box_x, box_y, box_w, box_h, RGB_CARD);
             fb_draw_rect(box_x, box_y, box_w, box_h, RGB_TEAL);
             fb_fill_rect(box_x, box_y, 3, box_h, RGB_TEAL);
@@ -1661,6 +1714,7 @@ static const char *screen_name(void) {
     if (ui_netpair_active()) return "netpair";
     if (ui_sleep_active()) return "sleep";
     if (ui_btpair_active()) return "btpair";
+    if (ui_now_playing_active()) return "now_playing";
     if (remote_plugin_app_foreground()) return "app";
     if (ui_apps_active()) return "apps";
     if (g_current_view == VIEW_SETTINGS) {

@@ -11,6 +11,7 @@
 #include "rf_plugin_stubs.h"
 
 bool is_ota_busy(void) { return false; }
+bool rf_radio_large(void) { return false; }
 bool is_slot_direct_mode(int slot) { (void)slot; return false; }
 const char *get_current_activity(void) { return "-1"; }
 void start_pairing_mode(int slot) { (void)slot; }
@@ -72,6 +73,8 @@ void *config_push_worker(void *arg) { (void)arg; return NULL; }
 int rf_ha_bridge_set(int connected) { (void)connected; return 0; }
 int rf_ha_states_set(const cJSON *devices, const cJSON *all) { (void)devices; (void)all; return 0; }
 void rf_ha_icons_changed(void) {}
+int rf_now_playing_set_json(const cJSON *root) { (void)root; return 0; }
+cJSON *rf_now_playing_media_watch_json(void) { return NULL; }
 void *rf_ota_sender_worker(void *arg) { (void)arg; return NULL; }
 void *rf_system_ota_worker(void *arg) { (void)arg; return NULL; }
 rf_blob_result_t rf_blob_send(FILE *f, uint32_t size, uint8_t slot, uint8_t kind, uint8_t fmt,

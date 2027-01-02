@@ -30,6 +30,7 @@
   import BluetoothSection from './BluetoothSection.svelte';
   import DeleteDevice from './DeleteDevice.svelte';
   import DetailsSection from './DetailsSection.svelte';
+  import ExportDevice from './ExportDevice.svelte';
   import InputSwitchingSection from './InputSwitchingSection.svelte';
   import {
     anyRemoteSendsIr,
@@ -342,6 +343,8 @@
           onchange={(config) => form && (form.pluginConfigs[pluginId] = config)}
         />
       {/each}
+
+      <ExportDevice device={base} />
 
       <DeleteDevice device={base} {http} {snackbar} ondeleted={deleted} />
     </fieldset>
