@@ -280,25 +280,47 @@ pub fn check_bundle(
     })
 }
 
+/// A file the operating system leaves in a folder that was opened or copied (Finder, Explorer).
+/// It is no part of the runtime and is neither checked nor uploaded.
+fn is_system_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.starts_with("._") || matches!(name, ".DS_Store" | "Thumbs.db" | "desktop.ini")
+}
+
 fn verify_pins(dir: &Path, manifest: &str) -> Result<(), &'static str> {
-    let pins: BTreeMap<String, String> = serde_json::from_str(manifest).map_err(|_| "bundle")?;
+    match pin_problem(dir, manifest) {
+        Some(_) => Err("bundle"),
+        None => Ok(()),
+    }
+}
+
+/// The first way the runtime folder differs from its pinned inventory, naming the file.
+pub fn pin_problem(dir: &Path, manifest: &str) -> Option<String> {
+    let Ok(pins) = serde_json::from_str::<BTreeMap<String, String>>(manifest) else {
+        return Some("unreadable inventory".into());
+    };
     if !pins.contains_key("VERSION") || !pins.contains_key("bin/remote_ui") {
-        return Err("bundle");
+        return Some("incomplete inventory".into());
     }
     let mut present = Vec::new();
-    list_files(dir, dir, &mut present)?;
-    present.sort();
-    let expected: Vec<&String> = pins.keys().collect();
-    if present.iter().collect::<Vec<_>>() != expected {
-        return Err("bundle");
+    if list_files(dir, dir, &mut present).is_err() {
+        return Some("unreadable folder or a link in it".into());
+    }
+    if let Some(extra) = present
+        .iter()
+        .find(|p| !pins.contains_key(*p) && !is_system_file(p))
+    {
+        return Some(format!("extra file {extra}"));
     }
     for (name, digest) in &pins {
-        let data = fs::read(dir.join(name)).map_err(|_| "bundle")?;
+        let Ok(data) = fs::read(dir.join(name)) else {
+            return Some(format!("missing file {name}"));
+        };
         if &hex(&Sha256::digest(&data)) != digest {
-            return Err("bundle");
+            return Some(format!("changed file {name}"));
         }
     }
-    Ok(())
+    None
 }
 
 fn list_files(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), &'static str> {
@@ -388,6 +410,9 @@ pub fn create_theme_archive(theme: &Path) -> Result<Vec<u8>, &'static str> {
         for entry in entries {
             let kind = entry.file_type().map_err(|_| "preflight")?;
             let path = entry.path();
+            if kind.is_file() && is_system_file(&entry.file_name().to_string_lossy()) {
+                continue;
+            }
             let rel = path
                 .strip_prefix(root)
                 .map_err(|_| "preflight")?
@@ -805,7 +830,28 @@ pub(crate) mod tests {
             Some("bundle")
         );
 
+        // what Finder and Explorer leave behind is not a changed download
+        let system = [".DS_Store", "bin/._remote_ui", "bin/themes/dark/Thumbs.db"];
+        for name in system {
+            fs::write(dir.join(name), "os").unwrap();
+        }
+        assert!(check_bundle(dir, "4.0.2", Some(&pins)).is_ok());
+        assert_eq!(pin_problem(dir, &pins), None);
+        let theme = create_theme_archive(&dir.join("bin/themes/dark")).unwrap();
+        let mut tar = tar::Archive::new(theme.as_slice());
+        assert!(tar
+            .entries()
+            .unwrap()
+            .all(|e| !e.unwrap().path().unwrap().ends_with("Thumbs.db")));
+        for name in system {
+            fs::remove_file(dir.join(name)).unwrap();
+        }
+
         fs::write(dir.join("bin/extra"), "x").unwrap();
+        assert_eq!(
+            pin_problem(dir, &pins).as_deref(),
+            Some("extra file bin/extra")
+        );
         assert_eq!(
             check_bundle(dir, "4.0.2", Some(&pins)).err(),
             Some("bundle")
